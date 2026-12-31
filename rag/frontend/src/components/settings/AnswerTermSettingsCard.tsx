@@ -36,7 +36,7 @@ function AnswerTermForm({ saved }: { saved: boolean }) {
   const save = useUpdateAnsweringSettings();
   const dirty = enabled !== saved;
   useLeaveGuard(dirty, save.isPending);
-  return <div className="space-y-4">
+  return <div className="space-y-block">
     <Switch id={field} aria-label={t(`settings.answering.${label}`)} checked={enabled} disabled={save.isPending} onCheckedChange={(value) => { save.reset(); setEnabled(value); }} />
     <FormActionBar ariaLabel={t(`settings.answering.${label}`)}
       primaryActions={[{ id: "save-answer-terms", label: t(`settings.answering.${label}Save`), icon: Save, loading: save.isPending, disabled: !dirty, onClick: () => save.mutate({ [field]: enabled }, { onSuccess: () => toast.success(t("settings.answering.saved")) }) }]}

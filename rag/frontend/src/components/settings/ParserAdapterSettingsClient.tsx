@@ -276,11 +276,11 @@ function OverviewCard({
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-action">
           <div data-surface-tint="info" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
             <Plug size={20} aria-hidden />
           </div>
-          <div>
+          <div className="space-y-text">
             <CardTitle>{t("settings.parserAdapters.overview.title")}</CardTitle>
             <CardDescription>
               {t("settings.parserAdapters.overview.description")}
@@ -289,7 +289,7 @@ function OverviewCard({
         </div>
       </CardHeader>
       <CardContent>
-        <div className="space-y-2">
+        <div className="space-y-action">
           {/* 並びは正本（PARSER_BACKEND_ORDER）の順。列の数は置き場所の幅で決まり、375px の 1 列でも同じ順。 */}
           <RadioOptionGroup<ParserAdapterBackend>
             id="settings-parser-backend"
@@ -326,18 +326,18 @@ function OverviewCard({
                   </>
                 ) : undefined,
                 description: (
-                  <>
+                  <span className="block space-y-text">
                     {roadmap ? (
                       <span className="block font-medium">{t("settings.parserAdapters.roadmap.reason")}</span>
                     ) : null}
                     <span className="block"><MessageText text={t(backendDescriptionKey(backend))} /></span>
                     {supportedFormats ? (
-                      <span className="mt-1 block">
+                      <span className="block">
                         {t("settings.parserAdapters.capabilities")}: {supportedFormats}
                       </span>
                     ) : null}
                     {supportedExtensions ? <span className="block">{supportedExtensions}</span> : null}
-                  </>
+                  </span>
                 ),
                 // 行の右（ラベルの外）に置き、押してもエンジンを選ばない（#4740）。
                 trailing: connectionBackend ? (

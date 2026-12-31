@@ -99,18 +99,18 @@ export function ApprovedFaqManager({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-block">
       {/* 見える範囲（プロファイルの権限だけで判定する。#5107）。 */}
       <p className="text-xs leading-relaxed text-fg-muted" data-testid="approved-faq-visibility">
         <MessageText text={t("searchAnswerProfiles.faq.visibility")} />
       </p>
       {/* 回答の前に関連するQ&Aを提示するか（検索・回答プロファイルごと。既定はオン。#684・#5107）。 */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex items-start justify-between gap-block">
+        <div className="space-y-text min-w-0">
           <p id="approved-faq-enabled-label" className="text-sm font-medium text-fg">
             {t("searchAnswerProfiles.faq.enabled.label")}
           </p>
-          <p id="approved-faq-enabled-help" className="mt-0.5 text-xs leading-relaxed text-fg-muted">
+          <p id="approved-faq-enabled-help" className="text-xs leading-relaxed text-fg-muted">
             {typeof query.data?.min_score === "number" && typeof query.data.max_suggestions === "number"
               ? t("searchAnswerProfiles.faq.enabled.help", {
                   min: Math.round(query.data.min_score * 100),
@@ -141,7 +141,7 @@ export function ApprovedFaqManager({
       <ListToolbar
         actions={
           // 狭い画面では件数の下に 2 つを並べる（1 つずつ折り返さない）。
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-action">
             <Button
               variant="secondary"
               icon={FileSpreadsheet}
@@ -333,7 +333,7 @@ function ApprovedFaqAddSheet({ searchAnswerProfileId, open, onClose }: SheetProp
       size="md"
       fullScreenBelowSm
       initialFocusRef={questionRef}
-      bodyClassName="gap-4"
+      bodyClassName="gap-block"
       data-testid="approved-faq-add-sheet"
     >
       {/* 質問・回答は文章（全幅。#1891）。 */}
@@ -487,7 +487,7 @@ function ApprovedFaqImportSheet({ searchAnswerProfileId, open, onClose }: SheetP
       size="md"
       fullScreenBelowSm
       initialFocus="dialog"
-      bodyClassName="gap-4"
+      bodyClassName="gap-block"
       data-testid="approved-faq-import-sheet"
     >
       {/* 品質評価の Excel と同じ欄（QUESTION・ANSWER の 2 列だけ。#5107・#7500）。 */}
@@ -531,11 +531,11 @@ function ApprovedFaqImportSheet({ searchAnswerProfileId, open, onClose }: SheetP
         width="md"
       />
       {preview ? (
-        <div className="space-y-1 text-xs text-fg-muted">
+        <div className="space-y-text text-xs text-fg-muted">
           <p>
             {t("searchAnswerProfiles.faq.previewCount", { count: preview.total })}
           </p>
-          <ul className="space-y-1">
+          <ul className="space-y-text">
             {preview.rows.map((row) => (
               <li key={row.row} className="break-words">
                 {row.question}

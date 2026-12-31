@@ -323,7 +323,7 @@ function knowledgeBaseColumns({
       rowHeader: true,
       className: "md:max-w-[18rem]",
       render: (knowledgeBase) => (
-        <>
+        <div className="space-y-text">
           <Link
             to={`${APP_ROUTES.knowledgeBases}/${knowledgeBase.id}`}
             className="block max-w-full font-medium text-accent-fg hover:underline"
@@ -333,9 +333,9 @@ function knowledgeBaseColumns({
           </Link>
           {/* 説明は 2 行で省略する。全文は名前のリンク先の詳細で読める（#6320）。 */}
           {knowledgeBase.description ? (
-            <ClampedText text={knowledgeBase.description} className="mt-1 text-xs text-fg-muted" />
+            <ClampedText text={knowledgeBase.description} className="text-xs text-fg-muted" />
           ) : null}
-        </>
+        </div>
       ),
     },
     {

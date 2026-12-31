@@ -227,18 +227,18 @@ export function ExtractionFieldsForm({
   }
 
   return (
-    <div className="space-y-3" data-testid={testId}>
+    <div className="space-y-block" data-testid={testId}>
       <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={description} /></p>
       {notice}
       {rows.length === 0 ? (
-        <p className="rounded-md border border-dashed border-border px-3 py-4 text-sm text-fg-muted">
+        <p className="rounded-md border border-dashed border-border p-frame text-sm text-fg-muted">
           <MessageText text={t("settings.extractionFields.none")} />
         </p>
       ) : (
         // 表形式の定義の行は全幅。名前は md・型は sm を保ち、説明に残りの幅を使う。
         // 1 行に 1 項目の欄を並べる表の形の編集の行なので、説明の欄（残りの幅）は欄の幅の段の検査
         // （findFieldsOffWidthScale）の対象から外す（表の中の欄と同じ扱い）。
-          <ol className="space-y-2" data-field-width-exempt="">
+          <ol className="space-y-action" data-field-width-exempt="">
             {rows.map((row, index) => {
               const error = visibleErrors[row.key];
               const rowLabel = t("settings.extractionFields.rowLabel", { index: index + 1 });
@@ -246,7 +246,7 @@ export function ExtractionFieldsForm({
                 <li
                   key={row.key}
                   aria-label={rowLabel}
-                  className="grid min-w-0 grid-cols-1 gap-3 rounded-md border border-border bg-surface p-3 xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)_12rem_auto] xl:items-start"
+                  className="grid min-w-0 grid-cols-1 gap-block rounded-md border border-border bg-surface p-frame xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)_12rem_auto] xl:items-start"
                 >
                   <TextField
                     id={`${row.key}-name`}
@@ -280,7 +280,7 @@ export function ExtractionFieldsForm({
                     onValueChange={(value_type) => edit(row.key, { value_type })}
                   />
                   {/* 入力欄のラベルの高さの分だけ下げ、入力欄と同じ行にそろえる（xl 以上）。 */}
-                  <div className="flex justify-end xl:pt-6">
+                  <div className="flex justify-end xl:pt-section">
                     <Button
                       type="button"
                       variant="ghost"
@@ -297,7 +297,7 @@ export function ExtractionFieldsForm({
             })}
           </ol>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-action">
         <Button
           type="button"
           variant="secondary"

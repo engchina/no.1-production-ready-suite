@@ -102,8 +102,8 @@ function GraphWorkspace({ id, name, editable }: WorkspaceProps) {
             setDraft(null);
             void query.refetch().then((result) => { if (result.isSuccess) save.reset(); });
           }} />
-      ) : <div className="min-w-0 space-y-4">
-        <div className="flex flex-wrap items-end gap-3">
+      ) : <div className="min-w-0 space-y-block">
+        <div className="flex flex-wrap items-end gap-block">
           <SelectField id="graph-mode" label={t("knowledgeBases.graph.mode")} width="md" options={modes}
             disabled={disabled} value={data.config.mode} onValueChange={(mode) => change({ ...data, config: { ...data.config, mode } })} />
           <p className="text-xs text-fg-muted">{data.revision ? t("knowledgeBases.graph.version", { version: data.revision }) : t("knowledgeBases.graph.initial")}</p>
@@ -125,7 +125,7 @@ function GraphWorkspace({ id, name, editable }: WorkspaceProps) {
       </div>}
     </TabPanel>
     <TabPanel idPrefix="kb-graph" id="build" value={tab}>
-      <div className="min-w-0 space-y-4">
+      <div className="min-w-0 space-y-block">
         {!denied && <GraphOverview id={id} revision={query.data?.revision ?? 0} />}
         {access.build && (!editable ? <Banner severity="warning" title={t("knowledgeBases.graph.archived")} /> :
           dirty || save.isPending ? <Banner severity="warning" title={t("knowledgeBases.graph.saveFirst")} /> :

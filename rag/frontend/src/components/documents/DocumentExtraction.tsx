@@ -69,15 +69,15 @@ export function DocumentRawText({ extraction, emptyMessage }: { extraction: Reco
   }
 
   return (
-    <section>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <section className="space-y-block">
+      <div className="flex flex-wrap items-center justify-between gap-action">
         <h4 className="text-sm font-semibold text-fg">
           {t("flow.extraction.rawText")}
         </h4>
         <CopyRawTextButton text={displayText} />
       </div>
       {/* 窪みは本文だけ（見出しと操作は外。#6199）。スクロールの領域は共通の高さのままにし、枠は外側の要素が持つ。 */}
-      <div className="rounded-lg border border-border bg-surface-sunken p-4">
+      <div className="rounded-lg border border-border bg-surface-sunken p-frame">
         <div
           className={cn(INFORMATION_CARD_LIST_SCROLL_CLASS, INFORMATION_TABLE_FOCUS_CLASS)}
           tabIndex={0}
@@ -171,8 +171,8 @@ export function DocumentExtraction({
   }
 
   return (
-    <div className="space-y-4">
-      <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+    <div className="space-y-block">
+      <dl className="grid grid-cols-1 gap-block text-sm sm:grid-cols-2">
         <MetadataItem
           label={t("flow.extraction.documentType")}
           value={parsed.documentType || "—"}
@@ -185,8 +185,8 @@ export function DocumentExtraction({
 
       {warningView.messages.length > 0 ? (
         <Banner severity="warning">
-          <div className="min-w-0 space-y-2" data-testid="extraction-warnings">
-            <ul className="space-y-1">
+          <div className="min-w-0 space-y-action" data-testid="extraction-warnings">
+            <ul className="space-y-text">
               {warningView.messages.map((message) => (
                 <li key={message}><MessageText text={message} /></li>
               ))}
@@ -204,7 +204,7 @@ export function DocumentExtraction({
 
       {parsed.elements.length > 0 ? (
         <div
-          className="grid grid-cols-2 gap-3 lg:grid-cols-4"
+          className="grid grid-cols-2 gap-block lg:grid-cols-4"
           aria-label={t("flow.extraction.structureStats")}
         >
           <StatTile
@@ -242,14 +242,14 @@ export function DocumentExtraction({
       ) : null}
 
       {parsed.elements.length > 0 ? (
-        <section>
-          <h4 className="mb-2 flex items-center gap-2 text-sm font-semibold text-fg">
+        <section className="space-y-action">
+          <h4 className="flex items-center gap-action text-sm font-semibold text-fg">
             {t("flow.extraction.elements")}
             <span className="tnum text-xs font-normal text-fg-muted">
               {formatNumber(stats.elementCount)}
             </span>
           </h4>
-          <ol className={cn("space-y-3 pr-1", INFORMATION_CARD_LIST_SCROLL_CLASS, INFORMATION_TABLE_FOCUS_CLASS)} tabIndex={0} aria-label={t("flow.extraction.elements")} data-testid="structured-elements-scroll">
+          <ol className={cn("space-y-block pr-text", INFORMATION_CARD_LIST_SCROLL_CLASS, INFORMATION_TABLE_FOCUS_CLASS)} tabIndex={0} aria-label={t("flow.extraction.elements")} data-testid="structured-elements-scroll">
             {parsed.elements.map((element) => (
               <ElementItem
                 key={elementKey(element)}
@@ -316,23 +316,23 @@ function NavigationTreePanel({ nodes }: { nodes: DocumentNavigationNode[] }) {
       count={nodes.length}
       testId="extraction-navigation"
     >
-      <ol className="space-y-2">
+      <ol className="space-y-action">
         {nodes.map((node) => (
-          <li
+          <li className="space-y-text"
             key={node.section_id}
             style={{ paddingLeft: `calc(var(--space-4) * ${Math.min(node.depth, 6)})` }}
           >
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-action">
               <span className="break-words text-sm font-medium text-fg">
                 {node.title}
               </span>
               {node.page_start != null ? (
-                <span className="tnum rounded-full bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
+                <span className="tnum rounded-full bg-surface-sunken px-action py-text text-xs text-fg-muted">
                   {t("flow.extraction.page", { page: node.page_start })}
                 </span>
               ) : null}
             </div>
-            {node.summary ? <p className="mt-0.5 text-xs text-fg-muted">{node.summary}</p> : null}
+            {node.summary ? <p className="text-xs text-fg-muted">{node.summary}</p> : null}
           </li>
         ))}
       </ol>
@@ -348,23 +348,23 @@ function AssetSummariesPanel({ assets }: { assets: ExtractionAsset[] }) {
       count={assets.length}
       testId="extraction-asset-summaries"
     >
-      <ul className="space-y-3">
+      <ul className="space-y-block">
         {assets.map((asset) => (
-          <li key={asset.asset_id} className="rounded-md border border-border bg-surface p-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span data-surface-tint="accent" className="rounded-full bg-accent-subtle px-2 py-0.5 text-xs font-medium text-accent-fg">
+          <li key={asset.asset_id} className="space-y-action rounded-md border border-border bg-surface p-frame">
+            <div className="flex flex-wrap items-center gap-action">
+              <span data-surface-tint="accent" className="rounded-full bg-accent-subtle px-action py-text text-xs font-medium text-accent-fg">
                 {elementKindLabel(asset.kind)}
               </span>
               <span className="break-all text-xs font-medium text-fg">
                 {asset.alt_text || asset.asset_id}
               </span>
               {typeof asset.page_number === "number" ? (
-                <span className="tnum rounded-full bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
+                <span className="tnum rounded-full bg-surface-sunken px-action py-text text-xs text-fg-muted">
                   {t("flow.extraction.page", { page: asset.page_number })}
                 </span>
               ) : null}
             </div>
-            <div className="mt-2">
+            <div>
               <ExtractedText text={asset.summary ?? ""} clamp />
             </div>
           </li>
@@ -382,25 +382,25 @@ function ExtractionFieldsPanel({ fields }: { fields: ExtractionField[] }) {
       count={fields.length}
       testId="extraction-fields"
     >
-      <dl className="space-y-2">
+      <dl className="space-y-action">
         {fields.map((field, index) => {
           const lowConfidence = typeof field.confidence === "number" && field.confidence < 0.65;
           return (
             <div
               key={`${field.name}-${index}`}
-              className="flex flex-wrap items-baseline gap-2 rounded-md border border-border bg-surface p-2.5"
+              className="flex flex-wrap items-baseline gap-action rounded-md border border-border bg-surface px-frame py-action"
             >
               <dt className="text-xs font-medium text-fg-muted">{field.name}</dt>
               <dd className="min-w-0 break-words text-sm font-medium text-fg">
                 {field.value}
               </dd>
-              <span className="rounded-full bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
+              <span className="rounded-full bg-surface-sunken px-action py-text text-xs text-fg-muted">
                 {field.value_type}
               </span>
               {typeof field.confidence === "number" ? (
                 <span
                   data-surface-tint={lowConfidence ? "warning" : "success"}
-                  className={`tnum inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${
+                  className={`tnum inline-flex items-center gap-text rounded-full px-action py-text text-xs ${
                     lowConfidence ? "bg-warning-subtle text-warning-fg" : "bg-success-subtle text-success-fg"
                   }`}
                 >
@@ -418,9 +418,9 @@ function ExtractionFieldsPanel({ fields }: { fields: ExtractionField[] }) {
 
 function MetadataItem({ label, value }: { label: string; value: string }) {
   return (
-    <div>
+    <div className="space-y-text">
       <dt className="text-xs text-fg-muted">{label}</dt>
-      <dd className="tnum mt-0.5 font-medium text-fg">{value}</dd>
+      <dd className="tnum font-medium text-fg">{value}</dd>
     </div>
   );
 }
@@ -435,12 +435,12 @@ function StatTile({
   value: string;
 }) {
   return (
-    <div className="rounded-md border border-border bg-surface p-3">
-      <div className="flex items-center gap-2 text-xs font-medium text-fg-muted">
+    <div className="space-y-action rounded-md border border-border bg-surface p-frame">
+      <div className="flex items-center gap-action text-xs font-medium text-fg-muted">
         <Icon size={14} className="text-accent-fg" aria-hidden />
         <span>{label}</span>
       </div>
-      <p className="tnum mt-2 text-xl font-semibold text-fg">{value}</p>
+      <p className="tnum text-xl font-semibold text-fg">{value}</p>
     </div>
   );
 }
@@ -469,40 +469,40 @@ function ElementItem({
   const lowConfidence = typeof element.confidence === "number" && element.confidence < 0.65;
   const vision = elementVision(element);
   return (
-    <li>
+    <li className="space-y-text">
       <button
         data-surface-tint={selected ? "accent" : undefined}
         ref={buttonRef}
         type="button"
-        className={`w-full rounded-md border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
+        className={`w-full space-y-action rounded-md border p-frame text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
           selected ? "border-accent-emphasis bg-accent-subtle" : "border-border bg-surface hover:bg-surface-hover"
         }`}
         aria-pressed={selected}
         onClick={() => onSelect?.(id)}
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <span data-surface-tint="accent" className="rounded-full bg-accent-subtle px-2 py-0.5 text-xs font-medium text-accent-fg">
+        <div className="flex flex-wrap items-center gap-action">
+          <span data-surface-tint="accent" className="rounded-full bg-accent-subtle px-action py-text text-xs font-medium text-accent-fg">
             {elementKindLabel(element.kind)}
           </span>
           {element.content_kind ? (
-            <span className="rounded-full bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
+            <span className="rounded-full bg-surface-sunken px-action py-text text-xs text-fg-muted">
               {element.content_kind}
             </span>
           ) : null}
           {typeof element.page_number === "number" ? (
-            <span className="tnum rounded-full bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
+            <span className="tnum rounded-full bg-surface-sunken px-action py-text text-xs text-fg-muted">
               {t("flow.extraction.page", { page: element.page_number })}
             </span>
           ) : null}
           {element.section_path?.length ? (
-            <span data-surface-tint="info" className="min-w-0 max-w-full rounded-full bg-info-subtle px-2 py-0.5 text-xs text-info-fg">
+            <span data-surface-tint="info" className="min-w-0 max-w-full rounded-full bg-info-subtle px-action py-text text-xs text-info-fg">
               <span className="break-words">{element.section_path.join(" > ")}</span>
             </span>
           ) : null}
           {typeof element.confidence === "number" ? (
             <span
               data-surface-tint={lowConfidence ? "warning" : "success"}
-              className={`tnum inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${
+              className={`tnum inline-flex items-center gap-text rounded-full px-action py-text text-xs ${
                 lowConfidence ? "bg-warning-subtle text-warning-fg" : "bg-success-subtle text-success-fg"
               }`}
             >
@@ -511,15 +511,15 @@ function ElementItem({
             </span>
           ) : null}
         </div>
-        <div className="mt-2">
+        <div>
           <ExtractedText text={elementDisplayText(element.text)} clamp={!fullText} />
         </div>
         {vision?.retrievalText ? (
-          <p className="mt-2 line-clamp-3 border-l-2 border-accent-emphasis pl-2 text-xs leading-relaxed text-fg-muted">
+          <p className="line-clamp-3 border-l-2 border-accent-emphasis pl-action text-xs leading-relaxed text-fg-muted">
             {vision.retrievalText}
           </p>
         ) : null}
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-action">
           {vision && (vision.status !== null || !vision.excluded) ? (
             <InfoChip icon={ImageIcon}>
               {t("flow.extraction.vision.status", { status: visionStatusLabel(vision.status) })}
@@ -552,31 +552,31 @@ function TableCellsPanel({
   onTableCellSelect?: (table: ExtractionTable, cell: ExtractionTableCell) => void;
 }) {
   return (
-    <section>
-      <h4 className="mb-2 text-sm font-semibold text-fg">
+    <section className="space-y-action">
+      <h4 className="text-sm font-semibold text-fg">
         {t("flow.extraction.tableCells")}
       </h4>
-      <div className={cn("space-y-3 pr-1", INFORMATION_CARD_LIST_SCROLL_CLASS, INFORMATION_TABLE_FOCUS_CLASS)} tabIndex={0} role="group" aria-label={t("flow.extraction.tableCells")} data-testid="extraction-table-cells-scroll">
+      <div className={cn("space-y-block pr-text", INFORMATION_CARD_LIST_SCROLL_CLASS, INFORMATION_TABLE_FOCUS_CLASS)} tabIndex={0} role="group" aria-label={t("flow.extraction.tableCells")} data-testid="extraction-table-cells-scroll">
         {tables
           .filter((table) => table.cells.length > 0)
           .map((table) => (
             <div
               key={table.table_id}
-              className="rounded-md border border-border bg-surface p-3"
+              className="space-y-action rounded-md border border-border bg-surface p-frame"
               data-testid="extraction-table-cells"
             >
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-action">
                 <span className={cn("break-all text-xs font-medium text-fg", !table.caption && "font-mono")}>
                   {table.caption || table.table_id}
                 </span>
                 {typeof table.page_number === "number" ? (
-                  <span className="tnum rounded-full bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
+                  <span className="tnum rounded-full bg-surface-sunken px-action py-text text-xs text-fg-muted">
                     {t("flow.extraction.page", { page: table.page_number })}
                   </span>
                 ) : null}
               </div>
-              <div className="mt-2 overflow-auto">
-                <div className="grid min-w-full gap-1" style={tableGridStyle(table)}>
+              <div className="overflow-auto">
+                <div className="grid min-w-full gap-text" style={tableGridStyle(table)}>
                   {table.cells.map((cell) => {
                     const key = tableCellKey(table.table_id, cell);
                     const selected = key === selectedTableCellKey;
@@ -587,7 +587,7 @@ function TableCellsPanel({
                         data-surface-tint={selected ? "accent" : undefined}
                         ref={selected ? selectedTableCellRef : undefined}
                         type="button"
-                        className={`min-h-11 rounded-sm border px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
+                        className={`min-h-11 space-y-text rounded-sm border px-action py-action text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
                           selected
                             ? "border-accent-emphasis bg-accent-subtle text-fg"
                             : "border-border bg-surface text-fg hover:bg-surface-hover"
@@ -597,20 +597,20 @@ function TableCellsPanel({
                         data-testid="extraction-table-cell"
                         onClick={() => onTableCellSelect?.(table, cell)}
                       >
-                        <span className="flex flex-wrap items-center gap-1">
-                          <span className="tnum rounded-sm bg-surface-sunken px-1.5 py-0.5 text-xs text-fg-muted">
+                        <span className="flex flex-wrap items-center gap-text">
+                          <span className="tnum rounded-sm bg-surface-sunken px-action py-text text-xs text-fg-muted">
                             {ref || t("flow.extraction.tableCellPosition", {
                               row: cell.row + 1,
                               col: cell.col + 1,
                             })}
                           </span>
                           {cell.bbox ? (
-                            <span data-surface-tint="success" className="rounded-sm bg-success-subtle px-1.5 py-0.5 text-xs text-success-fg">
+                            <span data-surface-tint="success" className="rounded-sm bg-success-subtle px-action py-text text-xs text-success-fg">
                               bbox
                             </span>
                           ) : null}
                         </span>
-                        <span className="mt-1 block">
+                        <span className="block">
                           <ExtractedText text={cell.text} />
                         </span>
                       </button>
@@ -672,7 +672,6 @@ function VisionDetails({
     <Disclosure
       summary={t("flow.extraction.vision.details")}
       size="sm"
-      className="mt-1"
     >
       {cropUrl ? (
         <img
@@ -688,7 +687,7 @@ function VisionDetails({
         </p>
       ) : null}
       {details.lines.length ? (
-        <dl className="space-y-1.5 text-xs">
+        <dl className="space-y-action text-xs">
           {details.lines.map((line) => (
             <div key={line.field}>
               <dt className="font-medium text-fg">

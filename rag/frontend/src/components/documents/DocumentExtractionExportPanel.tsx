@@ -72,17 +72,19 @@ export function DocumentExtractionExportPanel({
 
   return (
     <section
-      className="mt-4"
+      className="space-y-block"
       data-testid="document-extraction-export"
     >
-      <h4 className="flex items-center gap-2 text-sm font-semibold text-fg">
-        <Braces size={16} className="text-accent-fg" aria-hidden />
-        {t("flow.extractionExport.title")}
-      </h4>
-      <p className="mt-1 text-sm leading-6 text-fg-muted">
-        {t("flow.extractionExport.description")}
-      </p>
-      <div className="mt-3">
+      <div className="space-y-text">
+        <h4 className="flex items-center gap-action text-sm font-semibold text-fg">
+          <Braces size={16} className="text-accent-fg" aria-hidden />
+          {t("flow.extractionExport.title")}
+        </h4>
+        <p className="text-sm leading-6 text-fg-muted">
+          {t("flow.extractionExport.description")}
+        </p>
+      </div>
+      <div>
         {!recipeId || !hasExtraction ? (
           <div className="rounded-md border border-border bg-surface">
             <EmptyState
@@ -107,7 +109,7 @@ export function DocumentExtractionExportPanel({
             {formats.map(({ format, extension }) => {
               const label = t(FORMAT_LABEL_KEYS[format]);
               return (
-                <li key={format} className="p-3" data-testid={`document-extraction-export-${format}`}>
+                <li key={format} className="space-y-action p-frame" data-testid={`document-extraction-export-${format}`}>
                   <ContentActionBar
                     ariaLabel={t("flow.extractionExport.actions", { format: label })}
                     title={label}
@@ -142,7 +144,6 @@ export function DocumentExtractionExportPanel({
                   {copyFailedFormat === format ? (
                     <FormStatus
                       tone="danger"
-                      className="mt-2"
                       message={t("flow.extractionExport.copyFailed", { format: label })}
                     />
                   ) : null}

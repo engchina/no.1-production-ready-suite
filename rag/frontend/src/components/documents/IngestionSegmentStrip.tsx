@@ -11,10 +11,8 @@ import {
   type SegmentStripView,
 } from "./DocumentWorkspace.logic";
 
-/** 区画にアイコンを入れる段の数の上限。これより多いと区画が細くなるため、凡例と読み上げで示す。 */
+/** 区画にアイコンを入れ、間隔を空ける段の数の上限。これより多いと区画が細くなるため、間隔をなくし、凡例と読み上げで示す。 */
 const STRIP_ICON_MAX_SEGMENTS = 24;
-/** 区画の間を細くする段の数。 */
-const STRIP_DENSE_SEGMENTS = 60;
 
 const STATUS_ICON: Record<IngestionParseSegmentStatus, LucideIcon> = {
   SUCCEEDED: CircleCheck,
@@ -73,13 +71,13 @@ export function IngestionSegmentStrip({ view }: { view: SegmentStripView }) {
   }
 
   return (
-    <div className="space-y-1.5" data-testid="ingestion-segment-strip">
+    <div className="space-y-action" data-testid="ingestion-segment-strip">
       <ol
         aria-label={view.summary}
         onKeyDown={onKeyDown}
         className={cn(
           "flex w-full min-w-0",
-          view.items.length > STRIP_DENSE_SEGMENTS ? "gap-px" : "gap-0.5"
+          view.items.length > STRIP_ICON_MAX_SEGMENTS ? "gap-0" : "gap-text"
         )}
       >
         {view.items.map((item, itemIndex) => {
@@ -107,11 +105,11 @@ export function IngestionSegmentStrip({ view }: { view: SegmentStripView }) {
           );
         })}
       </ol>
-      <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-fg-muted" aria-hidden>
+      <ul className="flex flex-wrap gap-x-block gap-y-text text-xs text-fg-muted" aria-hidden>
         {view.counts.map(({ status, count }) => {
           const Icon = STATUS_ICON[status];
           return (
-            <li key={status} className="tnum inline-flex items-center gap-1">
+            <li key={status} className="tnum inline-flex items-center gap-text">
               <Icon size={14} aria-hidden className={STATUS_ICON_CLASS[status]} />
               {t("flow.segments.strip.count", { status: t(segmentStatusLabelKey(status)), count })}
             </li>

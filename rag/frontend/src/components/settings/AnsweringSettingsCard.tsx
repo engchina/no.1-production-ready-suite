@@ -93,10 +93,10 @@ function formFromSettings(settings: AnsweringSettingsData): AnsweringDraft {
 function SettingsGroup({ id, title, flush = false, children }: { id: string; title: string; flush?: boolean; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="divide-y divide-border rounded-md border border-border">
-      <h3 id={id} className="px-3 py-3 text-sm font-medium text-fg">
+      <h3 id={id} className="p-frame text-sm font-medium text-fg">
         {title}
       </h3>
-      <div className={flush ? "divide-y divide-border" : "space-y-4 p-3"}>{children}</div>
+      <div className={flush ? "divide-y divide-border" : "space-y-block p-frame"}>{children}</div>
     </section>
   );
 }
@@ -106,7 +106,7 @@ export function AnsweringSettingsCard() {
   return (
     <Card data-testid="answering-settings-card">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle className="flex items-center gap-action">
           <MessageSquareText size={16} className="text-accent-fg" aria-hidden />
           {t("settings.answering.title")}
         </CardTitle>
@@ -170,7 +170,7 @@ function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-block">
       {/* 長い選択肢の名前で 375px の横幅を押し広げないよう、各欄に min-w-0 を付ける。
           数は xs（#1891）。 */}
       <SettingsGroup id="search-expression-title" title={t("settings.answering.searchExpressionTitle")}>
@@ -226,7 +226,7 @@ function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
       <SettingsGroup id="rrf-title" title={t("settings.answering.rrfTitle")}>
         <p className="text-sm text-fg-muted">{t("settings.answering.rrfHint")}</p>
         <FormStatus tone="info" message={t("settings.answering.rrfOfficialDescription")} />
-        <div className="space-y-2">
+        <div className="space-y-action">
           <p>
             <a href="https://docs.oracle.com/en/database/oracle/oracle-database/26/vecse/search.html" target="_blank" rel="noopener noreferrer" className="text-sm text-accent-fg underline underline-offset-2">
               {t("settings.answering.rrfOfficialDefaults")}
@@ -274,7 +274,7 @@ function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
           disabled={disabled}
           onChange={(checked) => update({ rerank_enabled: checked })}
         />
-        <FormGrid className="px-3 pb-3">
+        <FormGrid className="px-frame pb-frame">
         <TextField
           id="answering-rerank-min-score" type="number" min={0} max={1} step="any" width="sm"
           label={t("settings.answering.rerankMinScore")}
@@ -297,7 +297,7 @@ function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
             disabled={disabled}
             onChange={(checked) => update({ reference_outline_selection_enabled: checked })}
           />
-          {form.reference_outline_selection_enabled ? <FormGrid className="px-3 pb-3">
+          {form.reference_outline_selection_enabled ? <FormGrid className="px-frame pb-frame">
             <SelectField id="answering-reference_outline_selection_max_documents" label={t("settings.answering.reference_outline_selection_max_documents")} width="xs"
               value={String(form.reference_outline_selection_max_documents)} disabled={disabled}
               options={countOptions(OUTLINE_DOCUMENT_CHOICES, form.reference_outline_selection_max_documents, String)}
@@ -308,7 +308,7 @@ function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
           <SwitchRow id="answering-outline-selection" label={t("settings.answering.outlineSelection")}
             description={t("settings.answering.outlineSelectionHint")} checked={form.outline_selection_enabled}
             disabled={disabled} onChange={(checked) => update({ outline_selection_enabled: checked })} />
-          {form.outline_selection_enabled ? <FormGrid className="px-3 pb-3">
+          {form.outline_selection_enabled ? <FormGrid className="px-frame pb-frame">
             <SelectField id="answering-outline_selection_max_documents" label={t("settings.answering.outline_selection_max_documents")} width="xs"
               value={String(form.outline_selection_max_documents)} disabled={disabled}
               options={countOptions(OUTLINE_DOCUMENT_CHOICES, form.outline_selection_max_documents, String)}
@@ -319,7 +319,7 @@ function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
           <SwitchRow id="answering-entity-expansion" label={t("settings.answering.entityExpansion")}
             description={t("settings.answering.entityExpansionHint")} checked={form.entity_expansion_enabled}
             disabled={disabled} onChange={(checked) => update({ entity_expansion_enabled: checked })} />
-          {form.entity_expansion_enabled ? <FormGrid className="px-3 pb-3">
+          {form.entity_expansion_enabled ? <FormGrid className="px-frame pb-frame">
             <SelectField id="answering-entity_expansion_max_chunks" label={t("settings.answering.entity_expansion_max_chunks")} width="xs"
               value={String(form.entity_expansion_max_chunks)} disabled={disabled} options={Array.from({ length: 10 }, (_, n) => { const value = n + 1; return { value: String(value), label: String(value) }; })}
               onValueChange={(value) => update({ entity_expansion_max_chunks: Number(value) })} />
@@ -327,7 +327,7 @@ function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
         </div>
       </SettingsGroup>
       <SettingsGroup id="evidence-context-title" title={t("settings.answering.evidenceContextTitle")} flush>
-        <div className="p-3">
+        <div className="p-frame">
         <FormGrid>
         <SelectField
           id="answering-neighbor-child-count"
@@ -346,7 +346,7 @@ function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
           <SwitchRow id="answering-section-expansion" label={t("settings.answering.sectionExpansion")}
             description={t("settings.answering.sectionExpansionHint")} checked={form.section_expansion_enabled}
             disabled={disabled} onChange={(checked) => update({ section_expansion_enabled: checked })} />
-          {form.section_expansion_enabled ? <FormGrid className="px-3 pb-3">
+          {form.section_expansion_enabled ? <FormGrid className="px-frame pb-frame">
             <SelectField id="answering-section_expansion_max_levels" label={t("settings.answering.section_expansion_max_levels")} width="xs"
               helper={t("settings.answering.section_expansion_max_levels_hint")}
               value={String(form.section_expansion_max_levels)} disabled={disabled} options={Array.from({ length: 3 }, (_, n) => { const value = n + 1; return { value: String(value), label: String(value) }; })}
@@ -424,10 +424,10 @@ function SwitchRow({
 }) {
   const descriptionId = `${id}-description`;
   return (
-    <div className="flex items-start justify-between gap-4 px-3 py-3">
-      <div className="min-w-0">
+    <div className="flex items-start justify-between gap-block p-frame">
+      <div className="space-y-text min-w-0">
         <div className="text-sm font-medium text-fg">{label}</div>
-        <p id={descriptionId} className="mt-0.5 text-xs leading-relaxed text-fg-muted">
+        <p id={descriptionId} className="text-xs leading-relaxed text-fg-muted">
           <MessageText text={description} />
         </p>
       </div>
@@ -437,7 +437,7 @@ function SwitchRow({
         aria-label={label}
         aria-describedby={descriptionId}
         onCheckedChange={onChange}
-        className="mt-0.5 shrink-0"
+        className="shrink-0"
       />
     </div>
   );

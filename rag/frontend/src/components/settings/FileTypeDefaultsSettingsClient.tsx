@@ -130,7 +130,7 @@ export function FileTypeDefaultsSettingsClient() {
           })} />
         </p>
         {/* Section は grid なので、min-w-0 が無いと表が 375px で親を押し広げる（表の中で横スクロールする）。 */}
-        <div className="min-w-0 space-y-4">
+        <div className="min-w-0 space-y-block">
           <DataTable<FileTypeDefaultRow>
             ariaLabel={t("settings.fileTypeDefaults.tableLabel")}
             rows={settings.rows}
@@ -145,11 +145,11 @@ export function FileTypeDefaultsSettingsClient() {
                 rowHeader: true,
                 className: "align-top min-w-32",
                 render: (row) => (
-                  <div>
+                  <div className="space-y-text">
                     <div className="text-sm font-medium text-fg">
                       {t(`settings.fileTypeDefaults.type.${row.file_type}` as I18nKey)}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap gap-x-1.5 font-mono text-xs text-fg-muted">
+                    <div className="flex flex-wrap gap-x-action font-mono text-xs text-fg-muted">
                       {row.extensions.map((extension) => (
                         <span key={extension}>{extension}</span>
                       ))}
@@ -165,7 +165,7 @@ export function FileTypeDefaultsSettingsClient() {
                   const entry = draft[row.file_type];
                   const options = withCurrentValue(row.preprocess_options, entry.preprocess_profile);
                   return (
-                    <div className="space-y-1">
+                    <div className="space-y-text">
                       <SelectField<string>
                         id={`file-type-${row.file_type}-preprocess`}
                         label={`${t(`settings.fileTypeDefaults.type.${row.file_type}` as I18nKey)} ${t("settings.fileTypeDefaults.column.preprocess")}`}
@@ -198,7 +198,7 @@ export function FileTypeDefaultsSettingsClient() {
                     entry.parser_adapter_backend
                   );
                   return (
-                    <div className="space-y-1">
+                    <div className="space-y-text">
                       <SelectField<string>
                         id={`file-type-${row.file_type}-parser`}
                         label={`${t(`settings.fileTypeDefaults.type.${row.file_type}` as I18nKey)} ${t("settings.fileTypeDefaults.column.parser")}`}

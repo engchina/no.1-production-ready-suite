@@ -78,7 +78,7 @@ function parsePage(value: string): number | null {
 
 // 編集の行の段組み（名前・開始・終了・操作）。狭い幅では名前を 1 行目、ページと操作を 2 行目に置く。
 const EDIT_ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_auto]";
+  "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-action sm:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_auto]";
 
 function indentStyle(level: number) {
   return { paddingLeft: `calc(var(--space-4) * ${Math.max(0, level - 1)})` };
@@ -208,7 +208,7 @@ export function DocumentSectionsPanel({
     <Disclosure
       summary={t("flow.extraction.navigation.title")}
       meta={
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-action">
           {manual ? <StatusBadge variant="info" label={t("sections.badge.manual")} /> : null}
           <span className="tnum text-xs font-normal text-fg-muted">{sections.length}</span>
         </span>
@@ -227,12 +227,12 @@ export function DocumentSectionsPanel({
           onRetry={() => void query.refetch()}
         />
       ) : draft === null ? (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-block">
+          <div className="flex flex-wrap items-center justify-between gap-action">
             <p className="text-xs text-fg-muted">
               <MessageText text={sections.length > 0 ? t("sections.hint.view") : t("sections.empty")} />
             </p>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-action">
               <Button
                 type="button"
                 variant="ghost"
@@ -258,7 +258,7 @@ export function DocumentSectionsPanel({
             </div>
           ) : null}
           {sections.length > 0 ? (
-            <ol className={`space-y-0.5 ${INFORMATION_CARD_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
+            <ol className={`space-y-text ${INFORMATION_CARD_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
               tabIndex={0} data-testid="sections-navigation-scroll" aria-label={t("flow.extraction.navigation.title")}>
               {sections.map((section) => {
                 const pages = sectionPageLabel(section);
@@ -269,7 +269,7 @@ export function DocumentSectionsPanel({
                   <li key={section.id} style={indentStyle(section.level)}>
                     <button
                       type="button"
-                      className="flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface-hover disabled:cursor-default disabled:hover:bg-transparent"
+                      className="flex w-full items-start justify-between gap-action rounded-md px-action py-action text-left hover:bg-surface-hover disabled:cursor-default disabled:hover:bg-transparent"
                       disabled={section.page_start === null ? !onSectionSelect || !section.source_section_id : !onSectionSelect && !onPageSelect}
                       onClick={() => onSectionSelect ? onSectionSelect(section) : section.page_start !== null && onPageSelect?.(section.page_start)}
                       aria-label={
@@ -278,21 +278,20 @@ export function DocumentSectionsPanel({
                           : section.title
                       }
                     >
-                      <span className="min-w-0">
+                      <span className="space-y-text min-w-0">
                         <span className="block break-words text-sm text-fg">{section.title}</span>
                         {section.added_from_extraction ? (
                           <StatusBadge
                             variant="info"
                             label={t("sections.badge.added")}
-                            className="mt-1"
                           />
                         ) : null}
                         {summary ? (
-                          <span className="mt-0.5 block text-xs text-fg-muted">{summary}</span>
+                          <span className="block text-xs text-fg-muted">{summary}</span>
                         ) : null}
                       </span>
                       {pages ? (
-                        <span className="tnum shrink-0 rounded-full bg-surface-sunken px-2 py-0.5 text-xs text-fg-muted">
+                        <span className="tnum shrink-0 rounded-full bg-surface-sunken px-action py-text text-xs text-fg-muted">
                           {pages}
                         </span>
                       ) : null}
@@ -304,7 +303,7 @@ export function DocumentSectionsPanel({
           ) : null}
         </div>
       ) : (
-        <div className="space-y-3" data-testid="sections-editor">
+        <div className="space-y-block" data-testid="sections-editor">
           <p className="text-xs text-fg-muted">
             <MessageText text={pageCount !== null
               ? t("sections.hint.edit", { pages: pageCount })
@@ -320,7 +319,7 @@ export function DocumentSectionsPanel({
           {draft.length > 0 ? (
             // 列の見出しを持つ表の形の編集の行（size sm。名前・開始・終了の列の幅は列で決める）なので、欄の幅の段の
             // 検査（findFieldsOffWidthScale）の対象から外す（表の中の欄と同じ扱い。#1891）。
-            <ol className={`space-y-2 ${INFORMATION_CARD_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
+            <ol className={`space-y-action ${INFORMATION_CARD_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
               tabIndex={0} data-testid="sections-editor-scroll" aria-label={t("sections.editor.label")} data-field-width-exempt="">
               {draft.map((section, index) => {
                 const fieldErrors = submitted ? errors.get(section.id) : undefined;

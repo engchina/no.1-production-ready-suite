@@ -3,7 +3,7 @@ import tsParser from "@typescript-eslint/parser";
 import tsPlugin from "@typescript-eslint/eslint-plugin";
 import reactHooks from "eslint-plugin-react-hooks";
 // CI / ローカルとも platform repo を sibling に置く（package.json の file: リンクと同じ前提）。
-import { correctness, designRules } from "../../platform/docs/design-system/eslint.mjs";
+import { correctness, designRules, namedSpacingRules } from "../../platform/docs/design-system/eslint.mjs";
 
 
 const browserGlobals = {
@@ -62,4 +62,6 @@ export default [
     files: ["src/**/*.{ts,tsx}"],
     rules: designRules(),
   },
+  // 間隔と余白は段の名前で書く（D-7515）。テストは src の中にあるので外す。
+  { files: ["src/**/*.{ts,tsx}"], ignores: ["src/**/*.test.{ts,tsx}"], ...namedSpacingRules },
 ];

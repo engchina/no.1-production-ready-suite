@@ -76,23 +76,23 @@ export function GraphOverview({ id, revision }: { id: string; revision: number }
       confirmLabel: t("knowledgeBases.graph.delete"), tone: "danger", dismissOnOverlay: false,
     })) remove.mutate();
   };
-  return <section aria-label={t("knowledgeBases.graph.overview.title")} className="space-y-3 rounded-lg border border-border p-4">
-    <div className="flex flex-wrap items-center gap-2">
+  return <section aria-label={t("knowledgeBases.graph.overview.title")} className="space-y-block rounded-lg border border-border p-frame">
+    <div className="flex flex-wrap items-center gap-action">
       <h3 className="text-sm font-semibold">{t("knowledgeBases.graph.overview.title")}</h3>
       {published ? <StatusBadge icon variant="success" label={t("knowledgeBases.graph.overview.live", { version: published.generation })} />
         : <StatusBadge icon variant="neutral" label={t("knowledgeBases.graph.overview.empty")} />}
       {active && <StatusBadge icon variant="info" label={buildState(active)} />}
-      <div className="ml-auto flex flex-wrap gap-2">
+      <div className="ml-auto flex flex-wrap gap-action">
         {published && access.publish && <Button size="sm" variant="danger" icon={Trash2} loading={remove.isPending}
           onClick={() => void askDelete()}>{t("knowledgeBases.graph.delete")}</Button>}
         <Button size="sm" variant="secondary" icon={RefreshCw} loading={manualRefresh.pending}
           onClick={() => { remove.reset(); void manualRefresh.track(() => notifyRefreshSuccess(t("common.action.refreshed"), query.refetch())); }}>{t("knowledgeBases.graph.overview.refresh")}</Button>
       </div>
     </div>
-    {stats && <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-      {stats.map(([label, value]) => <div key={label}>
+    {stats && <dl className="grid grid-cols-2 gap-block md:grid-cols-3 xl:grid-cols-5">
+      {stats.map(([label, value]) => <div className="space-y-text" key={label}>
         <dt className="text-xs text-fg-muted">{label}</dt>
-        <dd className="tnum mt-1 text-sm font-medium">{value}</dd>
+        <dd className="tnum text-sm font-medium">{value}</dd>
       </div>)}
     </dl>}
     <CombinedBanner items={[

@@ -41,7 +41,7 @@ export function SettingsPreviewCard({
   return (
     <Card>
       <CardHeader>
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+        <div className="grid gap-block sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
           <SettingsCardHeader icon={icon} title={title} description={description} />
           <CopyButton
             // 内容のコピーは局所の操作（sm。README §4「Button」の表）。
@@ -91,11 +91,11 @@ function SettingsCardHeader({
   description: string;
 }) {
   return (
-    <div className="flex min-w-0 items-start gap-3">
+    <div className="flex min-w-0 items-start gap-action">
       <span data-surface-tint="info" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
         <Icon size={20} aria-hidden />
       </span>
-      <span className="min-w-0 space-y-1">
+      <span className="min-w-0 space-y-text">
         <CardTitle>{title}</CardTitle>
         <CardDescription className="leading-relaxed">{description}</CardDescription>
       </span>

@@ -2045,7 +2045,7 @@ test("処理の段階の見出しと「軌跡を調べる」を軌跡の調査�
   const listBox = (await explorer.locator("[data-trace-list-scroll]").boundingBox())!;
   const loadedBox = (await loaded.boundingBox())!;
   const moreBox = (await explorer.getByRole("button", { name: "さらに表示", exact: true }).boundingBox())!;
-  // 一覧の枠と件数・「さらに表示」の行の間は共有の間隔（gap-2。0.5rem）。
+  // 一覧の枠と件数・「さらに表示」の行の間は共有の間隔（gap-action。0.5rem）。
   const gap = await explorer.locator("[data-trace-list-scroll]").evaluate(node => parseFloat(getComputedStyle(node.parentElement!).rowGap));
   expect(gap).toBeGreaterThan(0);
   expect(Math.min(loadedBox.y, moreBox.y) - (listBox.y + listBox.height)).toBeGreaterThanOrEqual(gap - 0.5);

@@ -66,13 +66,13 @@ export function PipelineRecipeDefaultsSection() {
     <section
       id={SETTINGS_ANCHORS.pipelineFlow}
       aria-labelledby={`${SETTINGS_ANCHORS.pipelineFlow}-title`}
-      className="scroll-mt-24 space-y-3"
+      className="scroll-mt-24 space-y-block"
     >
-      <div>
+      <div className="space-y-text">
         <h2 id={`${SETTINGS_ANCHORS.pipelineFlow}-title`} className="text-sm font-semibold text-fg">
           {title}
         </h2>
-        <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">
+        <p className="text-xs leading-relaxed text-fg-muted">
           {t("settings.pipeline.flow.description")}
         </p>
       </div>
@@ -82,7 +82,7 @@ export function PipelineRecipeDefaultsSection() {
           operationKey="settings-pipeline-flow-load"
           testId="settings-pipeline-flow-loading"
         >
-          <div className="space-y-3">
+          <div className="space-y-block">
             {GROUPS.map((group) => (
               <Skeleton key={group.phase} className="h-24 w-full" />
             ))}
@@ -138,7 +138,7 @@ function RecipeDefaultsFlow({ data }: { data: PipelineSettingsData }) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-block">
       <ol className="space-y-0" data-testid="pipeline-recipe-defaults">
         {GROUPS.map((group) => {
           const { items, gate } = splitGateItems(group.items);
@@ -210,15 +210,15 @@ function PhaseCard({
   const cardCount = items.length + (group.phase === "INDEX" ? 1 : 0);
   const gridClass =
     cardCount <= 2
-      ? "mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:max-w-3xl"
-      : "mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
+      ? "grid grid-cols-1 gap-action sm:grid-cols-2 lg:max-w-3xl"
+      : "grid grid-cols-1 gap-action sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
   const vectorHref = canOpenNavRoute(APP_ROUTES.settingsVectorIndex, hasPermission)
     ? APP_ROUTES.settingsVectorIndex
     : null;
   return (
     <section
       aria-labelledby={headingId}
-      className="rounded-lg border border-border bg-surface p-3"
+      className="space-y-action rounded-lg border border-border bg-surface p-frame"
     >
       <h3 id={headingId} className="text-sm font-semibold text-fg">
         {t("documents.processingConfig.phaseHeading", { index: group.index, phase: t(group.label) })}
@@ -269,14 +269,14 @@ function SettingDefaultCard({
 }) {
   const content = (
     <>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 space-y-text">
         <p data-config-name="" className="text-xs text-fg-muted">{name}</p>
-        <p data-config-value="" className="mt-0.5 break-words text-sm font-medium text-fg">{value}</p>
+        <p data-config-value="" className="break-words text-sm font-medium text-fg">{value}</p>
       </div>
       {href ? (
         <ChevronRight
           size={16}
-          className="mt-0.5 shrink-0 text-fg-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent-fg"
+          className="shrink-0 text-fg-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent-fg"
           aria-hidden
         />
       ) : null}
@@ -286,7 +286,7 @@ function SettingDefaultCard({
     return (
       <li
         data-config-field={field}
-        className="flex min-w-0 items-start justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2"
+        className="flex min-w-0 items-start justify-between gap-action rounded-md border border-border bg-surface px-frame py-action"
       >
         {content}
       </li>
@@ -297,7 +297,7 @@ function SettingDefaultCard({
       <Link
         to={href}
         title={t("settings.pipeline.openStage", { name })}
-        className="group flex h-full min-w-0 items-start justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2 transition-colors hover:border-accent-emphasis hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+        className="group flex h-full min-w-0 items-start justify-between gap-action rounded-md border border-border bg-surface px-frame py-action transition-colors hover:border-accent-emphasis hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
       >
         {content}
       </Link>
@@ -324,7 +324,7 @@ function GateConnector({
   return (
     <div
       id={anchor}
-      className="flex scroll-mt-24 items-stretch gap-3 py-1 pl-4"
+      className="flex scroll-mt-24 items-stretch gap-block py-action pl-block"
       data-config-field={item.field}
     >
       {/* 工程と工程をつなぐ線と矢印（装飾。読み上げは見出しとスイッチで伝える）。 */}
@@ -333,12 +333,12 @@ function GateConnector({
         <ArrowDown size={16} className="shrink-0 text-fg-muted" />
         <span className="w-px flex-1 bg-border-control" />
       </div>
-      <div className="my-1 flex min-w-0 max-w-3xl flex-1 items-start justify-between gap-4 rounded-md border border-dashed border-border-control bg-surface px-3 py-2">
-        <div className="min-w-0">
+      <div className="flex min-w-0 max-w-3xl flex-1 items-start justify-between gap-block rounded-md border border-dashed border-border-control bg-surface px-frame py-action">
+        <div className="space-y-text min-w-0">
           <p id={labelId} className="text-sm font-medium text-fg">
             {t(item.label)}
           </p>
-          <p id={hintId} className="mt-0.5 text-xs leading-relaxed text-fg-muted">
+          <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
             <MessageText text={t(`settings.pipeline.flow.gate.${item.field}` as I18nKey)} />
           </p>
         </div>

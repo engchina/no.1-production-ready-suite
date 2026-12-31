@@ -204,8 +204,8 @@ export function KnowledgeBaseEditor({
       <PageBody className="grid grid-cols-1">
         {isArchived ? <Banner severity="warning">{t("knowledgeBases.archivedReadonly")}</Banner> : null}
         <Card>
-          <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-            <CardTitle className="flex items-center gap-2">
+          <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+            <CardTitle className="flex items-center gap-action">
               <Library size={20} aria-hidden />
               {t("knowledgeBases.form.title")}
             </CardTitle>
@@ -222,7 +222,7 @@ export function KnowledgeBaseEditor({
             <form
               ref={formRef}
               onSubmit={handleSubmit}
-              className="space-y-4"
+              className="space-y-block"
               aria-label={t("knowledgeBases.form.title")}
               data-testid="knowledge-base-form"
             >
@@ -318,7 +318,7 @@ export function KnowledgeBaseEditor({
 /** ヘッダーの件数（文書・索引済み・エラー）と更新日時。エラーがあるときは色だけでなくアイコン付きのバッジで示す。 */
 function KnowledgeBaseMeta({ knowledgeBase }: { knowledgeBase: KnowledgeBaseDetail }) {
   return (
-    <span className="tnum flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="knowledge-base-meta">
+    <span className="tnum flex flex-wrap items-center gap-x-block gap-y-text" data-testid="knowledge-base-meta">
       <span>{t("knowledgeBases.meta.documents", { count: formatNumber(knowledgeBase.document_count) })}</span>
       <span>
         {t("knowledgeBases.meta.indexed", { count: formatNumber(knowledgeBase.indexed_document_count) })}

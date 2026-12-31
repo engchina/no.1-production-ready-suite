@@ -67,7 +67,7 @@ export function GraphHistory({ id, denied }: { id: string; denied: boolean }) {
     <ListSkeleton rows={3} /></TimedLoadingState>;
   if (query.isError) return <ApiErrorState error={query.error} fallback={t("knowledgeBases.graph.historyError")} onRetry={() => void query.refetch()} />;
   const { items, total } = query.data;
-  return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+  return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-block">
     <Button type="button" variant="secondary" size="sm" className="justify-self-end" icon={RefreshCw} loading={manualRefresh.pending} onClick={() => {
       if (cancel.isError) cancel.reset();
       void manualRefresh.track(() => notifyRefreshSuccess(t("common.action.refreshed"), query.refetch()));
@@ -76,7 +76,7 @@ export function GraphHistory({ id, denied }: { id: string; denied: boolean }) {
     </Button>
     {cancel.isError && <Banner severity="danger" title={t("knowledgeBases.graph.actionError")} />}
     {total === 0 ? <EmptyState title={t("knowledgeBases.graph.noHistory")} /> :
-      <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+      <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-action">
         <ServerPagedDataTable<Build>
           page={{ items, total, limit, offset }}
           onPageChange={(_, nextOffset) => setOffset(nextOffset)}
@@ -89,16 +89,16 @@ export function GraphHistory({ id, denied }: { id: string; denied: boolean }) {
               {t(`knowledgeBases.graph.kind.${row.kind}`)}
               {row.diff && <p className="tnum text-xs text-fg-muted">{t("knowledgeBases.graph.kind.counts", row.diff)}</p>}
             </> },
-            { key: "state", header: t("knowledgeBases.graph.state"), render: (row) => <>
+            { key: "state", header: t("knowledgeBases.graph.state"), render: (row) => <div className="space-y-action">
               <StatusBadge variant={status[row.state]} icon label={buildState(row)} />
-              {canCancel(row) && <div className="mt-2">
+              {canCancel(row) && <div>
                 <Button type="button" variant="secondary" icon={X} loading={cancelling(row)}
                   disabled={cancel.isPending && !cancelling(row)} onClick={() => void askCancel(row)}>{t("knowledgeBases.graph.cancel")}</Button>
               </div>}
               {(row.error_code === "PUBLISH_FAILED" || row.error_code === "DIFF_PARTIAL" || row.error_code === "DIFF_UNFINISHED") &&
                 <p className="min-w-48"><MessageText text={t(`knowledgeBases.graph.error.${row.error_code}`)} /></p>}
               {row.error_code && <p className="break-all font-mono text-xs text-fg-muted">{row.error_code}</p>}
-            </> },
+            </div> },
             { key: "revision", header: t("knowledgeBases.graph.revision"), render: (row) => row.config_revision },
             { key: "attempt", header: t("knowledgeBases.graph.attempt"), render: (row) => row.attempt },
             { key: "started", header: t("knowledgeBases.graph.started"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.started_at) },

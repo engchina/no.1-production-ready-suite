@@ -88,12 +88,12 @@ function PhaseGroup({
 }) {
   if (stages.length === 0) return null;
   return (
-    <section className="space-y-3" aria-label={title}>
-      <div>
+    <section className="space-y-block" aria-label={title}>
+      <div className="space-y-text">
         <h2 className="text-sm font-semibold text-fg">{title}</h2>
-        <p className="mt-0.5 text-xs text-fg-muted"><MessageText text={hint} /></p>
+        <p className="text-xs text-fg-muted"><MessageText text={hint} /></p>
       </div>
-      <ol className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <ol className="grid grid-cols-1 gap-block sm:grid-cols-2 lg:grid-cols-3">
         {stages.map((item, index) => (
           <li key={item.href}>
             <StageCard item={item} step={startIndex === null ? null : startIndex + index} />
@@ -115,16 +115,16 @@ function StageCard({ item, step }: { item: NavItem; step: number | null }) {
       id={cardId}
       aria-label={t("settings.pipeline.openStage", { name })}
       aria-labelledby={`${contentId} ${cardId}`}
-      className="flex h-full gap-3 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-accent-emphasis hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+      className="flex h-full gap-action rounded-lg border border-border bg-surface p-card transition-colors hover:border-accent-emphasis hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
     >
       <span data-surface-tint="accent" className="flex size-9 shrink-0 items-center justify-center rounded-md bg-accent-subtle text-accent-fg">
         <Icon size={20} aria-hidden />
       </span>
-      <span id={contentId} className="min-w-0">
+      <span id={contentId} className="space-y-text min-w-0">
         <span className="block text-sm font-semibold text-fg">
           {step === null ? null : <span className="tnum text-fg-muted">{step}.</span>} {name}
         </span>
-        <span className="mt-0.5 block text-xs leading-relaxed text-fg-muted">
+        <span className="block text-xs leading-relaxed text-fg-muted">
           <MessageText text={stageDescription(item)} />
         </span>
       </span>

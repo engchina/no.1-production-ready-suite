@@ -44,7 +44,7 @@ export function GraphBuildSettingsClient() {
   return <PageBody>
     <Card data-testid="graph-policy">
       <CardHeader>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-action">
           <div data-surface-tint="info" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
             <Workflow size={20} aria-hidden />
           </div>
@@ -105,11 +105,11 @@ function PolicyForm() {
       max_documents: Number(value.max_documents),
     } });
   }
-  return <div className="min-w-0 space-y-4">
+  return <div className="min-w-0 space-y-block">
     {!data.can_start && <GraphRequirementsNotice title={t("settings.graph.blocked")} reasons={data.reasons}
       extractionModel={data.policy.generation_model} embeddingModel={data.embedding_model} />}
     <fieldset disabled={save.isPending} className="min-w-0">
-      <div data-fieldset-body className="space-y-4">
+      <div data-fieldset-body className="space-y-block">
         <FormGrid>
           <TextField id="graph-model" width="md" label={t("settings.graph.model")} maxLength={512}
             value={value.generation_model} onValueChange={(generation_model) => change({ ...value, generation_model })} />
@@ -126,7 +126,7 @@ function PolicyForm() {
         <p className="text-sm text-fg-muted [overflow-wrap:anywhere]"><MessageText text={t("settings.graph.embedding", {
           model: data.embedding_model || t("settings.graph.unset"), region: data.embedding_region,
         })} /></p>
-        <h3 className="border-t border-border pt-4 text-sm font-semibold">{t("settings.graph.limits")}</h3>
+        <h3 className="border-t border-border pt-block text-sm font-semibold">{t("settings.graph.limits")}</h3>
         <FormGrid>
           {fields.map((name) => <TextField key={name} id={`graph-${name}`} width="sm" label={t(`settings.graph.${name}`)}
             required inputMode="numeric" value={value[name]} error={message(name, value[name])}

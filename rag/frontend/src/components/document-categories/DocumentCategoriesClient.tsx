@@ -389,7 +389,7 @@ export function DocumentCategoriesClient() {
       placeholder: nodes
         ? undefined
         : t("documentCategories.column.placeholder", { parent: levelLabel(level - 1), level: levelLabel(level) }),
-      before: adding && editing ? <div className="border-b border-border p-2">{nameForm(editing)}</div> : undefined,
+      before: adding && editing ? <div className="border-b border-border p-action">{nameForm(editing)}</div> : undefined,
       empty: adding ? undefined : (
         <EmptyState
           title={t("documentCategories.column.empty", { level: levelLabel(level) })}
@@ -403,7 +403,7 @@ export function DocumentCategoriesClient() {
         />
       ),
       renderItem: (item) =>
-        editing?.mode === "rename" && editing.node.id === item.id ? <div className="p-1">{nameForm(editing)}</div> : undefined,
+        editing?.mode === "rename" && editing.node.id === item.id ? <div className="p-text">{nameForm(editing)}</div> : undefined,
     };
   };
 
@@ -527,7 +527,7 @@ function CategoryNameForm({
   return (
     <form
       onSubmit={submit}
-      className="space-y-2"
+      className="space-y-action"
       data-testid="document-category-form"
     >
       <TextField
@@ -549,7 +549,7 @@ function CategoryNameForm({
         }}
       />
       <FieldError id={errorId} message={error} />
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-action">
         <Button type="submit" icon={Save} loading={pending}>
           {submitLabel}
         </Button>

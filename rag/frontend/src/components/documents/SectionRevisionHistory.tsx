@@ -116,8 +116,8 @@ export function SectionRevisionHistory({
       rowHeader: true,
       // 375px でも読めるよう、種類と日時は版の下に置く（列を増やさない）。
       render: (row) => (
-        <span className="block space-y-1">
-          <span className="inline-flex flex-wrap items-center gap-2">
+        <span className="block space-y-text">
+          <span className="inline-flex flex-wrap items-center gap-action">
             <span className="tnum font-medium text-fg">{revisionLabel(row.revision_no)}</span>
             {row.is_current ? (
               <StatusBadge variant="success" label={t("sections.revisions.current")} />
@@ -177,7 +177,7 @@ export function SectionRevisionHistory({
       closeLabel={t("common.dismiss")}
       id="section-revision-history"
     >
-      <div className="space-y-4" data-testid="section-revision-history">
+      <div className="space-y-block" data-testid="section-revision-history">
         {history ? (
           <p className="text-xs leading-relaxed text-fg-muted">
             {t("sections.revisions.retention", { count: history.max_revisions })}
@@ -187,7 +187,7 @@ export function SectionRevisionHistory({
           <ApiErrorState error={restore.error} fallback={t("sections.revisions.restoreError")} />
         ) : null}
         {query.isFetching && !history ? (
-          <div className="space-y-2">
+          <div className="space-y-action">
             <TimedLoadingState
               label={t("sections.revisions.loading")}
               operationKey={`section-revisions:${documentId}`}
@@ -271,7 +271,7 @@ function RevisionNote({ row }: { row: DocumentSectionRevisionSummary }) {
     }
   }
   return (
-    <span className="block min-w-[9rem] space-y-0.5 text-xs">
+    <span className="block min-w-[9rem] space-y-text text-xs">
       {notes.map((note) => (
         <span key={note} className="block break-words">
           <MessageText text={note} />
@@ -309,7 +309,7 @@ function RevisionDiff({
   return (
     <section
       ref={sectionRef}
-      className="min-w-0 space-y-3 border-t border-border pt-4"
+      className="min-w-0 space-y-block border-t border-border pt-block"
       aria-labelledby="section-revision-diff"
       data-testid="section-revision-diff"
     >
@@ -335,7 +335,7 @@ function RevisionDiff({
         }}
       />
       {diff.isPending ? (
-        <div className="space-y-2">
+        <div className="space-y-action">
           <TimedLoadingState
             label={t("sections.revisions.diffLoading")}
             operationKey={`section-revision-diff:${documentId}:${revision.revision_no}`}
@@ -358,7 +358,7 @@ function RevisionDiff({
       ) : null}
       {data && data.total > 0 ? (
         <>
-          <ul className="space-y-3">
+          <ul className="space-y-block">
             {data.changes.map((change) => (
               <RevisionChange key={change.section_id} change={change} />
             ))}
@@ -385,12 +385,12 @@ function RevisionDiff({
 
 function RevisionChange({ change }: { change: DocumentSectionRevisionChange }) {
   return (
-    <li className="min-w-0 space-y-2 rounded-md border border-border bg-surface p-3">
+    <li className="min-w-0 space-y-action rounded-md border border-border bg-surface p-frame">
       <StatusBadge
         variant={change.change === "removed" ? "warning" : "info"}
         label={t(CHANGE_LABEL[change.change])}
       />
-      <div className="grid min-w-0 gap-2 md:grid-cols-2">
+      <div className="grid min-w-0 gap-action md:grid-cols-2">
         <RevisionSnapshot label={t("sections.revisions.before")} section={change.before} />
         <RevisionSnapshot label={t("sections.revisions.after")} section={change.after} />
       </div>
@@ -407,7 +407,7 @@ function RevisionSnapshot({
 }) {
   const pages = section ? sectionPageLabel(section) : null;
   return (
-    <div className="min-w-0 space-y-1">
+    <div className="min-w-0 space-y-text">
       <p className="text-xs font-medium text-fg-muted">{label}</p>
       {section == null ? (
         <p className="text-sm text-fg-muted">{t("sections.revisions.none")}</p>

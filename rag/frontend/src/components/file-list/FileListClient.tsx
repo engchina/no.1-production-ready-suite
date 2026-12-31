@@ -683,10 +683,10 @@ export function FileListClient() {
         {canEdit && (items.length > 0 || bulkBusy) ? (
           selectedCount > 0 || bulkBusy ? (
           <div
-            className="flex flex-wrap items-center justify-between gap-2"
+            className="flex flex-wrap items-center justify-between gap-action"
             data-testid="file-list-bulk-actions"
           >
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-action">
               {/* 進み具合はボタンのラベルではなくここに出す（loading 中にラベルを差し替えない）。 */}
               <span
                 className="text-sm font-medium text-fg"
@@ -727,7 +727,7 @@ export function FileListClient() {
                 )
               ) : null}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-action">
               <Button
                 size="sm"
                 onClick={() => void runBulkIngest()}
@@ -776,7 +776,7 @@ export function FileListClient() {
           </div>
           ) : (
             // 案内の行は、操作のボタンの 1 行と同じ高さを確保する（行を選んでバーが開いても表の位置を動かさない。#6202）。
-            <div className="flex min-h-[var(--button-height-sm)] min-w-0 items-center gap-2" data-testid="file-list-bulk-actions">
+            <div className="flex min-h-[var(--button-height-sm)] min-w-0 items-center gap-action" data-testid="file-list-bulk-actions">
               <span
                 className="text-xs text-fg-muted"
                 role="status"
@@ -900,7 +900,7 @@ export function FileListClient() {
           />
         ) : (
           <Card>
-            <div className="p-5">
+            <div className="p-card">
               <EmptyState
                 title={t("fileList.empty")}
                 action={
@@ -992,41 +992,43 @@ function BulkIngestResultBanner({
         onDismiss={onDismiss}
         dismissLabel={t("fileList.bulkQueue.result.dismiss")}
       >
-        <p>
-          {t("fileList.bulkQueue.result.counts", {
-            accepted: formatNumber(result.accepted_count),
-            active: formatNumber(result.already_active_count),
-            skipped: formatNumber(result.skipped_count),
-            rejected: formatNumber(result.rejected_count),
-          })}
-        </p>
-        {result.reasons.length > 0 ? (
-          <ul className="mt-1 list-disc space-y-0.5 pl-5">
-            {orderedBulkReasons(result.reasons).map((entry) => (
-              <li key={`${entry.outcome}:${entry.reason}:${entry.message ?? ""}`}>
-                {t("fileList.bulkQueue.result.reason", {
-                  outcome: t(BULK_OUTCOME_KEYS[entry.outcome]),
-                  label: bulkReasonLabel(entry),
-                  count: formatNumber(entry.count),
-                })}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {notSent > 0 ? (
-          <p className="mt-1">
-            <MessageText text={t("fileList.bulkQueue.result.notSent", {
-              count: formatNumber(notSent),
-              limit: formatNumber(BULK_INGESTION_MAX_DOCUMENTS),
-            })} />
+        <div className="space-y-text">
+          <p>
+            {t("fileList.bulkQueue.result.counts", {
+              accepted: formatNumber(result.accepted_count),
+              active: formatNumber(result.already_active_count),
+              skipped: formatNumber(result.skipped_count),
+              rejected: formatNumber(result.rejected_count),
+            })}
           </p>
-        ) : null}
-        {result.rejected_count > 0 ? (
-          <p className="mt-1"><MessageText text={t("fileList.bulkQueue.result.keptSelection")} /></p>
-        ) : null}
-        {result.accepted_count > 0 ? (
-          <p className="mt-1"><MessageText text={t("fileList.bulkQueue.backgroundHint")} /></p>
-        ) : null}
+          {result.reasons.length > 0 ? (
+            <ul className="list-disc space-y-text pl-5">
+              {orderedBulkReasons(result.reasons).map((entry) => (
+                <li key={`${entry.outcome}:${entry.reason}:${entry.message ?? ""}`}>
+                  {t("fileList.bulkQueue.result.reason", {
+                    outcome: t(BULK_OUTCOME_KEYS[entry.outcome]),
+                    label: bulkReasonLabel(entry),
+                    count: formatNumber(entry.count),
+                  })}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {notSent > 0 ? (
+            <p>
+              <MessageText text={t("fileList.bulkQueue.result.notSent", {
+                count: formatNumber(notSent),
+                limit: formatNumber(BULK_INGESTION_MAX_DOCUMENTS),
+              })} />
+            </p>
+          ) : null}
+          {result.rejected_count > 0 ? (
+            <p><MessageText text={t("fileList.bulkQueue.result.keptSelection")} /></p>
+          ) : null}
+          {result.accepted_count > 0 ? (
+            <p><MessageText text={t("fileList.bulkQueue.backgroundHint")} /></p>
+          ) : null}
+        </div>
       </Banner>
     </div>
   );
@@ -1135,7 +1137,7 @@ function documentColumns({
       // 短い状態（「索引済み」など）は 1 行のままにする（#6297・#7291）。
       className: STATUS_COLUMN_WRAP_CLASS,
       render: (doc) => (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-action">
           {/* 取込の job が worker の空きを待っている間は「〈工程〉の順番待ち」と前の件数・理由（#2026）。 */}
           <StatusBadge status={doc.status} queuedPhase={doc.queue_wait?.phase} />
           <ListQueueWait doc={doc} />
@@ -1263,7 +1265,7 @@ function KnowledgeBaseChips({ knowledgeBases }: { knowledgeBases: KnowledgeBaseR
 
   return (
     // 列が多く幅が足りないときも、10 文字ほどの名前のチップを折らない幅を残す（チップのある行だけが列を広げる。#7271）。
-    <div className="flex flex-wrap gap-1.5 md:min-w-[11rem]">
+    <div className="flex flex-wrap gap-action md:min-w-[11rem]">
       {knowledgeBases.map((knowledgeBase) => (
         // 名前は切らずにチップの中で折り返す（#6337。共有のチップは #6344）。
         <InfoChip key={knowledgeBase.id} size="sm" className="font-medium text-fg">

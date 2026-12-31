@@ -94,7 +94,7 @@ export function RetrievalComparison({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-block">
       {/* 比べる 2 つの対象は選択のペア（lg。#1891）。 */}
       <FormGrid>
         <SelectField
@@ -142,7 +142,7 @@ export function RetrievalComparison({
       </FieldActionRow>
       {error ? <FormStatus tone="danger" message={error} /> : null}
       {results ? (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-block lg:grid-cols-2">
           {results.map(({ id, label, result }) => (
             <ComparisonColumn key={id} title={`${label}${noteOf(id)}`} result={result} />
           ))}
@@ -155,13 +155,13 @@ export function RetrievalComparison({
 function ComparisonColumn({ title, result }: { title: string; result: SearchResponse }) {
   const chunks = result.citations;
   return (
-    <section className="min-w-0">
-      <h4 className="mb-2 text-sm font-semibold text-fg">{title}</h4>
+    <section className="space-y-action min-w-0">
+      <h4 className="text-sm font-semibold text-fg">{title}</h4>
       {chunks.length ? (
         <ol
           aria-label={title}
           tabIndex={0}
-          className={`space-y-2 ${INFORMATION_CARD_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
+          className={`space-y-action ${INFORMATION_CARD_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
         >
           {chunks.map((chunk, index) => (
             <CitationCard

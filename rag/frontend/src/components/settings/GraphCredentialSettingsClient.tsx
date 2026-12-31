@@ -54,7 +54,7 @@ export function GraphCredentialSettingsClient() {
           recreateHelper: t("settings.graphCredential.recreateHelper"),
         }}
         check={
-          <div className="space-y-3 empty:hidden">
+          <div className="space-y-block empty:hidden">
             {status.data?.exists ? (
               <Button type="button" variant="secondary" size="sm" icon={ShieldCheck} loading={check.isPending}
                 disabled={change.isPending} onClick={() => check.mutate()}>

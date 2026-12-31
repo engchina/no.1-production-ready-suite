@@ -44,13 +44,13 @@ export function ExtraInstructionsFieldset({
 }) {
   return (
     <fieldset
-      className="space-y-3"
+      className="space-y-block"
       data-testid="search-answer-profile-extra-instructions"
     >
       <legend className="text-sm font-semibold text-fg">
         {t("searchAnswerProfiles.extraInstructions.title")}
       </legend>
-      <div data-fieldset-body className="space-y-3">
+      <div data-fieldset-body className="space-y-block">
         <div>
           {/* 回答の生成に渡す指示の文なので、プロンプトの編集と同じく区画の全幅を使う（#4847）。 */}
           <FormGrid columns={1} width="full">

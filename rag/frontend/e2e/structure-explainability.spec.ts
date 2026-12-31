@@ -1852,11 +1852,11 @@ test("位置対応のない旧記録は推測して同期せず理由を示す",
   await page.getByRole("tab", { name: "本文", exact: true }).click();
   await expect(page.getByTestId("document-inspector-pane")).toContainText("位置情報が記録されていないため");
   await expect(page.getByTestId("document-inspector-pane")).not.toContainText("本文テキストはまだありません");
-  // 案内の Banner と下の部品のあいだに共通の余白（mb-2 = 0.5rem）を入れる。
+  // 案内の Banner と下の部品のあいだに共通の間隔（まとまりどうしの block = 1rem）を入れる。
   const gap = await page.locator("#inspector-panel-text").evaluate(node => ({
     banner: node.previousElementSibling?.textContent ?? "",
     gap: node.getBoundingClientRect().top - node.previousElementSibling!.getBoundingClientRect().bottom,
-    expected: parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.5,
+    expected: parseFloat(getComputedStyle(document.documentElement).fontSize),
   }));
   expect(gap.banner).toContain("位置情報が記録されていないため");
   expect(Math.abs(gap.gap - gap.expected)).toBeLessThanOrEqual(1);

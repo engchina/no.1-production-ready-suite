@@ -192,13 +192,13 @@ export function ExcelOptionsRow({
     <div
       data-config-field="excel_options"
       data-testid="document-excel-options"
-      className="space-y-2 rounded-lg border border-border bg-surface p-3"
+      className="space-y-action rounded-lg border border-border bg-surface p-frame"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-action">
         <span id={labelId} className="text-sm font-medium text-fg">
           {t("documents.excelOptions.title")}
         </span>
-        <div className="flex flex-wrap gap-1" role="group" aria-labelledby={labelId}>
+        <div className="flex flex-wrap gap-action" role="group" aria-labelledby={labelId}>
           <ToggleChip selected={!overriding} disabled={disabled} onClick={() => onChange(null)}>
             {t("knowledgeBases.adapter.inherit")}
           </ToggleChip>
@@ -317,11 +317,11 @@ export function ExcelOptionsRow({
               onChange={(event) => updateList("ranges", event.target.value)}
             />
           </div>
-          <div className="space-y-1 col-span-full">
+          <div className="space-y-text col-span-full">
             <span id={`${labelId}-split-tables`} className="text-sm font-medium text-fg">
               {t("documents.excelOptions.splitTables")}
             </span>
-            <div className="flex flex-wrap gap-1" role="group" aria-labelledby={`${labelId}-split-tables`}>
+            <div className="flex flex-wrap gap-action" role="group" aria-labelledby={`${labelId}-split-tables`}>
               <ToggleChip
                 selected={current.split_tables}
                 disabled={disabled}
@@ -361,11 +361,11 @@ export function ExcelOptionsRow({
               />
             </>
           ) : null}
-          <div className="space-y-1 col-span-full">
+          <div className="space-y-text col-span-full">
             <span id={`${labelId}-role-detection`} className="text-sm font-medium text-fg">
               {t("documents.excelOptions.columnRoleDetection")}
             </span>
-            <div className="flex flex-wrap gap-1" role="group" aria-labelledby={`${labelId}-role-detection`}>
+            <div className="flex flex-wrap gap-action" role="group" aria-labelledby={`${labelId}-role-detection`}>
               <ToggleChip
                 selected={(current.column_role_detection ?? "auto") === "auto"}
                 disabled={disabled}
@@ -405,11 +405,11 @@ export function ExcelOptionsRow({
               }}
             />
           </div>
-          <div className="space-y-1">
+          <div className="space-y-text">
             <span id={`${labelId}-hidden`} className="text-sm font-medium text-fg">
               {t("documents.excelOptions.hiddenSheets")}
             </span>
-            <div className="flex flex-wrap gap-1" role="group" aria-labelledby={`${labelId}-hidden`}>
+            <div className="flex flex-wrap gap-action" role="group" aria-labelledby={`${labelId}-hidden`}>
               <ToggleChip
                 selected={!current.include_hidden_sheets}
                 disabled={disabled}
@@ -426,11 +426,11 @@ export function ExcelOptionsRow({
               </ToggleChip>
             </div>
           </div>
-          <div className="space-y-1">
+          <div className="space-y-text">
             <span id={`${labelId}-hidden-cells`} className="text-sm font-medium text-fg">
               {t("documents.excelOptions.hiddenCells")}
             </span>
-            <div className="flex flex-wrap gap-1" role="group" aria-labelledby={`${labelId}-hidden-cells`}>
+            <div className="flex flex-wrap gap-action" role="group" aria-labelledby={`${labelId}-hidden-cells`}>
               <ToggleChip
                 selected={!current.include_hidden_cells}
                 disabled={disabled}

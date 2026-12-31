@@ -48,13 +48,13 @@ export function BulkCategoryChange({ count, disabled, loadDocumentIds, onDone }:
     </Button>
     <SideSheet open={open} onClose={close} side="right" title={t("fileList.bulkCategory")} closeLabel={t("common.dismiss")}
       returnFocusRef={trigger} data-testid="file-list-bulk-category-sheet"
-      footer={<div className="flex flex-wrap items-center gap-2">
+      footer={<div className="flex flex-wrap items-center gap-action">
         <Button size="md" icon={Tags} loading={change.isPending} onClick={() => change.mutate()}>
           {t(chosen ? "fileList.bulkCategory.apply" : "fileList.bulkCategory.clear", { count: total })}
         </Button>
         <Button size="md" variant="secondary" disabled={change.isPending} onClick={close}>{t("common.cancel")}</Button>
       </div>}>
-      {open ? <div className="grid gap-4">
+      {open ? <div className="grid gap-block">
         <p className="text-xs leading-relaxed text-fg-muted">{t("fileList.bulkCategory.hint")}</p>
         <CategorySelectFields idPrefix="bulk" values={values} onChange={setValues} disabled={change.isPending} labels={{
           large_category: t("search.filters.large_category"),

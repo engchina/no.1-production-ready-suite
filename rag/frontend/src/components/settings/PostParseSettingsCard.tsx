@@ -244,7 +244,7 @@ export function PostParseSettingsCard({ settings }: { settings: ParserAdapterSet
           surface="sunken"
           meta={
             fieldCount !== undefined ? (
-              <span className="flex flex-wrap items-center gap-2">
+              <span className="flex flex-wrap items-center gap-action">
                 {/* 一度も保存していない環境は標準の項目を使う（#556）。 */}
                 {usesStandardFields ? (
                   <StatusBadge
@@ -272,18 +272,18 @@ export function PostParseSettingsCard({ settings }: { settings: ParserAdapterSet
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-action">
           <div data-surface-tint="info" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
             <Sparkles size={20} aria-hidden />
           </div>
-          <div>
+          <div className="space-y-text">
             <CardTitle>{t("settings.parserAdapters.postParse.title")}</CardTitle>
             <CardDescription>{t("settings.parserAdapters.postParse.description")}</CardDescription>
           </div>
         </div>
       </CardHeader>
       <CardContent>
-        <ol className="space-y-3">
+        <ol className="space-y-block">
           {POST_PARSE_STEPS.map((step, index) => {
             const labelId = `${step.anchor}-label`;
             const hintId = `${step.anchor}-hint`;
@@ -293,7 +293,7 @@ export function PostParseSettingsCard({ settings }: { settings: ParserAdapterSet
                 {step.field === "navigation_summary_enabled" ? (
                   <li
                     id={SETTINGS_ANCHORS.sectionRules}
-                    className="scroll-mt-24 space-y-3 rounded-md border border-border bg-surface p-3"
+                    className="scroll-mt-24 space-y-text rounded-md border border-border bg-surface p-frame"
                   >
                     <h3 className="text-sm font-semibold text-fg">
                       {t("settings.parserAdapters.postParse.step", {
@@ -307,17 +307,17 @@ export function PostParseSettingsCard({ settings }: { settings: ParserAdapterSet
                 <li
                   id={step.anchor}
                   // hash で移動したときに、上端の固定ヘッダーに隠れないようにする。
-                  className="scroll-mt-24 space-y-3 rounded-md border border-border bg-surface p-3"
+                  className="scroll-mt-24 space-y-block rounded-md border border-border bg-surface p-frame"
                 >
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
+                  <div className="flex items-start justify-between gap-block">
+                    <div className="space-y-text min-w-0">
                       <h3 id={labelId} className="text-sm font-semibold text-fg">
                         {t("settings.parserAdapters.postParse.step", {
                           index: index + (index >= 3 ? 2 : 1),
                           name,
                         })}
                       </h3>
-                      <p id={hintId} className="mt-1 text-xs leading-relaxed text-fg-muted">
+                      <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
                         <MessageText text={t(step.hint)} />
                         {step.field === "navigation_summary_enabled" && settings.navigation_summary_max_nodes != null ? (
                           <> {t("settings.parserAdapters.postParse.navigationSummary.limit", {count: settings.navigation_summary_max_nodes})}</>
@@ -337,11 +337,13 @@ export function PostParseSettingsCard({ settings }: { settings: ParserAdapterSet
               </Fragment>
             );
           })}
-          <li className="space-y-3 rounded-md border border-border bg-surface p-3">
-            <h3 className="text-sm font-semibold text-fg">
-              {t("settings.parserAdapters.postParse.step", { index: 7, name: t("settings.parserAdapters.postParse.wiki.title") })}
-            </h3>
-            <p className="text-xs text-fg-muted">{t("settings.parserAdapters.postParse.wiki.hint")}</p>
+          <li className="space-y-block rounded-md border border-border bg-surface p-frame">
+            <div className="space-y-text">
+              <h3 className="text-sm font-semibold text-fg">
+                {t("settings.parserAdapters.postParse.step", { index: 7, name: t("settings.parserAdapters.postParse.wiki.title") })}
+              </h3>
+              <p className="text-xs text-fg-muted">{t("settings.parserAdapters.postParse.wiki.hint")}</p>
+            </div>
             <FeaturePromptDisclosure promptKey="wiki_build" />
           </li>
         </ol>
@@ -392,7 +394,7 @@ function VisionExtras() {
   const canOpenModel = canOpenNavRoute(APP_ROUTES.settingsModel, hasPermission);
   return (
     <>
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
+      <p className="flex flex-wrap items-center gap-x-action gap-y-text text-xs text-fg-muted">
         {t("settings.parserAdapters.postParse.vision.model")}
         {canOpenModel ? (
           <Link

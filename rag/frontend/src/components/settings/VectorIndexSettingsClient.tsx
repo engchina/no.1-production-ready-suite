@@ -121,11 +121,11 @@ export function VectorIndexSettingsClient() {
     <PageBody>
       <Card>
         <CardHeader>
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-action">
             <div data-surface-tint="info" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
               <Boxes size={20} aria-hidden />
             </div>
-            <div>
+            <div className="space-y-text">
               <CardTitle>{t("settings.vectorIndex.overview.title")}</CardTitle>
               <CardDescription>{t("settings.vectorIndex.overview.description")}</CardDescription>
             </div>
@@ -145,7 +145,7 @@ export function VectorIndexSettingsClient() {
             onValueChange={selectProfile}
             disabled={save.isPending}
           />
-          <dl className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-block md:grid-cols-2">
             <RuntimeFact label={t("settings.vectorIndex.distance")} value={settings.distance} />
             <RuntimeFact
               label={t("settings.vectorIndex.currentIndex")}
@@ -201,13 +201,13 @@ export function VectorIndexSettingsClient() {
 function ProfileChips({ profile }: { profile: VectorIndexProfileStatusData }) {
   return (
     <>
-      <span data-surface-tint="info" className="inline-flex min-h-5 items-center rounded-sm bg-info-subtle px-1.5 text-xs font-medium text-info-fg">
+      <span data-surface-tint="info" className="inline-flex min-h-5 items-center rounded-sm bg-info-subtle px-action text-xs font-medium text-info-fg">
         {t("settings.vectorIndex.targetAccuracy")} {profile.target_accuracy}
       </span>
-      <span data-surface-tint="neutral" className="inline-flex min-h-5 items-center rounded-sm bg-surface-hover px-1.5 text-xs text-fg-muted">
+      <span data-surface-tint="neutral" className="inline-flex min-h-5 items-center rounded-sm bg-surface-hover px-action text-xs text-fg-muted">
         {t("settings.vectorIndex.neighbors")} {profile.neighbors}
       </span>
-      <span data-surface-tint="neutral" className="inline-flex min-h-5 items-center rounded-sm bg-surface-hover px-1.5 text-xs text-fg-muted">
+      <span data-surface-tint="neutral" className="inline-flex min-h-5 items-center rounded-sm bg-surface-hover px-action text-xs text-fg-muted">
         {t("settings.vectorIndex.efconstruction")} {profile.efconstruction}
       </span>
     </>
@@ -216,9 +216,9 @@ function ProfileChips({ profile }: { profile: VectorIndexProfileStatusData }) {
 
 function RuntimeFact({ label, value }: { label: string; value: string }) {
   return (
-    <div data-surface-tint="neutral" className="rounded-md border border-border bg-surface-hover p-3">
+    <div data-surface-tint="neutral" className="space-y-text rounded-md border border-border bg-surface-hover p-frame">
       <dt className="text-xs font-medium text-fg-muted">{label}</dt>
-      <dd className="mt-1 break-words text-sm font-semibold text-fg">{value}</dd>
+      <dd className="break-words text-sm font-semibold text-fg">{value}</dd>
     </div>
   );
 }

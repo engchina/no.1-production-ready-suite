@@ -22,7 +22,7 @@ function valueText(value: unknown): string {
 }
 
 export function LanguagePackComparison({ comparison }: { comparison: LanguagePackReleaseComparison }) {
-  return <div className="space-y-3">
+  return <div className="space-y-block">
     <Banner severity={comparison.ingest_changed ? "warning" : "info"} title={t(comparison.ingest_changed ? "settings.language.release.ingestChanged" : "settings.language.release.ingestSame")}>
       {comparison.impact_requires_review ? t("settings.language.release.impactUnknown") : comparison.affected_stages.map((stage) => t(phaseLabelKey(stage as IngestionJobPhase))).join(" / ") || t("settings.language.release.noIngestImpact")}
     </Banner>
@@ -95,7 +95,7 @@ export function LanguagePackHistoryCard({ dirty, metadata, state }: { dirty: boo
       </CardContent>
     </Card>
     <Card>
-      <CardHeader><CardTitle className="flex items-center gap-2"><History size={16} aria-hidden />{t("settings.language.history.title")}</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="flex items-center gap-action"><History size={16} aria-hidden />{t("settings.language.history.title")}</CardTitle></CardHeader>
       <CardContent>
         {history.isPending ? <TimedLoadingState label={t("settings.language.history.loading")} operationKey="language-releases"><TableSkeleton columns={4} /></TimedLoadingState> : history.isError ? <ApiErrorState error={history.error} fallback={t("settings.language.history.loadError")} onRetry={() => void history.refetch()} /> : <>
           <ListToolbar count={{ total: history.data.total, labels: listCountLabels() }} />
@@ -115,7 +115,7 @@ export function LanguagePackHistoryCard({ dirty, metadata, state }: { dirty: boo
         </>}
         {selectedId && selectedQuery.isPending ? <TimedLoadingState label={t("settings.language.history.loading")} operationKey="language-release-content"><TableSkeleton columns={2} /></TimedLoadingState> : null}
         {selectedQuery.isError ? <ApiErrorState error={selectedQuery.error} fallback={t("settings.language.history.loadError")} onRetry={() => void selectedQuery.refetch()} /> : null}
-        {selected ? <section aria-label={t("settings.language.release.details")} className="space-y-4">
+        {selected ? <section aria-label={t("settings.language.release.details")} className="space-y-block">
           <h3 className="text-sm font-semibold">{t("settings.language.release.details")} v{selected.version}</h3>
           <LanguagePackFieldsPanel idPrefix="language-release-readonly" fields={metadata.fields} baseline={selected.effective} texts={textsFromSections(metadata.fields, selected.effective)} errors={{}} disabled state={panel} changedLabel={t("settings.language.changed")} resetLabel={t("settings.language.resetField")} onChange={() => undefined} />
           <TextareaField id="language-release-full-snapshot" label={t("settings.language.release.snapshot")} width="full" rows={6} readOnly value={JSON.stringify(selected.effective, null, 2)} />

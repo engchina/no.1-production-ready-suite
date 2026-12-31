@@ -74,7 +74,7 @@ export function DocumentDetailPage({ documentId }: { documentId: string }) {
         status={<StatusBadge status={status} queuedPhase={queuedPhase} />}
         // 基本情報はナレッジベースなどの詳細と同じく見出しの下の meta の行に出す（#5462）。索引の前は索引日時を出さない。
         meta={
-          <span className="tnum flex flex-wrap gap-x-3 gap-y-1" data-testid="document-meta">
+          <span className="tnum flex flex-wrap gap-x-block gap-y-text" data-testid="document-meta">
             <span>{formatBytes(doc.file_size_bytes)}</span>
             <span>{t("documents.detail.meta.uploaded", { date: formatDateTime(doc.uploaded_at) })}</span>
             {doc.indexed_at ? (

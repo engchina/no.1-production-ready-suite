@@ -327,8 +327,8 @@ export function ServicesManagementClient() {
       <PageBody>
       <Card>
         <CardHeader>
-          <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-            <div className="flex items-start gap-3">
+          <div className="flex flex-col gap-block md:flex-row md:items-start md:justify-between">
+            <div className="flex items-start gap-action">
               <div data-surface-tint="info" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
                 <Server size={20} aria-hidden />
               </div>
@@ -336,7 +336,7 @@ export function ServicesManagementClient() {
                 <CardTitle>{t("settings.services.overview.title")}</CardTitle>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-block">
               <ModeBadge mode={deploymentMode} />
               <ControlBadge enabled={controlEnabled} />
             </div>
@@ -517,26 +517,26 @@ function ServiceRow({
   ];
 
   return (
-    <li className="py-3" data-testid={`service-row-${service.service_id}`}>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
+    <li className="space-y-block py-frame" data-testid={`service-row-${service.service_id}`}>
+      <div className="flex flex-col gap-block sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-text min-w-0">
+          <div className="flex flex-wrap items-center gap-action">
             <p className="text-sm font-semibold text-fg">{serviceLabel(service)}</p>
             <ServiceExecutionPolicyBadge policy={service.execution_policy} />
           </div>
           <p className="font-mono text-xs text-fg-muted">{service.service_id}</p>
           {service.model_cache ? <ServiceModelCacheRow cache={service.model_cache} /> : null}
           {notInstalled || failed ? (
-            <p className="mt-1 flex items-center gap-1 text-xs text-fg-muted">
+            <p className="flex items-center gap-text text-xs text-fg-muted">
               <AlertTriangle size={14} aria-hidden />
               <MessageText text={t(notInstalled ? "settings.services.notInstalledHint" : "settings.services.failedHint")} />
             </p>
           ) : null}
           {stoppedHintKey ? (
-            <p className="mt-1 text-xs text-fg-muted"><MessageText text={t(stoppedHintKey)} /></p>
+            <p className="text-xs text-fg-muted"><MessageText text={t(stoppedHintKey)} /></p>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-action">
           <ServiceStatusBadge status={service.status} />
           {/* 行に常に出すのは状態に応じた起動 / 停止の 1 つだけ（#158）。 */}
           <span className="inline-flex" title={controlHint}>
@@ -579,7 +579,6 @@ function ServiceRow({
           operationKey={`${service.service_id}:${pendingAction}`}
           placement="action"
           activityIcon="none"
-          className="mt-3"
           testId={`service-processing-${service.service_id}`}
         />
       ) : null}
@@ -607,7 +606,6 @@ function ServiceActionFailure({
       error={failure.error}
       fallback={t("settings.services.failure.fallback")}
       summary={t(SERVICE_FAILURE_TITLE_KEYS[failure.action], { service: serviceLabel(service) })}
-      className="mt-3"
       testId={`service-failure-${service.service_id}`}
     />
   );
@@ -617,7 +615,7 @@ function ServiceExecutionPolicyBadge({ policy }: { policy: ServiceExecutionPolic
   return (
     <span
       data-surface-tint="neutral"
-      className="inline-flex min-h-5 items-center rounded-full bg-surface-hover px-2 py-0.5 text-xs font-medium text-fg-muted"
+      className="inline-flex min-h-5 items-center rounded-full bg-surface-hover px-action py-text text-xs font-medium text-fg-muted"
     >
       {t(serviceExecutionPolicyLabelKey(policy))}
     </span>
@@ -642,15 +640,15 @@ function ServiceLogPanel({
     <div
       id={id}
       data-surface="code"
-      className="mt-3 overflow-hidden rounded-md border border-border bg-surface text-fg"
+      className="overflow-hidden rounded-md border border-border bg-surface text-fg"
     >
-      <div className="flex flex-col gap-2 border-b border-border bg-surface-raised px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
+      <div className="flex flex-col gap-action border-b border-border bg-surface-raised px-frame py-action sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-text min-w-0">
           <p className="text-xs font-semibold text-fg">
             {t("settings.services.logs.title", { service: serviceLabel(service) })}
           </p>
           {logsQuery.data ? (
-            <p className="mt-0.5 text-xs text-fg-muted">
+            <p className="text-xs text-fg-muted">
               {t("settings.services.logs.source.journald", {
                 unit: service.systemd_unit,
                 lines: String(logsQuery.data.lines),
@@ -658,7 +656,7 @@ function ServiceLogPanel({
             </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-action">
           <Button
             type="button"
             variant="secondary"
@@ -685,15 +683,15 @@ function ServiceLogPanel({
         <TimedLoadingState
           label={t("settings.services.logs.loading")}
           operationKey="services-logs-load"
-          className="px-3 py-3"
+          className="px-frame py-frame"
           testId="services-logs-loading"
         >
-          <ListSkeleton rows={4} rowClassName="h-4" className="gap-2" />
+          <ListSkeleton rows={4} rowClassName="h-4" className="gap-action" />
         </TimedLoadingState>
       ) : logsQuery.isError ? (
         // ログの読み取りの失敗は、要約・再試行・閉じた「詳細」の共有の ApiErrorState で出す（messaging.md §3.6・
         // §10.3.1。#6183）。要約は backend の文（無ければ既定の文）、HTTP ステータスなどは「詳細」に出す。
-        <div className="p-3">
+        <div className="p-frame">
           <ApiErrorState
             error={logsQuery.error}
             fallback={t("settings.services.logs.loadError")}
@@ -704,11 +702,11 @@ function ServiceLogPanel({
         </div>
       ) : content ? (
         // eslint-disable-next-line no-restricted-syntax -- CodeBlock の例外（#7509）。見出しと操作を持つ暗い枠の中のログなので、枠を重ねない。
-        <pre tabIndex={0} role="region" aria-label={t("settings.services.logs.title", { service: serviceLabel(service) })} className="max-h-80 overflow-auto whitespace-pre-wrap break-words px-3 py-3 font-mono text-xs leading-relaxed text-fg">
+        <pre tabIndex={0} role="region" aria-label={t("settings.services.logs.title", { service: serviceLabel(service) })} className="max-h-80 overflow-auto whitespace-pre-wrap break-words px-frame py-frame font-mono text-xs leading-relaxed text-fg">
           {content}
         </pre>
       ) : (
-        <div className="px-3 py-4 text-xs text-fg-muted">
+        <div className="p-frame text-xs text-fg-muted">
           {t("settings.services.logs.empty")}
         </div>
       )}
@@ -723,7 +721,7 @@ function ModeBadge({ mode }: { mode: DeploymentMode }) {
     <span
       data-surface-tint={mode === "local" ? "info" : "accent"}
       className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex items-center gap-text rounded-full px-action py-text text-xs font-medium",
         mode === "local" ? "bg-info-subtle text-info-fg" : "bg-accent-muted text-accent-fg-strong"
       )}
     >
@@ -739,7 +737,7 @@ function ControlBadge({ enabled }: { enabled: boolean }) {
     <span
       data-surface-tint={enabled ? "success" : "neutral"}
       className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex items-center gap-text rounded-full px-action py-text text-xs font-medium",
         enabled ? "bg-success-subtle text-success-fg" : "bg-surface-hover text-fg-muted"
       )}
     >
@@ -757,7 +755,7 @@ export function ServiceProfileBadge({ profile }: { profile: ServiceProfile }) {
     <span
       data-surface-tint={surfaceTintFor(meta.className)}
       className={cn(
-        "inline-flex rounded-sm px-1.5 py-0.5 text-xs font-medium whitespace-nowrap",
+        "inline-flex rounded-sm px-action py-text text-xs font-medium whitespace-nowrap",
         meta.className
       )}
     >
@@ -805,13 +803,13 @@ function serviceLabel(service: ServiceCatalogItemData): string {
 function ServiceModelCacheRow({ cache }: { cache: ServiceModelCacheData }) {
   return (
     <p
-      className="mt-1 flex flex-wrap items-center gap-1 text-xs text-fg-muted"
+      className="flex flex-wrap items-center gap-text text-xs text-fg-muted"
       title={t("settings.services.modelCache.hint")}
     >
       <HardDriveDownload size={14} aria-hidden />
       <span className="text-fg-muted">{t("settings.services.modelCache.label")}:</span>
       <span className="font-mono break-all text-fg">{cache.path}</span>
-      <span data-surface-tint="neutral" className="rounded-sm bg-surface-hover px-1.5 py-0.5 text-xs font-medium text-fg-muted">
+      <span data-surface-tint="neutral" className="rounded-sm bg-surface-hover px-action py-text text-xs font-medium text-fg-muted">
         {t("settings.services.modelCache.readonly")}
       </span>
     </p>

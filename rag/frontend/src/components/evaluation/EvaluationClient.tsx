@@ -384,20 +384,20 @@ export function EvaluationClient() {
         <SuiteSummary query={settingsQuery} />
         <Card className="min-w-0" data-testid="evaluation-conditions">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle className="flex items-center gap-action">
               <ClipboardCheck size={16} className="text-accent-fg" aria-hidden />
               {t("evaluation.conditions.title")}
             </CardTitle>
           </CardHeader>
           <CardContent>
             <form
-              className="grid min-w-0 gap-4"
+              className="grid min-w-0 gap-block"
               aria-label={t("evaluation.conditions.title")}
               noValidate
               onSubmit={(event) => void runEvaluation(event)}
             >
               <FormGrid>
-                <div className="min-w-0" data-testid="evaluation-profile">
+                <div className="space-y-text min-w-0" data-testid="evaluation-profile">
                   {profilesQuery.isPending ? (
                     <TimedLoadingState
                       label={t("searchAnswerProfiles.loading")}
@@ -425,7 +425,7 @@ export function EvaluationClient() {
                     />
                     ) : null}
                   </>}
-                  <p className="mt-1 text-xs text-fg-muted">{t("evaluation.knowledgeBaseScope.helper")}</p>
+                  <p className="text-xs text-fg-muted">{t("evaluation.knowledgeBaseScope.helper")}</p>
                 </div>
               </FormGrid>
               <EvaluationRequestUpload
@@ -444,7 +444,7 @@ export function EvaluationClient() {
                 onDownloadTemplate={() => void downloadTemplate()}
               />
               {/* 並び・部品は「RAG 検索」の入力欄の上の設定と同じ（#7469）。 */}
-              <div className="flex flex-wrap items-start gap-x-4 gap-y-2" data-testid="evaluation-options">
+              <div className="flex flex-wrap items-start gap-x-block gap-y-action" data-testid="evaluation-options">
                 <ExpandedSwitch id="evaluation-expanded" checked={expanded} onChange={setExpanded} disabled={runActive} />
                 <SearchOptionSwitch
                   id="evaluation-generate-answer"
@@ -462,7 +462,7 @@ export function EvaluationClient() {
                 )}
               </div>
               {/* カード末尾の主操作（decisions-layout.md「カード内の操作行」）。3 製品で同じ（D-7494）。 */}
-              <div className="grid min-w-0 gap-3 border-t border-border pt-4">
+              <div className="grid min-w-0 gap-block border-t border-border pt-block">
                 <div>
                   <Button
                     type="submit"
@@ -761,22 +761,22 @@ function SuiteSummary({ query }: { query: ReturnType<typeof useEvaluationSetting
             <Skeleton className="h-6 w-full" aria-hidden="true" />
           </TimedLoadingState>
         ) : query.isError ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-action">
             <Banner severity="warning" className="min-w-0 flex-1">
               {query.error instanceof ApiError ? query.error.message : t("evaluation.error.run")}
             </Banner>
             <Link
               to={APP_ROUTES.settingsEvaluation}
-              className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-accent-fg hover:underline"
+              className="inline-flex shrink-0 items-center gap-action text-sm font-medium text-accent-fg hover:underline"
             >
               <Settings2 size={14} aria-hidden />
               {t("evaluation.suite.settingsLink")}
             </Link>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-              <h2 className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-fg">
+          <div className="flex flex-wrap items-center justify-between gap-x-block gap-y-action">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-block gap-y-action">
+              <h2 className="inline-flex shrink-0 items-center gap-action text-sm font-semibold text-fg">
                 <ClipboardCheck size={16} className="text-accent-fg" aria-hidden />
                 {t("evaluation.suite.title")}
               </h2>
@@ -786,14 +786,14 @@ function SuiteSummary({ query }: { query: ReturnType<typeof useEvaluationSetting
                 </span>
               ) : null}
               {thresholdEntries.length ? (
-                <ul className="flex flex-wrap items-center gap-1.5" aria-label={t("evaluation.suite.thresholdsPreview")} data-testid="evaluation-suite-thresholds">
+                <ul className="flex flex-wrap items-center gap-action" aria-label={t("evaluation.suite.thresholdsPreview")} data-testid="evaluation-suite-thresholds">
                   {thresholdEntries.map(([metric, value]) => (
                     <li
                       key={metric}
-                      className="inline-flex min-h-6 items-center rounded-md border border-border bg-surface-sunken px-2 text-xs font-medium text-fg"
+                      className="inline-flex min-h-6 items-center gap-text rounded-md border border-border bg-surface-sunken px-action text-xs font-medium text-fg"
                     >
                       {metricLabel(metric)}
-                      <span className="tnum ml-1 font-semibold text-accent-fg">
+                      <span className="tnum font-semibold text-accent-fg">
                         {formatMetricValue(value)}
                       </span>
                     </li>
@@ -805,7 +805,7 @@ function SuiteSummary({ query }: { query: ReturnType<typeof useEvaluationSetting
             </div>
             <Link
               to={APP_ROUTES.settingsEvaluation}
-              className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-accent-fg hover:underline"
+              className="inline-flex shrink-0 items-center gap-action text-sm font-medium text-accent-fg hover:underline"
             >
               <Settings2 size={14} aria-hidden />
               {t("evaluation.suite.settingsLink")}
@@ -860,11 +860,11 @@ function EvaluationResult({
   );
   return (
     <Card className="min-w-0" role="region" aria-labelledby="evaluation-result-title" data-testid="evaluation-result-card">
-      <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-block">
         <CardTitle id="evaluation-result-title">
           {t("evaluation.result.title")}
         </CardTitle>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-action">
           {metrics.evaluation_suite ? (
             <InfoChip icon={ClipboardCheck} className="font-medium">
               {t("evaluation.suite.applied")}: {suiteLabel(metrics.evaluation_suite)}
@@ -917,9 +917,9 @@ function EvaluationResult({
         <ReferenceMetrics metrics={metrics} />
 
         {failureReasons.length ? (
-          <div className="text-sm">
+          <div className="space-y-block text-sm">
             <p className="font-medium text-fg">{t("evaluation.failureReasons")}</p>
-            <ul className="mt-3 flex flex-wrap gap-2" data-testid="evaluation-failure-reasons">
+            <ul className="flex flex-wrap gap-action" data-testid="evaluation-failure-reasons">
               {/* 未知の理由は原文のまま出るので、長い値もチップの中で折り返す（#6344）。 */}
               {failureReasons.map(([reason, count]) => (
                 <InfoChip key={reason} as="li">
@@ -961,14 +961,16 @@ function MetricGroup({
     (item) => item.answer_evaluation != null && item.answer_evaluation.status !== "completed"
   ).length;
   return (
-    <section aria-labelledby={titleId} className="space-y-2" data-testid={titleId}>
+    <section aria-labelledby={titleId} className="space-y-action" data-testid={titleId}>
       <div>
-        <h3 id={titleId} className="text-sm font-semibold text-fg">
-          {title}
-        </h3>
-        <p className="text-xs text-fg-muted"><MessageText text={description} /></p>
+        <div className="space-y-text">
+          <h3 id={titleId} className="text-sm font-semibold text-fg">
+            {title}
+          </h3>
+          <p className="text-xs text-fg-muted"><MessageText text={description} /></p>
+        </div>
       </div>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-block xl:grid-cols-4">
         {metricNames.map((metric) => {
           const value = metricValue(metrics, metric);
           const count = metricCaseCount(metrics, metric);
@@ -992,7 +994,7 @@ function MetricGroup({
                 </>
               }
               detail={
-                <span className="flex flex-wrap items-center gap-1.5">
+                <span className="flex flex-wrap items-center gap-action">
                   {value === null &&
                   !(STANDARD_ANSWER_METRICS.has(metric as EvaluationMetricName) && judgeIncomplete > 0) ? (
                     <span>
@@ -1030,12 +1032,14 @@ function VerdictMetrics({ metrics }: { metrics: EvaluationMetrics }) {
   const incomplete = readings.filter((reading) => reading.status !== "completed").length;
   const titleId = "evaluation-perspective-verdict";
   return (
-    <section aria-labelledby={titleId} className="space-y-2" data-testid={titleId}>
+    <section aria-labelledby={titleId} className="space-y-action" data-testid={titleId}>
       <div>
-        <h3 id={titleId} className="text-sm font-semibold text-fg">{t("evaluation.verdict.title")}</h3>
-        <p className="text-xs text-fg-muted"><MessageText text={t("evaluation.verdict.description")} /></p>
+        <div className="space-y-text">
+          <h3 id={titleId} className="text-sm font-semibold text-fg">{t("evaluation.verdict.title")}</h3>
+          <p className="text-xs text-fg-muted"><MessageText text={t("evaluation.verdict.description")} /></p>
+        </div>
       </div>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-block xl:grid-cols-4">
         {([["macroF1", summary?.macro_f1], ["accuracy", summary?.accuracy]] as const).map(([key, value]) => (
           <MetricTile
             key={key}
@@ -1043,7 +1047,7 @@ function VerdictMetrics({ metrics }: { metrics: EvaluationMetrics }) {
             label={<MessageText text={t(`evaluation.verdict.${key}`)} />}
             value={formatMetricValue(value)}
             detail={
-              <span className="flex flex-wrap gap-x-2">
+              <span className="flex flex-wrap gap-x-action">
                 <span>{t("evaluation.metric.caseCount", { count: summary?.case_count ?? 0 })}</span>
                 {summary?.unstated_count ? <span>{t("evaluation.verdict.unstated", { count: summary.unstated_count })}</span> : null}
                 {incomplete ? <span>{t("evaluation.verdict.incomplete", { count: incomplete })}</span> : null}
@@ -1081,7 +1085,7 @@ function ReferenceMetrics({ metrics }: { metrics: EvaluationMetrics }) {
       data-testid="evaluation-perspective-reference"
     >
       <p className="text-xs text-fg-muted">{t("evaluation.reference.description")}</p>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-block xl:grid-cols-4">
         {EVALUATION_REFERENCE_METRICS.map((metric) => {
           const count = metricCaseCount(metrics, metric);
           return (
@@ -1114,9 +1118,9 @@ function CaseTable({
   );
   const hasEvidence = results.some((result) => (caseLabels[result.case_id]?.evidence.length ?? 0) > 0);
   return (
-    <section aria-labelledby="evaluation-cases-title">
+    <section className="space-y-block" aria-labelledby="evaluation-cases-title">
       {/* 見出しの右に件数（ListCount。#1891）。 */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-action">
         <h3 id="evaluation-cases-title" className="text-sm font-semibold text-fg">
           {t("evaluation.cases")}
         </h3>
@@ -1223,7 +1227,7 @@ function CaseQuestionCell({
 }) {
   const error = evaluationCaseErrorSummary(result);
   return (
-    <div className="grid min-w-0 gap-1" data-testid="evaluation-case-question">
+    <div className="grid min-w-0 gap-text" data-testid="evaluation-case-question">
       {label ? (
         <>
           <span className="tnum text-xs font-normal text-fg-muted">
@@ -1237,11 +1241,11 @@ function CaseQuestionCell({
         <span>{evaluationCaseRowLabel(result.case_id)}</span>
       )}
       {error ? (
-        <div className="grid min-w-0 gap-1.5" data-testid="evaluation-case-error">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="grid min-w-0 gap-action" data-testid="evaluation-case-error">
+          <div className="flex flex-wrap items-center gap-action">
             <StatusBadge variant="danger" label={t("evaluation.case.error")} />
             {error.stageLabel ? (
-              <span className="inline-flex items-center rounded-md bg-surface-sunken px-2 py-0.5 text-xs font-medium text-fg-muted ring-1 ring-border">
+              <span className="inline-flex items-center rounded-md bg-surface-sunken px-action py-text text-xs font-medium text-fg-muted ring-1 ring-border">
                 {t("evaluation.case.errorStage", { stage: error.stageLabel })}
               </span>
             ) : null}
@@ -1265,8 +1269,8 @@ function CaseVerdict({ reading }: { reading: EvaluationVerdictReading }) {
   const completed = reading.status === "completed";
   const match = completed && reading.stated === reading.expected;
   return (
-    <div className="grid min-w-0 gap-1 text-xs font-normal text-fg-muted" data-testid="evaluation-case-verdict">
-      <div className="flex flex-wrap items-center gap-1.5">
+    <div className="grid min-w-0 gap-text text-xs font-normal text-fg-muted" data-testid="evaluation-case-verdict">
+      <div className="flex flex-wrap items-center gap-action">
         <span>{t("evaluation.case.verdict")}</span>
         <StatusBadge
           variant={completed ? (match ? "success" : "danger") : "neutral"}
@@ -1311,8 +1315,8 @@ function CaseJudgement({
   }
   const points = legacy ? [] : (judgement.points ?? []);
   return (
-    <div className="grid min-w-0 gap-1.5" data-testid="evaluation-case-judgement">
-      <div className="flex flex-wrap items-center gap-1.5">
+    <div className="grid min-w-0 gap-action" data-testid="evaluation-case-judgement">
+      <div className="flex flex-wrap items-center gap-action">
         <span className="text-xs font-normal text-fg-muted">{t("evaluation.case.judgement")}</span>
         <StatusBadge
           variant={completed ? (judgement.passed ? "success" : "danger") : "neutral"}
@@ -1329,10 +1333,10 @@ function CaseJudgement({
       {reasons.length || points.length || legacy ? (
         <Disclosure variant="plain" size="sm" summary={t("evaluation.case.judgement.reason")}
           summaryProps={{ "data-testid": "evaluation-case-judgement-toggle" }}>
-          <div className="grid min-w-0 gap-2 text-xs font-normal text-fg-muted">
+          <div className="grid min-w-0 gap-action text-xs font-normal text-fg-muted">
             {legacy ? <p><MessageText text={t("evaluation.case.judgement.legacyNote")} /></p> : null}
             {reasons.length ? (
-              <ul className="grid gap-1" data-testid="evaluation-case-judgement-reason">
+              <ul className="grid gap-text" data-testid="evaluation-case-judgement-reason">
                 {/* 食い違いの項目は「N. 回答: …」の次の行に字下げした「期待する回答の要点: …」が続く。字下げを保つ（#6100）。 */}
                 {reasons.map((line, index) => (
                   <li key={`${index}:${line}`} className="whitespace-pre-wrap break-words">{line}</li>
@@ -1340,11 +1344,11 @@ function CaseJudgement({
               </ul>
             ) : null}
             {points.length ? (
-              <div className="grid gap-1">
+              <div className="grid gap-text">
                 <p className="font-medium text-fg">{t("evaluation.case.judgement.coverage")}</p>
-                <ul className="grid gap-0.5" data-testid="evaluation-case-judgement-points">
+                <ul className="grid gap-text" data-testid="evaluation-case-judgement-points">
                   {points.map((point, index) => (
-                    <li key={`${index}:${point.point}`} className="flex min-w-0 items-start gap-1">
+                    <li key={`${index}:${point.point}`} className="flex min-w-0 items-start gap-text">
                       <span className="pr-icon-line">
                         {point.covered ? (
                           <CheckCircle2 size={12} className="text-success-fg" aria-hidden />
@@ -1388,15 +1392,15 @@ function EvidenceCell({
     return <span className="text-xs text-fg-muted">{t("evaluation.case.evidenceNotMeasured")}</span>;
   }
   return (
-    <div className="grid min-w-0 gap-1" data-testid="evaluation-case-evidence">
+    <div className="grid min-w-0 gap-text" data-testid="evaluation-case-evidence">
       <span className="tnum text-sm font-medium text-fg">
         {t("evaluation.case.evidenceFound", { found: summary.found, total: summary.total })}
       </span>
-      <ul className="grid gap-0.5">
+      <ul className="grid gap-text">
         {summary.items.map((item, index) => (
           <li
             key={`${index}:${item.label}`}
-            className="flex min-w-0 items-start gap-1 text-xs text-fg-muted"
+            className="flex min-w-0 items-start gap-text text-xs text-fg-muted"
           >
             <span className="pr-icon-line">
               {item.found ? (

@@ -73,7 +73,7 @@ export function KnowledgeBaseExtractionFields({
   } else if (query.data.inherits_default || !editable) {
     const { fields, inherits_default: inherits } = query.data;
     body = (
-      <div className="space-y-3">
+      <div className="space-y-block">
         <p className="text-sm text-fg-muted">
           <MessageText text={inherits
             ? t("knowledgeBases.extractionFields.inherited", { count: fields.length })
@@ -82,7 +82,7 @@ export function KnowledgeBaseExtractionFields({
         {fields.length > 0 ? (
           <ul
             aria-label={t("knowledgeBases.extractionFields.title")}
-            className="flex flex-wrap gap-1.5"
+            className="flex flex-wrap gap-action"
           >
             {fields.map((field) => (
               <InfoChip key={field.name} as="li" size="sm" className="text-fg">
@@ -131,7 +131,7 @@ export function KnowledgeBaseExtractionFields({
   return (
     <Card data-testid="knowledge-base-extraction-fields">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
+        <CardTitle className="flex items-center gap-action text-base">
           <ListChecks className="size-4 text-fg-muted" aria-hidden />
           {t("knowledgeBases.extractionFields.title")}
         </CardTitle>

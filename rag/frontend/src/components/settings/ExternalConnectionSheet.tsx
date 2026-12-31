@@ -169,15 +169,15 @@ export function ExternalConnectionSheet({
       side="right"
       size="wide"
       initialFocus="dialog"
-      bodyClassName="gap-4"
+      bodyClassName="gap-block"
       data-testid={`external-parser-connection-${backend}`}
     >
       {opened ? (
         <>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0 flex-1 basis-60">
+          <div className="flex flex-wrap items-start justify-between gap-action">
+            <div className="min-w-0 flex-1 basis-60 space-y-text">
               <p className="break-all text-xs text-fg-muted">{EXTERNAL_PROTOCOL_LABEL}</p>
-              <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+              <p className="text-xs leading-relaxed text-fg-muted">
                 {t("settings.parserAdapters.connection.description")}
               </p>
             </div>
@@ -300,7 +300,7 @@ function ConnectionTestFeedback({
   dirty: boolean;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="space-y-action">
       {statusQuery.isFetching ? (
         // 外部の GPU parser へ実際に接続するため、起動直後や高負荷時は数秒以上かかる。
         <ProcessingIndicator

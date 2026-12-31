@@ -100,10 +100,10 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId
       {/* 所属文書: ツールバー（左に検索、右に「文書を追加」）+ 一覧 + ページ送り（#600）。 */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
+          <CardTitle className="flex items-center gap-action text-base">
             <Files className="size-4 text-fg-muted" aria-hidden />
             {t("knowledgeBases.documents.title")}
-            <span data-surface-tint="neutral" className="tnum rounded-md bg-surface-hover px-2 py-0.5 text-xs font-medium text-fg-muted">
+            <span data-surface-tint="neutral" className="tnum rounded-md bg-surface-hover px-action py-text text-xs font-medium text-fg-muted">
               {kb.document_count}
             </span>
           </CardTitle>
@@ -280,7 +280,7 @@ function KnowledgeBaseDocuments({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-block">
       {/* 一覧のツールバー: 左に検索、右に一覧への操作（page-archetypes.md「一覧のツールバー」）。 */}
       <ListToolbar
         search={
@@ -408,7 +408,7 @@ function KnowledgeBaseDocumentRow({
   // 文書の詳細を開けない利用者（KB の権限だけ）には、名前をリンクにしない（#303）。
   const canOpenDetail = canOpenDocumentDetail(useAuth().hasPermission);
   return (
-    <li className="flex items-center gap-2 px-3 py-2">
+    <li className="flex items-center gap-action px-frame py-action">
       <Files className="size-4 shrink-0 text-fg-muted" aria-hidden />
       {canOpenDetail ? (
         <Link

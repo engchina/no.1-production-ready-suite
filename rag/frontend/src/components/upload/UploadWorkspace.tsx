@@ -258,7 +258,7 @@ export function UploadWorkspace() {
                 インデックスか各文書の詳細から始める。 */}
             <BatchUploadSummary items={batchItems} failedItems={batchFailedItems} />
             <p className="text-sm text-fg-muted">{t("upload.result.nextHint")}</p>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-action">
               {batchFailedItems.length > 0 ? (
                 <Button
                   variant="secondary"
@@ -300,13 +300,13 @@ function BatchUploadSummary({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle className="flex items-center gap-action">
           <ListChecks size={20} className="text-accent-fg" aria-hidden />
           {t("upload.batch.title")}
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="grid gap-3 sm:grid-cols-4">
+        <div className="grid gap-block sm:grid-cols-4">
           <BatchMetric label={t("upload.batch.total")} value={items.length + failedItems.length} />
           <BatchMetric label={t("upload.batch.uploaded")} value={items.length} />
           <BatchMetric label={t("upload.batch.duplicates")} value={duplicateCount} />
@@ -317,25 +317,24 @@ function BatchUploadSummary({
             return (
               <div
                 key={item.id}
-                className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-block px-frame py-action sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="flex min-w-0 items-start gap-2">
+                <div className="flex min-w-0 items-start gap-action">
                   {/* ファイル名の 1 行目の中心にそろえる（#2371）。 */}
                   <span className="pr-icon-line text-sm text-accent-fg">
                     <FileText size={16} aria-hidden />
                   </span>
-                  <div className="min-w-0">
+                  <div className="space-y-text min-w-0">
                     <p className="truncate text-sm font-medium text-fg" title={item.file_name}>
                       {item.file_name}
                     </p>
-                    <p className="mt-1 text-xs text-fg-muted">
+                    <p className="text-xs text-fg-muted">
                       {t("sourceProfile.parser")}: {t(parserProfileKey(item.source_profile.parser_profile))}
                     </p>
                     {item.parser_notice ? (
                       <FormStatus
                         tone="warning"
                         size="xs"
-                        className="mt-1"
                         message={t(
                           OFFICE_CONVERSION_NOTICE_CODES.has(item.parser_notice.code)
                             ? "upload.parserNotice.officeConversion"
@@ -345,7 +344,7 @@ function BatchUploadSummary({
                     ) : null}
                   </div>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <div className="flex shrink-0 flex-wrap items-center gap-action">
                   <ButtonLink
                     to={`${APP_ROUTES.documents}/${encodeURIComponent(item.id)}`}
                     linkComponent={Link}
@@ -368,9 +367,9 @@ function BatchUploadSummary({
 
 function BatchMetric({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-md border border-border bg-surface px-3 py-2">
+    <div className="space-y-text rounded-md border border-border bg-surface px-frame py-action">
       <p className="text-xs text-fg-muted">{label}</p>
-      <p className="tnum mt-1 text-xl font-semibold text-fg">{value}</p>
+      <p className="tnum text-xl font-semibold text-fg">{value}</p>
     </div>
   );
 }
@@ -463,90 +462,91 @@ function UploadKnowledgeBasePicker({
         </CardTitle>
       </CardHeader>
       <CardContent>
-        {query.isPending ? (
-          <TimedLoadingState
-            label={t("upload.knowledgeBases.loading")}
-            placement="panel"
-            testId="upload-knowledge-base-loading"
-          >
-            <Skeleton className="h-8 w-full" />
-          </TimedLoadingState>
-        ) : query.loadFailed ? (
-          // 取得に失敗したまま（必須の利用者は）送れないため、欄の位置に失敗と再試行を出す（#4817）。
-          <div className="space-y-1">
-            <DataLoadFailure
-              error={query.error}
-              fallback={t("upload.knowledgeBases.loadError")}
-              onRetry={query.refetch}
-              layout="field"
-              testId="upload-knowledge-base-load-failed"
+        <div className="space-y-action">
+          {query.isPending ? (
+            <TimedLoadingState
+              label={t("upload.knowledgeBases.loading")}
+              placement="panel"
+              testId="upload-knowledge-base-loading"
+            >
+              <Skeleton className="h-8 w-full" />
+            </TimedLoadingState>
+          ) : query.loadFailed ? (
+            // 取得に失敗したまま（必須の利用者は）送れないため、欄の位置に失敗と再試行を出す（#4817）。
+            <div className="space-y-text">
+              <DataLoadFailure
+                error={query.error}
+                fallback={t("upload.knowledgeBases.loadError")}
+                onRetry={query.refetch}
+                layout="field"
+                testId="upload-knowledge-base-load-failed"
+              />
+              <p className="text-xs text-fg-muted">
+                {required
+                  ? t("upload.knowledgeBases.loadErrorRequiredHint")
+                  : t("upload.knowledgeBases.loadErrorHint")}
+              </p>
+            </div>
+          ) : hasKnowledgeBases ? (
+            <KnowledgeBaseMultiSelect
+              id={UPLOAD_KNOWLEDGE_BASE_INPUT_ID}
+              width="lg"
+              label={t("upload.knowledgeBases.title")}
+              labelHidden
+              labelledBy={UPLOAD_KNOWLEDGE_BASE_LABEL_ID}
+              required={required}
+              invalid={missing}
+              describedBy={missing ? errorId : undefined}
+              choices={query}
+              onQueryChange={setQ}
+              selectedIds={selectedIds}
+              onChange={onChange}
+              selectedItems={selection.items}
+              disabled={disabled}
             />
-            <p className="text-xs text-fg-muted">
-              {required
-                ? t("upload.knowledgeBases.loadErrorRequiredHint")
-                : t("upload.knowledgeBases.loadErrorHint")}
+          ) : required ? (
+            <p className="text-sm text-fg-muted">
+              <MessageText text={t("upload.knowledgeBases.emptyRestrictedHint")} />
             </p>
-          </div>
-        ) : hasKnowledgeBases ? (
-          <KnowledgeBaseMultiSelect
-            id={UPLOAD_KNOWLEDGE_BASE_INPUT_ID}
-            width="lg"
-            label={t("upload.knowledgeBases.title")}
-            labelHidden
-            labelledBy={UPLOAD_KNOWLEDGE_BASE_LABEL_ID}
-            required={required}
-            invalid={missing}
-            describedBy={missing ? errorId : undefined}
-            choices={query}
-            onQueryChange={setQ}
-            selectedIds={selectedIds}
-            onChange={onChange}
-            selectedItems={selection.items}
-            disabled={disabled}
-          />
-        ) : required ? (
-          <p className="text-sm text-fg-muted">
-            <MessageText text={t("upload.knowledgeBases.emptyRestrictedHint")} />
-          </p>
-        ) : (
-          <div className="flex flex-col gap-3 text-sm text-fg-muted sm:flex-row sm:items-center sm:justify-between">
-            <span><MessageText text={t("upload.knowledgeBases.emptyHint")} /></span>
-            {canManageKnowledgeBases ? (
-              <ButtonLink
-                to={APP_ROUTES.knowledgeBases}
-                linkComponent={Link}
-                size="sm"
-                icon={Database}
-              >
-                {t("upload.knowledgeBases.manage")}
-              </ButtonLink>
-            ) : null}
-          </div>
-        )}
-        {/* 未選択のエラーを出している間は、同じ内容の案内を重ねない。 */}
-        {hasKnowledgeBases && !missing ? (
-          <p className="mt-3 text-xs text-fg-muted">
-            {selectedIds.length > 0
-              ? t("upload.knowledgeBases.selected", { count: selectedIds.length })
-              : required
-                ? t("upload.knowledgeBases.requiredHint")
-                : t("upload.knowledgeBases.defaultHint")}
-          </p>
-        ) : null}
-        {missing ? (
-          <FieldError
-            id={errorId}
-            className="mt-2"
-            message={t("upload.knowledgeBases.requiredError")}
-          />
-        ) : null}
+          ) : (
+            <div className="flex flex-col gap-block text-sm text-fg-muted sm:flex-row sm:items-center sm:justify-between">
+              <span><MessageText text={t("upload.knowledgeBases.emptyHint")} /></span>
+              {canManageKnowledgeBases ? (
+                <ButtonLink
+                  to={APP_ROUTES.knowledgeBases}
+                  linkComponent={Link}
+                  size="sm"
+                  icon={Database}
+                >
+                  {t("upload.knowledgeBases.manage")}
+                </ButtonLink>
+              ) : null}
+            </div>
+          )}
+          {/* 未選択のエラーを出している間は、同じ内容の案内を重ねない。 */}
+          {hasKnowledgeBases && !missing ? (
+            <p className="text-xs text-fg-muted">
+              {selectedIds.length > 0
+                ? t("upload.knowledgeBases.selected", { count: selectedIds.length })
+                : required
+                  ? t("upload.knowledgeBases.requiredHint")
+                  : t("upload.knowledgeBases.defaultHint")}
+            </p>
+          ) : null}
+          {missing ? (
+            <FieldError
+              id={errorId}
+              message={t("upload.knowledgeBases.requiredError")}
+            />
+          ) : null}
+        </div>
       </CardContent>
     </Card>
   );
 }
 
 const STORAGE_NOTICE_CLASS =
-  "flex flex-col gap-3 rounded-md border border-border bg-surface px-4 py-3 text-sm text-fg md:flex-row md:items-center md:justify-between";
+  "flex flex-col gap-block rounded-md border border-border bg-surface px-card py-frame text-sm text-fg md:flex-row md:items-center md:justify-between";
 
 function UploadStorageNotice() {
   const query = useUploadStorageSettings();
@@ -556,12 +556,12 @@ function UploadStorageNotice() {
   if (query.isPending) {
     return (
       <div className={STORAGE_NOTICE_CLASS} aria-hidden data-testid="upload-storage-notice-skeleton">
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-action">
           <Skeleton className="h-9 w-9 shrink-0" />
           {/* 文字の行と同じ高さ（1lh）にする（見出しは text-sm、保存先は text-xs）。 */}
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 space-y-text">
             <Skeleton className="h-[1lh] w-48 max-w-full" />
-            <div className="mt-1 text-xs">
+            <div className="text-xs">
               <Skeleton className="h-[1lh] w-64 max-w-full" />
             </div>
           </div>
@@ -573,7 +573,7 @@ function UploadStorageNotice() {
 
   return (
     <div className={STORAGE_NOTICE_CLASS}>
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-action">
         <div data-surface-tint="info" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
           {query.data.backend === "oci" ? (
             <Cloud size={20} aria-hidden />
@@ -581,11 +581,11 @@ function UploadStorageNotice() {
             <HardDrive size={20} aria-hidden />
           )}
         </div>
-        <div>
+        <div className="space-y-text">
           <p className="font-medium">
             {t("upload.storageNotice.title")}: {storageBackendLabel(query.data.backend)}
           </p>
-          <p className="mt-1 break-all text-xs text-fg-muted">
+          <p className="break-all text-xs text-fg-muted">
             {storageTarget(query.data)}
           </p>
         </div>

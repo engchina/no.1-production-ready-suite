@@ -63,8 +63,8 @@ export function EvaluationJobPanel({
   const partialLabel = evaluationJobPartialLabel(job);
   return (
     <Card className="min-w-0" data-testid={testPrefix}>
-      <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
-        <CardTitle className="flex items-center gap-2">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-block">
+        <CardTitle className="flex items-center gap-action">
           <ListChecks size={16} className="text-accent-fg" aria-hidden />
           {title}
         </CardTitle>
@@ -83,7 +83,7 @@ export function EvaluationJobPanel({
         ) : null}
       </CardHeader>
       <CardContent className="grid min-w-0">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-action">
           <StatusBadge
             variant={EVALUATION_JOB_STATUS_VARIANT[job.status]}
             label={evaluationJobStatusLabel(job.status)}
@@ -115,7 +115,7 @@ export function EvaluationJobPanel({
           // 「中止」の要求中は、そのボタンの loading がスピナーを出す（同じ処理のスピナーは 1 つ。#416）。
           activityIcon={cancelling ? "none" : "spinner"}
         />
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
+        <div className="flex flex-wrap gap-x-block gap-y-text text-xs text-fg-muted">
           <span>{evaluationJobTimeLimitLabel(job)}</span>
           {/* 「過去の評価」の「実行日時」と同じ、開始した日時（#7490）。 */}
           <span>{t("evaluation.job.createdAt", { time: formatDisplayDateTime(job.created_at, DISPLAY_DATE_TIME) })}</span>
@@ -152,7 +152,7 @@ export function EvaluationJobPanel({
 function EvaluationJobFailureMessage({ message }: { message: string | null }) {
   const failure = splitEvaluationJobFailure(message);
   return (
-    <div className="space-y-2">
+    <div className="space-y-action">
       {failure.message ? <p className="break-words"><MessageText text={failure.message} /></p> : null}
       {failure.errorType ? (
         <ApiErrorDetailList
@@ -209,7 +209,7 @@ export function EvaluationResultSkeleton() {
         <Skeleton className="h-6 w-40" aria-hidden="true" />
       </CardHeader>
       <CardContent>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-block md:grid-cols-4">
           <Skeleton className="h-20 w-full" aria-hidden="true" />
           <Skeleton className="h-20 w-full" aria-hidden="true" />
           <Skeleton className="h-20 w-full" aria-hidden="true" />

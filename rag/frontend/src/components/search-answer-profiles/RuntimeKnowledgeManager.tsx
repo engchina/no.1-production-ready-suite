@@ -276,7 +276,7 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-block">
       <p className="text-xs leading-relaxed text-fg-muted">
         <MessageText text={t("searchAnswerProfiles.runtime.terms.hint")} />
       </p>
@@ -314,7 +314,7 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
         fullScreenBelowSm
         initialFocusRef={nameRef}
         returnFocusRef={returnFocusRef}
-        bodyClassName="gap-4"
+        bodyClassName="gap-block"
         data-testid="runtime-knowledge-sheet"
       >
         {/* 編集の欄（#1891）: 用語は名前の幅（md）、別名・説明は文章（全幅）。 */}
@@ -347,7 +347,7 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
             width="full"
           />
         </FormGrid>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-block">
           <span className="text-sm text-fg">{enabledLabel}</span>
           <Switch
             checked={form.enabled}

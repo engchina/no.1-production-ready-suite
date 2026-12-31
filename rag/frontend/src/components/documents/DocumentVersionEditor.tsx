@@ -118,7 +118,7 @@ export function DocumentVersionEditor({ document: doc }: { document: DocumentDet
         </p>
       ) : null}
 
-      <div
+      <div className="space-y-action"
         id={DOCUMENT_VERSION_PICKER_ID}
         onFocusCapture={() => setPickerActive(true)}
         onPointerDownCapture={() => setPickerActive(true)}
@@ -157,7 +157,7 @@ export function DocumentVersionEditor({ document: doc }: { document: DocumentDet
           width="lg"
         />
         {candidatesFailed ? (
-          <div className="mt-2 min-w-0">
+          <div className="min-w-0">
             <DataLoadFailure
               error={documents.error}
               fallback={t("documents.version.candidatesLoadError")}
@@ -231,12 +231,12 @@ function ReplacementImpact({ document, replacementId }: { document: DocumentDeta
   const memberIds = new Set(replacement?.knowledge_bases.map((kb) => kb.id));
   const affected = document.knowledge_bases;
   return (
-    <div className="space-y-2 text-sm text-fg" data-testid="document-replacement-impact">
+    <div className="space-y-action text-sm text-fg" data-testid="document-replacement-impact">
       <h4 className="font-semibold">{t("documents.version.affected")}</h4>
       {affected.length ? (
-        <ul className="space-y-1">
+        <ul className="space-y-text">
           {affected.map((kb) => (
-            <li key={kb.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <li key={kb.id} className="flex flex-wrap items-baseline gap-x-block gap-y-text">
               <span className="min-w-0 break-words font-medium">{kb.name}</span>
               <span className="text-fg-muted">
                 <MessageText text={!replacement

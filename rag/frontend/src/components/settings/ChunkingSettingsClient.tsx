@@ -266,11 +266,11 @@ function ChunkingCard({
   return (
     <Card data-testid="settings-chunking-card">
       <CardHeader>
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-action">
           <div data-surface-tint="info" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
             <Scissors size={20} aria-hidden />
           </div>
-          <div>
+          <div className="space-y-text">
             <CardTitle>{t("settings.chunking.overview.title")}</CardTitle>
             <CardDescription>{t("settings.chunking.overview.description")}</CardDescription>
           </div>
@@ -285,14 +285,14 @@ function ChunkingCard({
             label: strategyLabel(strategy.name),
             icon: STRATEGY_ICONS[strategy.name],
             description: (
-              <>
+              <span className="block space-y-text">
                 <span className="block">{strategyDescription(strategy.name)}</span>
                 {strategy.recommended_for.length ? (
-                  <span className="mt-1 block">
+                  <span className="block">
                     {t("settings.chunking.recommendedFor")}: {strategy.recommended_for.join(", ")}
                   </span>
                 ) : null}
-              </>
+              </span>
             ),
           }))}
           value={form.strategy}
@@ -397,12 +397,12 @@ function ParamsSection({
 
   // 方式の選択との区切りの線（カードの中の区切りと同じ border-t。#5451）。
   return (
-    <div className="space-y-4 border-t border-border pt-5">
-      <div className="flex items-start gap-3">
+    <div className="space-y-block border-t border-border pt-block">
+      <div className="flex items-start gap-action">
         <div data-surface-tint="success" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-success-subtle text-success-fg">
           <SlidersHorizontal size={20} aria-hidden />
         </div>
-        <div>
+        <div className="space-y-text">
           <CardTitle>{t("settings.chunking.params.title")}</CardTitle>
           {paramsDescription(form.strategy) ? (
             <CardDescription>{paramsDescription(form.strategy)}</CardDescription>
@@ -445,7 +445,7 @@ function ParamsSection({
             surface="sunken"
             className="col-span-full"
           >
-            <p className="mb-3 text-xs leading-relaxed text-fg-muted">
+            <p className="text-xs leading-relaxed text-fg-muted">
               {paramsDescription(form.strategy)}
             </p>
             <FormGrid>

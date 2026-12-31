@@ -123,13 +123,13 @@ export function LanguagePackFieldsPanel({
         }))}
       />
       <TabPanel idPrefix={idPrefix} id={current} value={current}>
-        <p className="mb-4 text-xs text-fg-muted"><MessageText text={t(`settings.language.section.${current}.help` as I18nKey)} /></p>
+        <p className="text-xs text-fg-muted"><MessageText text={t(`settings.language.section.${current}.help` as I18nKey)} /></p>
         <FormGrid>{fields.map(renderField)}</FormGrid>
       </TabPanel>
     </>
   );
   return (
-    <div className="space-y-4">
+    <div className="space-y-block">
       <SearchField
         id={`${idPrefix}-field-search`}
         label={t("settings.language.search.label")}
@@ -144,9 +144,9 @@ export function LanguagePackFieldsPanel({
         fields.length === 0 ? (
           <p className="text-sm text-fg-muted">{t("settings.language.search.empty")}</p>
         ) : (
-          <div className="space-y-6" data-testid={`${idPrefix}-search-results`}>
+          <div className="space-y-section" data-testid={`${idPrefix}-search-results`}>
             {[...new Set(fields.map((field) => field.section))].map((name) => (
-              <section key={name} aria-labelledby={`${idPrefix}-search-${name}`} className="space-y-3">
+              <section key={name} aria-labelledby={`${idPrefix}-search-${name}`} className="space-y-block">
                 <h3 id={`${idPrefix}-search-${name}`} className="text-sm font-semibold text-fg">
                   {t(`settings.language.section.${name}` as I18nKey)}
                 </h3>
@@ -218,7 +218,7 @@ export function LanguageField({
   const changed = overridden ?? isChanged(field, texts, baseline);
   const base = baseline[field.section]?.[field.key];
   const resetRow = changed ? (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-action">
       <StatusBadge variant="info" icon={false} label={changedLabel} />
       <Button
         size="sm"
@@ -233,7 +233,7 @@ export function LanguageField({
   ) : unchangedLabel ? <StatusBadge variant="neutral" icon={false} label={unchangedLabel} /> : null;
   if (field.kind === "text") {
     return (
-      <div className="space-y-2">
+      <div className="space-y-action">
         {field.multiline ? <TextareaField
           id={id}
           label={label}
@@ -261,7 +261,7 @@ export function LanguageField({
   }
   const lines = (texts[key] ?? "").split("\n").length;
   return (
-    <div className="space-y-2">
+    <div className="space-y-action">
       <TextareaField
         id={id}
         label={label}
