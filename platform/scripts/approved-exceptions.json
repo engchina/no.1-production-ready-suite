@@ -110,5 +110,75 @@
     "reason": "間隔の lint は画面の部品が対象なので、同じ src の中にある単体テストを外す",
     "file": "rag/frontend/eslint.config.mjs",
     "hash": "7bd29a2c53772bb01c0b7a95bb43fba09a838fac4a55970a3e931fc091b39308"
+  },
+  {
+    "issue": 7515,
+    "date": "2027-01-01",
+    "reason": "ボタン・入力欄の内側、表のセル、チャットの会話の流れ、図は、間隔の共通化の対象外なので lint を外す",
+    "file": "platform/packages/ui/eslint.config.mjs",
+    "hash": "ac4ed972d07603c154234a7c8854cdca9d95f903e821724dc22d45bfbfc29b3a"
+  },
+  {
+    "issue": 7515,
+    "date": "2027-01-01",
+    "reason": "枠の無いボタンの文字を、下の見出しの左端にそろえる",
+    "file": "platform/packages/ui/src/components/app-shell/BackButton.tsx",
+    "hash": "a75b99928f546d3d63e8055b2e0da1eb089bd9526af5e69a9f79b7311805c6ec"
+  },
+  {
+    "issue": 7515,
+    "date": "2027-01-01",
+    "reason": "ページの左右の端と、通知の高さぶんを空ける下端の余白",
+    "file": "platform/packages/ui/src/components/app-shell/PageBody.tsx",
+    "hash": "4a739c8a237dd6294923a2b737bea41f6c860b4781e5289b2fb6a52aea384fe4"
+  },
+  {
+    "issue": 7515,
+    "date": "2027-01-01",
+    "reason": "ページの左右の端と、通知の高さぶんを空ける下端の余白",
+    "file": "platform/packages/ui/src/components/app-shell/PageBody.tsx",
+    "hash": "68e9c6d83353c6bcd21b57c6573d029b28a5e316c3dd5b35b5a13002ac3745be"
+  },
+  {
+    "issue": 7515,
+    "date": "2027-01-01",
+    "reason": "製品名のボタンの文字を、下の項目の左端にそろえる",
+    "file": "platform/packages/ui/src/components/app-shell/Sidebar.tsx",
+    "hash": "4d3b9c97c017a97ba9c5556d2d3a99d73454a976c4bb9151aa67e4a8096be7dd"
+  },
+  {
+    "issue": 7515,
+    "date": "2027-01-01",
+    "reason": "経過時間の枠の高さから、1 行目の文字の中心を求める",
+    "file": "platform/packages/ui/src/components/feedback/processing-state.tsx",
+    "hash": "c62511feab574b9601e3eb2078615200c346bf281561e932eb18e289c0511e5d"
+  },
+  {
+    "issue": 7515,
+    "date": "2027-01-01",
+    "reason": "枠の無い × を、枠の右上の角へ寄せる",
+    "file": "platform/packages/ui/src/components/ui/banner.tsx",
+    "hash": "34ca9d4daf7b732452cdad9b40160d717918ce9b3b410d805932b89678e957ec"
+  },
+  {
+    "issue": 7515,
+    "date": "2027-01-01",
+    "reason": "開閉の見出しの文字を左端にそろえ、行の高さから上下の余白を求める",
+    "file": "platform/packages/ui/src/components/ui/disclosure.tsx",
+    "hash": "5821dc8ab793019bdc6a45caf64813f14f0c8742671d8af725da1c47a204e8d0"
+  },
+  {
+    "issue": 7515,
+    "date": "2027-01-01",
+    "reason": "開閉の見出しの文字を左端にそろえ、行の高さから上下の余白を求める",
+    "file": "platform/packages/ui/src/components/ui/disclosure.tsx",
+    "hash": "00bb8b74d954f2563ee54b8dbe1f52fcefe249c0b1466e37962a44a2fa96cd58"
+  },
+  {
+    "issue": 7515,
+    "date": "2027-01-01",
+    "reason": "枠の無い × を、枠の右上の角へ寄せる",
+    "file": "platform/packages/ui/src/components/ui/toast.tsx",
+    "hash": "f10e4f1e03ce9f79e8e537f2fff0960e6e0c8d096fb029e03b00c24a743111f9"
   }
 ]
