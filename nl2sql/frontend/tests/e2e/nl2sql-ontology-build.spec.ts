@@ -920,9 +920,11 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
     "accept",
     ".csv,.xlsx,.xls,.xlsm"
   );
-  await expect(
-    page.getByText(/QUESTION 列に質問、SQL 列に正解 SQL/)
-  ).toBeVisible();
+  // 列の説明は閉じた「列構成と記入ルール」の中（D-7500）。
+  const qaGuide = page.getByText(/QUESTION 列に質問、SQL 列に正解 SQL/);
+  await expect(qaGuide).toBeHidden();
+  await page.getByTestId("ontology-build-qa-file").getByText("列構成と記入ルール", { exact: true }).click();
+  await expect(qaGuide).toBeVisible();
 
   // 実行 → ステップ進捗 → 完了
   await section

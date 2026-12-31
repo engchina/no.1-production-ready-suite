@@ -342,16 +342,17 @@ export function FileDropzone({
         >
           {area ? (
             <>
+              {/* 中央寄せの文も、箱は枠の幅にする（折り返しの幅を欄の補足と同じ検査で見る。#1891）。 */}
               <span className="grid h-5 place-items-center text-accent-fg" aria-hidden="true">
                 {mark}
               </span>
-              <span id={textId} data-file-dropzone-text="main" className="pr-message-text min-w-0 max-w-full text-sm font-medium text-fg">
+              <span id={textId} data-file-dropzone-text="main" className="pr-message-text w-full min-w-0 text-sm font-medium text-fg">
                 <MessageText text={displayText} />
               </span>
               <span
                 id={limitId}
                 data-file-dropzone-text="action"
-                className="pr-message-text min-w-0 max-w-full text-xs font-normal text-fg-muted"
+                className="pr-message-text w-full min-w-0 text-xs font-normal text-fg-muted"
               >
                 {limits ? `${formatLabel}・${t("common.fileDropzone.limits", { limits })}` : formatLabel}
               </span>
