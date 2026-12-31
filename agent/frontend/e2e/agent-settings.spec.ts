@@ -904,7 +904,7 @@ test.describe("Agent Runtime settings", () => {
     await expect(page.getByRole("heading", { name: "スキル", level: 1 })).toBeVisible();
     // ビルトインは詳細を開けるが、行メニューは書き出しだけで削除を持たない（#1874）
     await page.getByRole("button", { name: "RAG チャット の操作" }).click();
-    await expect(page.getByRole("menuitem", { name: "Agent Skills の形で書き出す" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Agent Skills 形式でダウンロード" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "削除" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.getByRole("link", { name: /^RAG チャット(?!＋)/ }).click();

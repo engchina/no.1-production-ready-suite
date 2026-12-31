@@ -97,7 +97,7 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 | 長い値 | `col-span-full` | OCID・URL・パス・textarea・JSON / SQL エディタ・`Banner`・チェックボックスの説明 |
 | grid の外に単独で置く選択欄・短い値の入力欄 | 部品の `width`（`xs` / `sm` / `md` / `lg`）で値の種類の幅にする（[decisions-controls.md](./decisions-controls.md) の「操作部品の高さと幅」、#613 / #1891）。**カードや行の幅いっぱいに伸ばさない** | カードの先頭の対象の選択（`lg`）、表示件数（`xs`）、保存期間（`md`）。検索・チャットの対象の検索付き選択は 40rem を上限に、置き場所の幅に合わせる（#5893） |
 | 短い値と長い値のペア | 比率で配分（`lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]`） | リージョン（1）/ OCID（2） |
-| 検索・絞り込みの toolbar | `ListToolbar`（#1891）。検索欄は `lg`（28rem）で固定し、その右に絞り込み、右端に件数（`ListCount`）と一覧全体の操作。行全体は 100% で、**検索欄で行を埋めない** | 検索（lg）→ 状態（sm）……件数・XLSX 出力 |
+| 検索・絞り込みの toolbar | `ListToolbar`（#1891）。検索欄は `lg`（28rem）で固定し、その右に絞り込み、右端に件数（`ListCount`）と一覧全体の操作。行全体は 100% で、**検索欄で行を埋めない** | 検索（lg）→ 状態（sm）……件数・「CSV をダウンロード」 |
 | 数値などの短い単独入力と実行ボタン | 同じ操作行に置く（`lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:items-center`） | 取得件数上限（1）/ 実行・リセット（2） |
 | 危険な操作区画 | 区画は 100%。広い画面では「見出し + 影響の説明」と「確認語 + 実行」を左右に分ける（`xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]`） | すべて再作成 |
 | 統計タイル | 100% を等分（`grid sm:grid-cols-2 xl:grid-cols-4`） | 件数・状態の要約 |

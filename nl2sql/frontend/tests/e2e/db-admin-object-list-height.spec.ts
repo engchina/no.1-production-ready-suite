@@ -1543,7 +1543,7 @@ test("データプレビューは検索・所有者・種別フィルタを共�
   await previewShowButton.click();
   await expect(page.getByTestId("query-results-summary")).toBeVisible();
   const previewResultsActions = page.getByTestId("data-preview-results-actions");
-  const previewExportButton = previewResultsActions.getByRole("button", { name: "XLSX ダウンロード" });
+  const previewExportButton = previewResultsActions.getByRole("button", { name: "Excel をダウンロード" });
   const previewMoreButton = previewResultsActions.getByRole("button", { name: "その他の操作" });
   await expect(previewExportButton).toBeVisible();
   await expect(previewMoreButton).toBeVisible();
