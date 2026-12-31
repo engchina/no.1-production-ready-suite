@@ -4425,6 +4425,10 @@ _DB_ADMIN_CHAT_MODEL_UNAVAILABLE = (
     "OCI Enterprise AI のモデルの接続が設定されていないため、SQL を生成できません。"
     "システム設定 › モデルで既定のテキストモデルを設定してください。"
 )
+_DB_ADMIN_CHAT_CHOSEN_MODEL_UNAVAILABLE = (
+    "選んだモデルの接続が設定されていません。"
+    "別のモデルを選ぶか、システム設定 › モデルで接続を設定してください。"
+)
 # SQL の無い応答（文章だけの答え）の作り直しの回数と、作り直させる理由・最後の失敗（#2333）。
 _DB_ADMIN_CHAT_GENERATION_ATTEMPTS = 2
 _DB_ADMIN_CHAT_NO_SQL_RETRY = (
@@ -14509,7 +14513,12 @@ class Nl2SqlService:
         created_at = _utc_now()
         client = self._db_admin_chat_client(model_id)
         if not client.is_configured():
-            raise DbAdminChatGenerationError(_DB_ADMIN_CHAT_MODEL_UNAVAILABLE, status_code=409)
+            raise DbAdminChatGenerationError(
+                _DB_ADMIN_CHAT_CHOSEN_MODEL_UNAVAILABLE
+                if model_id
+                else _DB_ADMIN_CHAT_MODEL_UNAVAILABLE,
+                status_code=409,
+            )
         target_id = operation_id or str(uuid.uuid4())
         span_details: dict[str, dict[str, Any]] = {}
         details_lock = threading.Lock()

@@ -811,9 +811,29 @@ def test_a_model_that_cannot_be_selected_calls_nothing_and_saves_nothing(
     with pytest.raises(HTTPException) as denied:
         _send_with(model_id, "版")
     assert denied.value.status_code == 422 and model_id in str(denied.value.detail)
+    with pytest.raises(HTTPException) as denied:
+        router.db_admin_chat_analyze_error(
+            "conversation",
+            "turn",
+            DbAdminChatAnalyzeRequest(statement_index=1, model_id=model_id),
+            _http(ALICE),
+        )
+    assert denied.value.status_code == 422 and model_id in str(denied.value.detail)
     assert default_ai.calls == [] and chosen_ai.calls == []
     listed = router.list_db_admin_chats(_http(ALICE), PAGE).data
     assert listed is not None and listed.total == 0
+
+
+def test_selected_model_without_a_connection_asks_to_choose_another(
+    setup: tuple[Nl2SqlService, _FakeAdapter, _FakeEnterpriseAi],
+    chosen_ai: _FakeEnterpriseAi,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(chosen_ai, "is_configured", lambda: False)
+    with pytest.raises(HTTPException) as denied:
+        _send_with("chosen", "版")
+    assert denied.value.status_code == 409
+    assert "別のモデルを選ぶか" in str(denied.value.detail)
 
 
 def test_models_lists_the_selectable_ones_and_names_the_default(

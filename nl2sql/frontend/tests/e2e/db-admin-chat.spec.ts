@@ -812,6 +812,17 @@ test("system_admin が見る他の利用者の会話は、日時に利用者の�
   await expectNoHorizontalOverflow(page);
 });
 
+test("閲覧だけの会話から「新しい会話」を押すと、出てきた入力欄に移る（#7510）", { tag: "@responsive" }, async ({ page }) => {
+  await setup(page, {
+    conversations: [savedConversation("c-x", "会話 X", [storedTurn("t-x", "版", generated(plan("SELECT 1 FROM DUAL")))], { owned: false, actor_display_name: "利用者 B" })],
+  });
+  await page.goto("/db-admin-chat");
+  await openFromHistory(page, "会話 X");
+  await expect(page.getByTestId("db-admin-chat-read-only-notice")).toBeVisible();
+  await page.getByRole("button", { name: "新しい会話", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "質問", exact: true })).toBeFocused();
+});
+
 test("SELECT 以外は実行確認語を入れたときだけ実行し、失敗は AI の分析で直した SQL を確認からやり直す", { tag: "@responsive" }, async ({ page }) => {
   const sql = "DELETE FROM APP.TEMP_ITEMS WHERE QTY = 0";
   const corrected = "DELETE FROM APP.TEMP_ITEMS_V2 WHERE QTY = 0";

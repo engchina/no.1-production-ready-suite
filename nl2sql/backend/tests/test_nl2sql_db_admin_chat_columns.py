@@ -23,6 +23,7 @@ from test_nl2sql_db_admin_chat import (
     _store_turn,
 )
 
+from app.features.nl2sql import service as service_module
 from app.features.nl2sql.db_admin_chat_columns import (
     CachedDescriber,
     ObjectColumnsCache,
@@ -233,6 +234,21 @@ def test_unknown_columns_are_repaired_once_with_the_real_columns() -> None:
     assert "列が存在しません: LOCK_TYPE" in repair["context"]
     # 実行の前の確かめは解析だけ（SELECT は実行しない）。
     assert adapter.select_calls == [] and adapter.statement_calls == []
+
+
+def test_selected_model_also_repairs_the_columns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-7510: 列の自動の直しも、既定でなく選んだモデルで行う。"""
+    service, _adapter, default_ai = _repair_service([])
+    chosen = _FakeEnterpriseAi(
+        [
+            {"sql": "SELECT LOCK_TYPE FROM V$LOCK", "explanation": "ロック"},
+            {"statements": [{"index": 1, "sql": "SELECT TYPE FROM V$LOCK"}]},
+        ]
+    )
+    monkeypatch.setattr(service_module, "OciEnterpriseAiHttpClient", lambda _settings, _id: chosen)
+    data = service.generate_db_admin_chat_sql("ロックを見たい", model_id="chosen")
+    assert [item.sql for item in data.plan.statements] == ["SELECT TYPE FROM V$LOCK"]
+    assert len(chosen.calls) == 2 and default_ai.calls == []
 
 
 def test_statement_still_invalid_after_repair_is_kept_and_blocked(

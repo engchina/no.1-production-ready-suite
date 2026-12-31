@@ -286,7 +286,8 @@ export function DbAdminChatPage() {
     setConversationId("");
     setPending(null);
     setModelChoice(NO_CHAT_MODEL_CHOICE);
-    composerRef.current?.focus();
+    // 閲覧だけの会話からは入力欄が描かれた後に移す（チャットと同じ）。
+    requestAnimationFrame(() => composerRef.current?.focus());
   };
 
   const openConversation = (item: DbAdminChatConversation) => {
