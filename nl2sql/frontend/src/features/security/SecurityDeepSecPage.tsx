@@ -2,6 +2,7 @@ import { useWorkspaceState, useWorkspaceDraftWriter, useResetExecutionConsent } 
 import { ScopeExpressionEditor } from "./ScopeExpressionEditor";
 import { canonicalExpression, entitlementExpression, expressionError, expressionCounts } from "./scope-expression";
 import {
+  CodeBlock,
   DEFAULT_PAGE_SIZE,
   MessageText,
   matchesQuery,
@@ -643,16 +644,13 @@ function DeepSecPlanSteps({
               </div>
               <div className="space-y-3">
                 {step.sql.map((sql, index) => (
-                  <pre
+                  <CodeBlock
                     key={`${step.step_no}-${index}`}
-                    data-surface="code"
-                    className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface p-3 text-fg text-xs leading-5"
-                    tabIndex={0}
-                    role="region"
-                    aria-label={`${step.title} SQL ${index + 1}`}
+                    language="sql"
+                    label={`${step.title} SQL ${index + 1}`}
                   >
                     {sql}
-                  </pre>
+                  </CodeBlock>
                 ))}
               </div>
             </Disclosure>
@@ -2619,18 +2617,15 @@ export function SecurityDeepSecPage() {
                                         {t("security.deepsec.entitlements.sqlCleanupTitle")}
                                       </h5>
                                       {selectedRoleCleanupSql.map((sql, index) => (
-                                        <pre
+                                        <CodeBlock
                                           key={`${selectedEntitlementRole.role_id}-cleanup-${index}`}
-                                          data-surface="code"
-                    className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-danger-border bg-surface p-3 text-fg text-xs leading-5"
-                                          tabIndex={0}
-                                          role="region"
-                                          aria-label={t("security.deepsec.entitlements.sqlCleanupAria", {
+                                          language="sql"
+                                          label={t("security.deepsec.entitlements.sqlCleanupAria", {
                                             index: index + 1,
                                           })}
                                         >
                                           {sql}
-                                        </pre>
+                                        </CodeBlock>
                                       ))}
                                     </section>
                                   ) : null}
@@ -2656,19 +2651,16 @@ export function SecurityDeepSecPage() {
                                               })}
                                             </h6>
                                             {(item.sql ?? []).map((sql, index) => (
-                                              <pre
+                                              <CodeBlock
                                                 key={`${item.entitlement_id ?? dataGrant}-sql-${index}`}
-                                                data-surface="code"
-                    className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface p-3 text-fg text-xs leading-5"
-                                                tabIndex={0}
-                                                role="region"
-                                                aria-label={t("security.deepsec.entitlements.sqlGrantAria", {
+                                                language="sql"
+                                                label={t("security.deepsec.entitlements.sqlGrantAria", {
                                                   target,
                                                   index: index + 1,
                                                 })}
                                               >
                                                 {sql}
-                                              </pre>
+                                              </CodeBlock>
                                             ))}
                                           </article>
                                         );
