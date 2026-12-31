@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: 一覧"
-version: 1.3.1
+version: 1.4.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # 共有 UI の部品の参照: 一覧
@@ -77,6 +77,8 @@ updated: 2026-12-30
 > | `tableClassName` / `loadingRows` | `table-fixed` や `min-w-*`、スケルトン行数 |
 >
 > 並べ替えヘッダーは折り返さず（`white-space: nowrap`）、当たり判定の高さは `--button-height-sm`（タッチ端末では 44px）です。
+>
+> **セルの余白は部品の既定に任せる（#7515）**: `columns[].className` に `py-*` / `px-*` を足さない。列の上下の位置と行の高さが、ほかの列・ほかの一覧とずれる。1 行目でそろえるときは、すべての列に `align-top` を付ける。例外は、折り返す長い値が並ぶ ER 図の詳細の列の表（全部の列に `py-frame`）だけ。
 >
 > **列見出しの並べ替え（#7461）**: 管理と履歴の一覧は、列見出しで並べ替える。並び順の選択欄は、狭い画面にも置かない。狭い画面で並べ替えられるのは、見出しが見えている列だけ（畳んだ列は広い画面で並べ替える）。
 >
@@ -432,7 +434,7 @@ import { FormActionBar, FormStatus, ListPicker, ListPickerSheet, ListToolbar, Se
 ```tsx
 import { MetricTile } from "@production-ready/ui";
 
-<div className="grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4">
+<div className="grid grid-cols-2 gap-block sm:grid-cols-4">
   <MetricTile label={t("feedback.summary.total")} value={formatNumber(summary.total)} detail={countDelta(summary.total, previous.total)} />
   <MetricTile label={t("feedback.summary.retryRate")} value={formatRate(rate)} />
 </div>
@@ -461,7 +463,7 @@ import { ClampedText } from "@production-ready/ui";
 <Link to={`/knowledge-bases/${kb.id}`} className="block font-medium text-accent-fg [overflow-wrap:anywhere] hover:underline">
   {kb.name}
 </Link>
-{kb.description ? <ClampedText text={kb.description} className="mt-1 text-xs text-fg-muted" /> : null}
+{kb.description ? <ClampedText text={kb.description} className="text-xs text-fg-muted" /> : null} {/* 名前との間隔は親の space-y-text が持つ */}
 ```
 
 | prop | 型 | 説明 |

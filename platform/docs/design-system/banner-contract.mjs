@@ -89,7 +89,7 @@ export default {
     placement: {
       meta: { type: "problem", schema: [], messages: {
         stacked: "案内の枠を続けて並べない。CombinedBanner の items で 1 つの枠にまとめるか、同時に出ない条件なら 1 つの条件式にする（docs/ux-contracts/messaging.md §3.4.3）。",
-        flush: "Card の直下の案内の枠が縁に接している。CardContent などの余白のある領域に入れるか、className=\"m-3\" で縁・見出し・隣の部品から空ける（docs/ux-contracts/messaging.md §3.4.3）。",
+        flush: "Card の直下の案内の枠が縁に接している。CardContent などの余白のある領域に入れるか、<div className=\"p-frame\"> で包んで縁・見出し・隣の部品から空ける（docs/ux-contracts/messaging.md §3.4.3）。",
       } },
       create(context) {
         const check = (node) => {

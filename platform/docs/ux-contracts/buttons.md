@@ -1,10 +1,10 @@
 ---
 title: "ボタンの役割・配置・命名（Button）"
-version: 1.1.1
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-09-26
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # ボタンの役割・配置・命名（Button）
@@ -251,7 +251,7 @@ updated: 2026-12-30
   - **`loading` は押したボタンだけが持つ（#819）。** `loading` を true にするのは、**そのボタンが始めた処理**の間だけ（Material・Carbon・Apple HIG と同じ。スピナーは利用者が操作した部品に出す）。同じ処理の間に使えない他のボタンは `disabled` にするだけで、スピナーを出さない。
     - 複数のボタンが 1 つの mutation・関数を共有するとき（ADB の「保存」と「起動」「停止」が同じ保存を呼ぶ、行ごとの同じ操作など）は、どのボタンが始めたかを `activeOperation` の state・`mutation.variables`（`isPending` のときだけ読む。完了後も前の値が残る）・行の id で区別する。共有の `busy` / `pending` を複数のボタンの `loading` に渡さない（`disabled` には渡してよい）。
     - 「最新情報を取得」などの再取得のボタンは、**押した取り直しの間だけ** `loading` にする。query の `isFetching` をそのまま渡すと、定期の取り直し（`refetchInterval`）・他の操作の後の invalidate・絞り込みやページの切り替え（`keepPreviousData`）でも回る。押した取り直しを state で持つ（共通の `useActionPending` など）。`RefreshCw` のボタンの `loading` に `isFetching` を直接書くと lint が落とす（#7185。`再試行` は対象外。変数を経由したものは lint で見つからないので、レビューで見る）。初回の読込でどちらがスピナーを出すかは [messaging.md §3.7](./messaging.md) に従う。
-    - **ボタンが表す操作そのものが進行中なら、誰が始めたかに関わらず `loading`（Spinner・押せない）にする（#5278）。** 押したこの画面の操作だけでなく、別のタブ・CLI・配備のスクリプトが始めた操作も、サーバーの状態が「進行中」の間は同じに見せる（Autonomous Database の「起動」と `STARTING`、「停止」と `STOPPING`、システムテーブルの「作成・更新」「すべて再作成」と lease の `running`）。ラベルは差し替えず、状態の文言（「〈操作〉を実行中」と経過時間など）はボタンの行の直下に共有の `ProcessingIndicator`（`placement="action"`・`activityIcon="none"`）で出す（#5501）。進行中の状態は polling で取り直し、終われば自動で元に戻す。止まった可能性がある状態（lease の期限切れなど）は回し続けず、案内の枠で知らせて再実行できるようにする。
+    - **ボタンが表す操作そのものが進行中なら、誰が始めたかに関わらず `loading`（Spinner・押せない）にする（#5278）。** 押したこの画面の操作だけでなく、別のタブ・CLI・配備のスクリプトが始めた操作も、サーバーの状態が「進行中」の間は同じに見せる（Autonomous Database の「起動」と `STARTING`、「停止」と `STOPPING`、システムテーブルの「作成・更新」「すべて再作成」と lease の `running`）。ラベルは差し替えず、状態の文言（「〈操作〉を実行中」と経過時間など）はボタンの行の直下に共有の `ProcessingIndicator`（`placement="action"`・`activityIcon="none"`）で出す（#5501）。**対象の状態が移っている間（`STARTING` / `STOPPING`）は、その対象の設定の欄と「保存」「変更を破棄」も無効にする**（スピナーは起動・停止のボタンだけ。#7425）。進行中の状態は polling で取り直し、終われば自動で元に戻す。止まった可能性がある状態（lease の期限切れなど）は回し続けず、案内の枠で知らせて再実行できるようにする。
     - 例外: 進行の表示を別に持つ durable job（NL2SQL の `WorkflowProgressStrip` など）は、開始のボタンは送信の間だけ `loading`、job の間は `disabled` にし、スピナーは進行の表示が出す（[messaging.md §3.7](./messaging.md)）。
 - emoji をアイコンに使わない（`no-emoji-icons`）。
 
@@ -275,7 +275,7 @@ updated: 2026-12-30
 
 ```tsx
 // 主アクションバー（設定）
-<div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+<div className="flex flex-wrap items-center gap-action border-t border-border pt-block">
   <Button size="lg" icon={Save} loading={save.isPending} onClick={handleSave}>
     {t("settings.model.actions.save")}
   </Button>

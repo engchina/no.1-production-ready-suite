@@ -1,6 +1,6 @@
 ---
 title: "UI の品質の基準と確かめ方の対応表"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-12-10
@@ -93,6 +93,10 @@ updated: 2026-12-31
 | 基準 | 規則の正本 | 確かめ方 | 抜け |
 |---|---|---|---|
 | 共有の部品を使う（部品・トークンを製品で作らない） | [ARCHITECTURE.md](./ARCHITECTURE.md)・[ui.md](../../../docs/agents/ui.md) | L・A | — |
+| 間隔と余白（4 段と 3 種類。数値と外側の余白を書かない） | [D-7515](../../../docs/decisions/D-7515-spacing-owned-by-components.md)・[tokens.md](./tokens.md)・[components-layout.md](./components-layout.md)「間隔を持つ部品と Stack / Row」 | L（`design-system/spacing`）・U（`spacing.test.tsx`）・A（段と関係が合うか） | NL2SQL と RAG の画面は lint が未適用（#7515） |
+| コード・SQL・JSON の表示 | [components-layout.md](./components-layout.md)「CodeBlock」 | L（`<pre>` の手書き）・U | — |
+| ファイルの選択欄 | [D-7500](../../../docs/decisions/D-7500-one-upload-field.md)・[decisions-controls.md](./decisions-controls.md)「ファイルのドロップ領域」 | E（`findClippedFileDropzoneTexts`）・A | — |
+| プロファイル・業務 Agent を選ぶ欄 | [D-7501](../../../docs/decisions/D-7501-target-select-field.md) | U・A | — |
 | 操作部品の高さと幅（トークン） | [ui.md](../../../docs/agents/ui.md)「操作部品の高さと幅」 | L・E | — |
 | 画面の型（一覧・詳細・作成・編集・設定）と確定の行の置き場所 | [page-archetypes.md](../ux-contracts/page-archetypes.md)・[buttons.md](../ux-contracts/buttons.md)・[decisions-layout.md](./decisions-layout.md)「フォームの操作の並び」 | L（`PageHeader` の actions）・U（設定のカードの保存と変更を破棄の活性）・E（並び）・A | — |
 | 狭い画面（375px）で主な情報と操作が画面の中にある | [ui.md](../../../docs/agents/ui.md)「UI 変更の検証」 | E（横あふれ）・R | #6297（表）・#6296（ドロップ領域） |
@@ -118,6 +122,9 @@ updated: 2026-12-31
 | 3 製品で同じ機能は同じ書き方（「質問」など） | [shared-features.md](../../../docs/agents/shared-features.md) | A | — |
 | 欄の説明は用途だけ（状態・実装の詳細を書かない） | [ui.md](../../../docs/agents/ui.md)（欄の説明。#6255） | A・M | — |
 | 位置に頼る語（「右の」「下の」）を使わない | （規則なし） | A・M | #6301 |
+| ダウンロードのボタンと通知の文言（「〈中身〉 〈形式〉 をダウンロード」） | [buttons.md](../ux-contracts/buttons.md)「ファイルをダウンロードする操作」 | A | — |
+| 固定の確認語は `ADMIN_EXECUTE` だけ | [D-7448](../../../docs/decisions/D-7448-one-confirmation-word.md) | U・E | — |
+| 日時は年つき（`DISPLAY_DATE_TIME`） | [ui.md](../../../docs/agents/ui.md)「日時」 | U・A | — |
 | 確定のボタンの文言 | [buttons.md](../ux-contracts/buttons.md) | A | #6300 |
 
 ## 5. 更新の手順

@@ -1,6 +1,6 @@
 ---
 title: "共有 UI の部品の参照: ボタンと操作の部品"
-version: 1.3.0
+version: 1.4.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -105,7 +105,7 @@ export declare function ButtonLink(props: ButtonLinkProps): JSX.Element;
 
 ```tsx
 // 製品は何も書かない。これまでどおり使えば、タッチ端末で当たり判定が広がる。
-<div className="flex flex-wrap gap-1" role="group" aria-label="再ランキング">
+<div className="flex flex-wrap gap-text" role="group" aria-label="再ランキング">
   <ToggleChip selected={value === null} onClick={() => onChange(null)}>継承</ToggleChip>
   <ToggleChip selected={value === true} onClick={() => onChange(true)}>ON</ToggleChip>
   <ToggleChip selected={value === false} onClick={() => onChange(false)}>OFF</ToggleChip>
@@ -182,7 +182,7 @@ export interface TooltipProps {
 import { InfoTip, SelectField } from "@production-ready/ui";
 
 // ラベルの横に置く（ラベルとアイコンは inline-flex でまとめ、行が折り返しても離さない）
-<span className="inline-flex items-center gap-0.5">
+<span className="inline-flex items-center gap-text">
   <span className="text-xs font-medium text-fg-muted">{t("chat.compare.label")}</span>
   <InfoTip
     label={t("chat.compare.infoLabel")}          // 「回答するモデルの説明」

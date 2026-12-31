@@ -1,6 +1,6 @@
 ---
 title: "デザインシステム / UI の規則"
-version: 1.9.0
+version: 1.10.0
 status: approved
 owner: platform
 created: 2026-10-18
@@ -94,6 +94,7 @@ updated: 2026-12-31
 - **一覧**: `DataTable` の `stickyHeader` と `visibleRows`（共通の定数）で表の中を縦スクロールにし、製品で行数・高さを書かない。表ではない行リストは `ListScrollRegion`（高い行は `size="card"`）。詳細・評価・サイドの領域の中の小さな一覧も同じ。会話・実行の詳細の流れの中で増えるブロックは入れ子のスクロールにせず `useCollapsedList`（10 件を超えたら畳む）。lint が高さの無い `DataTable` と行リストの手書きの `max-h-*` を止める（#4636）。
 - **主な一覧の表は画面の下端まで伸ばす（必須。#7055）**: 画面の本文の最後にあり、後ろにページ送り・「さらに読み込む」しか無い全幅の表（`DataTable`・`PagedDataTable`・`RunHistoryTable`）には、`visibleRows` に加えて **`growToViewport`** を渡す。渡さないと、下に余白があるのに 10 行で止まる。行が少ない表は中身の高さのまま（空の枠を伸ばさない。`fillVisibleRows` を足さない）、375px は 5 行のまま。**`SideSheet` の最後の表**にも渡す（footer があればその直上まで伸びる。#7430・#7462）。**主な一覧として扱わない表**（求めない）: 後ろに保存などの操作や別の区画がある表、詳細・編集の画面とダイアログの中の表、左右に並ぶ列の中の表、セルの高い表。**タブの中の一覧と、詳細を開くと一覧と入れ替わる画面の一覧は対象**（#7524）。すでに渡している詳細のタブの長い表（NL2SQL の列の一覧）は外さない。新しい一覧の画面は最初から従う。3 製品の e2e がテストの終わりに自動で確かめる（`findShortMainLists`。逆に、伸びる表の下に 1 行の操作より高い内容が続くと `findListsPushingContent` が失敗する。#7541。正本は `page-archetypes.md`「主な一覧の表の高さ」）。
 - **狭い画面の表**: 一覧の表は 375px で横にスクロールさせない。主な列・状態・行の操作は列のまま、ほかの列は `DataTable` の列の `narrow: "summary"`（数・日時は `summaryLabel`）で主な列の下の補足に畳み、表の `min-w-[…]` は `md:` 以上だけにする。製品で `hidden md:table-cell` と補足の `md:hidden` を手書きしない。横スクロールは列を見比べる表（結果の表・プレビュー・比較）だけで `horizontalScroll` を渡す。3 製品の e2e はテストの終わりに自動で確かめる（`findNarrowTableViolations`。正本は decisions-lists-chat.md「一覧の表の狭い画面の見せ方」。#6297）。
+- **表のセルの余白**: `DataTable` の既定に任せ、`columns[].className` に `py-*` / `px-*` を足さない（行の高さがほかの一覧とずれる。例外は [components-lists.md](../../platform/docs/design-system/components-lists.md)。#7515）。
 - **識別子**: 等幅の識別子（ID・ツール名・モデルの ID・DB のオブジェクト名など）は共有の `IdentifierText`（並びは `IdentifierList`）で出し、語の途中で折らない（#6299）。照合・コピーに使う ID と 1 行にそろえる列は `truncate`（1 行・末尾を省略・全体は `title`。貼って使う ID は `copy`）、名前として読む識別子は既定（区切りの位置でだけ折る）。省略する識別子は列を広げないので、列の幅は列の定義の `w-*` / `min-w-*` で代表的な長さに合わせる。製品で識別子に `break-all`・`[overflow-wrap:anywhere]`・`<wbr>` を手書きしない（正本は README §4「識別子の見せ方」。e2e は `findIdentifierWrapViolations`）。ボタン・リンクの中の折る識別子は、要素に元の値の `aria-label` を付けるか（中の文が識別子だけ）、`inAccessibleName` を渡す（ほかの本文もある。Chromium は `<wbr>` ごとに読み上げ名へ空白を入れる。e2e は `chromiumAccessibleNames`。#6353）。
 - **切れてはいけない文字**: ボタンの名前・見出し・状態の印・欄のラベル・集計の指標の名前は `truncate` で切らない（入らなければ折り返す）。省略してよいのは、全体を見る手段（`title`〔照合・コピー用の識別子と `ListPicker` の行だけ。タッチ・キーボードで出ないので、表のセルの名前・文の手段にしない〕・Tooltip・詳細・選択欄を開く・その場で開く）があり、規則で決めた所だけ（照合・コピー用の ID、1 行にそろえる列、`ListPicker` の行の名前と補足、選択欄の値）。一覧の表のセルの名前は折り返し（セルの中のチップも名前をチップの中で折り返す。#6337。カードの中のチップも同じで、RAG は `InfoChip` 1 つで出す。#6344）、詳細で全文を読める長い文（説明・コメント）は共有の `ClampedText` で省略する（製品でセルに `truncate` / `line-clamp-*` を手書きしない。#6320。正本は decisions-lists-chat.md「一覧の表のセルの文字」）。`break-words` と `[overflow-wrap:anywhere]` を同じ要素に併せて書かない（`anywhere` が打ち消され、列が縮まない。lint が止める。#6310）。集計の指標のタイルは共有の `MetricTile`（#6319）。`ListPicker` は狭い一覧で状態のバッジを補足の行へ回し、名前を押しつぶさない（#6318）。3 製品の e2e がテストの終わりに `findClippedNameTexts` で確かめる（表のセルで、規則で許した所〔`IdentifierText` の省略・行の題名・`ClampedText`・選択欄・理由を書いて `data-clip-allowed` を付けた所〕の外の省略を含む）。
 - **日時**: 画面の日時は年つきの「2026/12/30 21:42」（`@production-ready/ui` の `DISPLAY_DATE_TIME`。製品の `formatDateTime` / `formatDate` が使う）。書式の指定を画面に直接書かない。秒が要る所は `DISPLAY_DATE_TIME_SECONDS`、進行の記録の時刻だけの所は `DISPLAY_TIME_SECONDS`（#7496）。
@@ -109,9 +110,29 @@ updated: 2026-12-31
 正本は [`messaging.md` §10](../../platform/docs/ux-contracts/messaging.md#10-操作の結果状態の出し方位置幅形出す情報705)。新しい画面は最初から、既存の画面は触るときに従う。結果は起点の操作の**直下**に**全幅**で出し、テスト・接続確認は `SettingsTestResultPanel`（成功は 1 行、失敗と警告はパネル。`ActionResultRegion` で包み、画面の外なら見える位置へ動かす）、保存は Toast / `FormStatus`、処理の失敗は danger の `Banner`、対象の状態は見出しの `StatusBadge`（緑の枠は lint の `banners/success` が止める。#7068）。技術的な詳細は「詳細」に畳み、自動で消さない。
 
 - **同じ区画（カード・フォーム・1 つの回答）の案内の枠は 1 つ**（#5183。正本は `messaging.md` §3.4.3）。複数の事柄は共有の `CombinedBanner` の項目で同じ枠に並べ、`Banner` を積まない。色は最も重い項目（danger > warning > info）、見出しは最も重い事柄にし、見出しの `StatusBadge` の文字を繰り返さない。区画で数える（チャットは回答ごとに 1 つ）。製品で重複の除去を個別に書かない。
-- **案内の枠は、カードの縁・見出し・隣の部品から空ける**（#7059。正本は `messaging.md` §3.4.3）。余白の無い `Card` の直下に置くときは `className="m-3"`。枠を続けて並べること・`Card` の縁に接することは lint の `banners/placement` が止める。
+- **案内の枠は、カードの縁・見出し・隣の部品から空ける**（#7059。正本は `messaging.md` §3.4.3）。`CardContent` の中に置き、余白の無い `Card` の直下に置くときは `<div className="p-frame">` で包む。枠を続けて並べること・`Card` の縁に接することは lint の `banners/placement` が止める。
 - **チャットの送信の前の案内（送ると失敗しうる・送れない条件）は `ChatComposer` の `notices`（入力欄の上）、操作の後の通知（停止の失敗・件数の上限）は `footer`（送信 / 停止のボタンの下）に出す**（#5412。正本は components-reference の `ChatComposer`）。案内を送信のボタンの後に置かない。
 - **欄の候補・欄の値の読み取りの失敗は、共有の `DataLoadFailureState` の `layout="field"`（製品の `components/DataLoadStates.tsx` の `DataLoadFailure`）で欄の直下に出す**（#4817。正本は `messaging.md` §3.6.1）。`fallback` には欄ごとの文（「〈欄の名前〉の候補を読み込めませんでした。」。i18n）を渡し、製品で `Banner`・警告の文・`helper` / `error` の文・手書きの枠を作らない。候補が無いままの失敗を「候補なし」「すべて」だけと見せない・欄ごと消さない。e2e は `findFieldLoadFailureViolations` で確かめる。
+
+## 文言・操作・状態の決まりの入口
+
+作る前に、当たる行の正本を読む。
+
+| 作るもの | 決まり | 正本 |
+|---|---|---|
+| ファイルをダウンロードするボタンと通知 | 「〈中身〉 〈形式〉 をダウンロード」とアイコン `Download`。「書き出す」「出力」「エクスポート」を使わない | [buttons.md](../../platform/docs/ux-contracts/buttons.md)「ファイルをダウンロードする操作」（#7529） |
+| 確認語を入れさせる操作 | 固定の語は `ADMIN_EXECUTE` だけ。対象の名前を入れさせる操作はその名前 | [D-7448](../decisions/D-7448-one-confirmation-word.md) |
+| 「その他の操作」のメニュー | 区切り線は、通常の操作の後に危険な操作が続く所だけ | buttons.md（#7444） |
+| 起動中・停止中がある対象の設定 | 移っている間は、設定の欄と保存も無効にする | buttons.md（#7425） |
+| 利用者の評価のバッジ | 評価の有無ではなく中身で色を決める。悪い評価を成功の色で出さない | [messaging.md §10](../../platform/docs/ux-contracts/messaging.md#10-操作の結果状態の出し方位置幅形出す情報705)（#7467） |
+| 正常で利用者のすることが無い状態 | 何も出さない。確かめていない接続を「利用できます」と書かない | messaging.md §10（#7447） |
+| ほかの製品で作る対象が無いとき | 作るボタンを出さず、製品名と画面名を文で示す | messaging.md §10・[D-7516](../decisions/D-7516-product-changes-only-by-menu.md) |
+| 説明つきの選択肢（`RadioOptionGroup`） | 列の数を決めない。選んだカードの内容を下の箱で繰り返さない | [decisions-controls.md](../../platform/docs/design-system/decisions-controls.md)（#7523） |
+| 行ごとに並ぶ同じ欄 | 画面のラベルに番号を付けず、読み上げの名前だけに付ける | [components-fields.md](../../platform/docs/design-system/components-fields.md)（#7432） |
+| 応答の後に対象を開く・閉じる処理 | `useAfterNavigation` / `useRemovedTarget` を使う | [components-layout.md](../../platform/docs/design-system/components-layout.md)（#7499・#7531） |
+| サイドバーの開閉 | 利用者が閉じたセクションは、製品を移っても閉じたまま | [decisions-layout.md](../../platform/docs/design-system/decisions-layout.md)（#7517） |
+| チャットに似た画面 | 「新しい会話」・モデルの選択・履歴の行をチャットと同じにする | [page-archetypes.md §6](../../platform/docs/ux-contracts/page-archetypes.md)・[components-chat.md](../../platform/docs/design-system/components-chat.md)（`ChatHistoryList`）・[D-7510](../../nl2sql/docs/decisions/D-7510-db-admin-chat-matches-chat.md) |
+| 品質評価の画面 | 区画・列・文言を 3 製品でそろえる | [D-7494](../decisions/D-7494-evaluation-screens-same-shape.md) |
 
 ## lint
 
@@ -129,7 +150,7 @@ updated: 2026-12-31
 基準と確かめ方の対応は [quality-standards.md](../../platform/docs/design-system/quality-standards.md)（以下 対応表）。「UI を良くする」のような範囲の無い依頼は、対応表の行に落としてから始める。
 
 1. **Issue**: ひな形の「UI の作業」の節（使う部品と規則の文書・対応表の行・状態・幅とテーマ・エラーの出し方・同じ型の画面）と、画面で確かめられる `完了条件` を書く。見た目の不統一は、同じ型の画面を全部挙げてから 1 つの Issue にする。
-2. **実装**: 共有の部品とトークンだけで作る。足りない部品は `packages/ui` に足す（同じ PR）。新しい規則を足したら対応表の行も直す。
+2. **実装**: 共有の部品とトークンだけで作る。足りない部品は `packages/ui` に足す（同じ PR）。新しい規則を足したら対応表の行も直す。**画面の決まりを変える PR は、履歴（`visual-changes.md`）の行だけで終わらせず、規則の正本（この文書・design-system・UX 契約）も同じ PR で直す**（履歴は規則として読まれない。#7578）。
 3. **検証**: 下の「UI 変更の検証」。見た目が変わる PR は影響度に関係なく、変更前後の撮影を利用者に見せて確認を取ってから merge する（[change-control.md](./change-control.md)「レビューの段階」の例外）。
    - **利用者に見せる撮影には、見てほしい所に印を付ける**（#7129）: 赤い枠で囲み、見る順に番号（①②③）を振り、小さい所や動きは矢印で指す。番号ごとに「何が変わったか」を 1 行で添える。印は 1 枚に 5 つまでで、確かめる文字や部品を隠さない。変更前後を並べるときは同じ所に同じ番号を付ける。印の無い原本も残す（崩れの確認は原本で行う）。
 4. **レビュー**: AI のレビューは [review-rules.md](./review-rules.md) の「UI の観点」も見る。

@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: チャット"
-version: 3.1.0
+version: 3.2.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # 共有 UI の部品の参照: チャット
@@ -35,7 +35,7 @@ import { FeedbackControls, toast } from "@production-ready/ui";
   }}
   correctedAnswer                      // 任意:「修正した回答」の欄（RAG の回答の評価）
   compact                              // 任意: 引用のカードの中の小さな形（アイコンだけのボタン）
-  className="border-t border-border pt-3" // 任意: 上の内容と線で区切る場所だけ（部品は区切り線を持たない）
+  className="border-t border-border pt-block" // 任意: 上の内容と線で区切る場所だけ（部品は区切り線を持たない）
   disabled={loadingCurrent}            // 任意
   readOnly                             // 任意: 保存済みの評価を見せるだけ
   commentId="feedback-comment-answer"  // 任意: 欄の id（e2e で使うとき）

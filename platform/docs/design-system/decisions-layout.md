@@ -1,6 +1,6 @@
 ---
 title: "部品ごとの決定: ページの骨格と画面の操作（README §4）"
-version: 1.3.0
+version: 1.4.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -71,13 +71,13 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 | 繰り返す項目 | 選択の一覧の 1 件、候補のカード、チェックやラジオの行、押せるカード、値を 1 つ見せるタイル、行を線で分けた一覧の枠 | 枠と余白を持ち、地は面と同じ `bg-surface`。選択中は `bg-accent-subtle` |
 | 中身の窪み | コード・SQL・`<code>` / `<pre>`・ログ・引用した文と保存した回答・読み取り専用の値・抽出した本文・画像の下地・ファイルの投入口・進捗の帯・処理中の枠（#4649）・中立の印（件数やページの pill、状態の印の中立の色） | 灰色の地のまま |
 
-- **地が白い枠の箱も同じ基準**（#6210）: 操作をまとめる入れ物は、地が面と同じ（`rounded-md border border-border p-3`）でも枠・角丸・内側の余白を持ちません（カードの中の箱の中に、枠つきの項目や表が入って箱が重なる）。2 列に並ぶ区画は、列の間（`gap-x-8`）で分けます。工程をつなぐ線で結ぶ図の 1 工程・選んだ 1 件の詳細の欄・試した回答の枠は、繰り返す項目・中身を見せる枠なので枠を残します。
-- **入れ物の区切り**: 直前に別のまとまりがあって区切りが要る所だけ、1 本の線（`border-t border-border pt-4`）を引きます。本文・カードの先頭の要素には引きません（線を 2 本重ねない）。条件で出る区画が並ぶ所は `first:border-t-0 first:pt-0` で先頭の線を消します。
-- **`fieldset` の見出し**: 枠を持たないので、`legend` は枠の線の上に載せる余白（`px-1`）を持ちません。`legend` は `fieldset` の grid の項目にならない（`gap` が効かない）ので、`fieldset` を grid にするときは `legend` に下の余白を付けます。
+- **地が白い枠の箱も同じ基準**（#6210）: 操作をまとめる入れ物は、地が面と同じ（`rounded-md border border-border p-frame`）でも枠・角丸・内側の余白を持ちません（カードの中の箱の中に、枠つきの項目や表が入って箱が重なる）。2 列に並ぶ区画は、列の間（`gap-x-section`）で分けます。工程をつなぐ線で結ぶ図の 1 工程・選んだ 1 件の詳細の欄・試した回答の枠は、繰り返す項目・中身を見せる枠なので枠を残します。
+- **入れ物の区切り**: 直前に別のまとまりがあって区切りが要る所だけ、1 本の線（`border-t border-border pt-block`）を引きます。本文・カードの先頭の要素には引きません（線を 2 本重ねない）。条件で出る区画が並ぶ所は `first:border-t-0 first:pt-0` で先頭の線を消します。
+- **`fieldset` の見出し**: 枠を持たないので、`legend` は枠の線の上に載せる余白（`px-1`）を持ちません。`legend` は `fieldset` の grid の項目にならない（`gap` が効かない）ので、`fieldset` を grid にするときは `legend` に段の名前で下の余白（`pb-action` など）を付けます。外側の余白（`mb-*`）は使いません（D-7515）。
 - **地を変えた項目の中の印**: 項目の地を `bg-surface` にしたら、その中の pill の地は `bg-surface-sunken` にします（面と同じ地の pill は見えなくなる）。
 - **見出しを外に出す**: 見出しと操作を持つ区画が中身の窪みを包んでいたら、区画の箱は外し、窪みは中身（本文・コード）の要素だけに付けます。
 - **sticky の帯の地**: 下が透けないための地は、置かれた列の地と同じ色にします。
-- **例外（#7430。利用者の決定 2026-12-30）**: モデル設定の「使っている所」の「まとめて切り替える」は、選ぶ一覧・後継のモデル・実行のボタンを灰色の枠（`rounded-md border border-border bg-surface-sunken p-3`）1 つに入れます。すぐ下に、同じ形の一覧の「手動で変更する」が続くので、1 回の操作で変わる範囲を枠で示すためです。ほかの画面には広げません。
+- **例外（#7430。利用者の決定 2026-12-30）**: モデル設定の「使っている所」の「まとめて切り替える」は、選ぶ一覧・後継のモデル・実行のボタンを灰色の枠（`rounded-md border border-border bg-surface-sunken p-frame`）1 つに入れます。すぐ下に、同じ形の一覧の「手動で変更する」が続くので、1 回の操作で変わる範囲を枠で示すためです。ほかの画面には広げません。
 - **対象外**: 共有の部品の中の地（`TimedLoadingState`・`TextField` の読み取り専用など）と、共有の `Disclosure` の `surface="sunken"`（カードの中の開閉の区画。#5480）は、それぞれの規則に従います。2 ペインの一覧・詳細の列（`ListDetailLayout`）は枠を持ち、地は `bg-surface`。
 
 ### wide 画面の 100% 充填（新設）— ★ カードの中身を左に残さない
@@ -148,7 +148,7 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 | 決めたこと | 理由 |
 |---|---|
 | **一覧へ戻るは `PageHeader` の `back`**: タイトルの上の左端に、左向きの矢印付きの ghost の `sm` ボタン（矢印の左端をタイトルの左端にそろえる）。右の操作の列に置かない。2 階層（一覧 › 対象）のパンくずは出さず、`back` がその役をする（3 階層以上の深い導線だけ `breadcrumbs`） | 戻る操作は画面の先頭・左上（Material 3 の top app bar の navigation icon、Apple HIG の navigation bar の戻るボタン、Polaris の `backAction`、GitHub Primer の `PageHeader` の parent link）。パンくずと戻るの 2 つの導線を重ねない |
-| **対象への操作を持つ最初のブロックの入れ物は 3 製品で共有の `Card`**（#4538）: 編集の画面の見出しの行は `<CardHeader className="flex-row flex-wrap items-start justify-between gap-3">` に `CardTitle` と `ObjectActionBar`、状態のバッジ・説明・案内・入力欄は `CardContent`。見出しには 20px のアイコン（色は付けない。`CardTitle className="flex items-center gap-2"`）を付ける。読むだけの画面（実行の詳細の `RunSummary`・承認の詳細）は `Card` に入れることだけ同じで、アイコンは付けず、バッジの置き場所は [run-history.md](../ux-contracts/run-history.md) と各画面のとおり。`Section` の `actions` に `ObjectActionBar` を入れない（adherence の lint が検出する）。対象外: `ListDetailLayout` の詳細の列（NL2SQL のテーブル・ビュー・データの全幅の詳細も含む。列が枠を持つ）と、対象への操作が無い作成の画面 | 見出しと操作が灰色の地に直に載る画面・枠の無い画面・余白の違う箱が混ざり、同じ役のブロックが製品ごとに違って見えた。ナレッジベース・ユーザー管理など最も多くの画面が使う形にそろえる。本文の区画を白い箱に載せる決定（#6241）とも合う |
+| **対象への操作を持つ最初のブロックの入れ物は 3 製品で共有の `Card`**（#4538）: 編集の画面の見出しの行は `<CardHeader className="flex-row flex-wrap items-start justify-between gap-block">` に `CardTitle` と `ObjectActionBar`、状態のバッジ・説明・案内・入力欄は `CardContent`。見出しには 20px のアイコン（色は付けない。`CardTitle className="flex items-center gap-action"`）を付ける。読むだけの画面（実行の詳細の `RunSummary`・承認の詳細）は `Card` に入れることだけ同じで、アイコンは付けず、バッジの置き場所は [run-history.md](../ux-contracts/run-history.md) と各画面のとおり。`Section` の `actions` に `ObjectActionBar` を入れない（adherence の lint が検出する）。対象外: `ListDetailLayout` の詳細の列（NL2SQL のテーブル・ビュー・データの全幅の詳細も含む。列が枠を持つ）と、対象への操作が無い作成の画面 | 見出しと操作が灰色の地に直に載る画面・枠の無い画面・余白の違う箱が混ざり、同じ役のブロックが製品ごとに違って見えた。ナレッジベース・ユーザー管理など最も多くの画面が使う形にそろえる。本文の区画を白い箱に載せる決定（#6241）とも合う |
 | 文言は「一覧へ戻る」。読み上げ名は戻り先を足す（`editor.backToListOf`「{list}の一覧へ戻る」。見える文言を含む。WCAG 2.5.3） | 3 製品・全画面で 1 つにする |
 | **確定（作成・保存）はフォームの末尾の `FormActionBar`**（`primaryActions`。文言は「作成」「保存」）。**「変更を破棄」はその右の secondary**（`secondaryActions`。変更が無いときは disabled）。**行の左端（primary の左端）を入力欄の左端にそろえる**。`PageHeader` の `actions` に確定・変更を破棄を入れない（adherence の lint が `id: "save"` / `"discard"` と、`back` のある画面の `id: "create"` を検出する） | 1 列のフォームは上から下へ読み、最後の欄の真下に次の操作がある（GOV.UK Design System の Button「Align the primary action button to the left edge of your form」、Luke Wroblewski の視線の計測で入力欄にそろえた左寄せの操作が最も速く誤りが少ない、Carbon の Button「in-page forms は left-justified、full-page では primary を secondary の左」）。#618 の右上は、短いフォームで最後の欄から最も遠く、見落とされた（#1786） |
 | **作成の画面の確定は「作成」、一覧の「新規作成」（作成の画面を開く）は `PageHeader` の右端のまま** | 作成の画面を開く操作と、作成を確定する操作を同じ文言にしない |
@@ -205,6 +205,9 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 - 入力前は danger 色を使わない。ラベルは `--color-fg`、説明文は `--color-fg-muted`。操作前から赤いと、エラーが起きているように見えるため。
 - 一致しない語を入力したとき（`aria-invalid="true"`）だけ、説明文と状態バッジを danger 色にする。
 - 確認語欄であることは、見出し・状態バッジ（未入力 / 不一致 / 確認済み）・入力欄のフォーカス色で示す。
+
+**確認語欄に入れる語**
+- 固定の語は 3 製品とも `ADMIN_EXECUTE` だけです。操作ごとの新しい語を作りません。1 つの対象の名前を入れさせる操作（表・ビューの削除など）は、対象の名前のままにします（[D-7448](../../../docs/decisions/D-7448-one-confirmation-word.md)）。
 
 ### `AppShell`（変更）
 
