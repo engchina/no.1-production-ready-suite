@@ -14,20 +14,16 @@ import {
   CardHeader,
   CardTitle,
   ClarificationRecord,
-  DataTable,
   DEFAULT_PAGE_SIZE,
   Disclosure,
   EmptyState,
   IdentifierList,
   IdentifierText,
   INFORMATION_TABLE_ROW_CLASS,
-  INFORMATION_TABLE_VISIBLE_ROWS,
   ListSkeleton,
   ListToolbar,
-  OffsetPagination,
   PageBody,
   PageHeader,
-  PAGE_SIZE_OPTIONS,
   ProcessingIndicator,
   RowActionMenu,
   RowTitleButton,
@@ -55,11 +51,12 @@ import {
   MetricTile,
   DISPLAY_DATE_TIME,
   formatDisplayDateTime,
+  ServerPagedDataTable,
+  type ServerPagedDataTableProps,
 } from "@production-ready/ui";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import {
-  agentPaginationLabels,
   AnswerBody,
   downloadBlob,
   formatNumber,
@@ -699,24 +696,18 @@ function EvaluationOverview({
               <div className="grid min-w-0 gap-2">
                 <ListToolbar count={listTotal(jobs.data.total)} testId="evaluation-jobs-toolbar" />
                 <JobsTable
-                  jobs={jobs.data.items}
+                  paging={{
+                    page: jobs.data,
+                    onPageChange: jobsPaging.setPage,
+                    onPageSizeChange: jobsPaging.setPageSize,
+                    paginationAriaLabel: t("evaluation.jobs.pagerLabel"),
+                    paginationTestId: "evaluation-jobs-pagination",
+                  }}
                   shownJobId={shownJobId}
                   sort={jobsSort.sort}
                   onSortChange={jobsSort.setSort}
                   onShow={(item) => onJobOpen(item.id)}
                   onDelete={(item) => void confirmDeleteJob(item)}
-                />
-                <OffsetPagination
-                  offset={jobs.data.offset}
-                  limit={jobs.data.limit}
-                  total={jobs.data.total}
-                  count={jobs.data.items.length}
-                  onPageChange={(page) => jobsPaging.setPage(page)}
-                  onPageSizeChange={jobsPaging.setPageSize}
-                  pageSizeOptions={PAGE_SIZE_OPTIONS}
-                  labels={agentPaginationLabels()}
-                  ariaLabel={t("evaluation.jobs.pagerLabel")}
-                  testId="evaluation-jobs-pagination"
                 />
               </div>
             )}
@@ -1723,14 +1714,18 @@ function DetailSection({ title, children }: { title: string; children: ReactNode
 }
 
 function JobsTable({
-  jobs,
+  paging,
   shownJobId,
   sort,
   onSortChange,
   onShow,
   onDelete,
 }: {
-  jobs: EvaluationJobItem[];
+  /** サーバーの 1 ページと、ページ送りの操作。 */
+  paging: Pick<
+    ServerPagedDataTableProps<EvaluationJobItem>,
+    "page" | "onPageChange" | "onPageSizeChange" | "paginationAriaLabel" | "paginationTestId"
+  >;
   shownJobId: string | null;
   sort: DataTableSort;
   onSortChange: (sort: DataTableSort) => void;
@@ -1825,8 +1820,8 @@ function JobsTable({
     },
   ];
   return (
-    <DataTable<EvaluationJobItem>
-      rows={jobs}
+    <ServerPagedDataTable<EvaluationJobItem>
+      {...paging}
       columns={columns}
       sort={sort}
       onSortChange={onSortChange}
@@ -1837,8 +1832,6 @@ function JobsTable({
       ariaLabel={t("evaluation.jobs.label")}
       scrollAriaLabel={listScrollLabel(t("evaluation.jobs.label"))}
       tableClassName="w-full md:min-w-[60rem]"
-      stickyHeader
-      visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
     />
   );
 }

@@ -14,6 +14,7 @@ import {
   EmptyState,
   INFORMATION_TABLE_ROW_CLASS,
   INFORMATION_TABLE_VISIBLE_ROWS,
+  ListCount,
   ListDetailLayout,
   ListDetailPager,
   ListToolbar,
@@ -22,7 +23,6 @@ import {
   PageHeader,
   PAGE_SIZE_OPTIONS,
   RowTitleButton,
-  Section,
   FilterSelect,
   targetOptions,
   Skeleton,
@@ -40,7 +40,6 @@ import {
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import {
-  agentPaginationLabels,
   AnswerBody,
   AnswerFeedback,
   formatDateTime,
@@ -492,6 +491,15 @@ function FeedbackContent({
       </Card>
     );
   }
+  // 件数: 絞り込み（評価・理由）中は「N 件（全 M 件）」。M は期間・業務 Agent の評価の全件（#1891）。
+  // 絞り込みで 0 件になっても、全件数が分かるように同じ見出しを出す（#7513）。
+  const listHeader = (
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <h2 className="text-base font-semibold text-fg">{t("feedback.list.title")}</h2>
+      <ListCount {...listCount(summary.rated_runs, report.total, filtered)} testId="feedback-list-count" />
+    </div>
+  );
+
   return (
     <div className="space-y-4">
       <Card className={selectedId ? "hidden" : undefined}>
@@ -530,7 +538,8 @@ function FeedbackContent({
 
       {report.total === 0 && !selectedId ? (
         <Card className="min-w-0">
-          <CardContent className="pt-4">
+          <CardContent className="space-y-4 pt-4">
+            {listHeader}
             <EmptyState
               title={t("feedback.noMatch.title")}
               action={
@@ -552,12 +561,7 @@ function FeedbackContent({
           listLabel={t("feedback.list.title")}
           detailLabel={t("feedback.detail.title")}
           storagePrefix={AGENT_LIST_DETAIL_STORAGE_PREFIX}
-          listHeader={
-            <Section title={t("feedback.list.title")}>
-              {/* 件数: 絞り込み（評価・理由）中は「N 件（全 M 件）」。M は期間・業務 Agent の評価の全件（#1891）。 */}
-              <ListToolbar count={listCount(summary.rated_runs, report.total, filtered)} testId="feedback-list-toolbar" />
-            </Section>
-          }
+          listHeader={listHeader}
           list={
             report.items.length ? (
               <FeedbackList
@@ -582,7 +586,6 @@ function FeedbackContent({
               onPageChange={(next) => onPageChange(next)}
               onPageSizeChange={onPageSizeChange}
               pageSizeOptions={PAGE_SIZE_OPTIONS}
-              labels={agentPaginationLabels()}
               ariaLabel={t("feedback.pagerLabel")}
               testId="feedback-pagination"
             />

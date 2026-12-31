@@ -790,6 +790,7 @@ export {
   type PageSizeSelectLabels,
 } from "./components/data/page-size-select";
 export { PagedDataTable, type PagedDataTableProps } from "./components/data/paged-data-table";
+export { ServerPagedDataTable, type ServerPagedDataTableProps } from "./components/data/server-paged-data-table";
 export {
   publishedVersionColumns,
   type PublishedVersionColumnLabels,

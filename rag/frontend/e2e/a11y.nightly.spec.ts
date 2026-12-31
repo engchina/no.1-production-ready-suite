@@ -601,8 +601,8 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
         await openScreen(page, screen, "light");
         await checkFieldLayout(page);
         if (screen.path === "/feedback") {
-          // 少数の一覧では共通標準に従い、単一ページのページ送りを表示しない。
-          await expect(page.getByTestId("feedback-pagination")).toHaveCount(0);
+          // 少数の一覧でも、共通の規則でページ送りを出す（D-7513）。
+          await expect(page.getByTestId("feedback-pagination")).toContainText("1 / 1 ページ");
         }
         await expectMainActionsClearOfToast(page);
         if (screen.path === "/account?tab=password") await checkAccountTabs(page);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banner, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, DataTable, DEFAULT_PAGE_SIZE, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS, OffsetPagination, ListToolbar, StatusBadge, FormGrid, FormStatus, TableSkeleton, TextareaField, TimedLoadingState, useConfirm } from "@production-ready/ui";
+import { Banner, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, DataTable, DEFAULT_PAGE_SIZE, INFORMATION_TABLE_VISIBLE_ROWS, ListToolbar, StatusBadge, FormGrid, FormStatus, TableSkeleton, TextareaField, TimedLoadingState, useConfirm, ServerPagedDataTable } from "@production-ready/ui";
 import { History, Send } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -13,7 +13,7 @@ import { api, type LanguagePackData, type LanguagePackRelease, type LanguagePack
 import { formatDateTime } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { textsFromSections } from "@/lib/language-pack";
-import { listCountLabels, paginationLabels } from "@/lib/pagination-labels";
+import { listCountLabels } from "@/lib/pagination-labels";
 import { phaseLabelKey } from "@/components/documents/DocumentWorkspace.logic";
 import { useWorkspaceState } from "@/lib/workspace-state";
 
@@ -99,13 +99,19 @@ export function LanguagePackHistoryCard({ dirty, metadata, state }: { dirty: boo
       <CardContent className="space-y-4">
         {history.isPending ? <TimedLoadingState label={t("settings.language.history.loading")} operationKey="language-releases"><TableSkeleton columns={4} /></TimedLoadingState> : history.isError ? <ApiErrorState error={history.error} fallback={t("settings.language.history.loadError")} onRetry={() => void history.refetch()} /> : <>
           <ListToolbar count={{ total: history.data.total, labels: listCountLabels() }} />
-          <DataTable ariaLabel={t("settings.language.history.title")} rows={history.data.releases} getRowKey={(row) => row.id} rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })} stickyHeader visibleRows={INFORMATION_TABLE_VISIBLE_ROWS} columns={[
+          <ServerPagedDataTable
+            page={{ items: history.data.releases, total: history.data.total, limit: size, offset }}
+            onPageChange={(page) => setPaging((current) => ({ ...current, offset: (page - 1) * current.size }))}
+            onPageSizeChange={(value) => { setPaging({ size: value, offset: 0 }); }}
+            ariaLabel={t("settings.language.history.title")}
+            getRowKey={(row) => row.id}
+            columns={[
             { key: "version", header: t("settings.language.release.version"), rowHeader: true, render: (row) => <Button variant="ghost" onClick={() => setParams((current) => { const next = new URLSearchParams(current); next.set("release", row.id); return next; })}>{`v${row.version}`}</Button> },
             { key: "published_at", header: t("settings.language.history.column.savedAt"), render: (row) => formatDateTime(row.published_at) },
             { key: "published_by", header: t("settings.language.history.column.savedBy"), render: (row) => row.published_by ?? "—" },
             { key: "change_note", header: t("settings.language.release.note"), render: (row) => <span className="whitespace-pre-wrap break-words">{row.change_note || "—"} {row.id === state.current.id ? <StatusBadge variant="success" label={t("settings.language.history.current")} /> : null}</span> },
-          ]} />
-          <OffsetPagination offset={offset} limit={size} total={history.data.total} count={history.data.releases.length} onPageChange={(page) => setPaging((current) => ({ ...current, offset: (page - 1) * current.size }))} pageSizeOptions={[10, 25, 50, 100]} onPageSizeChange={(value) => { setPaging({ size: value, offset: 0 }); }} labels={paginationLabels()} />
+          ]}
+          />
         </>}
         {selectedId && selectedQuery.isPending ? <TimedLoadingState label={t("settings.language.history.loading")} operationKey="language-release-content"><TableSkeleton columns={2} /></TimedLoadingState> : null}
         {selectedQuery.isError ? <ApiErrorState error={selectedQuery.error} fallback={t("settings.language.history.loadError")} onRetry={() => void selectedQuery.refetch()} /> : null}

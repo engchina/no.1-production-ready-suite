@@ -313,17 +313,7 @@ export const AGENT_CHAT_MESSAGES = {
   "approval.commandLines": "全 {lines} 行",
   "approval.commandTimeout": "時間の上限: {seconds} 秒",
 
-  // 一覧のページ送りと読み込み中（#265）。前へ / 次へ / 件数は RAG の辞書（pager.*）を使う。
-  "pager.page": "{page} / {total} ページ",
-  "pager.label": "ページ送り",
-  "pager.pageCount": "/ {total} ページ",
-  "pager.cursorPage": "{page} ページ目",
-  "pager.pageInput": "ページ番号",
-  "pager.outOfRange": "1〜{total} のページ番号を入力してください",
-  "pager.first": "最初のページ",
-  "pager.last": "最後のページ",
-  "pager.pageSize": "表示件数",
-  "pager.pageSizeOption": "{count} 件",
+  // 一覧のページ送りと読み込み中（#265）。ページ送りの文言は共通の部品が持つ（#7513）。
   "status.unknown": "不明",
   "status.run.queued": "待機中",
   "status.run.running": "実行中",
@@ -382,9 +372,6 @@ export const AGENT_CHAT_MESSAGES = {
   "approval.decided": "ツールの実行を承認しました",
   // 操作の結果の出し方（messaging.md §10。#814）。
   "run.decideFailed": "承認の判断を送れませんでした",
-  "pager.prev": "前へ",
-  "pager.next": "次へ",
-  "pager.range": "{start}–{end} / {total} 件",
   // 選んだファイル・個人用の資料（RAG の画面と同じ文。D-7188・#7274）。
   "fileScope.chatLabel": "選んだファイル",
   "fileScope.chatNote": "資料は、選んだファイルの中だけを探します。",
