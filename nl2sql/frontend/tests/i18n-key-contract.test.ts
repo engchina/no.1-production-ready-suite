@@ -5,13 +5,16 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { t } from "../src/lib/i18n.ts";
+import { SQL_SCREENS_ROOT } from "./shared-sources";
 
 const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryRoot = resolve(frontendRoot, "..");
 const sourceRoot = resolve(frontendRoot, "src");
+const sharedRoot = fileURLToPath(SQL_SCREENS_ROOT);
 const dictionaryPaths = [
   resolve(sourceRoot, "lib/i18n.ts"),
   resolve(sourceRoot, "lib/nl2sql-base-i18n.ts"),
+  resolve(sharedRoot, "lib/i18n.ts"),
 ];
 
 function filesMatching(directory: string, fileNamePattern: RegExp): string[] {
@@ -30,18 +33,23 @@ function lineNumber(source: string, index: number): number {
   return source.slice(0, index).split("\n").length;
 }
 
-test("静的な i18n key はすべて日本語辞書に定義されている", () => {
-  const definedKeys = new Set(
-    dictionaryPaths.flatMap((path) =>
-      Array.from(readFileSync(path, "utf8").matchAll(/^\s*"([^"]+)"\s*:/gmu), (match) =>
-        match[1]
-      )
+function definedKeysIn(paths: readonly string[]): Set<string> {
+  return new Set(
+    paths.flatMap((path) =>
+      Array.from(readFileSync(path, "utf8").matchAll(/^\s*"([^"]+)"\s*:/gmu), (match) => match[1])
     )
   );
-  const missing = sourceFiles(sourceRoot).flatMap((path) => {
+}
+
+test("静的な i18n key はすべて日本語辞書に定義されている", () => {
+  const definedKeys = definedKeysIn(dictionaryPaths);
+  // 共通の 3 画面は Agent でも開くので、共通の辞書だけを引く（NL2SQL の辞書にしか無いキーは、画面にキーが出る。#7519）。
+  const sharedKeys = definedKeysIn([resolve(sharedRoot, "lib/i18n.ts")]);
+  const missing = [...sourceFiles(sourceRoot), ...sourceFiles(sharedRoot)].flatMap((path) => {
+    const known = path.startsWith(sharedRoot) ? sharedKeys : definedKeys;
     const source = readFileSync(path, "utf8");
     return Array.from(source.matchAll(/\bt\(\s*"([^"]+)"/gu))
-      .filter((match) => !definedKeys.has(match[1]))
+      .filter((match) => !known.has(match[1]))
       .map(
         (match) =>
           `${match[1]} (${relative(frontendRoot, path)}:${lineNumber(source, match.index)})`
@@ -98,6 +106,7 @@ test("利用者が入力する自然言語の呼び名は「質問」に統一�
   const forbiddenTerm = /検索\s*クエリ/u;
   const checkedFiles = [
     ...filesMatching(sourceRoot, /\.tsx?$/u),
+    ...filesMatching(sharedRoot, /\.tsx?$/u),
     ...filesMatching(resolve(repositoryRoot, "backend/app"), /\.py$/u),
   ];
   const violations = checkedFiles.flatMap((path) => {

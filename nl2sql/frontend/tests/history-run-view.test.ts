@@ -16,7 +16,7 @@ import {
   historyUsageView,
 } from "../src/features/nl2sql/historyManagementState.ts";
 import { formatRunCancellation } from "@production-ready/ui";
-import { prefillFromSearchParams } from "../src/features/nl2sql/queryPrefillState.ts";
+import { prefillFromSearchParams } from "@production-ready/system-settings/sql-screens/queryPrefillState";
 import type { HistoryItem } from "../src/features/nl2sql/types.ts";
 
 const base: HistoryItem = {

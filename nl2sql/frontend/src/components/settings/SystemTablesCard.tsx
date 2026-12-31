@@ -6,9 +6,9 @@ import {
 import { useConfirm } from "@production-ready/ui";
 
 import { DATABASE_GATE_ROUTES, databaseGateMessages } from "@/components/system/DatabaseUnavailableNotice";
-import { DbObjectName } from "@/features/nl2sql/components/DbObjectName";
+import { DbObjectName } from "@production-ready/system-settings/sql-screens/components/DbObjectName";
 import { useAuth } from "@/features/security/AuthProvider";
-import { MENU_PERMISSIONS } from "@/features/security/menu-permissions";
+import { MENU_PERMISSIONS } from "@production-ready/system-settings/sql-screens/lib/permissions";
 import { api, ApiError } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { queryKeys } from "@/lib/queries";

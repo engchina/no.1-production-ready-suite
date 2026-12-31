@@ -5,12 +5,11 @@ import {
   clearChatWorkspace,
   useAuth as useSharedAuth,
   type AuthContextValue,
-  type HasPermission,
 } from "@production-ready/system-settings";
 
-import { bindWorkspaceOwner, clearWorkspaceDrafts } from "@/lib/workspace-drafts";
+import { bindWorkspaceOwner, clearWorkspaceDrafts } from "@production-ready/system-settings/sql-screens/lib/workspace-drafts";
 import { securityApi } from "./api";
-import { currentUserHasPermission, normalizeMenuPermissions } from "./menu-permissions";
+import { nl2sqlPermissionCheck } from "@production-ready/system-settings/sql-screens/lib/permissions";
 import type { CurrentUser } from "./types";
 
 /**
@@ -24,12 +23,6 @@ export function nl2sqlIdentityKey(user: CurrentUser): string {
     user.data_entitlements,
     user.allowed_profile_ids,
   ]);
-}
-
-/** 旧コードの読み替えと NL2SQL の権限展開表で判定する（backend の展開前のコードにも対応する）。 */
-export function nl2sqlPermissionCheck(user: CurrentUser): HasPermission {
-  const normalizedPermissions = normalizeMenuPermissions(user.permissions);
-  return (permission) => currentUserHasPermission(user, permission, normalizedPermissions);
 }
 
 /** 作業中の下書きの持ち主を記録し、未認証になったら下書きを消す。 */

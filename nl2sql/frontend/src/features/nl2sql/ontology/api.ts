@@ -9,7 +9,7 @@ import type {
   OntologyPublishJob,
   OntologyRevision,
   OntologySourceDocument,
-} from "./types";
+} from "@production-ready/system-settings/sql-screens/ontology/types";
 import {
   apiErrorDetail,
   DEFAULT_API_ERROR_DETAIL_LABELS,
@@ -20,7 +20,7 @@ import {
 } from "@production-ready/ui";
 
 import { apiFetch } from "../../../lib/api.ts";
-import { API_TIMEOUT_MS } from "../../../lib/requestPolicy.ts";
+import { API_TIMEOUT_MS } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 
 interface ApiEnvelope<T> {
   data?: T;

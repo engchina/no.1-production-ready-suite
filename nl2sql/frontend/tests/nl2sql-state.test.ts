@@ -1,4 +1,4 @@
-import { bindWorkspaceOwner, clearWorkspaceDrafts } from "../src/lib/workspace-drafts";
+import { bindWorkspaceOwner, clearWorkspaceDrafts } from "@production-ready/system-settings/sql-screens/lib/workspace-drafts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -14,7 +14,7 @@ import {
   persistActiveJobSnapshot,
   readActiveJobSnapshot,
   type ActiveJobStorage,
-} from "../src/features/nl2sql/jobPersistence.ts";
+} from "@production-ready/system-settings/sql-screens/jobPersistence";
 import { elapsedSecondsSince, formatElapsed } from "../src/features/nl2sql/operationTiming.ts";
 import {
   elapsedMsBetween,
@@ -43,12 +43,12 @@ import {
   previewExecutePayload,
   previewToJob,
   sqlExecutePayload,
-} from "../src/features/nl2sql/previewState.ts";
+} from "@production-ready/system-settings/sql-screens/previewState";
 import {
   querySqlGenerationUrl,
   prefillFromSearchParams,
-} from "../src/features/nl2sql/queryPrefillState.ts";
-import { formatSampleValues, formatSchemaCount } from "../src/features/nl2sql/schemaDisplayCore.ts";
+} from "@production-ready/system-settings/sql-screens/queryPrefillState";
+import { formatSampleValues, formatSchemaCount } from "@production-ready/system-settings/sql-screens/schemaDisplayCore";
 import type { HistoryItem, PreviewData, SchemaColumn, SchemaTable } from "../src/features/nl2sql/types.ts";
 import {
   buildSchemaInsertText,
@@ -64,7 +64,7 @@ import {
   toSchemaSelection,
   toggleColumnSelection,
   toggleTableSelection,
-} from "../src/features/nl2sql/workbenchState.ts";
+} from "@production-ready/system-settings/sql-screens/workbenchState";
 
 const invoiceColumn: SchemaColumn = {
   column_name: "TOTAL_AMOUNT",

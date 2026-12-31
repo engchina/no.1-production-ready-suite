@@ -1,5 +1,5 @@
 import { apiGet } from "../../lib/api";
-import { API_TIMEOUT_MS } from "../../lib/requestPolicy";
+import { API_TIMEOUT_MS } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 import type { SchemaRefreshJob } from "./types";
 
 export interface WaitForSchemaRefreshJobOptions {

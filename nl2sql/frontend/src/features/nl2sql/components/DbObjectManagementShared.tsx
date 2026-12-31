@@ -1,6 +1,11 @@
-import { Children, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Check,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
   Code2,
   Download,
   Table2,
@@ -8,7 +13,6 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-
 import {
   CodeBlock,
   MessageText,
@@ -33,7 +37,6 @@ import {
   RowActionMenu,
   type EntityAction,
   type EntityActionTone,
-  FixedSplitPane,
   ListDetailLayout,
   ListDetailPager,
   adjacentListItems,
@@ -47,28 +50,58 @@ import {
   type ListCountProps,
   CopyButton,
 } from "@production-ready/ui";
-
-import { WarningsBanner } from "@/components/WarningsBanner";
-import { DialogOverlayPortal } from "@/components/ui/dialog-overlay";
+import {
+  WarningsBanner,
+} from "@/components/WarningsBanner";
+import {
+  DialogOverlayPortal,
+} from "@/components/ui/dialog-overlay";
 import {
   DbManagementSearchField,
   DbObjectSearchOwnerFields,
   type DbObjectFilterFieldProps,
   type DbObjectToolbarFilterProps,
 } from "@/components/DbObjectFilterFields";
-import { listCountLabels, listToolbarLabels } from "@/lib/pagination-labels";
-import { FIXED_SPLIT_STORAGE_PREFIX, LIST_DETAIL_STORAGE_PREFIX } from "@/lib/ui-store";
-import { ErrorState } from "@/components/StateViews";
-import { t } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
+import {
+  listCountLabels,
+  listToolbarLabels,
+} from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
+import {
+  LIST_DETAIL_STORAGE_PREFIX,
+} from "@/lib/ui-store";
+import {
+  ErrorState,
+} from "@/components/StateViews";
+import {
+  t,
+} from "@/lib/i18n";
+import {
+  cn,
+} from "@/lib/utils";
 import {
   formatDbObjectName,
-  parseDbAdminObjectTarget,
-  type DbAdminObjectTarget,
 } from "../dbObjectIdentity";
-import type { DbAdminExecuteData, DbAdminObjectDetail, DbAdminObjectSummary } from "../types";
-import { DbObjectColumnsTable, downloadText } from "./DbAdminShared";
-import { DbObjectName } from "./DbObjectName";
+import {
+  type DbAdminExecuteData,
+  type DbAdminObjectDetail,
+  type DbAdminObjectSummary,
+} from "../types";
+import {
+  DbObjectColumnsTable,
+  downloadText,
+} from "./DbAdminShared";
+import {
+  DbObjectName,
+} from "@production-ready/system-settings/sql-screens/components/DbObjectName";
+
+export {
+  type DbObjectTab,
+  DbObjectManagementPanelShell,
+  DbObjectPanelHeader,
+  DbObjectStepIndicator,
+  DbObjectManagementTabs,
+} from "@production-ready/system-settings/sql-screens/components/DbObjectPanel";
+
 
 export {
   DbManagementSearchField,
@@ -76,6 +109,9 @@ export {
   DbObjectSearchOwnerFields,
   DbOwnerPrefixFilterField,
 } from "@/components/DbObjectFilterFields";
+
+export { formatDbObjectName, parseDbAdminObjectTarget, type DbAdminObjectTarget } from "../dbObjectIdentity";
+
 
 /**
  * オブジェクト一覧で名前の直下に置くコメント（#509 / #536）。
@@ -92,24 +128,31 @@ export function DbObjectCommentText({ id, comment }: { id: string; comment?: str
   );
 }
 
+
 export type DbObjectDetailTab = "columns" | "ddl" | "joinWhere";
+
 export type DbObjectOwnerPrefix = string;
+
 export type DbObjectSortKey = "name" | "row_count" | "owner";
+
 export type DbObjectSortDirection = "asc" | "desc";
+
 export type DbObjectPickerSortKey = "name" | "kind" | "row_count" | "owner";
+
 export type DbObjectPickerSortDirection = "asc" | "desc";
-export { formatDbObjectName, parseDbAdminObjectTarget };
-export type { DbAdminObjectTarget };
+
 
 export interface DbObjectSortState {
   key: DbObjectSortKey;
   direction: DbObjectSortDirection;
 }
 
+
 export interface DbObjectPickerSortState {
   key: DbObjectPickerSortKey;
   direction: DbObjectPickerSortDirection;
 }
+
 
 export interface DbObjectGridLabels {
   title: string;
@@ -130,6 +173,7 @@ export interface DbObjectGridLabels {
   showObject: (name: string) => string;
 }
 
+
 export interface DbObjectDetailLabels {
   actions: string;
   loading: string;
@@ -144,6 +188,7 @@ export interface DbObjectDetailLabels {
   drop: string;
 }
 
+
 export interface DbObjectDropDialogLabels {
   title: string;
   subtitle: string;
@@ -155,17 +200,13 @@ export interface DbObjectDropDialogLabels {
   run: string;
 }
 
-export interface DbObjectTab<T extends string> {
-  id: T;
-  label: string;
-  icon: LucideIcon;
-}
 
 export function dbObjectSortValue(item: DbAdminObjectSummary, key: DbObjectSortKey) {
   if (key === "row_count") return item.row_count ?? -1;
   if (key === "name") return formatDbObjectName(item);
   return item.owner;
 }
+
 
 /** 一覧の並べ替えの比較（文字は共通の名前の順。#2753）。 */
 export function compareDbObjectSortValues(a: string | number, b: string | number, direction: "asc" | "desc") {
@@ -174,9 +215,11 @@ export function compareDbObjectSortValues(a: string | number, b: string | number
   return direction === "asc" ? result : -result;
 }
 
+
 export function rowCountLabel(rowCount?: number | null) {
   return rowCount == null ? "-" : t("dbAdmin.list.rows", { count: rowCount });
 }
+
 
 export function dbAdminExecuteFailureMessage(result: DbAdminExecuteData, fallback: string) {
   const warning = result.warnings.find((item) => item.trim());
@@ -186,13 +229,17 @@ export function dbAdminExecuteFailureMessage(result: DbAdminExecuteData, fallbac
   return fallback;
 }
 
+
 export type DbManagementLoadingSkeletonVariant = "list" | "detail" | "compact";
+
 
 // 一覧の行の最小高さ。表示行数（5/10 行）は DataTable の visibleRows が表頭と行の実測から決める。
 export const DB_OBJECT_GRID_ROW_CLASS = INFORMATION_TABLE_ROW_CLASS;
 
+
 /** 読込スケルトンの棒の data-testid（e2e が形と数を確かめる）。棒は共有の Skeleton をそのまま使う。 */
 const SKELETON_BLOCK_TEST_ID = "db-management-skeleton-block";
+
 
 /**
  * データ準備系の管理画面で共有する読込スケルトン。
@@ -274,102 +321,6 @@ export function DbManagementLoadingSkeleton({
   );
 }
 
-export function DbObjectManagementPanelShell({
-  id,
-  labelledBy,
-  ariaLabel,
-  idPrefix,
-  className = "",
-  splitId,
-  minLeftPaneWidthPx,
-  minRightPaneWidthPx,
-  role = "tabpanel",
-  framed = true,
-  processing,
-  topContent,
-  children,
-}: {
-  id: string;
-  /** タブ連携時のみ指定。list+actions 等タブ非連携では省略し role="region" を使う。 */
-  labelledBy?: string;
-  ariaLabel?: string;
-  idPrefix: string;
-  className?: string;
-  splitId?: string;
-  minLeftPaneWidthPx?: number;
-  minRightPaneWidthPx?: number;
-  /** タブ配下は "tabpanel"(既定)、タブ非連携の独立領域は "region"。 */
-  role?: "tabpanel" | "region";
-  /**
-   * 枠（カード）を付けるか。一覧 + 詳細（`DbObjectListDetail` / `ListDetailLayout`）は一覧と詳細の列がそれぞれ枠を持つので、
-   * 外側の枠を付けない（カードの入れ子を 1 段減らす。#2281）。
-   */
-  framed?: boolean;
-  /** 既存内容を保持する明示的な再取得など、作業領域に属する処理状態。 */
-  processing?: ReactNode;
-  /** 左右分割の外側に置く、画面全幅の補助コンテンツ。 */
-  topContent?: ReactNode;
-  children: ReactNode;
-}) {
-  const panelChildren = Children.toArray(children);
-  const splitPaneId = splitId && panelChildren.length === 2 ? splitId : null;
-
-  return (
-    <section
-      id={id}
-      role={role}
-      aria-labelledby={labelledBy}
-      aria-label={ariaLabel}
-      aria-busy={processing ? true : undefined}
-      // min-w-0 と minmax(0,1fr): 親の grid（fieldset）の中で、長い値の子が列を押し広げない（#4801）。
-      className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4", framed && "rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)]", className)}
-      data-testid="management-panel-shell"
-      data-management-id={idPrefix}
-    >
-      {processing}
-      {topContent}
-      {splitPaneId ? (
-        <FixedSplitPane
-          storagePrefix={FIXED_SPLIT_STORAGE_PREFIX}
-          splitId={splitPaneId}
-          minLeftPaneWidthPx={minLeftPaneWidthPx}
-          minRightPaneWidthPx={minRightPaneWidthPx}
-          left={panelChildren[0]}
-          right={panelChildren[1]}
-        />
-      ) : (
-        children
-      )}
-    </section>
-  );
-}
-
-export function DbObjectPanelHeader({
-  title,
-  description,
-  icon: Icon,
-  headingId,
-  action,
-}: {
-  title: string;
-  description?: string;
-  icon: LucideIcon;
-  headingId?: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0">
-        <h2 id={headingId} className="flex items-center gap-2 text-base font-semibold text-fg">
-          <Icon size={20} aria-hidden="true" />
-          {title}
-        </h2>
-        {description && <p className="mt-1 text-sm text-fg-muted"><MessageText text={description} /></p>}
-      </div>
-      {action && <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">{action}</div>}
-    </div>
-  );
-}
 
 /**
  * DB オブジェクトの一覧・候補の上のツールバー（#600 / #1891）。枠・地・余白は持たず（#6182）、共通の `ListToolbar` を置き、
@@ -462,6 +413,7 @@ export function DbObjectSelectorToolbar({
   );
 }
 
+
 /**
  * 追加読み込み型の一覧のフッター。共通の `LoadMoreFooter`（#600）に NL2SQL の文言と枠を渡す薄い包み。
  * 件数（「N / M 件を表示、選択 K 件」）と「さらに読み込む」、読み込みの失敗の再試行は共通の部品が持つ。
@@ -517,6 +469,7 @@ export function DbObjectSelectorFooter({
   );
 }
 
+
 export function DbObjectSelectionSummary({
   label,
   value,
@@ -536,6 +489,7 @@ export function DbObjectSelectionSummary({
   );
 }
 
+
 export interface DbObjectPickerItem {
   key: string;
   name: string;
@@ -548,12 +502,14 @@ export interface DbObjectPickerItem {
   comment?: string;
 }
 
+
 export function dbObjectPickerSortValue(item: DbObjectPickerItem, key: DbObjectPickerSortKey) {
   if (key === "row_count") return item.rowCount ?? -1;
   if (key === "kind") return item.kind ?? item.kindLabel ?? "";
   if (key === "owner") return item.owner ?? "";
   return item.name;
 }
+
 
 export function sortDbObjectPickerItems<T extends DbObjectPickerItem>(
   items: T[],
@@ -567,6 +523,7 @@ export function sortDbObjectPickerItems<T extends DbObjectPickerItem>(
     );
   });
 }
+
 
 export function DbSingleObjectPickerList({
   items,
@@ -756,71 +713,6 @@ export function DbSingleObjectPickerList({
   );
 }
 
-export function DbObjectStepIndicator({
-  steps,
-  activeIndex,
-  ariaLabel,
-  dataTestId,
-}: {
-  steps: string[];
-  activeIndex: number;
-  ariaLabel: string;
-  dataTestId?: string;
-}) {
-  // 水平ステッパー(Material/Ant 標準): 丸番号(完了は ✓) + 連結線 + 丸の下に中央ラベル。
-  // 状態は色 + アイコン/番号で伝達(color-not-only)。等幅分配 + ラベル折返しで 375px でも横溢れなし。
-  return (
-    <ol className="flex items-start" aria-label={ariaLabel} data-testid={dataTestId}>
-      {steps.map((label, index) => {
-        const complete = index < activeIndex;
-        const current = index === activeIndex;
-        const isFirst = index === 0;
-        const isLast = index === steps.length - 1;
-        return (
-          <li
-            key={label}
-            className="flex flex-1 flex-col items-center gap-2"
-            aria-current={current ? "step" : undefined}
-          >
-            <div className="flex w-full items-center">
-              <span
-                aria-hidden="true"
-                className={`h-0.5 flex-1 rounded-full ${
-                  isFirst ? "opacity-0" : index <= activeIndex ? "bg-accent-emphasis" : "bg-border"
-                }`}
-              />
-              <span
-                data-surface-tint={!complete && current ? "accent" : undefined}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold transition-colors ${
-                  complete
-                    ? "border-accent-emphasis bg-accent-emphasis text-fg-on-accent"
-                    : current
-                      ? "border-accent-emphasis bg-accent-subtle text-accent-fg"
-                      : "border-border bg-surface text-fg-muted"
-                }`}
-              >
-                {complete ? <Check size={16} aria-hidden="true" /> : <span className="tnum">{index + 1}</span>}
-              </span>
-              <span
-                aria-hidden="true"
-                className={`h-0.5 flex-1 rounded-full ${
-                  isLast ? "opacity-0" : index < activeIndex ? "bg-accent-emphasis" : "bg-border"
-                }`}
-              />
-            </div>
-            <span
-              className={`px-1 text-center text-xs font-medium leading-snug ${
-                complete || current ? "text-fg" : "text-fg-muted"
-              }`}
-            >
-              {label}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
 
 /**
  * DB オブジェクトの一覧の件数（`ListToolbar` の `count`。#1891）。絞り込みなしは「全 N 件」（N = API の total）、
@@ -844,6 +736,7 @@ export function dbObjectListCount({
   // 読み込みの順で、絞り込む前の全件が一致した件数より古く小さいことがある。M が N を下回らないようにする。
   return { total: Math.max(unfilteredTotal, matched), matched };
 }
+
 
 /**
  * DB オブジェクトの全幅の一覧 → 全幅の詳細（A 型。#4645）。共有の `ListDetailLayout` の `layout="single"` /
@@ -1193,6 +1086,7 @@ export function DbObjectListDetail({
   );
 }
 
+
 /**
  * 全幅の詳細の見出しのバッジ（種類・列数・行数。#4645）。見出しは `PageHeader` の対象名で、ここはその `status`。
  */
@@ -1213,6 +1107,7 @@ export function DbObjectHeaderBadges({ detail }: { detail: DbAdminObjectDetail }
     </span>
   );
 }
+
 
 /**
  * 全幅の詳細の操作の行（#4645）。対象の操作（`ObjectActionBar`）は右寄せで折り返し、前へ / 次へは行の右上に固定する。
@@ -1235,6 +1130,7 @@ export function DbObjectDetailActionRow({
   );
 }
 
+
 /** 詳細のタブに足す内容（ビューの JOIN・WHERE 条件など）。 */
 export interface DbObjectDetailExtraTab {
   id: DbObjectDetailTab;
@@ -1242,6 +1138,7 @@ export interface DbObjectDetailExtraTab {
   icon: LucideIcon;
   content: ReactNode;
 }
+
 
 /**
  * 選んだテーブル / ビューの全幅の詳細（#4645）。対象名・種類・列数・行数・コメントは `PageHeader` が出し
@@ -1504,37 +1401,6 @@ export function DbObjectDetailPanel({
   );
 }
 
-export function DbObjectManagementTabs<T extends string>({
-  idPrefix,
-  tabs,
-  activeView,
-  ariaLabel,
-  onViewChange,
-  disabled = false,
-  hidden = false,
-}: {
-  idPrefix: string;
-  tabs: Array<DbObjectTab<T>>;
-  activeView: T;
-  ariaLabel: string;
-  onViewChange: (view: T) => void;
-  disabled?: boolean;
-  /** 全幅の詳細を開いている間は隠す（描いたまま。パネルの aria-labelledby の参照先を残す。#4645）。 */
-  hidden?: boolean;
-}) {
-  // 共有 Tabs に NL2SQL の view 型を渡す adapter。処理中は全タブを無効にする。
-  const tabsNode = (
-    <Tabs
-      idPrefix={idPrefix}
-      ariaLabel={ariaLabel}
-      value={activeView}
-      onChange={(id) => onViewChange(id as T)}
-      items={tabs.map((tab) => ({ id: tab.id, label: tab.label, icon: tab.icon, disabled }))}
-    />
-  );
-  // 隠すときだけ包む（ほかの画面の並びを変えない）。
-  return hidden ? <div hidden>{tabsNode}</div> : tabsNode;
-}
 
 export function DropDbObjectDialog({
   objectName,
@@ -1619,8 +1485,10 @@ export function DropDbObjectDialog({
   );
 }
 
+
 const PREVIEW_TEXT_CLASS =
   "max-h-[15rem] min-w-0 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] pr-2 leading-6";
+
 
 /**
  * 一覧のセルの長い文のプレビュー（高さの上限を超えたら中でスクロールする）。スクロールするときだけ Tab で入れるようにし、

@@ -1,7 +1,7 @@
 import { MessageText, Disclosure, ListScrollRegion } from "@production-ready/ui";
 import { t } from "@/lib/i18n";
 import { summarizeOntologyGraph, type PublicationDefinition } from "./publicationSummary";
-import { listScrollLabel } from "@/lib/pagination-labels";
+import { listScrollLabel } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 
 /**
  * 公開前の確認で、graph として何ができたか（オブジェクト・関係・プロパティ）を示す（#1720）。

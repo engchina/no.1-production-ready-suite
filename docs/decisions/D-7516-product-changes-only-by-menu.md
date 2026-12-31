@@ -5,18 +5,20 @@ decided: 2026-12-31
 issue: 7516
 guards:
   - agent/frontend/e2e/rag-screens.spec.ts
+  - agent/frontend/e2e/sql-screens.spec.ts
+  - agent/frontend/e2e/product-switcher.spec.ts
 ---
 
 # D-7516 製品が変わるのは、サイドバーの最上部の製品名のメニューで選んだときだけにする
 
 [D-7348](./D-7348-ai-use-one-set.md) のうち、画面の開き方（Agent の「AI 活用」で RAG / NL2SQL の項目を押すと、その製品の画面へ移る・実行の詳細は持ち主の製品の画面で開く）を置き換える。
 
-> 段階（#7517〜#7520）に分けて入れる。NL2SQL の 3 画面（#7519）と、実行の詳細・メニューに無い機能のボタン（#7520）は、その段階が入るまで今の形のままにする。
+> 段階（#7517〜#7520）に分けて入れる。実行の詳細・メニューに無い機能のボタン（#7520）は、その段階が入るまで今の形のままにする。
 
 ## 決定
 
 - **製品が変わるのは、製品名のメニューで選んだときだけ。** ほかの操作（ナビの項目・ボタン・リンク・実行の詳細）は、開いている製品の中で開く。
-- **「AI 活用」の RAG の 4 画面と NL2SQL の 3 画面は、platform の共通の部品にする**（`packages/system-settings/src/rag-screens/` など）。Agent は自分の route（`/agent/search` など）で開き、画面はその機能の持ち主の製品の API（`/rag/api` など）を呼ぶ。
+- **「AI 活用」の RAG の 4 画面と NL2SQL の 3 画面は、platform の共通の部品にする**（`packages/system-settings/src/rag-screens/`・`sql-screens/`）。Agent は自分の route（`/agent/search` など）で開き、画面はその機能の持ち主の製品の API（`/rag/api` など）を呼ぶ。
 - **RAG と NL2SQL の「AI 活用」は、今のまま自分の製品の項目だけ**にする。全部の機能の入口は Agent。`/rag/search` などの URL は残す。
 - **権限とデータの見える範囲は変えない。** 持ち主の製品の API が、利用者の権限と対象範囲を判定する。backend の向き（RAG / NL2SQL の backend は Agent を呼ばない）と MCP の契約も変えない。
 - 持ち主の製品にしか無い管理の画面（検索・回答プロファイルなど）へのリンクは、ほかの製品では出さず、どの製品のどの画面かを文で案内する。
@@ -43,3 +45,5 @@ guards:
 ## 守るテスト
 
 - `agent/frontend/e2e/rag-screens.spec.ts`（RAG の 4 画面が Agent の中で開き、製品が変わらないこと）
+- `agent/frontend/e2e/sql-screens.spec.ts`（NL2SQL の 3 画面が Agent の中で開き、製品が変わらないこと）
+- `agent/frontend/e2e/product-switcher.spec.ts`（Agent のナビに、ほかの製品へのリンクが無いこと）

@@ -22,6 +22,11 @@
       "default": "./dist/agent-chat/index.js"
     },
     "./rag-screens/screens.css": "./src/rag-screens/screens.css",
+    "./sql-screens/*": {
+      "types": "./dist/sql-screens/*.d.ts",
+      "import": "./dist/sql-screens/*.js",
+      "default": "./dist/sql-screens/*.js"
+    },
     "./rag-screens/*": {
       "types": "./dist/rag-screens/*.d.ts",
       "import": "./dist/rag-screens/*.js",
@@ -40,9 +45,15 @@
   "peerDependencies": {
     "@production-ready/ui": "*",
     "@tanstack/react-query": ">=5.0.0",
+    "@xyflow/react": "^13.0.3",
     "lucide-react": ">=1.0.0",
     "react": ">=19.0.0",
     "react-router-dom": ">=7.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@xyflow/react": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@production-ready/ui": "*",
@@ -51,6 +62,7 @@
     "@types/react-dom": "^19.3.0",
     "@typescript/native": "npm:typescript@~7.1.2",
     "@vitejs/plugin-react": "^6.4.0",
+    "@xyflow/react": "13.1.0",
     "lucide-react": "^1.96.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",

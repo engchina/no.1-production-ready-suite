@@ -1,5 +1,5 @@
 {
-  "_comment": "オントロジーの用語の訳の対応表（#1729）。記述は日本語を主にし、専門用語は「日本語（英語）」で併記する。Markdown の生成（ontology_unified_model.py）と画面の i18n（nl2sql/frontend/src/lib/i18n.ts の ontologyResults.kind.* / ontologyResults.field.*）が同じ訳を使う（tests/test_nl2sql_ontology_unify_links.py が一致を確かめる）。基準は Palantir Foundry の Ontology・SKOS・semantic layer（nl2sql/docs/profile-ontology-capabilities.md「オントロジーの標準」）。",
+  "_comment": "オントロジーの用語の訳の対応表（#1729）。記述は日本語を主にし、専門用語は「日本語（英語）」で併記する。Markdown の生成（ontology_unified_model.py）と画面の i18n（platform/packages/system-settings/src/sql-screens/lib/i18n.ts の ontologyResults.kind.* / ontologyResults.field.*）が同じ訳を使う（tests/test_nl2sql_ontology_unify_links.py が一致を確かめる）。基準は Palantir Foundry の Ontology・SKOS・semantic layer（nl2sql/docs/profile-ontology-capabilities.md「オントロジーの標準」）。",
   "kinds": {
     "object_type": "オブジェクト型（Object Type）",
     "property": "プロパティ（Property）",

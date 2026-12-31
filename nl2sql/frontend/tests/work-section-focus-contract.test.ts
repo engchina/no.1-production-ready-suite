@@ -1,15 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const source = readFileSync(
-  new URL("../src/features/nl2sql/components/DbAdminShared.tsx", import.meta.url),
-  "utf8"
-);
-const dbObjectSource = readFileSync(
-  new URL("../src/features/nl2sql/components/DbObjectManagementShared.tsx", import.meta.url),
-  "utf8"
-);
+import { readWithShared } from "./shared-sources";
+
+const source = readWithShared("features/nl2sql/components/DbAdminShared.tsx", "components/SqlFileInput.tsx");
+const dbObjectSource = readWithShared("features/nl2sql/components/DbObjectManagementShared.tsx", "components/DbObjectPanel.tsx");
 
 function sliceBetween(text: string, startMarker: string, endMarker: string): string {
   const start = text.indexOf(startMarker);

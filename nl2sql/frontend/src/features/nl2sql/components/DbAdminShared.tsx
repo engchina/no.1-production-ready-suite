@@ -1,4 +1,7 @@
-import { useWorkspaceState, useResetExecutionConsent } from "@/components/WorkspaceState";
+import {
+  useWorkspaceState,
+  useResetExecutionConsent,
+} from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import {
   CodeBlock,
   MessageText,
@@ -37,33 +40,57 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useValuesChanged } from "@/lib/render-sync";
 import {
   Code2,
   Play,
   X,
   type LucideIcon,
 } from "lucide-react";
-
-
 import {
   ExecutionActivityPanel,
   type ExecutionActivityStatus,
-} from "@/components/ExecutionActivityPanel";
-import { FileDropzone } from "@production-ready/system-settings";
-import { ApiError, apiPost, type ApiErrorDetails } from "@/lib/api";
-import { downloadBlob } from "@/lib/download";
-import { t } from "@/lib/i18n";
-import { listCountLabels, listScrollLabel } from "@/lib/pagination-labels";
-import type { OperationTimestamp } from "@/lib/operationTiming";
-import type {
-  DbAdminExecuteData,
-  DbAdminObjectDetail,
-  DbAdminStatementResult,
-  DbAdminStatementPolicy,
+} from "@production-ready/system-settings/sql-screens/components/ExecutionActivityPanel";
+import {
+  ApiError,
+  apiPost,
+  type ApiErrorDetails,
+} from "@/lib/api";
+import {
+  downloadBlob,
+} from "@/lib/download";
+import {
+  t,
+} from "@/lib/i18n";
+import {
+  listCountLabels,
+  listScrollLabel,
+} from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
+import {
+  type OperationTimestamp,
+} from "@/lib/operationTiming";
+import {
+  type DbAdminExecuteData,
+  type DbAdminObjectDetail,
+  type DbAdminStatementResult,
+  type DbAdminStatementPolicy,
 } from "../types";
-import { QueryResultTable } from "./QueryResultTable";
-import { dbAdminErrorRecovery } from "../dbAdminErrorRecovery";
+import {
+  QueryResultTable,
+} from "@production-ready/system-settings/sql-screens/components/QueryResultTable";
+import {
+  dbAdminErrorRecovery,
+} from "../dbAdminErrorRecovery";
+import {
+  SqlFileInput,
+} from "@production-ready/system-settings/sql-screens/components/SqlFileInput";
+
+export {
+  SqlFileInput,
+} from "@production-ready/system-settings/sql-screens/components/SqlFileInput";
+
+
+export { downloadBlob } from "@/lib/download";
+
 
 /** テキストファイルを SQL としてダウンロードする。 */
 export function downloadText(filename: string, text: string) {
@@ -71,7 +98,6 @@ export function downloadText(filename: string, text: string) {
   downloadBlob(filename, blob);
 }
 
-export { downloadBlob } from "@/lib/download";
 
 /** File を base64 文字列に変換する(tabular import 用)。 */
 export async function fileToBase64(file: File) {
@@ -84,17 +110,6 @@ export async function fileToBase64(file: File) {
   return btoa(binary);
 }
 
-/** UTF-8 で読めない場合は Shift_JIS を試すテキスト読込(SQL/CSV ファイル用)。 */
-export async function readTextFileSmart(file: File): Promise<string> {
-  const buffer = await file.arrayBuffer();
-  const utf8 = new TextDecoder("utf-8", { fatal: false }).decode(buffer);
-  if (!utf8.includes("�")) return utf8;
-  try {
-    return new TextDecoder("shift_jis").decode(buffer);
-  } catch {
-    return utf8;
-  }
-}
 
 export function WorkSection({
   title,
@@ -129,6 +144,7 @@ export function WorkSection({
   );
 }
 
+
 export function ManagementPanelShell({
   id,
   labelledBy,
@@ -155,6 +171,7 @@ export function ManagementPanelShell({
     </section>
   );
 }
+
 
 export function ManagementPanelHeader({
   title,
@@ -185,6 +202,7 @@ export function ManagementPanelHeader({
     </div>
   );
 }
+
 
 export function ManagementTabs<TView extends string>({
   activeView,
@@ -226,7 +244,9 @@ export function ManagementTabs<TView extends string>({
   );
 }
 
+
 type DbObjectColumn = DbAdminObjectDetail["columns"][number];
+
 
 /**
  * オブジェクト詳細の列一覧（テーブル管理・ビュー管理・データ管理の詳細で共通）。
@@ -309,6 +329,7 @@ export function DbObjectColumnsTable({
   );
 }
 
+
 /** 実行環境（API の runtime）の表示名。内部値（oracle / deterministic）をそのまま出さない。 */
 export function runtimeLabel(runtime: string) {
   if (runtime === "oracle") return "Oracle";
@@ -316,7 +337,9 @@ export function runtimeLabel(runtime: string) {
   return runtime;
 }
 
+
 type ResultStatusVariant = "success" | "neutral" | "danger" | "info" | "warning";
+
 
 function statusVariant(status: string): ResultStatusVariant {
   if (["success", "executed", "applied_to_local_state", "submitted"].includes(status)) return "success";
@@ -325,11 +348,13 @@ function statusVariant(status: string): ResultStatusVariant {
   return "neutral";
 }
 
+
 function statusLabel(status: string) {
   const key = `dbAdmin.result.status.${status}`;
   const label = t(key);
   return label === key ? status : label;
 }
+
 
 function resultSummary(result: DbAdminExecuteData): { variant: ResultStatusVariant; label: string } {
   const statuses = result.statements.map((statement) => statement.status);
@@ -344,10 +369,12 @@ function resultSummary(result: DbAdminExecuteData): { variant: ResultStatusVaria
   return { variant: "neutral", label: t("dbAdmin.result.summary.notExecuted") };
 }
 
+
 export function dbAdminExecutionActivityStatus(result: DbAdminExecuteData): ExecutionActivityStatus {
   const summary = resultSummary(result);
   return summary.variant === "danger" || summary.variant === "warning" ? "error" : "success";
 }
+
 
 function oracleErrorGuidance(code: string | null) {
   if (code === "ORA-00922") {
@@ -421,7 +448,9 @@ function oracleErrorGuidance(code: string | null) {
   };
 }
 
+
 type ErrorGuidanceContext = "admin_sql" | "db_admin_chat";
+
 
 function parseDbAdminError(message: string, details?: ApiErrorDetails, errorCode?: string, context: ErrorGuidanceContext = "admin_sql") {
   const helpUrl = message.match(/https?:\/\/\S+/)?.[0] ?? "";
@@ -443,6 +472,7 @@ function parseDbAdminError(message: string, details?: ApiErrorDetails, errorCode
     rawMessage: details?.raw_message || message,
   };
 }
+
 
 export function DbAdminErrorNotice({
   error: sourceError,
@@ -516,6 +546,7 @@ export function DbAdminErrorNotice({
   );
 }
 
+
 function SqlRecoveryExamples({ examples }: { examples: { label: string; sql: string }[] }) {
   return (
     <section className="grid min-w-0 gap-3" aria-label={t("dbAdmin.result.error.examples")}>
@@ -539,6 +570,7 @@ function SqlRecoveryExamples({ examples }: { examples: { label: string; sql: str
     </section>
   );
 }
+
 
 /**
  * 文の実行の失敗（実行した後に DB が返したエラー）。結果の位置に、3 製品共通の失敗のカードで 1 つだけ出す（#2342）:
@@ -564,6 +596,7 @@ export function dbAdminStatementFailure(
   };
 }
 
+
 function DbAdminStatementError({ statement, context }: { statement: DbAdminStatementResult; context: ErrorGuidanceContext }) {
   const error = parseDbAdminError(statement.error_message ?? "", undefined, statement.error_code ?? undefined, context);
   return (
@@ -578,6 +611,7 @@ function DbAdminStatementError({ statement, context }: { statement: DbAdminState
   );
 }
 
+
 /** 文のエラーと同じ文の警告（DB のエラーの文を警告にも入れた結果）は、失敗のカードに重ねて出さない（#2342）。 */
 function duplicatesStatementError(warning: string, statements: readonly DbAdminStatementResult[]): boolean {
   return statements.some((statement) => {
@@ -587,6 +621,7 @@ function duplicatesStatementError(warning: string, statements: readonly DbAdminS
     return warning.includes(message) || message.includes(warning.trim()) || Boolean(code && warning.includes(code));
   });
 }
+
 
 export function DbAdminExecutionResult({
   result,
@@ -654,79 +689,6 @@ export function DbAdminExecutionResult({
   );
 }
 
-/** .sql/.txt ファイルを読み込んで textarea へ流し込むボタン。 */
-/** SQL ファイルの読込上限。textarea へそのまま流し込むため、巨大ファイルは受け付けない。 */
-export const MAX_SQL_FILE_BYTES = 2 * 1024 * 1024;
-
-export function SqlFileInput({
-  onLoad,
-  resetSignal = 0,
-  disabled = false,
-}: {
-  onLoad: (text: string) => void;
-  resetSignal?: number;
-  disabled?: boolean;
-}) {
-  const [filename, setFilename] = useState("");
-  const readSequence = useRef(0);
-  useEffect(() => {
-    return () => { readSequence.current += 1; };
-  }, []);
-  useEffect(() => { if (disabled) readSequence.current += 1; }, [disabled]);
-  const [errorText, setErrorText] = useState("");
-
-  // reset のレンダーで表示を消し（effect で setState しない）、読み込み中の結果は effect で捨てる。
-  const resetRequested = useValuesChanged([resetSignal]);
-  if (resetRequested) {
-    setFilename("");
-    setErrorText("");
-  }
-  useEffect(() => {
-    readSequence.current += 1;
-  }, [resetSignal]);
-
-  return (
-    <FileDropzone
-      label={t("dbAdmin.runner.filePick")}
-      accept=".sql,.txt"
-      selectedText={filename}
-      formatLabel=".sql / .txt"
-      maxBytes={MAX_SQL_FILE_BYTES}
-      icon="upload"
-      disabled={disabled}
-      dataTestId="sql-file-input"
-      activeText={t("dbAdmin.runner.fileDropActive")}
-      errorText={errorText}
-      onReject={(reason) => {
-        readSequence.current += 1;
-        setErrorText(
-          reason === "multiple-files"
-            ? t("dbAdmin.runner.fileErrorMultiple")
-            : t("dbAdmin.runner.fileErrorUnsupported")
-        );
-      }}
-      onFiles={async ([file]) => {
-        const sequence = ++readSequence.current;
-        setErrorText("");
-        if (file.size > MAX_SQL_FILE_BYTES) {
-          setErrorText(
-            t("dbAdmin.runner.fileErrorTooLarge", { size: MAX_SQL_FILE_BYTES / (1024 * 1024) })
-          );
-          return;
-        }
-        try {
-          const text = await readTextFileSmart(file);
-          if (sequence !== readSequence.current) return;
-          onLoad(text);
-          setFilename(file.name);
-        } catch {
-          if (sequence !== readSequence.current) return;
-          setErrorText(t("dbAdmin.runner.fileErrorRead"));
-        }
-      }}
-    />
-  );
-}
 
 interface DbAdminExecutionRunState {
   operationKey: string | number;
@@ -736,11 +698,13 @@ interface DbAdminExecutionRunState {
   elapsedMs?: number | null;
 }
 
+
 function executionActivityLabel(status: ExecutionActivityStatus) {
   if (status === "success") return t("executionActivity.execute.success");
   if (status === "error") return t("executionActivity.execute.error");
   return t("nl2sql.processing.executeSql");
 }
+
 
 /** 文種 whitelist 付き SQL 実行カード(テーブル/ビュー作成・データ SQL 共用)。 */
 export function StatementRunnerCard({

@@ -14,16 +14,16 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiGet, apiPost } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { randomUuid } from "@/lib/randomUuid";
-import { useWorkspaceState, useResetExecutionConsent } from "@/components/WorkspaceState";
-import { OperationErrorBanner } from "@/components/page-notice";
-import type { OntologyFinding, OntologyMarkdownState, OntologyPublishJob } from "./types";
+import { randomUuid } from "@production-ready/system-settings/sql-screens/lib/randomUuid";
+import { useWorkspaceState, useResetExecutionConsent } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
+import { OperationErrorBanner } from "@production-ready/system-settings/sql-screens/components/page-notice";
+import type { OntologyFinding, OntologyMarkdownState, OntologyPublishJob } from "@production-ready/system-settings/sql-screens/ontology/types";
 import { OntologyFindings } from "./OntologyFindings";
 import { PublicationGraphSummary } from "./PublicationGraphSummary";
 import { PublicationChanges } from "./PublicationChanges";
 import { ImprovementSuggestionPanel } from "./ImprovementSuggestionPanel";
 import { conceptDisplayNames, type ImprovementSuggestion, type PublicationDifference } from "./publicationSummary";
-import { DefinitionFields, TechnicalDetails } from "./ontologyResultPresentation";
+import { DefinitionFields, TechnicalDetails } from "@production-ready/system-settings/sql-screens/ontology/ontologyResultPresentation";
 
 const MARKDOWN_BUSY = "markdown-check";
 

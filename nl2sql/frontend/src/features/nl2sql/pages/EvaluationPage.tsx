@@ -55,22 +55,22 @@ import {
 } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 
-import { selectAiCredentialPreconditionItem } from "../components/SelectAiCredentialPrecondition";
-import { useSelectAiCredentialReadiness } from "../useSelectAiCredentialReadiness";
+import { selectAiCredentialPreconditionItem } from "@production-ready/system-settings/sql-screens/components/SelectAiCredentialPrecondition";
+import { useSelectAiCredentialReadiness } from "@production-ready/system-settings/sql-screens/useSelectAiCredentialReadiness";
 
 import { ErrorState, LoadingState } from "@/components/StateViews";
 import { FileDropzone, FileImportIssues } from "@production-ready/system-settings";
 import { ApiError, apiDelete, apiFetch, apiGet, apiPost, apiPostForm } from "@/lib/api";
 import { downloadBlob, downloadFilename } from "@/lib/download";
 import { t } from "@/lib/i18n";
-import { listCountLabels } from "@/lib/pagination-labels";
+import { listCountLabels } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 import { APP_ROUTES } from "@/lib/routes";
 import { useWorkspacePaging } from "@/lib/use-workspace-paging";
-import { useWorkspaceState } from "@/components/WorkspaceState";
+import { useWorkspaceState } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
-import { searchableSelectLabels } from "@/lib/searchable-select-labels";
-import { profileRecordDisplayLabel, profileTarget } from "../profileDisplay";
-import { QuestionText } from "../components/QuestionText";
+import { searchableSelectLabels } from "@production-ready/system-settings/sql-screens/lib/searchable-select-labels";
+import { profileRecordDisplayLabel, profileTarget } from "@production-ready/system-settings/sql-screens/profileDisplay";
+import { QuestionText } from "@production-ready/system-settings/sql-screens/components/QuestionText";
 import {
   qualityEvaluationAttemptTimedOut,
   qualityEvaluationLeaseExpired,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import test from "node:test";
+import { SQL_SCREENS_ROOT } from "./shared-sources";
 
 // NL2SQL は全画面が画面幅いっぱい（共有の PageHeader / PageBody が常に全幅。#566・#7507）。例外を作らない。
 // カード内の中身も幅を止めず、フォームは grid の段組み、検索欄は toolbar の配分で広い画面を埋める（#575）。
@@ -23,7 +24,7 @@ test("カード内の中身に最大幅を付けず、100% を使う（#575）",
   // 例外（ダイアログ・ポップオーバー本体、長文の max-w-prose、バッジ等の truncate）は対象の文字列に当たらない。
   const forbidden = [/READABLE_FORM_WIDTH/u, /form-layout/u, /max-w-\[var\(--content-max-width\)\]/u, /max-w-\[22rem\]/u, /max-w-\[34rem\]/u, /sm:max-w-md/u, /xl:max-w-3xl/u];
   const violations: string[] = [];
-  for (const file of [...files(root), ...readdirSync(join(root, "lib")).map((name) => join(root, "lib", name))]) {
+  for (const file of [...files(root), ...files(SQL_SCREENS_ROOT.pathname), ...readdirSync(join(root, "lib")).map((name) => join(root, "lib", name))]) {
     const source = readFileSync(file, "utf8");
     for (const pattern of forbidden) if (pattern.test(source)) violations.push(`${relative(root, file)}: ${pattern}`);
   }

@@ -9,10 +9,14 @@ import {
   queryResultCsvFilename,
   queryResultExecutionContextKey,
   toResultTableData,
-} from "../src/features/nl2sql/queryResultTable.ts";
+} from "@production-ready/system-settings/sql-screens/queryResultTable";
+import { SQL_SCREENS_ROOT } from "./shared-sources";
 
 const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../src/features/nl2sql");
-const read = (path: string) => readFileSync(resolve(sourceRoot, path), "utf8");
+const read = (path: string) => {
+  const own = resolve(sourceRoot, path);
+  return readFileSync(existsSync(own) ? own : new URL(path, SQL_SCREENS_ROOT), "utf8");
+};
 
 test("NL2SQL の結果（列名をキーにした行）を共通の結果の表の形（列の順の値の配列）にする（#1178）", () => {
   const table = toResultTableData({

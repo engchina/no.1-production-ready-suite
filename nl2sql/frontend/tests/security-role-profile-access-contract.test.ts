@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { readWithShared } from "./shared-sources";
+
 // 業務プロファイル利用権限は NL2SQL の権限管理が扱う。画面の実体は platform の共通 RolePermissionsPage で、
 // NL2SQL は業務プロファイルを targets の 1 つとして渡す（#220）。ロールの基本情報は共通のロール管理（#206）。
 const permissionsPageSource = readFileSync(
@@ -42,7 +44,7 @@ const securityTypesSource = readFileSync(
   new URL("../src/features/security/types.ts", import.meta.url),
   "utf8"
 );
-const i18nSource = readFileSync(new URL("../src/lib/i18n.ts", import.meta.url), "utf8");
+const i18nSource = readWithShared("lib/i18n.ts");
 
 test("role API and security types carry allowed profile IDs", () => {
   assert.match(securityTypesSource, /allowed_profile_ids: string\[\]/u);

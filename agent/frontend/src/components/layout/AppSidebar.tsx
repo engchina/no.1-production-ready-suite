@@ -38,14 +38,13 @@ export function AppSidebar() {
         collapsible: section.collapsible,
         defaultCollapsed: section.defaultCollapsed,
         items: section.items.map((item) => ({
-          href: item.product ? `${products.find((product) => product.id === item.product)!.href}${item.href.slice(1)}` : item.href,
-          external: Boolean(item.product),
+          href: item.href,
           label: t(item.labelKey),
           sidebarLabel: item.sidebarLabelKey ? t(item.sidebarLabelKey) : undefined,
           icon: item.icon,
         })),
       })),
-    [hasPermission, products]
+    [hasPermission]
   );
 
   const labels: SidebarLabels = {

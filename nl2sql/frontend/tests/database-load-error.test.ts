@@ -8,7 +8,7 @@ import {
   supersedeDatabaseUnavailableProbe,
   type DatabaseOperationalFailure,
   type DatabaseReadinessSnapshot,
-} from "../src/lib/database-load-error.ts";
+} from "@production-ready/system-settings/sql-screens/lib/database-load-error";
 
 function readinessResponse(status: DatabaseReadinessSnapshot["status"]): Response {
   return new Response(

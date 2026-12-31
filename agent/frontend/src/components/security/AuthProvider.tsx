@@ -12,6 +12,10 @@ import {
   bindWorkspaceOwner as bindRagWorkspaceOwner,
   clearWorkspace as clearRagWorkspace,
 } from "@production-ready/system-settings/rag-screens/lib/workspace-state";
+import {
+  bindWorkspaceOwner as bindSqlWorkspaceOwner,
+  clearWorkspaceDrafts as clearSqlWorkspaceDrafts,
+} from "@production-ready/system-settings/sql-screens/lib/workspace-drafts";
 
 /**
  * 利用者と認可が変わったと判断する key（#215）。権限に加えて、利用できるエージェントも含める。
@@ -31,9 +35,11 @@ export function syncWorkspaceOwner(user: CurrentUser | null): void {
   if (user) {
     bindWorkspaceOwner(user.user_uuid);
     bindRagWorkspaceOwner(user.user_uuid);
+    bindSqlWorkspaceOwner(window.sessionStorage, user.user_uuid);
   } else {
     clearWorkspaceState();
     clearRagWorkspace();
+    clearSqlWorkspaceDrafts(window.sessionStorage);
   }
 }
 

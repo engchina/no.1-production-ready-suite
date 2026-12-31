@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ontologyRelationshipKindLabel } from "../src/features/nl2sql/ontology/relationshipKind.ts";
+import { ontologyRelationshipKindLabel } from "@production-ready/system-settings/sql-screens/ontology/relationshipKind";
 
 // 辺の種類はノードの種類の辞書ではなく辺の種類の辞書で引く（#5908）。
 test("関係の種類は辺の種類の表示名にし、既定の「関係」にしない", () => {

@@ -18,7 +18,7 @@ import {
 import { AnswerChart } from "./AnswerChart";
 import { answerCharts, CHART_SLOT } from "./answer-chart";
 import { handOverSql } from "../sql-handoff";
-import { isChatHost, productScreen } from "./base-path";
+import { hostPath, isChatHost, productScreen } from "./base-path";
 import { t } from "./messages";
 import type { ToolResultSql } from "./run-tables";
 import { DIRECT_SQL_PERMISSION, useAuth } from "./viewer";
@@ -118,10 +118,11 @@ export function ToolResultTable({
   );
 }
 
-/** 「SELECT SQL を実行」（NL2SQL の画面）を、この SQL を入れて開く（#7352。実行は利用者が押す）。 */
+/** 「SELECT SQL を実行」を、この SQL を入れて開く（#7352。実行は利用者が押す）。 */
 function OpenDirectSqlLink({ sql }: { sql: string }) {
   const navigate = useNavigate();
   const allowed = useAuth().hasPermission(DIRECT_SQL_PERMISSION);
+  const inApp = !isChatHost("rag");
   const SqlLink = useMemo<ButtonLinkComponent>(
     () =>
       function SqlLink({ to, ...props }) {
@@ -133,19 +134,19 @@ function OpenDirectSqlLink({ sql }: { sql: string }) {
               // 新しいタブで開くときは渡さない（元のタブに残り、後で開いた画面の SQL を上書きする）。
               if (event.ctrlKey || event.metaKey || event.shiftKey) return;
               handOverSql(sql);
-              // NL2SQL の画面の中では、読み込み直さずに移る。
-              if (!isChatHost("nl2sql")) return;
+              // 画面を持つ製品（Agent・NL2SQL）では、その製品の中で開く（#7519）。
+              if (!inApp) return;
               event.preventDefault();
               void navigate(DIRECT_SQL_PATH);
             }}
           />
         );
       },
-    [sql, navigate]
+    [sql, navigate, inApp]
   );
   if (!allowed) return null;
   return (
-    <ButtonLink size="sm" icon={SquareTerminal} to={productScreen("nl2sql", DIRECT_SQL_PATH)} linkComponent={SqlLink} testId="chat-open-direct-sql">
+    <ButtonLink size="sm" icon={SquareTerminal} to={inApp ? hostPath(DIRECT_SQL_PATH) : productScreen("nl2sql", DIRECT_SQL_PATH)} linkComponent={SqlLink} testId="chat-open-direct-sql">
       {t("chat.sql.openDirectSql")}
     </ButtonLink>
   );

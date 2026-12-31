@@ -1,115 +1,47 @@
-import type { ChatHistoryMatch, ChatModelOption, RunModelUsageRecord, RunUsageMeasurement } from "@production-ready/ui";
+import {
+  type ChatHistoryMatch,
+  type ChatModelOption,
+} from "@production-ready/ui";
+import {
+  type ProfileSelectAiConfig,
+  type ClarificationPolicy,
+  type Nl2SqlProfile,
+  type OffsetPage,
+  type HistoryItem,
+  type FeedbackRating,
+  type SafetyReport,
+  type TimingEnvelope,
+  type SchemaColumn,
+  type QueryResults,
+  type DbAdminStatementResult,
+  type SampleDataset,
+  type SchemaTable,
+  type SchemaAnnotation,
+  type ColumnSamplingOverride,
+} from "@production-ready/system-settings/sql-screens/types";
 
-import type { OntologyGraph } from "./ontology/types";
+export {
+  type SchemaAnnotation,
+  type ColumnSamplingOverride,
+  type SchemaColumn,
+  type SchemaTable,
+  type ProfileSelectAiConfig,
+  type Nl2SqlProfile,
+  type ProfileSummary,
+  type ProfileSummaryPage,
+  type SchemaObjectSummary,
+  type SchemaObjectPage,
+  type SchemaRefreshJob,
+  type ClarificationPolicy,
+  type QueryResults,
+  type PreviewData,
+  type HistoryItem,
+  type FeedbackRating,
+  type DbAdminStatementResult,
+  type SampleDataset,
+  type SampleDataMutationData,
+} from "@production-ready/system-settings/sql-screens/types";
 
-export type JobStatus = "pending" | "running" | "done" | "error";
-export type JobStepStatus = "pending" | "running" | "done" | "error" | "skipped";
-
-export interface JobStepData {
-  stage: string;
-  status: JobStepStatus;
-  elapsed_ms?: number | null;
-  /** 段階の開始・終了の時刻（ISO 8601。#1145。古いジョブには無い）。 */
-  started_at?: string | null;
-  finished_at?: string | null;
-}
-
-export interface StageTiming {
-  stage: string;
-  elapsed_ms: number;
-}
-
-export interface TimingEnvelope {
-  created_at: string;
-  started_at?: string | null;
-  finished_at?: string | null;
-  elapsed_ms?: number | null;
-  stage_timings: StageTiming[];
-}
-
-/** 表・ビュー・列に付いた Oracle の annotation（#6355）。 */
-export interface SchemaAnnotation {
-  name: string;
-  value: string;
-}
-
-export type ColumnSamplingStatus =
-  | "sampled"
-  | "pii"
-  | "excluded"
-  | "unsampled_type"
-  | "empty"
-  | "failed"
-  | "not_profiled";
-
-export type ColumnSamplingOverride = "include" | "exclude";
-
-/** 列の値の採取の結果（#6355）。`sampled` の列だけ値の例を持つ。 */
-export interface SchemaColumnProfile {
-  sampling: ColumnSamplingStatus;
-  pii_category?: string;
-  pii_source?: "" | "rules" | "llm";
-  sampling_override?: ColumnSamplingOverride | null;
-  distinct_ratio?: number | null;
-  is_unique?: boolean | null;
-  /** 値の例が、この列の全部の異なる値か。 */
-  complete_values?: boolean;
-  value_format?: string;
-  mixed_date_formats?: string[];
-}
-
-export interface SchemaColumn {
-  column_name: string;
-  logical_name: string;
-  data_type: string;
-  nullable: boolean;
-  comment: string;
-  sample_values: string[];
-  /** 列に関連付いた SQL ドメイン(OWNER.NAME)。SQL ドメインに対応したバージョンの dictionary から取得。無ければ空。 */
-  domain_name?: string;
-  annotations?: SchemaAnnotation[];
-  profile?: SchemaColumnProfile | null;
-}
-
-export interface SchemaTable {
-  table_name: string;
-  qualified_name?: string;
-  logical_name: string;
-  owner: string;
-  table_type: string;
-  comment: string;
-  row_count?: number | null;
-  columns: SchemaColumn[];
-  constraints: string[];
-  constraint_details?: Array<{
-    constraint_name: string;
-    constraint_type: "P" | "R" | "U" | "C";
-    owner?: string;
-    table_name: string;
-    columns: string[];
-    referenced_owner?: string | null;
-    referenced_table?: string | null;
-    referenced_columns: string[];
-    delete_rule?: string;
-    status?: string;
-    deferrable?: string;
-  }>;
-}
-
-export interface SchemaCatalog {
-  refreshed_at: string;
-  schema_fingerprint?: string;
-  tables: SchemaTable[];
-  current_owner?: string;
-  excluded_oracle_maintained_count?: number;
-  view_dependencies?: Array<{
-    owner?: string;
-    view_name: string;
-    referenced_owner?: string;
-    referenced_name: string;
-    referenced_type?: string;
-  }>;
-}
 
 export interface SchemaOwnerSummary {
   owner: string;
@@ -118,177 +50,19 @@ export interface SchemaOwnerSummary {
   view_count: number;
 }
 
+
 export interface SchemaOwnersData {
   current_owner: string;
   owners: SchemaOwnerSummary[];
   excluded_oracle_maintained_count: number;
 }
 
-export interface AllowedObjects {
-  table_names: string[];
-  columns: Record<string, string[]>;
-}
-
-export interface ProfileSelectAiConfig {
-  profile_name: string;
-  previous_profile_name?: string;
-  region: string;
-  model: string;
-  embedding_model: string;
-  max_tokens: number;
-  enforce_object_list: boolean;
-  comments: boolean;
-  annotations: boolean;
-  constraints: boolean;
-  role: string;
-  additional_instructions: string;
-}
 
 export interface SelectAiRequestOverrides {
   role: string;
   additional_instructions: string;
 }
 
-export interface Nl2SqlProfile {
-  id: string;
-  name: string;
-  category?: string;
-  description: string;
-  allowed_tables: string[];
-  allowed_views: string[];
-  glossary: Record<string, string>;
-  sql_rules: string[];
-  default_row_limit: number;
-  safety_policy: string;
-  few_shot_examples: Array<Record<string, string>>;
-  select_ai_config: ProfileSelectAiConfig;
-  /**
-   * 回答前の確認（#1839）の方針。`confirm` は曖昧な質問を確認してから SQL を生成し、`assume` は確認せずに
-   * 前提を示して生成する（Agent のチャットと MCP。SQL 生成の画面は使わない）。
-   */
-  clarification_policy?: ClarificationPolicy;
-  /** 確認の上限（往復。最初の確認を 1 回目に数える）。1〜6 回（#6455）。 */
-  clarification_max_rounds?: number;
-  archived: boolean;
-  object_scope_version?: number;
-  version?: number;
-  etag?: string;
-  updated_at?: string;
-}
-
-export interface ProfileSummary {
-  id: string;
-  name: string;
-  category: string;
-  description: string;
-  archived: boolean;
-  allowed_table_count: number;
-  allowed_view_count: number;
-  glossary_count: number;
-  few_shot_count: number;
-  version: number;
-  etag: string;
-  updated_at: string;
-}
-
-export interface ProfileSummaryPage {
-  items: ProfileSummary[];
-  next_cursor: string | null;
-  total: number;
-  change_token: number;
-}
-
-export interface ProfileUsageContext {
-  id: string;
-  name: string;
-  category: string;
-  description: string;
-  allowed_tables: string[];
-  allowed_views: string[];
-  /** 回答前の確認の方針（#1839）。`assume` なら Agent のチャットと MCP は確認事項を聞かずに作る。 */
-  clarification_policy?: ClarificationPolicy;
-  archived: boolean;
-  object_scope_version: number;
-  version: number;
-  etag: string;
-  updated_at: string;
-}
-
-export interface SchemaCatalogHead {
-  catalog_version: number;
-  schema_fingerprint: string;
-  refreshed_at: string;
-  object_count: number;
-  column_count: number;
-  change_token: number;
-  etag: string;
-}
-
-export interface SchemaObjectSummary {
-  owner: string;
-  object_name: string;
-  object_type: string;
-  logical_name: string;
-  comment: string;
-  row_count?: number | null;
-  column_count: number;
-  last_ddl_at: string;
-}
-
-export interface SchemaObjectPage {
-  items: SchemaObjectSummary[];
-  next_cursor: string | null;
-  total: number | null;
-  table_count?: number;
-  view_count?: number;
-  counts_included?: boolean;
-  catalog_version: number;
-}
-
-export interface SchemaObjectDetail {
-  table: SchemaTable;
-  dependencies: NonNullable<SchemaCatalog["view_dependencies"]>;
-  catalog_version: number;
-  etag: string;
-}
-
-export type SchemaRefreshJobStatus = "pending" | "running" | "done" | "error";
-export type SchemaRefreshJobMode = "full" | "targeted";
-
-export interface SchemaRefreshTargetObject {
-  owner: string;
-  object_name: string;
-  object_type?: "table" | "view" | "materialized_view" | "unknown";
-  expected_state?: "present" | "absent" | "unknown";
-}
-
-export interface SchemaRefreshJob {
-  job_id: string;
-  status: SchemaRefreshJobStatus;
-  mode?: SchemaRefreshJobMode;
-  source?: string;
-  target_objects?: SchemaRefreshTargetObject[];
-  requires_full_refresh?: boolean;
-  created_at: string;
-  started_at?: string | null;
-  finished_at?: string | null;
-  worker_id?: string;
-  heartbeat_at?: string | null;
-  lease_expires_at?: string | null;
-  attempt?: number;
-  phase?: "queued" | "scanning" | "fetching" | "persisting" | "done";
-  processed_objects?: number;
-  total_objects?: number;
-  scanned_objects: number;
-  changed_objects: number;
-  deleted_objects: number;
-  catalog_version: number;
-  error_code: string;
-}
-
-export interface SchemaRefreshActiveJobData {
-  active_job: SchemaRefreshJob | null;
-}
 
 export interface ProfileUpsertPayload {
   name: string;
@@ -306,8 +80,6 @@ export interface ProfileUpsertPayload {
   clarification_max_rounds: number;
 }
 
-/** 回答前の確認の方針（#1839）。 */
-export type ClarificationPolicy = "confirm" | "assume";
 
 export interface ProfileLearningMaterialImportData {
   profile_id: string;
@@ -321,334 +93,31 @@ export interface ProfileLearningMaterialImportData {
   profile: Nl2SqlProfile;
 }
 
+
 export interface LegacyLearningMaterialData {
   glossary: Record<string, string>;
   rules: string[];
   warnings?: string[];
 }
 
-/**
- * offset 型の一覧の 1 ページ（backend の `pr_backend_core.schemas.Page`。#1891）。任意のページへ移れる一覧
- * （共通の `OffsetPagination`）で使う。
- */
-export interface OffsetPage<T> {
-  items: T[];
-  /** 絞り込みを適用した全件。 */
-  total: number;
-  limit: number;
-  offset: number;
-  has_next: boolean;
-}
 
 /** 会話の履歴の 1 ページ。`history_days` は一覧を絞った期間（最後の更新が直近 N 日。0 は絞らない。#2340）。 */
 export interface ChatHistoryOffsetPage<T> extends OffsetPage<T> {
   history_days?: number;
 }
 
-export interface RewriteData {
-  original_question: string;
-  rewritten_question: string;
-  source: string;
-  model: string;
-  warnings: string[];
-}
-
-export interface SafetyReport {
-  is_safe: boolean;
-  is_select_only: boolean;
-  row_limit_applied: number;
-  blocked_reason: string;
-  warnings: string[];
-  referenced_tables: string[];
-  referenced_columns: string[];
-  /** 安全性の確認をしたか。Select AI の SQL は省略する（#1523）。旧い結果には無い。 */
-  safety_checked?: boolean;
-  /** 安全性の確認を省略した理由（省略しなかったときは空）。 */
-  safety_check_skip_reason?: string;
-}
-
-export interface QueryResults {
-  columns: string[];
-  rows: Array<Record<string, unknown>>;
-  total: number;
-  returned_count?: number | null;
-  has_more?: boolean;
-  truncated?: boolean;
-  execution_context?: "deterministic" | "oracle_data_plane" | "deepsec_data_plane" | "admin_control_plane";
-  vpd_context_enforced?: boolean;
-}
-
-export interface Nl2SqlQuestionInterpretation {
-  available: boolean;
-  source: string;
-  original_question: string;
-  rewritten_question: string;
-  profile_id: string;
-  profile_name: string;
-  profile_category?: string;
-  target_objects: string[];
-  filters: string[];
-  group_by: string[];
-  order_by: string[];
-  aggregations: string[];
-  row_limit?: number | null;
-  confidence: number;
-  warnings: string[];
-}
-
-export interface Nl2SqlSqlInterpretation {
-  available: boolean;
-  source: string;
-  summary: string;
-  statement_type: string;
-  tables: string[];
-  columns: string[];
-  joins: string[];
-  filters: string[];
-  aggregations: string[];
-  group_by: string[];
-  order_by: string[];
-  limit?: number | null;
-  /** 生成 SQL を業務向けに説明する決定論の処理手順(処理手順を表示 ON のとき非空)。 */
-  logical_steps?: string[];
-  /** 同じ処理手順を業務者向け/技術者向けで併記した構造化版。 */
-  logical_step_details?: Nl2SqlLogicalStep[];
-  semantic_graph: Record<string, unknown>;
-  warnings: string[];
-}
-
-/** 処理手順 1 件の業務者向け(business)/技術者向け(technical)併記。 */
-export interface Nl2SqlLogicalStep {
-  kind?: string;
-  business?: string;
-  technical?: string;
-}
-
-/** SQL 論理構造 1 項目の業務者向け/技術者向け併記。 */
-export interface Nl2SqlLogicalStructureItem {
-  kind?: string;
-  business?: string;
-  technical?: string;
-}
-
-export interface Nl2SqlInterpretationArtifact {
-  available: boolean;
-  question: Nl2SqlQuestionInterpretation;
-  sql: Nl2SqlSqlInterpretation;
-  ontology_graph?: OntologyGraph | null;
-  /** use_ontology_context のエコー。false のとき Ontology 接地確認を表示しない(未指定は互換で表示)。 */
-  ontology_grounding_enabled?: boolean;
-  /**
-   * 接地確認を有効にしたが行わなかった理由。"no_published_ontology" は業務プロファイルに公開された
-   * オントロジーが無いこと(ジョブはその場で同期・構築しない。#1168)。空・未指定は接地確認をした。
-   */
-  ontology_grounding_skip_reason?: "" | "no_published_ontology";
-  warnings: string[];
-}
-
-export interface Nl2SqlShowPromptArtifact {
-  available: boolean;
-  action: string;
-  prompt: string;
-  unavailable_reason: string;
-  warnings: string[];
-}
-
-export interface Nl2SqlResult {
-  history_id?: string;
-  engine_meta: Record<string, unknown>;
-  original_question: string;
-  rewritten_question: string;
-  generated_sql: string;
-  executable_sql: string;
-  explanation: string;
-  safety: SafetyReport;
-  /** 説明の文の安全チェック（OCI Guardrails）の警告（伏せた・止めた。#5063）。 */
-  guardrail_warnings?: string[];
-  recommendations: string[];
-  repaired_sql: string;
-  optimization_hints: string[];
-  results: QueryResults;
-  timing: TimingEnvelope;
-  interpretation?: Nl2SqlInterpretationArtifact | null;
-  show_prompt?: Nl2SqlShowPromptArtifact | null;
-  /** 回答の注意書き（システム設定の文。SQL を実行して答えた job だけ。#2405）。 */
-  notice?: string | null;
-}
-
-export interface GeneratedSqlPanelData {
-  engine_meta: Record<string, unknown>;
-  generated_sql: string;
-  executable_sql: string;
-  explanation: string;
-  safety: SafetyReport;
-  recommendations: string[];
-  repaired_sql: string;
-  optimization_hints: string[];
-  rewritten_question: string;
-  interpretation?: Nl2SqlInterpretationArtifact | null;
-  show_prompt?: Nl2SqlShowPromptArtifact | null;
-}
-
-export interface PreviewData {
-  sql: string;
-  is_safe: boolean;
-  row_limit: number;
-  note: string;
-  engine_meta: Record<string, unknown>;
-  rewritten_question: string;
-  executable_sql: string;
-  safety?: SafetyReport | null;
-  recommendations: string[];
-  repaired_sql: string;
-  optimization_hints: string[];
-  timing?: TimingEnvelope | null;
-}
-
-export interface JobCreateData {
-  job_id: string;
-  status: JobStatus;
-  created_at: string;
-  steps: JobStepData[];
-}
-
-export interface JobData {
-  /**
-   * 処理の経過の trace id（#3226 の案 A）。span は共通の span の表にあり、処理の経過は
-   * `GET /api/nl2sql/jobs/{job_id}/trace` で読む。worker が受け取る前は空。
-   */
-  trace_id?: string;
-  /** 書けなかった span の数（1 以上なら「一部の処理だけを記録しています」）。 */
-  trace_dropped_spans?: number;
-  job_id: string;
-  question?: string;
-  /** 回答前の確認で確かめた質問の文（反映したジョブだけ。#1442）。 */
-  requirement_question?: string;
-  profile_id?: string;
-  status: JobStatus;
-  created_at: string;
-  started_at?: string | null;
-  finished_at?: string | null;
-  elapsed_ms?: number | null;
-  result?: Nl2SqlResult | null;
-  error_message?: string | null;
-  /** 機械判定用の失敗分類(例: SCHEMA_CATALOG_EMPTY)。表示は error_message が正本。 */
-  error_code?: string | null;
-  /** 失敗の技術的な詳細（例外・Oracle のエラーの元の文）。画面は「詳細」に畳んで出す（#1072）。 */
-  error_detail?: string | null;
-  warning_message?: string | null;
-  timing?: TimingEnvelope | null;
-  steps: JobStepData[];
-  /**
-   * 実行の回数（worker が claim するたびに増える。0 は未着手）。lease の切れたジョブを別の実行が引き継ぐと
-   * 段階は初めからになる（#1358）。
-   */
-  attempt?: number;
-}
-
-export interface HistoryItem {
-  /** 実行したジョブと処理の経過の trace id（#3226 の案 A。処理の経過は `GET /api/nl2sql/history/{id}/trace`）。 */
-  job_id?: string;
-  trace_id?: string;
-  trace_dropped_spans?: number;
-  generation_only?: boolean;
-  id: string;
-  question: string;
-  generated_sql: string;
-  created_at: string;
-  elapsed_ms?: number | null;
-  generation_elapsed_ms?: number | null;
-  stage_timings?: StageTiming[];
-  feedback_rating?: "good" | "bad" | null;
-  /** Agent のチャットの回答への評価なら、NL2SQL の結果の使い方（#7352）。 */
-  feedback_agent_answer?: "as_is" | "rewritten" | "combined" | null;
-  profile_id: string;
-  profile_name: string;
-  profile_category?: string;
-  rewritten_question: string;
-  executable_sql: string;
-  safety_is_safe: boolean;
-  result_row_count: number;
-  result_columns: string[];
-  feedback_comment: string;
-  feedback_updated_at?: string;
-  admin_feedback_rating?: FeedbackRating | null;
-  admin_feedback_content?: string;
-  admin_feedback_updated_at?: string;
-  /** 実行した人（executor）。 */
-  actor_user_uuid?: string;
-  /** system_admin の応答だけに入るログイン ID・表示名（#1696）。 */
-  actor_login_user_id?: string;
-  actor_display_name?: string;
-  /** 見ている利用者が実行した行か（#1954）。 */
-  executed_by_me?: boolean;
-  /** 実行した人の表示名（見る人を問わず入る。引けなければ空。#1954）。 */
-  executor_display_name?: string;
-  /** 実行のきっかけ（画面は空、MCP の入口は `mcp`、Agent の品質評価の Run は `evaluation`。#1986）。 */
-  run_source?: "" | "mcp" | "evaluation";
-  /** MCP の呼び出し元（外部の MCP クライアントの API キーの名前・Agent の Run の ID。#1986）。 */
-  api_key_name?: string;
-  agent_run_id?: string;
-  /** 種類（SQL 生成 / MCP / 品質評価。きっかけで backend が決める。#1955・#1986）。 */
-  kind?: "query" | "mcp" | "evaluation" | null;
-  /**
-   * SQL を実行せずに終わった行の理由。空・無しは SQL を実行した行。停止（#3348）と、MCP の SQL の生成前の確認で
-   * SQL を作らずに終えた行（確認待ち・回答不可。#6030）は SQL・実行結果・評価を持たない。
-   */
-  run_status?: "" | "cancelled" | "needs_clarification" | "unanswerable";
-  /** SQL を作ったが、実行に失敗した（#7353）。 */
-  execution_failed?: boolean;
-  /** 取り消した人と入口（停止の行だけ。backend の `HistoryCancellation`。#3348）。 */
-  cancellation?: HistoryCancellation | null;
-  /**
-   * 実行のモデルの呼び出しの回数と利用量（ジョブの中の LLM の呼び出し。3 製品で共通の形。#3543）。この機能より前の行は
-   * null（「未計測」。0 にしない）。Select AI の DB の中の呼び出しは数を作らず `unmeasured_sources` に出る。
-   */
-  usage?: RunModelUsageRecord | null;
-  /** 一覧の「token」の列: 合計の token と計測の状態（記録の無い行はどちらも null）。 */
-  total_tokens?: number | null;
-  usage_measurement?: RunUsageMeasurement | null;
-}
-
-/** 実行履歴の「取消」（API キーの名前は見ている利用者が見られるキーだけ。見られなければ空。#3348）。 */
-export interface HistoryCancellation {
-  via: "screen" | "mcp" | "agent_run";
-  /** 取り消した人を記録しているか（認証無効の期間の取消は false）。 */
-  actor_recorded: boolean;
-  /** 取り消した人の表示名（引けない利用者〔削除済み〕・記録の無い取消は空）。 */
-  actor_display_name: string;
-  by_me: boolean;
-  api_key_name: string;
-}
-
-export interface HistoryData extends OffsetPage<HistoryItem> {
-  /** 絞り込み（検索語・状態・種類・期間・実行者）の前の全件（「N 件（全 M 件）」。#1891・#1954）。 */
-  unfiltered_total: number;
-  /** 他の人が実行した行が見えるか（「実行者」の列と絞り込みを出す。#1955）。 */
-  others_visible?: boolean;
-  /** 種類の既定（品質評価以外）で見える行が 0 件のときだけ、隠している品質評価の行の数（空の状態の案内。#1986）。 */
-  hidden_evaluation_total?: number;
-}
-
-export type FeedbackRating = "good" | "bad";
-
-export interface FeedbackData {
-  history_id: string;
-  rating: FeedbackRating;
-  saved: boolean;
-  comment: string;
-  feedback_content: string;
-}
 
 export interface FeedbackListData extends OffsetPage<HistoryItem> {
   /** 絞り込み（評価・業務プロファイル・検索語）の前の全件（「N 件（全 M 件）」。#1891）。 */
   unfiltered_total: number;
 }
 
+
 export interface FeedbackClearData {
   history_id: string;
   cleared: boolean;
 }
+
 
 export interface FeedbackVectorEntry {
   history_id: string;
@@ -665,11 +134,13 @@ export interface FeedbackVectorEntry {
   created_at: string;
 }
 
+
 export interface FeedbackEntriesData {
   items: FeedbackVectorEntry[];
   total: number;
   warnings?: string[];
 }
+
 
 export interface DemoLearningData {
   seeded_history_count: number;
@@ -679,6 +150,7 @@ export interface DemoLearningData {
   message: string;
 }
 
+
 export type QualityEvaluationStatus =
   | "pending"
   | "running"
@@ -686,11 +158,13 @@ export type QualityEvaluationStatus =
   | "completed_with_errors"
   | "failed"
   | "cancelled";
+
 export type QualityEvaluationVerdict =
   | "correct"
   | "incorrect"
   | "uncertain"
   | "not_analyzed";
+
 
 /** 評価ケースの Excel の検証の結果（誤りがあれば cases は空）。 */
 export interface QualityEvaluationImportResult {
@@ -705,6 +179,7 @@ export interface QualityEvaluationImportResult {
   error_count: number;
   errors: { row: number | null; column: string; message: string }[];
 }
+
 
 export interface QualityEvaluationCapabilities {
   generation: {
@@ -726,6 +201,7 @@ export interface QualityEvaluationCapabilities {
   };
 }
 
+
 export interface QualityEvaluationResultSummary {
   total_attempts: number;
   generation_successes: number;
@@ -738,6 +214,7 @@ export interface QualityEvaluationResultSummary {
   error_count: number;
 }
 
+
 /** 実行中の 1 つの試行（#2059。試行は上限つきの並行で実行する）。 */
 export interface QualityEvaluationRunningAttempt {
   case_no: number;
@@ -746,6 +223,7 @@ export interface QualityEvaluationRunningAttempt {
   started_at: string;
   deadline_at?: string | null;
 }
+
 
 export interface QualityEvaluationJobSummary {
   job_id: string;
@@ -784,7 +262,9 @@ export interface QualityEvaluationJobSummary {
   updated_at: string;
 }
 
+
 export type QualityEvaluationJobPage = OffsetPage<QualityEvaluationJobSummary>;
+
 
 export interface QualityEvaluationJudge {
   verdict: Exclude<QualityEvaluationVerdict, "not_analyzed">;
@@ -794,6 +274,7 @@ export interface QualityEvaluationJudge {
   risks: string[];
   correction_suggestion: string;
 }
+
 
 export interface QualityEvaluationResult {
   result_id: string;
@@ -824,20 +305,9 @@ export interface QualityEvaluationResult {
   created_at: string;
 }
 
+
 export type QualityEvaluationResultPage = OffsetPage<QualityEvaluationResult>;
 
-export interface ReverseSqlData {
-  question: string;
-  explanation: string;
-  referenced_tables: string[];
-  sql_structure?: string;
-  logical_structure?: string;
-  logical_structure_items?: Nl2SqlLogicalStructureItem[];
-  logical_steps?: string[];
-  logical_step_details?: Nl2SqlLogicalStep[];
-  source?: string;
-  warnings?: string[];
-}
 
 export interface AnalyzeData {
   safety: SafetyReport;
@@ -864,11 +334,13 @@ export interface AnalyzeData {
   llm_warnings?: string[];
 }
 
+
 export interface CommentSuggestion {
   object_name: string;
   object_type: string;
   suggested_comment: string;
 }
+
 
 export interface CommentSuggestionData {
   suggestions: CommentSuggestion[];
@@ -876,11 +348,13 @@ export interface CommentSuggestionData {
   warnings?: string[];
 }
 
+
 export interface CommentApplyItem {
   object_name: string;
   object_type: string;
   comment: string;
 }
+
 
 export interface CommentApplyStatement {
   object_name: string;
@@ -890,6 +364,7 @@ export interface CommentApplyStatement {
   status: string;
   error_message: string;
 }
+
 
 export interface CommentApplyData {
   executed: boolean;
@@ -902,6 +377,7 @@ export interface CommentApplyData {
   timing: TimingEnvelope;
 }
 
+
 export interface AnnotationSuggestion {
   object_name: string;
   object_type: string;
@@ -909,11 +385,13 @@ export interface AnnotationSuggestion {
   annotation_value: string;
 }
 
+
 export interface AnnotationSuggestionData {
   suggestions: AnnotationSuggestion[];
   source: string;
   warnings: string[];
 }
+
 
 export interface AnnotationApplyItem {
   object_name: string;
@@ -921,6 +399,7 @@ export interface AnnotationApplyItem {
   annotation_name: string;
   annotation_value: string;
 }
+
 
 export interface AnnotationApplyStatement {
   object_name: string;
@@ -931,6 +410,7 @@ export interface AnnotationApplyStatement {
   status: string;
   error_message: string;
 }
+
 
 export interface AnnotationApplyData {
   executed: boolean;
@@ -943,11 +423,13 @@ export interface AnnotationApplyData {
   timing: TimingEnvelope;
 }
 
+
 export interface DiagnosticCheck {
   name: string;
   status: string;
   message: string;
 }
+
 
 export interface AssetRefreshData {
   refreshed: boolean;
@@ -959,12 +441,14 @@ export interface AssetRefreshData {
   engine_meta: Record<string, unknown>;
 }
 
+
 export type ProfileSyncJobStatus =
   | "queued"
   | "running"
   | "succeeded"
   | "failed"
   | "cancelled";
+
 
 export type ProfileSyncJobPhase =
   | "queued"
@@ -974,14 +458,6 @@ export type ProfileSyncJobPhase =
   | "failed"
   | "cancelled";
 
-/** Select AI の Credential の事前条件（`GET /api/nl2sql/select-ai/credential-readiness`。#1683 / #1688）。 */
-export interface SelectAiCredentialReadinessData {
-  /** Oracle runtime で Credential 名が設定されているときだけ true。 */
-  credential_required: boolean;
-  credential_name: string;
-  /** USER_CREDENTIALS で確かめた結果。確かめられなかったときは null。 */
-  credential_exists: boolean | null;
-}
 
 export interface ProfileSyncJobData {
   job_id: string;
@@ -1000,6 +476,7 @@ export interface ProfileSyncJobData {
   finished_at?: string | null;
 }
 
+
 export interface AssetCleanupData {
   executed: boolean;
   status: string;
@@ -1013,10 +490,12 @@ export interface AssetCleanupData {
   profile_list_refresh_reason_code?: string;
 }
 
+
 export interface ProfileDeleteData {
   profile: Nl2SqlProfile;
   oracle_cleanup: AssetCleanupData[];
 }
+
 
 export interface DbAdminObjectSummary {
   name: string;
@@ -1027,6 +506,7 @@ export interface DbAdminObjectSummary {
   comment: string;
 }
 
+
 export interface DbAdminObjectDetail extends DbAdminObjectSummary {
   columns: SchemaColumn[];
   constraints?: string[];
@@ -1034,12 +514,14 @@ export interface DbAdminObjectDetail extends DbAdminObjectSummary {
   warnings: string[];
 }
 
+
 export interface DbAdminObjectsData {
   runtime: string;
   items: DbAdminObjectSummary[];
   refreshed_at: string;
   warnings: string[];
 }
+
 
 export interface DbAdminObjectPage {
   runtime: string;
@@ -1055,17 +537,6 @@ export interface DbAdminObjectPage {
   warnings: string[];
 }
 
-export interface DbAdminStatementResult {
-  index: number;
-  statement_type: string;
-  status: string;
-  sql: string;
-  row_count?: number | null;
-  message: string;
-  elapsed_ms: number;
-  error_message: string;
-  error_code?: string;
-}
 
 export interface DbAdminExecuteData {
   executed: boolean;
@@ -1087,6 +558,7 @@ export interface DbAdminExecuteData {
   timing: TimingEnvelope;
 }
 
+
 /** DB 管理チャット（#2264）の、実行の前の 1 文の分類（文ごとに実行できる。#2333）。 */
 export interface DbAdminChatStatementPlan {
   index: number;
@@ -1107,6 +579,7 @@ export interface DbAdminChatStatementPlan {
   warnings: string[];
 }
 
+
 /**
  * DB 管理チャットの、実行の前の分類（サーバーが必ず分類する）。文ごとの分類は `statements`、ここの値は
  * 「すべて実行」（上から順に・最初のエラーで止める）の判定。
@@ -1126,6 +599,7 @@ export interface DbAdminChatPlan {
   blocked_reasons: string[];
 }
 
+
 export type DbAdminChatStatementStatus =
   | "succeeded"
   | "failed"
@@ -1133,12 +607,14 @@ export type DbAdminChatStatementStatus =
   | "not_run"
   | "confirmation_required";
 
+
 /** 1 文の実行の結果（#2333）。`result` はその文だけの結果。実行しなかった文と確認語の待ちは空。 */
 export interface DbAdminChatStatementOutcome {
   index: number;
   status: DbAdminChatStatementStatus;
   result: DbAdminExecuteData | null;
 }
+
 
 /** DB 管理チャットの実行の結果（1 文か「すべて実行」。#2333）。 */
 export interface DbAdminChatExecuteData {
@@ -1156,6 +632,7 @@ export interface DbAdminChatExecuteData {
   warnings: string[];
   timing: TimingEnvelope;
 }
+
 
 /**
  * ターンの 1 文の最後の実行の要約（#2319・#2333）。結果の行は保存しない
@@ -1175,6 +652,7 @@ export interface DbAdminChatStatementLastExecution {
   result: DbAdminExecuteData | null;
 }
 
+
 /** ターンの最後の「すべて実行」の要約（#2333）。 */
 export interface DbAdminChatRunAllSummary {
   executed_at: string;
@@ -1188,6 +666,7 @@ export interface DbAdminChatRunAllSummary {
   rolled_back: boolean;
   warnings: string[];
 }
+
 
 /** DB 管理チャットの保存したターン（#2319）。 */
 export interface DbAdminChatTurn {
@@ -1222,6 +701,7 @@ export interface DbAdminChatTurn {
   trace_dropped_spans?: number;
 }
 
+
 /** DB 管理チャットの会話（#2319）。 */
 export interface DbAdminChatConversation {
   id: string;
@@ -1239,11 +719,13 @@ export interface DbAdminChatConversation {
   match?: ChatHistoryMatch | null;
 }
 
+
 /** 選べる「回答するモデル」と、選ばないときに使うモデルの名前（D-7510）。 */
 export interface DbAdminChatModels {
   models: ChatModelOption[];
   default_model_name: string | null;
 }
+
 
 /** DB 管理チャットの会話の内容。 */
 export interface DbAdminChatData {
@@ -1251,11 +733,13 @@ export interface DbAdminChatData {
   turns: DbAdminChatTurn[];
 }
 
+
 /** 質問を送った結果（保存したターンと、その会話）。SQL は実行しない。 */
 export interface DbAdminChatSendData {
   conversation: DbAdminChatConversation;
   turn: DbAdminChatTurn;
 }
+
 
 export interface DbAdminChatCorrectionAttempt {
   statement_index: number;
@@ -1265,6 +749,7 @@ export interface DbAdminChatCorrectionAttempt {
   error_summary: string;
   executed_at: string;
 }
+
 
 /** DB 管理チャットの失敗の分析と直した SQL。 */
 export interface DbAdminChatAnalyzeData {
@@ -1278,7 +763,6 @@ export interface DbAdminChatAnalyzeData {
   warnings: string[];
 }
 
-export type SampleDataset = "hr" | "sales" | "inquiries";
 
 export interface SampleDataInfo {
   dataset?: SampleDataset;
@@ -1296,21 +780,6 @@ export interface SampleDataInfo {
   warnings: string[];
 }
 
-export interface SampleDataMutationData {
-  dataset?: SampleDataset;
-  operation: string;
-  step: "tables" | "views" | "data" | "all";
-  runtime: string;
-  executed: boolean;
-  objects: string[];
-  statements: DbAdminStatementResult[];
-  warnings: string[];
-  profile_id: string;
-  schema_refresh_job_id?: string;
-  schema_refresh_required?: boolean;
-  schema_refresh_reason_code?: string;
-  timing: TimingEnvelope;
-}
 
 export interface DbAdminImportTabularData {
   table_name: string;
@@ -1334,6 +803,7 @@ export interface DbAdminImportTabularData {
   timing: TimingEnvelope;
 }
 
+
 export type DbAdminStatementPolicy =
   | "table_ddl"
   | "view_ddl"
@@ -1342,24 +812,29 @@ export type DbAdminStatementPolicy =
   | "annotation_sql"
   | "domain_sql";
 
+
 export interface MetadataSqlTarget {
   owner?: string;
   object_name: string;
   object_type: "table" | "view" | "materialized_view";
 }
 
+
 export type DomainOperation = "create" | "update" | "rebuild" | "delete";
+
 
 export interface DomainAnnotation {
   name: string;
   value: string;
 }
 
+
 export interface DomainColumnRef {
   owner: string;
   table_name: string;
   column_name: string;
 }
+
 
 export interface DomainDefinition {
   owner: string;
@@ -1376,9 +851,11 @@ export interface DomainDefinition {
   columns: DomainColumnRef[];
 }
 
+
 export interface DomainInventoryPayload {
   targets: MetadataSqlTarget[];
 }
+
 
 export interface DomainInventoryData {
   domains: DomainDefinition[];
@@ -1387,12 +864,14 @@ export interface DomainInventoryData {
   warnings: string[];
 }
 
+
 /** データ準備の「情報を取得」（#6355）。選んだ表だけを共通の取得で取り直して保存する。 */
 export interface MetadataInputsPayload {
   targets: MetadataSqlTarget[];
   /** ドメイン管理だけ: 既存ドメインの定義も返す。 */
   include_domains?: boolean;
 }
+
 
 export interface MetadataInputObject {
   owner: string;
@@ -1409,6 +888,7 @@ export interface MetadataInputObject {
   profiled_at?: string;
 }
 
+
 export interface MetadataInputsData {
   objects: MetadataInputObject[];
   domains: DomainDefinition[];
@@ -1417,6 +897,7 @@ export interface MetadataInputsData {
   warnings: string[];
 }
 
+
 export interface SchemaSamplingRulePayload {
   owner: string;
   object_name: string;
@@ -1424,6 +905,7 @@ export interface SchemaSamplingRulePayload {
   /** null は上書きを消して既定に戻す。 */
   sampling: ColumnSamplingOverride | null;
 }
+
 
 /** 生成の材料は backend が保存したカタログから読む（#6355）。画面は対象と追加の指示だけを送る。 */
 export interface MetadataSqlGeneratePayload {
@@ -1434,6 +916,7 @@ export interface MetadataSqlGeneratePayload {
   domains?: DomainDefinition[];
 }
 
+
 /** 生成した annotation が、既に付いている値を上書きする所。 */
 export interface AnnotationOverwrite {
   object_name: string;
@@ -1442,6 +925,7 @@ export interface AnnotationOverwrite {
   current_value: string;
   proposed_value: string;
 }
+
 
 export interface MetadataSqlGenerateData {
   sql: string;
@@ -1460,12 +944,14 @@ export interface MetadataSqlGenerateData {
   timing: TimingEnvelope;
 }
 
+
 export interface DbAdminDataPreviewData {
   runtime: string;
   sql: string;
   results: QueryResults;
   warnings: string[];
 }
+
 
 export interface DbAdminCsvUploadData {
   table_name: string;
@@ -1485,7 +971,9 @@ export interface DbAdminCsvUploadData {
   timing: TimingEnvelope;
 }
 
+
 export type DbAdminJoinWherePromptProfile = "sql_structure";
+
 
 export interface DbAdminJoinWhereData {
   join_text: string;
@@ -1495,6 +983,7 @@ export interface DbAdminJoinWhereData {
   prompt_profile: DbAdminJoinWherePromptProfile;
   structure_markdown?: string;
 }
+
 
 export interface SelectAiDbProfile {
   name: string;
@@ -1514,6 +1003,7 @@ export interface SelectAiDbProfile {
   attributes: Record<string, unknown>;
 }
 
+
 export interface SelectAiDbProfilesData {
   runtime: string;
   profiles: SelectAiDbProfile[];
@@ -1522,22 +1012,28 @@ export interface SelectAiDbProfilesData {
   profile_list_refresh_reason_code?: string;
 }
 
+
 export interface SelectAiDbProfileDetailData {
   runtime: string;
   profile: SelectAiDbProfile;
   warnings: string[];
 }
 
+
 export type SelectAiDbProfileRefreshMode = "full" | "targeted";
+
 
 export type SelectAiDbProfileRefreshStatus = "pending" | "running" | "done" | "error";
 
+
 export type SelectAiDbProfileRefreshPhase = "queued" | "fetching" | "persisting" | "done";
+
 
 export interface SelectAiDbProfileRefreshTarget {
   profile_name: string;
   expected_state: "present" | "absent" | "unknown";
 }
+
 
 export interface SelectAiDbProfileRefreshJobData {
   job_id: string;
@@ -1559,6 +1055,7 @@ export interface SelectAiDbProfileRefreshJobData {
   error_message: string;
 }
 
+
 export interface SelectAiDbProfileMutationData {
   runtime: string;
   executed: boolean;
@@ -1574,10 +1071,12 @@ export interface SelectAiDbProfileMutationData {
   profile_list_refresh_reason_code?: string;
 }
 
+
 export interface SelectAiProfilesExportData {
   profiles: SelectAiDbProfile[];
   exported_at: string;
 }
+
 
 export interface SelectAiFeedbackEntry {
   content: string;
@@ -1586,6 +1085,7 @@ export interface SelectAiFeedbackEntry {
   attributes: Record<string, unknown>;
   raw_attributes: string;
 }
+
 
 export interface SelectAiFeedbackEntriesData {
   runtime: string;
@@ -1607,7 +1107,9 @@ export interface SelectAiFeedbackEntriesData {
   warnings: string[];
 }
 
+
 export type SelectAiFeedbackAddType = "positive" | "negative";
+
 
 export interface SelectAiFeedbackAddData {
   runtime: string;
@@ -1623,6 +1125,7 @@ export interface SelectAiFeedbackAddData {
   engine_meta: Record<string, unknown>;
 }
 
+
 export interface AdminFeedbackReviewData {
   history_id: string;
   rating: FeedbackRating;
@@ -1630,6 +1133,7 @@ export interface AdminFeedbackReviewData {
   feedback_content: string;
   select_ai_feedback?: SelectAiFeedbackAddData | null;
 }
+
 
 export interface SelectAiFeedbackMutationData {
   runtime: string;
@@ -1641,6 +1145,7 @@ export interface SelectAiFeedbackMutationData {
   warnings: string[];
   engine_meta: Record<string, unknown>;
 }
+
 
 export interface SyntheticDataOperationData {
   table_name: string;
@@ -1655,6 +1160,7 @@ export interface SyntheticDataOperationData {
   timing: TimingEnvelope;
 }
 
+
 export interface SyntheticDataResultsData {
   preview_digest?: string;
   run_id?: string;
@@ -1663,6 +1169,7 @@ export interface SyntheticDataResultsData {
   results: QueryResults;
   warnings: string[];
 }
+
 
 export interface CsvImportColumn {
   source_name: string;

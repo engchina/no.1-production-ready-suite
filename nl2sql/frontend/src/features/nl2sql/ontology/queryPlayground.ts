@@ -5,14 +5,14 @@ import {
   normalizeGroundingText,
   type GroundingCandidate,
 } from "./groundingMatcher";
-import { isGroundingContextEdge } from "./graphView";
+import { isGroundingContextEdge } from "@production-ready/system-settings/sql-screens/ontology/graphView";
 import {
   ontologyRelationshipRows,
   type OntologyEdge,
   type OntologyGraph,
   type OntologyNode,
   type OntologyRelationshipRow,
-} from "./types";
+} from "@production-ready/system-settings/sql-screens/ontology/types";
 
 /**
  * 決定論 NL Query Playground。LLM を呼ばず、質問文をオントロジーの

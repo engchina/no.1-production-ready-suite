@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { setDisplayTimeZone } from "@production-ready/ui";
 
-import { formatDateTime } from "../src/lib/format.ts";
+import { formatDateTime } from "@production-ready/system-settings/sql-screens/lib/format";
 
 test("formatDateTime は年を含む日本語形式で日時を表示する", () => {
   const formatted = formatDateTime("2026-07-19T00:00:00Z");

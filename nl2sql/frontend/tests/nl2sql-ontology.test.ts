@@ -9,8 +9,8 @@ import {
   sqlSemanticGraphToOntologyGraph,
   type OntologyGraph,
   type SqlSemanticGraph,
-} from "../src/features/nl2sql/ontology/types.ts";
-import { groundSqlSemanticGraphOnOntologyGraph } from "../src/features/nl2sql/ontology/sqlGrounding.ts";
+} from "@production-ready/system-settings/sql-screens/ontology/types";
+import { groundSqlSemanticGraphOnOntologyGraph } from "@production-ready/system-settings/sql-screens/ontology/sqlGrounding";
 
 test("ontology graph is bounded to 100 nodes and reports omitted kinds and edges", () => {
   const graph: OntologyGraph = {

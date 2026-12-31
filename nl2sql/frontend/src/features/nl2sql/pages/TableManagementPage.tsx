@@ -6,7 +6,7 @@ import {
   useTransientDraftGuard,
   useWorkspaceActive,
   useWorkspaceUrlSelection,
-} from "@/components/WorkspaceState";
+} from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Code2, Download, Eye, RefreshCw, Table2, Trash2, Upload } from "lucide-react";
 
@@ -30,14 +30,14 @@ import {
   matchesQuery,
 } from "@production-ready/ui";
 
-import { OperationErrorBanner, RetryPageNotice } from "@/components/page-notice";
+import { OperationErrorBanner, RetryPageNotice } from "@production-ready/system-settings/sql-screens/components/page-notice";
 import { FileDropzone } from "@production-ready/system-settings";
 import { apiFetch, apiGet, apiPost, isTimeoutError } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/sql-screens/lib/format";
 import { t } from "@/lib/i18n";
-import { useValuesChanged } from "@/lib/render-sync";
-import { listLoadMoreErrorMessage } from "@/lib/load-more-error";
-import { API_TIMEOUT_MS, requestTimeoutSeconds } from "@/lib/requestPolicy";
+import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
+import { listLoadMoreErrorMessage } from "@production-ready/system-settings/sql-screens/lib/load-more-error";
+import { API_TIMEOUT_MS, requestTimeoutSeconds } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 import { CORE_TABULAR_FILE_FORMATS } from "@/lib/tabular-file-formats";
 import {
   StatementRunnerCard,
@@ -45,7 +45,7 @@ import {
   downloadBlob,
   fileToBase64,
 } from "../components/DbAdminShared";
-import { QueryResultTable } from "../components/QueryResultTable";
+import { QueryResultTable } from "@production-ready/system-settings/sql-screens/components/QueryResultTable";
 import {
   DbObjectDetailPanel,
   DbObjectHeaderBadges,
@@ -63,7 +63,7 @@ import {
   type DbObjectOwnerPrefix,
   type DbObjectSortState,
 } from "../components/DbObjectManagementShared";
-import { DbObjectName } from "../components/DbObjectName";
+import { DbObjectName } from "@production-ready/system-settings/sql-screens/components/DbObjectName";
 import type {
   DbAdminExecuteData,
   DbAdminImportTabularData,
@@ -71,7 +71,7 @@ import type {
   DbAdminObjectSummary,
 } from "../types";
 import { useDbAdminObjects } from "../incrementalQueries";
-import { useSchemaRefreshCoordinator } from "../SchemaRefreshCoordinator";
+import { useSchemaRefreshCoordinator } from "@production-ready/system-settings/sql-screens/SchemaRefreshCoordinator";
 import {
   SchemaRefreshHeaderStatus,
   SchemaRefreshProcessing,
@@ -80,7 +80,7 @@ import {
 import { useMutationSchemaSync, type MutationSchemaSync } from "../useMutationSchemaSync";
 import { dbAdminObjectCountsFromPage } from "../dbAdminObjectCounts";
 import { useDbObjectDetailRequest } from "../useDbObjectDetailRequest";
-import { listScrollLabel } from "@/lib/pagination-labels";
+import { listScrollLabel } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 
 /** ヘッダーの「DB 構造を再取得」の起点（SchemaRefreshCoordinator の start(origin)。#821）。 */
 const TABLE_SCHEMA_REFRESH_HEADER = "table-management-header";

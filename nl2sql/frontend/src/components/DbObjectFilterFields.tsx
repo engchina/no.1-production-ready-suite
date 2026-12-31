@@ -8,7 +8,7 @@ import {
 import { useId, type ReactNode } from "react";
 
 import { t } from "@/lib/i18n";
-import { listCountLabels, listToolbarLabels } from "@/lib/pagination-labels";
+import { listCountLabels, listToolbarLabels } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 
 export interface DbObjectFilterFieldProps {
   /** 読み上げの名前。画面には出さない（共有の SearchField は見えるラベルを持たない。#6298）。 */

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { t } from "@/lib/i18n";
 
-import { useSchemaRefreshCoordinator } from "./SchemaRefreshCoordinator";
+import { useSchemaRefreshCoordinator } from "@production-ready/system-settings/sql-screens/SchemaRefreshCoordinator";
 import { useSchemaRefreshJob } from "./incrementalQueries";
 import {
   schemaSyncRequiredNotice,

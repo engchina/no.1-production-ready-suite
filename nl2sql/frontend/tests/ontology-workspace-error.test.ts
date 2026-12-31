@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
@@ -7,6 +6,8 @@ import {
   ontologyWorkspaceErrorPresentation,
 } from "../src/features/nl2sql/ontologyWorkspaceError.ts";
 import { ApiError } from "../src/lib/api.ts";
+
+import { readWithShared } from "./shared-sources";
 
 function timeoutError(): Error {
   const error = new Error("request timed out");
@@ -16,10 +17,7 @@ function timeoutError(): Error {
 
 test("Ontology View の timeout を専用の日本語メッセージへ変換する", () => {
   const failure = classifyOntologyWorkspaceError(null, timeoutError());
-  const i18nSource = readFileSync(
-    new URL("../src/lib/i18n.ts", import.meta.url),
-    "utf8"
-  );
+  const i18nSource = readWithShared("lib/i18n.ts");
 
   assert.deepEqual(failure, { source: "ontology", kind: "timeout" });
   assert.deepEqual(failure ? ontologyWorkspaceErrorPresentation(failure) : null, {

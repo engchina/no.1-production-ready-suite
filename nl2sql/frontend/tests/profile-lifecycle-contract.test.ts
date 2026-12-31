@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { readWithShared } from "./shared-sources";
+
 const profilePage = readFileSync(
   new URL("../src/features/nl2sql/pages/ProfileManagementPage.tsx", import.meta.url),
   "utf8",
@@ -35,7 +37,7 @@ const clearActionButton = readFileSync(
   new URL("../../../platform/packages/ui/src/components/ui/clear-action-button.tsx", import.meta.url),
   "utf8",
 );
-const messages = readFileSync(new URL("../src/lib/i18n.ts", import.meta.url), "utf8");
+const messages = readWithShared("lib/i18n.ts");
 
 test("profile save queues Oracle sync without touching Ontology or detail refresh", () => {
   assert.match(profilePage, /\/oracle-sync-jobs/u);

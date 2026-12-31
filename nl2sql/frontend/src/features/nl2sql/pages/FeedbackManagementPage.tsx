@@ -1,4 +1,4 @@
-import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
+import { DataLoadFailure, DataLoadStaleNotice } from "@production-ready/system-settings/sql-screens/components/DataLoadStates";
 import {
   type ChangeEvent,
   useEffect,
@@ -75,27 +75,27 @@ import {
 import { FIXED_SPLIT_STORAGE_PREFIX, LIST_DETAIL_STORAGE_PREFIX } from "@/lib/ui-store";
 
 import { DbManagementSearchField } from "@/components/DbObjectFilterFields";
-import { PageNotice } from "@/components/page-notice";
-import { useWorkspaceState, useWorkspaceUrlSelection } from "@/components/WorkspaceState";
+import { PageNotice } from "@production-ready/system-settings/sql-screens/components/page-notice";
+import { useWorkspaceState, useWorkspaceUrlSelection } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { ApiError, apiDelete, apiGet, apiPost, isAbortError } from "@/lib/api";
-import { useValuesChanged } from "@/lib/render-sync";
-import { formatDateTime } from "@/lib/format";
+import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
+import { formatDateTime } from "@production-ready/system-settings/sql-screens/lib/format";
 import { t } from "@/lib/i18n";
-import { listCountLabels, listToolbarLabels } from "@/lib/pagination-labels";
+import { listCountLabels, listToolbarLabels } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 import { useWorkspacePaging } from "@/lib/use-workspace-paging";
 import { useUnsavedChangesGuard } from "@/lib/useUnsavedChangesGuard";
-import { useRequestScope } from "@/lib/useRequestScope";
+import { useRequestScope } from "@production-ready/system-settings/sql-screens/lib/useRequestScope";
 import {
   DbObjectManagementPanelShell,
   DbObjectManagementTabs,
   DbObjectPanelHeader,
   type DbObjectTab,
 } from "../components/DbObjectManagementShared";
-import { DbObjectName } from "../components/DbObjectName";
+import { DbObjectName } from "@production-ready/system-settings/sql-screens/components/DbObjectName";
 import type { DbObjectNameSource } from "../dbObjectIdentity";
 import { HistoryRowListSkeleton } from "../components/HistoryRowList";
-import { QuestionText } from "../components/QuestionText";
-import { profileRecordDisplayLabel, profileTarget } from "../profileDisplay";
+import { QuestionText } from "@production-ready/system-settings/sql-screens/components/QuestionText";
+import { profileRecordDisplayLabel, profileTarget } from "@production-ready/system-settings/sql-screens/profileDisplay";
 import { BUSINESS_SELECT_AI_DB_PROFILES_URL } from "../selectAiProfileUrls";
 import {
   adminFeedbackReviewBadgeLabel,
@@ -118,7 +118,7 @@ import type {
   SelectAiFeedbackMutationData,
 } from "../types";
 import { formatElapsedDuration as formatElapsed } from "@/lib/operationTiming";
-import { searchableSelectLabels } from "@/lib/searchable-select-labels";
+import { searchableSelectLabels } from "@production-ready/system-settings/sql-screens/lib/searchable-select-labels";
 
 type FeedbackManagementView = "entries" | "vectorIndex" | "appFeedback";
 type AppFeedbackFilter = "all" | FeedbackRating | "unrated";

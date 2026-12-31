@@ -77,7 +77,7 @@ test("sampleSummary and samplingRows describe each column", () => {
 });
 
 test("metadata SQL management pages keep execution state across navigation", () => {
-  const keepAliveStart = appSource.indexOf("const KEEP_ALIVE_PAGES = [");
+  const keepAliveStart = appSource.indexOf("const KEEP_ALIVE_PAGES: readonly KeepAlivePage[] = [");
   const keepAliveEnd = appSource.indexOf("];", keepAliveStart);
   const keepAliveBlock = appSource.slice(keepAliveStart, keepAliveEnd);
 

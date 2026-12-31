@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router-dom";
 
 import { AppShell, PageBody, PageHeader, PageLoadingState, RenderErrorBoundary } from "@production-ready/ui";
@@ -13,6 +13,7 @@ import { DatabaseGate } from "@/components/system/DatabaseGate";
 import { useCapabilities, type AgentCapabilities } from "@/lib/permissions";
 import { canOpenRoute, defaultEntryRoute, firstAllowedRoute, routeRequiredPermissions } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
+import { SQL_SCREEN_PATHS } from "@production-ready/system-settings/sql-screens/lib/screen-paths";
 import { auditLogApi, recordPageView } from "@/lib/security-api";
 import { t, type I18nKey } from "@/lib/i18n";
 
@@ -126,6 +127,10 @@ const PersonalDocumentDetailPage = lazy(() =>
   }))
 );
 
+// 「AI 活用」の NL2SQL の 3 画面（#7519）。
+const SqlScreens = lazy(() => import("@/pages/SqlScreens").then((module) => ({ default: module.SqlScreens })));
+const SQL_PATHS: readonly string[] = Object.values(SQL_SCREEN_PATHS);
+
 /** 認証画面とルートの保護が使う URL（共通の RequireAuth へ渡す。#215）。 */
 const AUTH_ROUTES = {
   login: APP_ROUTES.login,
@@ -170,6 +175,10 @@ export function App() {
           <Route path={APP_ROUTES.personalDocuments} element={<PersonalDocumentsClient />} />
           <Route path={`${APP_ROUTES.personalDocuments}/:documentId`} element={<PersonalDocumentDetailRoute />} />
         </Route>
+        {/* 実体は SqlScreensSlot が残したまま出す。ここでは URL の一致だけを成り立たせる（NL2SQL と同じ）。 */}
+        {SQL_PATHS.map((path) => (
+          <Route key={path} path={path} element={null} />
+        ))}
         <Route
           path={APP_ROUTES.runs}
           element={<RunsPage />}
@@ -270,6 +279,7 @@ function AuthorizedLayout() {
     >
       {/* DB が使えるまで本文だけを案内に替える（サイドナビは残し、システム設定の 5 画面は開ける。#325）。 */}
       <DatabaseGate>
+        <SqlScreensSlot />
         {/* 本文の描画の例外を main の中に閉じ込め、サイドナビと画面の移動を残す（#4800）。
             pathname を key にして、別の画面へ移ったらエラーの状態を解く。 */}
         <RenderErrorBoundary key={pathname} serviceName="production-ready-agent" placement="page">
@@ -279,6 +289,23 @@ function AuthorizedLayout() {
         </RenderErrorBoundary>
       </DatabaseGate>
     </AppShell>
+  );
+}
+
+/** NL2SQL の 3 画面の置き場所。最初に開いたときに描き、離れた後は隠して残す（入力・実行中の処理を消さない）。 */
+function SqlScreensSlot() {
+  const active = SQL_PATHS.includes(useLocation().pathname);
+  const [opened, setOpened] = useState(active);
+  if (active && !opened) setOpened(true);
+  if (!opened) return null;
+  return (
+    <div hidden={!active}>
+      <RenderErrorBoundary serviceName="production-ready-agent" placement="page">
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <SqlScreens />
+        </Suspense>
+      </RenderErrorBoundary>
+    </div>
   );
 }
 

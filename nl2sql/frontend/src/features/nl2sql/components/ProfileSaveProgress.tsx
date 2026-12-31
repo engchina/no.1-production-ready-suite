@@ -16,7 +16,7 @@ import {
   type ProfileSaveProgressStepId,
   type ProfileSaveProgressStepStatus,
 } from "../profileSyncPresentation";
-import { SELECT_AI_CREDENTIAL_MISSING_CODE } from "../selectAiCredentialReadiness";
+import { SELECT_AI_CREDENTIAL_MISSING_CODE } from "@production-ready/system-settings/sql-screens/selectAiCredentialReadiness";
 import type { ProfileSyncJobData } from "../types";
 import { WorkflowProgressStrip, type WorkflowProgressTone } from "./WorkflowProgressStrip";
 

@@ -1,5 +1,5 @@
 import { WarningsBanner, warningsBannerItem } from "@/components/WarningsBanner";
-import { useWorkspaceState, useWorkspaceRevalidation, useWorkspaceActivation } from "@/components/WorkspaceState";
+import { useWorkspaceState, useWorkspaceRevalidation, useWorkspaceActivation } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Database,
   Code2,
@@ -39,13 +39,13 @@ import {
   INFORMATION_TABLE_VISIBLE_ROWS,
 } from "@production-ready/ui";
 
-import { OperationErrorBanner, RetryPageNotice } from "@/components/page-notice";
+import { OperationErrorBanner, RetryPageNotice } from "@production-ready/system-settings/sql-screens/components/page-notice";
 import { apiPost, apiPut, isTimeoutError } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
-import { useValuesChanged } from "@/lib/render-sync";
+import { formatDateTime } from "@production-ready/system-settings/sql-screens/lib/format";
+import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
 import { t } from "@/lib/i18n";
-import { listLoadMoreErrorMessage } from "@/lib/load-more-error";
-import { API_TIMEOUT_MS, requestTimeoutSeconds } from "@/lib/requestPolicy";
+import { listLoadMoreErrorMessage } from "@production-ready/system-settings/sql-screens/lib/load-more-error";
+import { API_TIMEOUT_MS, requestTimeoutSeconds } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 import {
   DbManagementLoadingSkeleton,
   DbManagementSelectField,
@@ -59,12 +59,12 @@ import {
   formatDbObjectName,
   parseDbAdminObjectTarget,
 } from "../components/DbObjectManagementShared";
-import { DbObjectName } from "../components/DbObjectName";
+import { DbObjectName } from "@production-ready/system-settings/sql-screens/components/DbObjectName";
 import { StatementRunnerCard } from "../components/DbAdminShared";
 import { buildMetadataInputTexts, samplingRows, type SamplingRow } from "../metadataSql";
 import { useDbAdminObjects } from "../incrementalQueries";
 import { dbAdminObjectCountsFromPage } from "../dbAdminObjectCounts";
-import { useSchemaRefreshCoordinator } from "../SchemaRefreshCoordinator";
+import { useSchemaRefreshCoordinator } from "@production-ready/system-settings/sql-screens/SchemaRefreshCoordinator";
 import {
   SchemaRefreshHeaderStatus,
   SchemaRefreshProcessing,

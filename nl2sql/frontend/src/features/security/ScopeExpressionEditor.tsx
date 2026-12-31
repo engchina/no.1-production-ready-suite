@@ -1,4 +1,4 @@
-import { useWorkspaceActive } from "@/components/WorkspaceState";
+import { useWorkspaceActive } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { useDatabaseStatus } from "@/lib/queries";
 import {
   MessageText,
@@ -11,17 +11,17 @@ import {
   TextField,
   useConfirm,
 } from "@production-ready/ui";
-import { DataLoadFailure } from "@/components/DataLoadStates";
+import { DataLoadFailure } from "@production-ready/system-settings/sql-screens/components/DataLoadStates";
 import { useId, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { t } from "@/lib/i18n";
-import { searchableSelectLabels } from "@/lib/searchable-select-labels";
+import { searchableSelectLabels } from "@production-ready/system-settings/sql-screens/lib/searchable-select-labels";
 import {
   formatEntitlementTargetName,
   splitDbObjectName,
 } from "@/features/nl2sql/dbObjectIdentity";
-import { profileTarget } from "@/features/nl2sql/profileDisplay";
+import { profileTarget } from "@production-ready/system-settings/sql-screens/profileDisplay";
 import { securityApi } from "./api";
 import { useAuth } from "./AuthProvider";
 import {

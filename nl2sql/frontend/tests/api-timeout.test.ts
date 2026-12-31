@@ -9,7 +9,7 @@ import {
   isTimeoutError,
   isTransportError,
 } from "../src/lib/api.ts";
-import { API_TIMEOUT_MS } from "../src/lib/requestPolicy.ts";
+import { API_TIMEOUT_MS } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 
 function abortableFetch(
   calls: { count: number },

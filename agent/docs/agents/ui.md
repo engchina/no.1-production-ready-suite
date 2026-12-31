@@ -13,7 +13,7 @@ updated: 2026-11-27
 
 ## UI/UX
 
-- ナビは上に一般の利用者の画面、下に管理者の画面を置く（RAG / NL2SQL と同じ）。**AI 活用**: チャット / RAG 検索 / Wiki 検索 / Graph 検索 / 個人用の資料 / SQL 生成 / SELECT SQL を実行 / SQL から質問を生成 / 質問テンプレート / 実行履歴（RAG の 4 つは platform の共通の画面 `rag-screens` を Agent の中で開き、RAG の API を呼ぶ。NL2SQL の 3 つは #7519 まで NL2SQL の画面へのリンク。[D-7516](../../../docs/decisions/D-7516-product-changes-only-by-menu.md)）→ **Agent 構築**: 業務 Agent / スキル / 自動実行 → **改善・運用**: 品質評価 / フィードバック / 利用状況 → セキュリティ設定 → ユーザーとロール → 運用設定 → システム設定。既定の入口はチャット。
+- ナビは上に一般の利用者の画面、下に管理者の画面を置く（RAG / NL2SQL と同じ）。**AI 活用**: チャット / RAG 検索 / Wiki 検索 / Graph 検索 / 個人用の資料 / SQL 生成 / SELECT SQL を実行 / SQL から質問を生成 / 質問テンプレート / 実行履歴（RAG の 4 つは platform の共通の画面 `rag-screens` を Agent の中で開き、RAG の API を呼ぶ。NL2SQL の 3 つは同じく `sql-screens` を開き、NL2SQL の API を呼ぶ。一度開いたら離れても残す（`SqlScreensSlot`）。[D-7516](../../../docs/decisions/D-7516-product-changes-only-by-menu.md)）→ **Agent 構築**: 業務 Agent / スキル / 自動実行 → **改善・運用**: 品質評価 / フィードバック / 利用状況 → セキュリティ設定 → ユーザーとロール → 運用設定 → システム設定。既定の入口はチャット。
   - **承認（`/approvals`）はナビに出さない（#5834）。** 画面・route・メニュー権限（`menu.approvals`。`lib/route-permissions.ts` の `HIDDEN_ROUTE_PERMISSIONS`）は残し、URL で開く。承認 / 却下はチャットと実行の詳細でできる（ナビへ戻さない・切り替えの設定を作らない）。権限管理の一覧では「AI 活用」の末尾に「承認」が残る。
   - Tools を独立ナビに戻さない。ツール権限はナビに出さない。Planner・Memory・Command Policy・Runtime Safety の画面とコマンド実行ツール（`sandbox_command_run`）は作り直さない（#756 で削除）。Sandbox（#5128。`sandbox_run`）は別物で、設定と状態は「実行環境」のカードに置き、独立のナビ項目を作らない（[D-5128](../decisions/D-5128-oci-sandbox.md)）。モデルが書く手順の一覧（#7266。処理の経過の上の「手順」）も Planner ではなく、見せるだけのもの（[D-7266](../decisions/D-7266-task-step-list.md)）。
   - **運用設定**: システムテーブル（先頭）/ 実行環境（組み込み Runtime の状態）/ 外部接続（MCP と A2A の接続。route は `/settings/mcp-connections` のまま。#5932）。**システム設定**: OCI 認証 / アップロード保存先 / モデル / データベース / 外観と証明書（3 製品で共通。platform の共有パッケージ）。

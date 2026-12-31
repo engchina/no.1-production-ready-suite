@@ -29,14 +29,14 @@ import {
   toast,
   type RunFact,
 } from "@production-ready/ui";
-import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
+import { DataLoadFailure, DataLoadStaleNotice } from "@production-ready/system-settings/sql-screens/components/DataLoadStates";
 import { useAuth } from "@/features/security/AuthProvider";
 import { canOpenRoute } from "@/features/security/route-permissions";
 import { ApiError, apiGet, isAbortError } from "@/lib/api";
-import { formatNumber } from "@/lib/format";
+import { formatNumber } from "@production-ready/system-settings/sql-screens/lib/format";
 import { t } from "@/lib/i18n";
 import { APP_ROUTES } from "@/lib/routes";
-import { useRequestScope } from "@/lib/useRequestScope";
+import { useRequestScope } from "@production-ready/system-settings/sql-screens/lib/useRequestScope";
 import { feedbackRatingLabel, userFeedbackRatingBadgeLabel, userFeedbackRatingVariant } from "../feedbackLabels";
 import {
   historyCancellation,
@@ -48,10 +48,10 @@ import {
   historyUsageView,
   isUnexecutedHistory,
 } from "../historyManagementState";
-import { profileRecordDisplayLabel } from "../profileDisplay";
+import { profileRecordDisplayLabel } from "@production-ready/system-settings/sql-screens/profileDisplay";
 import type { HistoryItem } from "../types";
-import { useNl2SqlTraceProgress } from "../useTraceProgress";
-import { ProgressLegacyNotice } from "./ProgressLegacyNotice";
+import { useNl2SqlTraceProgress } from "@production-ready/system-settings/sql-screens/useTraceProgress";
+import { ProgressLegacyNotice } from "@production-ready/system-settings/sql-screens/components/ProgressLegacyNotice";
 
 /*
  * 実行履歴の全幅の詳細（`?id=<run_id>`。#1955。UX 契約 run-history.md「詳細」）。

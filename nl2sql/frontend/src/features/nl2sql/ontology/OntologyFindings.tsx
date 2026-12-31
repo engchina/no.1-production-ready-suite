@@ -1,8 +1,8 @@
 import { MessageText, Disclosure, StatusBadge, ListScrollRegion } from "@production-ready/ui";
 import { t } from "@/lib/i18n";
 import { findingName, findingTarget, partitionFindings } from "./publicationSummary";
-import type { OntologyFinding } from "./types";
-import { listScrollLabel } from "@/lib/pagination-labels";
+import type { OntologyFinding } from "@production-ready/system-settings/sql-screens/ontology/types";
+import { listScrollLabel } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 
 interface FindingGroup { message: string; severity: string; items: OntologyFinding[] }
 

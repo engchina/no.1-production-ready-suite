@@ -46,7 +46,7 @@ test("job が進んでいなければスピナーを回さない（#416）", () 
 
 test("job の開始ボタンは送信中だけ loading にし、job の間のスピナーは進行状況の帯に任せる（#416）", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-  const workbench = read("../src/features/nl2sql/Nl2SqlWorkbench.tsx");
+  const workbench = read("../../../platform/packages/system-settings/src/sql-screens/Nl2SqlWorkbench.tsx");
   const build = read("../src/features/nl2sql/ontology/OntologyBuildSection.tsx");
   const strip = read("../src/features/nl2sql/components/WorkflowProgressStrip.tsx");
 
@@ -63,7 +63,7 @@ test("job の開始ボタンは送信中だけ loading にし、job の間のス
 test("「中止」の要求中は、進行状況の帯のスピナーを止めて中止のボタンの 1 つにする（#416）", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
   const strip = read("../src/features/nl2sql/components/WorkflowProgressStrip.tsx");
-  const operation = read("../src/features/nl2sql/components/OperationStatusStrip.tsx");
+  const operation = read("../../../platform/packages/system-settings/src/sql-screens/components/OperationStatusStrip.tsx");
   const build = read("../src/features/nl2sql/ontology/OntologyBuildSection.tsx");
 
   assert.match(strip, /active: active && activityIcon === "spinner"/u);

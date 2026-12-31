@@ -16,7 +16,7 @@ import {
   DATABASE_UNAVAILABLE_EVENT,
   supersedeDatabaseUnavailableProbe,
   type DatabaseOperationalFailure,
-} from "@/lib/database-load-error";
+} from "@production-ready/system-settings/sql-screens/lib/database-load-error";
 import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import {

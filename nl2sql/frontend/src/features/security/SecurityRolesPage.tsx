@@ -4,7 +4,7 @@ import { APP_ROUTES } from "@/lib/routes";
 import { useAuth } from "./AuthProvider";
 import { securityApi } from "./api";
 import { describeSecurityApiError } from "./describe-error";
-import { MENU_PERMISSIONS } from "./menu-permissions";
+import { MENU_PERMISSIONS } from "@production-ready/system-settings/sql-screens/lib/permissions";
 import type { SecurityRole } from "./types";
 
 /**

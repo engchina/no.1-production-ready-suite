@@ -12,6 +12,8 @@ import {
 } from "../src/features/nl2sql/schemaRefreshPresentation";
 import type { SchemaRefreshJob } from "../src/features/nl2sql/types";
 
+import { readWithShared } from "./shared-sources";
+
 function job(overrides: Partial<SchemaRefreshJob> = {}): SchemaRefreshJob {
   return {
     job_id: "schema-refresh-1",
@@ -75,7 +77,7 @@ test("schema refresh formatter never invents unknown totals and clears success h
 });
 
 test("active discovery and durable job hooks use focus recovery and one-second active polling", () => {
-  const hooks = source("../src/features/nl2sql/incrementalQueries.ts");
+  const hooks = readWithShared("features/nl2sql/incrementalQueries.ts");
   assert.match(hooks, /apiPost<SchemaRefreshJob>\("\/api\/schema\/refresh-jobs"/u);
   assert.match(hooks, /\/api\/schema\/refresh-jobs\/active/u);
   assert.doesNotMatch(hooks, /\/api\/schema\/refresh["']/u);
@@ -90,7 +92,7 @@ test("active discovery and durable job hooks use focus recovery and one-second a
 });
 
 test("coordinator owns start/track, discovery, terminal notification, and invalidation once", () => {
-  const coordinator = source("../src/features/nl2sql/SchemaRefreshCoordinator.tsx");
+  const coordinator = source("../../../platform/packages/system-settings/src/sql-screens/SchemaRefreshCoordinator.tsx");
   assert.match(coordinator, /useActiveSchemaRefreshJob\(discoveryEnabled\)/u);
   assert.match(coordinator, /const track = useCallback/u);
   assert.match(coordinator, /const start = useCallback/u);
@@ -110,7 +112,7 @@ test("coordinator owns start/track, discovery, terminal notification, and invali
 
 test("all ten DB refresh routes use the shared header and workspace feedback", () => {
   const routeSources = [
-    source("../src/features/nl2sql/Nl2SqlWorkbench.tsx"),
+    source("../../../platform/packages/system-settings/src/sql-screens/Nl2SqlWorkbench.tsx"),
     source("../src/features/nl2sql/pages/TableManagementPage.tsx"),
     source("../src/features/nl2sql/pages/ViewManagementPage.tsx"),
     source("../src/features/nl2sql/pages/DataManagementPage.tsx"),
@@ -135,8 +137,8 @@ test("all ten DB refresh routes use the shared header and workspace feedback", (
 });
 
 test("shared schema feedback limits live announcements to the phase badge", () => {
-  const feedback = source("../src/features/nl2sql/components/SchemaRefreshFeedback.tsx");
-  const header = source("../src/components/PageHeaderStatusBadge.tsx");
+  const feedback = readWithShared("features/nl2sql/components/SchemaRefreshFeedback.tsx");
+  const header = source("../../../platform/packages/system-settings/src/sql-screens/components/PageHeaderStatusBadge.tsx");
   const processing = source("../../../platform/packages/ui/src/components/feedback/processing-state.tsx");
 
   assert.match(header, /role="status"[\s\S]{0,80}aria-live="polite"/u);
@@ -177,8 +179,8 @@ test("view create renders the shared schema progress in its task panel", () => {
 
 test("「DB 構造を再取得」は押したボタンだけを送信の間 loading にし、job の間は回さない（#821）", () => {
   const pages = [
-    "../src/features/nl2sql/Nl2SqlWorkbench.tsx",
-    "../src/features/nl2sql/components/SchemaReferencePanel.tsx",
+    "../../../platform/packages/system-settings/src/sql-screens/Nl2SqlWorkbench.tsx",
+    "../../../platform/packages/system-settings/src/sql-screens/components/SchemaReferencePanel.tsx",
     "../src/features/nl2sql/pages/AdminSqlPage.tsx",
     "../src/features/nl2sql/pages/DataManagementPage.tsx",
     "../src/features/nl2sql/pages/MetadataSqlManagementPage.tsx",
@@ -195,7 +197,7 @@ test("「DB 構造を再取得」は押したボタンだけを送信の間 load
     assert.doesNotMatch(page, /loading(?::|=\{)\s*(?:sharedSchemaRefresh|schemaRefresh)\.(?:isRefreshing|isStarting)/u, path);
     assert.doesNotMatch(page, /refreshingSchema=\{refreshing\b/u, path);
   }
-  const coordinator = source("../src/features/nl2sql/SchemaRefreshCoordinator.tsx");
+  const coordinator = source("../../../platform/packages/system-settings/src/sql-screens/SchemaRefreshCoordinator.tsx");
   assert.match(coordinator, /const startingOrigin = isStarting \? startOrigin : ""/u);
 });
 
@@ -291,8 +293,8 @@ test("再取得の失敗は同じ場所の danger、差分同期の不整合は�
 
 test("案内のボタンの再取得は開始の Toast を出さず、進行を同じ Banner の中に出す（#2031）", () => {
   const hook = source("../src/features/nl2sql/useMutationSchemaSync.ts");
-  const feedback = source("../src/features/nl2sql/components/SchemaRefreshFeedback.tsx");
-  const coordinator = source("../src/features/nl2sql/SchemaRefreshCoordinator.tsx");
+  const feedback = readWithShared("features/nl2sql/components/SchemaRefreshFeedback.tsx");
+  const coordinator = source("../../../platform/packages/system-settings/src/sql-screens/SchemaRefreshCoordinator.tsx");
   assert.match(hook, /start\(origin, \{ announce: notice === null \}\)/u);
   assert.match(coordinator, /options\.announce !== false/u);
   assert.match(feedback, /progress=\{/u);

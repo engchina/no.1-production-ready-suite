@@ -4,7 +4,6 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
-  useState,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -16,15 +15,16 @@ import {
   useNavigationType,
 } from "react-router-dom";
 
-import { WorkspaceBoundary, WorkspaceDraftWarning, WorkspacePage } from "@/components/WorkspaceState";
+import { WorkspaceBoundary, WorkspaceDraftWarning } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
+import { KeepAlivePages, type KeepAlivePage } from "@production-ready/system-settings/sql-screens/components/KeepAlivePages";
 import { useDatabaseStatus } from "@/lib/queries";
 
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { PageHeader, AppShell, PageBody, PageLoadingState, RenderErrorBoundary } from "@production-ready/ui";
 import { DatabaseGate } from "@/components/system/DatabaseGate";
 import { SyntheticRunNotifications } from "@/features/nl2sql/syntheticRuns";
-import { SchemaRefreshCoordinator } from "@/features/nl2sql/SchemaRefreshCoordinator";
-import { APP_ROUTES } from "@/lib/routes";
+import { SchemaRefreshCoordinator } from "@production-ready/system-settings/sql-screens/SchemaRefreshCoordinator";
+import { APP_ROUTES, FILL_HEIGHT_ROUTES } from "@/lib/routes";
 import { t } from "@/lib/i18n";
 import { useAuth } from "@/features/security/AuthProvider";
 import { auditLogApi, questionTemplatesApi, recordPageView } from "@/features/security/api";
@@ -49,7 +49,7 @@ const ForbiddenPage = lazy(() =>
   }))
 );
 const Nl2SqlWorkbench = lazy(() =>
-  import("@/features/nl2sql/Nl2SqlWorkbench").then((module) => ({
+  import("@production-ready/system-settings/sql-screens/Nl2SqlWorkbench").then((module) => ({
     default: module.Nl2SqlWorkbench,
   }))
 );
@@ -58,12 +58,12 @@ const EmbeddedChatPage = lazy(() =>
   import("@production-ready/system-settings/agent-chat").then((module) => ({ default: module.EmbeddedChatPage }))
 );
 const DirectSqlPage = lazy(() =>
-  import("@/features/nl2sql/pages/DirectSqlPage").then((module) => ({
+  import("@production-ready/system-settings/sql-screens/pages/DirectSqlPage").then((module) => ({
     default: module.DirectSqlPage,
   }))
 );
 const SqlToQuestionPage = lazy(() =>
-  import("@/features/nl2sql/pages/SqlToQuestionPage").then((module) => ({
+  import("@production-ready/system-settings/sql-screens/pages/SqlToQuestionPage").then((module) => ({
     default: module.SqlToQuestionPage,
   }))
 );
@@ -228,7 +228,7 @@ const SecurityDeepSecPage = lazy(() =>
  * ナビ切替で作業中 state を破棄したくない画面。常時マウントし表示のみ切替する。
  * module 直下で JSX を一度だけ生成し、同一 instance を維持する(再マウント=state破棄を防ぐ)。
  */
-const KEEP_ALIVE_PAGES = [
+const KEEP_ALIVE_PAGES: readonly KeepAlivePage[] = [
   // DB 管理チャット（#2319）は会話の履歴を持つので、常時マウントする。
   { path: APP_ROUTES.dbAdminChat, element: <DbAdminChatPage /> },
   { path: APP_ROUTES.query, element: <Nl2SqlWorkbench /> },
@@ -241,8 +241,7 @@ const KEEP_ALIVE_PAGES = [
   { path: APP_ROUTES.tableManagement, element: <TableManagementPage /> },
   { path: APP_ROUTES.viewManagement, element: <ViewManagementPage /> },
   { path: APP_ROUTES.dataManagement, element: <DataManagementPage /> },
-];
-const KEEP_ALIVE_PATHS = new Set<string>(KEEP_ALIVE_PAGES.map((page) => page.path));
+].map((page) => ({ ...page, permission: ROUTE_PERMISSIONS[page.path], fillHeight: FILL_HEIGHT_ROUTES.has(page.path) }));
 
 /** 認証画面とルートの保護が使う URL（共通の RequireAuth へ渡す。#220）。 */
 const AUTH_ROUTES = {
@@ -315,7 +314,7 @@ function AuthorizedApplication() {
           <Suspense fallback={<RouteLoadingFallback />}>
             <WorkspaceDraftWarning />
             <SyntheticRunNotifications />
-            <KeepAlivePages />
+            <KeepAlivePages pages={KEEP_ALIVE_PAGES} serviceName="production-ready-nl2sql" loading={<RouteLoadingFallback />} />
             {/* 本文の描画の例外を main の中に閉じ込め、サイドナビと画面の移動を残す（#4800）。
                 pathname を key にして、別の画面へ移ったらエラーの状態を解く。 */}
             <RenderErrorBoundary key={location.pathname} serviceName="production-ready-nl2sql" placement="page">
@@ -381,45 +380,10 @@ function AuthorizedApplication() {
   );
 }
 
-/**
- * 対象画面を lazy-mount(初回訪問時のみ mount)し、以後は unmount せず `display` で表示を切替える。
- * 未訪問ページは描画しないので初回ロードでの eager fetch を避けられる。
- */
 function ScopedWorkspace({ children }: { children: ReactNode }) {
-  const database = useDatabaseStatus({ enabled: false });
-  return <WorkspaceBoundary contextId={database.data?.context_id || "legacy"}>{children}</WorkspaceBoundary>;
-}
-
-function KeepAlivePages() {
   const { pathname } = useLocation();
-  const auth = useAuth();
-  // 訪問済みのページは state で持つ（render 中に ref を読み書きしない）。初訪問の render で追加する。
-  const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set());
-  let mounted = visited;
-  if (
-    KEEP_ALIVE_PATHS.has(pathname) &&
-    auth.hasPermission(ROUTE_PERMISSIONS[pathname]) &&
-    !visited.has(pathname)
-  ) {
-    mounted = new Set(visited).add(pathname);
-    setVisited(mounted);
-  }
-
-  return (
-    <>
-      {KEEP_ALIVE_PAGES.filter(
-        (page) =>
-          mounted.has(page.path) && auth.hasPermission(ROUTE_PERMISSIONS[page.path])
-      ).map((page) => (
-        <WorkspacePage key={page.path} page={page.path} active={page.path === pathname}>
-          {/* 常時 mount の画面は画面ごとに閉じ込める（pathname の key で作り直すと保持した状態が消える。#4800）。 */}
-          <RenderErrorBoundary serviceName="production-ready-nl2sql" placement="page">
-            <Suspense fallback={<RouteLoadingFallback />}>{page.element}</Suspense>
-          </RenderErrorBoundary>
-        </WorkspacePage>
-      ))}
-    </>
-  );
+  const database = useDatabaseStatus({ enabled: false });
+  return <WorkspaceBoundary contextId={database.data?.context_id || "legacy"} fillHeight={FILL_HEIGHT_ROUTES.has(pathname)}>{children}</WorkspaceBoundary>;
 }
 
 function AppLayout({ children }: { children: ReactNode }) {
