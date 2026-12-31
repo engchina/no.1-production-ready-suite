@@ -26,6 +26,7 @@ import {
   type ChatHistorySearchControl,
   type ChatProgressStep,
   type OptimisticChatMessage,
+  DISPLAY_DATE_TIME,
   displayDateTimeFormat,
 } from "@production-ready/ui";
 
@@ -57,12 +58,7 @@ export interface Nl2SqlChatHistory {
 }
 
 // システムの設定の時間帯で書く（#3265）。
-const historyDateFormatter = displayDateTimeFormat({
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const historyDateFormatter = displayDateTimeFormat(DISPLAY_DATE_TIME);
 
 /** 会話の履歴の 1 行の元。 */
 export interface Nl2SqlConversationItem {

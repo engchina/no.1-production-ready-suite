@@ -3,6 +3,7 @@ import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { AlertTriangle, DatabaseZap, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import {
   MessageText,
+  DISPLAY_DATE_TIME,
   displayDateTimeFormat,
   Banner,
   Button,
@@ -86,12 +87,7 @@ const OPERATION_ERROR_TITLE_KEYS = {
 
 const numberFormat = new Intl.NumberFormat("ja-JP");
 // システムの設定の時間帯で書く（#3265）。
-const dateTimeFormat = displayDateTimeFormat({
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const dateTimeFormat = displayDateTimeFormat(DISPLAY_DATE_TIME);
 
 // 操作の開始時刻（「13:45」。#5278）。
 const timeFormat = displayDateTimeFormat({ hour: "2-digit", minute: "2-digit" });
@@ -106,7 +102,7 @@ function formatMegabytes(bytes: number): string {
   return `${megabyteFormat.format(bytes / 1048576)} MB`;
 }
 
-/** ISO 文字列を「MM/DD HH:mm」へ。未設定・無効値はダッシュ。 */
+/** ISO 文字列を「YYYY/MM/DD HH:mm」へ。未設定・無効値はダッシュ。 */
 function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   return dateTimeFormat.format(iso);

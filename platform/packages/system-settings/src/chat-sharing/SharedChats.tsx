@@ -6,6 +6,7 @@ import {
   ChatReadOnlyNotice,
   ChatSkeleton,
   DEFAULT_PAGE_SIZE,
+  DISPLAY_DATE_TIME,
   displayDateTimeFormat,
   TabPanel,
   Tabs,
@@ -24,7 +25,7 @@ import {
 
 const TABS_ID = "chat-history";
 // 製品の会話の履歴の日時と同じ形。
-const dateFormatter = displayDateTimeFormat({ month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const dateFormatter = displayDateTimeFormat(DISPLAY_DATE_TIME);
 
 export interface ChatHistoryTabsProps {
   api: ChatSharingApi;

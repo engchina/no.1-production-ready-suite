@@ -29,6 +29,7 @@ import {
   type EntityAction,
   PageBody,
   RowTitleButton,
+  DISPLAY_DATE_TIME,
   displayDateTimeFormat,
   parseApiDateTime,
 } from "@production-ready/ui";
@@ -67,13 +68,7 @@ type ApprovalTarget = { id: string; toolName: string; status: ApprovalRequest["s
 const APPROVAL_FILTERS = ["pending", "decided", "all"] as const;
 type ApprovalFilter = (typeof APPROVAL_FILTERS)[number];
 const isApprovalFilter = isOneOf<ApprovalFilter>(APPROVAL_FILTERS);
-const approvalDateFormat = displayDateTimeFormat({
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const approvalDateFormat = displayDateTimeFormat(DISPLAY_DATE_TIME);
 
 /** 判断の日時はブラウザの時間帯に依存せず、システムの設定の時間帯（#3265）。古い記録の欠落は補完しない。 */
 function approvalDate(value: string | null | undefined) {

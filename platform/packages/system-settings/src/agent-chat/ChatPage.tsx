@@ -73,6 +73,7 @@ import {
   type ChatAttachmentItem,
   DEFAULT_PAGE_SIZE,
   type ClarificationBusyAction,
+  DISPLAY_DATE_TIME,
   formatDisplayDateTime,
 } from "@production-ready/ui";
 
@@ -2007,5 +2008,5 @@ function isThreadGone(error: unknown): boolean {
 }
 
 function formatTime(value: string): string {
-  return formatDisplayDateTime(value, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }, value);
+  return formatDisplayDateTime(value, DISPLAY_DATE_TIME, value);
 }
