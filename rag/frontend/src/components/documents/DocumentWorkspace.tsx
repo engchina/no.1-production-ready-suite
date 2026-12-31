@@ -1069,31 +1069,44 @@ export function DocumentWorkspace({
     setPreviewFocusSource("table_cell");
   }
 
+  const hasExtractionResult = Boolean(selectedRecipe?.active_extraction_recipe_id);
+  const refetchWorkspace = useCallback(
+    (options?: { cancelRefetch: boolean }) => {
+      void refetchDocument(options);
+      void refetchDocumentJobs(options);
+      void refetchSegments(options);
+      void refetchChunks(options);
+      void refetchChunkSets(options);
+      void refetchRecipes(options);
+      if (hasExtractionResult) void refetchExtractionJson(options);
+    },
+    [
+      hasExtractionResult,
+      refetchChunkSets,
+      refetchChunks,
+      refetchDocument,
+      refetchDocumentJobs,
+      refetchExtractionJson,
+      refetchRecipes,
+      refetchSegments,
+    ]
+  );
   useEffect(() => {
     if (!autoRefreshActive) return;
-    const timer = window.setInterval(() => {
-      void refetchDocument();
-      void refetchDocumentJobs();
-      void refetchSegments();
-      void refetchChunks();
-      void refetchChunkSets();
-      void refetchRecipes();
-      if (selectedRecipe?.active_extraction_recipe_id) {
-        void refetchExtractionJson();
-      }
-    }, DOCUMENT_WORKSPACE_REFETCH_INTERVAL_MS);
+    // 前の応答を待っている取得は捨てない（既定は捨てる）。捨てると、応答が間隔より遅いとき画面が更新されない（#7582）。
+    const timer = window.setInterval(
+      () => refetchWorkspace({ cancelRefetch: false }),
+      DOCUMENT_WORKSPACE_REFETCH_INTERVAL_MS
+    );
     return () => window.clearInterval(timer);
-  }, [
-    autoRefreshActive,
-    refetchChunkSets,
-    refetchChunks,
-    refetchDocument,
-    refetchDocumentJobs,
-    refetchExtractionJson,
-    refetchRecipes,
-    refetchSegments,
-    selectedRecipe?.active_extraction_recipe_id,
-  ]);
+  }, [autoRefreshActive, refetchWorkspace]);
+
+  // 処理が終わったら 1 回だけ取り直す。終わる前に始まった取得の古い内容を、最後の表示に残さない（#7582）。
+  const wasAutoRefreshing = useRef(false);
+  useEffect(() => {
+    if (wasAutoRefreshing.current && !autoRefreshActive) refetchWorkspace();
+    wasAutoRefreshing.current = autoRefreshActive;
+  }, [autoRefreshActive, refetchWorkspace]);
 
   // ジョブの実行中だけ 1 秒ごとに時計を進め、ジョブが変わったら刻み直す。
   const elapsedNowMs = useNowMs(
