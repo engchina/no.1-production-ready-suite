@@ -365,7 +365,7 @@ function SavedSourceDocumentsList({
         <>
         <ListToolbar count={{ total: documents.length, labels: listCountLabels() }} testId="ontology-build-saved-files-toolbar" />
         <ListScrollRegion label={listScrollLabel(t("profiles.ontologyBuild.savedFilesList"))}>
-        <ul className="grid gap-text" aria-label={t("profiles.ontologyBuild.savedFilesList")}>
+        <ul className="grid gap-action" aria-label={t("profiles.ontologyBuild.savedFilesList")}>
           {documents.map((source) => (
             <li key={source.id} className="rounded-md border border-border bg-surface px-frame py-action text-sm">
               <div className="grid min-w-0 gap-action sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -1586,7 +1586,7 @@ export function OntologyBuildSection({
                 {(job.sources?.length ?? 0) > 0 ? (
                   // 資料の数だけ増えるので、行リストの高さで止める（#4636）。
                   <ListScrollRegion label={listScrollLabel(t("profiles.ontologyBuild.sourceProgress"))}>
-                  <ul className="grid gap-text" aria-label={t("profiles.ontologyBuild.sourceProgress")}>
+                  <ul className="grid gap-action" aria-label={t("profiles.ontologyBuild.sourceProgress")}>
                     {(job.sources ?? []).map((source) => (
                       <li
                         key={source.source_document_id}

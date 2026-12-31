@@ -16,7 +16,7 @@ export function ImprovementSuggestionPanel({ suggestions, businessText, onAppend
   const pending = pendingSuggestions(suggestions, businessText);
   if (!pending.length) return null;
   const text = pending.map(item => item.text).join("\n");
-  return <section className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-card" aria-label={t("markdownOntology.suggestion.title")} data-testid="ontology-improvement-suggestion">
+  return <section className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-frame" aria-label={t("markdownOntology.suggestion.title")} data-testid="ontology-improvement-suggestion">
     <div className="grid min-w-0 gap-text">
       <h4 className="text-sm font-semibold">{t("markdownOntology.suggestion.title")}</h4>
       <p className="text-xs leading-relaxed text-fg-muted">{t("markdownOntology.suggestion.hint")}</p>

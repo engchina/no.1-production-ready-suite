@@ -250,7 +250,7 @@ export function GlobalRulesPage() {
               />
             ) : unavailable ? (
               // 取得の失敗を「共通ルールがありません」（空）と取り違えさせない。再試行はヘッダーの「最新情報を取得」（#953）。
-              <div className="rounded-md border border-border bg-surface p-card" data-testid="global-rules-unavailable">
+              <div className="rounded-md border border-border bg-surface p-frame" data-testid="global-rules-unavailable">
                 <EmptyState title={t("globalRules.unavailable.title")} hint={t("globalRules.unavailable.hint")} />
               </div>
             ) : (
@@ -302,7 +302,7 @@ function RulesPreviewTable({ rules }: { rules: string[] }) {
 
   if (rules.length === 0) {
     return (
-      <div className="rounded-md border border-border bg-surface p-card">
+      <div className="rounded-md border border-border bg-surface p-frame">
         <EmptyState title={t("globalRules.empty")} hint={t("globalRules.emptyHint")} />
       </div>
     );

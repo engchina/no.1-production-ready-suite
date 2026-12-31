@@ -12,7 +12,7 @@ interface DialogOverlayPortalProps {
 
 const overlayBaseClass =
   "animate-overlay-in fixed inset-0 z-[var(--z-dialog)] flex items-end justify-center bg-[var(--scrim)]";
-const overlayDefaultLayoutClass = "p-frame sm:items-center sm:p-block";
+const overlayDefaultLayoutClass = "p-block sm:items-center";
 
 /**
  * App-wide modal overlay.

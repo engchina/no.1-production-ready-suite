@@ -53,7 +53,7 @@ export function OntologyFindings({ findings, label, names }: {
   return <div className="grid min-w-0 gap-block">
     {/* 診断の数だけ増えるので、高い行の一覧の高さで止める（手書きの max-h にしない。#4636）。 */}
     {groups.length > 0 && <ListScrollRegion size="card" label={label}
-      className="rounded-md border border-border bg-surface p-card">
+      className="rounded-md border border-border bg-surface p-frame">
       <ul className="grid min-w-0 gap-block">
         {groups.map(group => <li key={`${group.severity}:${group.message}`} className="grid min-w-0 gap-action border-b border-border pb-block last:border-b-0 last:pb-0">
           <div className="flex flex-wrap items-center gap-action">

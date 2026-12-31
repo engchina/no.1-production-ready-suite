@@ -1885,7 +1885,7 @@ function CsvUploadWorkspace({
               </p>
             )}
             {result.row_errors.length > 0 && (
-              <div className="grid gap-text">
+              <div className="grid gap-action">
                 <p className="font-semibold text-fg">{t("dataMgmt.csv.rowErrors")}</p>
                 {result.row_errors.map((error) => (
                   <p key={error} data-surface-tint="danger" className="rounded-md border border-danger-border bg-danger-subtle px-frame py-action text-danger-fg">

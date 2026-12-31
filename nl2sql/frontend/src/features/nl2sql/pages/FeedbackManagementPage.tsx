@@ -1537,7 +1537,7 @@ export function FeedbackManagementPage() {
                         />
                         <FieldError id="app-feedback-admin-content-error" message={reviewErrors.adminContent} />
                       </div>
-                      <label className="flex min-h-11 min-w-0 items-center gap-block rounded-md border border-border bg-surface px-frame py-action text-sm font-medium text-fg">
+                      <label className="flex min-h-11 min-w-0 items-center gap-action rounded-md border border-border bg-surface px-frame py-action text-sm font-medium text-fg">
                         <input
                           type="checkbox"
                           checked={registerSelectAiFeedback}
@@ -1842,7 +1842,7 @@ function FeedbackEntryDetail({
         </>
       ) : (
         <div
-          className="grid min-h-52 place-items-center rounded-md border border-border bg-surface p-card"
+          className="grid min-h-52 place-items-center rounded-md border border-border bg-surface p-frame"
           data-testid="feedback-management-entry-detail-empty"
         >
           <EmptyState

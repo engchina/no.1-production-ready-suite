@@ -80,7 +80,7 @@ function SampleObjectSummary({ sampleInfo }: { sampleInfo: SampleDataInfo | null
       </div>
       {/* オブジェクトの件数はツールバーの ListCount 1 か所（見出しのバッジにしない。#4636）。 */}
       <ListToolbar count={{ total: sampleInfo?.objects.length ?? 0, labels: listCountLabels() }} testId="sample-data-object-toolbar" />
-      <ul className="grid gap-text sm:grid-cols-2" data-testid="sample-data-object-list">
+      <ul className="grid gap-action sm:grid-cols-2" data-testid="sample-data-object-list">
         {(sampleInfo?.objects ?? []).map((objectName) => {
           const ref = sampleInfo?.object_refs?.find((item) => item.name === objectName);
           const conflict = Boolean(sampleInfo?.conflicting_objects?.includes(objectName));

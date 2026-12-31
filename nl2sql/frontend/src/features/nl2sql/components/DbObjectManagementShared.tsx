@@ -576,7 +576,7 @@ export function DbSingleObjectPickerList({
   const commentIdPrefix = useId();
   if (items.length === 0) {
     return (
-      <div className="rounded-md border border-border bg-surface p-card" data-testid={dataTestId}>
+      <div className="rounded-md border border-border bg-surface p-frame" data-testid={dataTestId}>
         <EmptyState
           title={hasActiveFilter ? noResultsTitle : emptyTitle}
           hint={hasActiveFilter ? noResultsHint : emptyHint}

@@ -65,7 +65,7 @@ export function PublicationChanges({ differences, findings, definitions }: {
   definitions: PublicationDefinition[];
 }) {
   const summary = summarizeChanges(differences, findings, definitions);
-  return <section className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-card" aria-label={t("markdownOntology.changes.title")} data-testid="ontology-publication-differences">
+  return <section className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-frame" aria-label={t("markdownOntology.changes.title")} data-testid="ontology-publication-differences">
     <h4 className="text-sm font-semibold">{t("markdownOntology.changes.title")}</h4>
     <p className="tnum break-words text-sm" data-testid="ontology-publication-change-summary">
       <MessageText text={summary.total === 0

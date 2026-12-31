@@ -359,7 +359,7 @@ function GlobalMaterialPanel({
         />
       ) : unavailable ? (
         // 取得の失敗を「データがありません」（空）と取り違えさせない。再試行はヘッダーの「最新情報を取得」（#953）。
-        <div className="rounded-md border border-border bg-surface p-card" data-testid="glossary-terms-unavailable">
+        <div className="rounded-md border border-border bg-surface p-frame" data-testid="glossary-terms-unavailable">
           <EmptyState title={t("glossary.unavailable.title")} hint={t("glossary.unavailable.hint")} />
         </div>
       ) : (
@@ -417,7 +417,7 @@ function GlobalPreviewTable({
 
   if (rows.length === 0) {
     return (
-      <div className="rounded-md border border-border bg-surface p-card">
+      <div className="rounded-md border border-border bg-surface p-frame">
         <EmptyState title={t("glossary.legacy.empty")} hint={t("glossary.legacy.emptyHint")} />
       </div>
     );

@@ -70,7 +70,7 @@ export function SyntheticReview({ run, previews, stale, onUpdated }: {
       setError(apiErrorMessage(err, t("syntheticPreview.error")));
     } finally { setPending(false); }
   };
-  return <section aria-label={t("syntheticPreview.title")} className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-card" data-testid="synthetic-review">
+  return <section aria-label={t("syntheticPreview.title")} className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-frame" data-testid="synthetic-review">
     <div className="flex flex-wrap items-center gap-x-block gap-y-text">
       <h3 className="font-semibold">{t("syntheticPreview.title")}</h3>
       {/* 適用済みは状態なので、常設の緑の枠ではなく見出しのバッジで出す（messaging.md §10.2。#7068）。 */}

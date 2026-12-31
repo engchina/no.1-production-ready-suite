@@ -15,7 +15,7 @@ export function PublicationGraphSummary({ definitions }: { definitions: Publicat
     { key: "properties", label: t("markdownOntology.graph.properties"), value: summary.propertyCount },
     ...(summary.otherCount ? [{ key: "others", label: t("markdownOntology.graph.others"), value: summary.otherCount }] : []),
   ];
-  return <section className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-card" aria-label={t("markdownOntology.graph.title")} data-testid="ontology-publication-graph">
+  return <section className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-frame" aria-label={t("markdownOntology.graph.title")} data-testid="ontology-publication-graph">
     <h4 className="text-sm font-semibold">{t("markdownOntology.graph.title")}</h4>
     <dl className="grid min-w-0 grid-cols-2 gap-block sm:grid-cols-4">
       {counts.map(count => <div key={count.key} className="grid min-w-0 gap-text">

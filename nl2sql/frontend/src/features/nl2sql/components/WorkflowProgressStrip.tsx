@@ -256,7 +256,7 @@ export function WorkflowProgressStrip({
             return (
               <li
                 key={step.id}
-                className="relative grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] gap-action py-action sm:gap-block"
+                className="relative grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] gap-action py-action"
                 aria-current={running ? "step" : undefined}
                 data-testid={step.testId}
                 data-step-status={step.dataStatus ?? step.status}
@@ -292,10 +292,10 @@ export function WorkflowProgressStrip({
                     上の余白（枠の py-text + 見出しの py-frame = 1rem）は、左の丸の pt-block と同じにする（#2371）。 */}
                 {/* eslint-disable-next-line design-system/restricted-syntax -- 上の説明のとおり工程表の行。 */}
                 <details
-                  className="group/disclosure min-w-0 rounded-md px-text py-text ring-1 ring-transparent open:bg-surface-sunken open:ring-border sm:px-action"
+                  className="group/disclosure min-w-0 rounded-md px-action py-text ring-1 ring-transparent open:bg-surface-sunken open:ring-border"
                   open={step.open}
                 >
-                  <summary className="flex min-h-11 min-w-0 max-w-full cursor-pointer list-none flex-wrap items-start justify-between gap-action overflow-hidden rounded-sm py-frame text-sm sm:gap-block [&::-webkit-details-marker]:hidden">
+                  <summary className="flex min-h-11 min-w-0 max-w-full cursor-pointer list-none flex-wrap items-start justify-between gap-action overflow-hidden rounded-sm py-frame text-sm [&::-webkit-details-marker]:hidden">
                     <span className="flex min-w-0 max-w-full flex-1 basis-full items-start gap-action font-semibold text-fg sm:basis-0">
                       <span className="min-w-0 break-words sm:truncate">{step.label}</span>
                       <span className="pr-icon-line text-fg-muted">
