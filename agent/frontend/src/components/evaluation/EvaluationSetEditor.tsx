@@ -239,7 +239,7 @@ export function EvaluationSetEditor({
   onSaved: (saved: EvaluationSet, created: boolean) => void;
   /** 評価を始める（評価する版と、評価する業務 Agent を添える。#810・#1845）。 */
   onStart: (set: EvaluationSet, version: EvaluationTarget, agentId: string) => void;
-  onDeleted: () => void;
+  onDeleted: (id: string) => void;
   starting: boolean;
 }) {
   const queryClient = useQueryClient();
@@ -271,10 +271,10 @@ export function EvaluationSetEditor({
   });
   const remove = useMutation({
     mutationFn: (id: string) => agentApi.deleteEvaluationSet(id),
-    onSuccess: async () => {
+    onSuccess: async (_result, id) => {
       toast.success(t("evaluation.set.deleted"));
       await queryClient.invalidateQueries({ queryKey: ["evaluation-sets"] });
-      onDeleted();
+      onDeleted(id);
     },
     onError: (error) => toast.error(apiErrorMessage(error, t("common.error.operation"))),
   });

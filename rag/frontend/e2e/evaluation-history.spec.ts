@@ -12,6 +12,7 @@ import {
   isEvaluationJobListUrl,
   mockEvaluationImport,
   mockEvaluationProfiles,
+  prepareEvaluationRun,
   uploadEvaluationExcel,
 } from "./_evaluation-jobs";
 import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
@@ -497,4 +498,29 @@ test("削除の応答を待つ間に開いた評価は閉じず、別の画面�
   release();
   await expect(page.getByText("評価を削除しました")).toBeVisible();
   await expect(page).toHaveURL(/\/search/);
+});
+
+test("始まる前に別の画面へ移っても引き戻さず、戻ると始めた評価を出す（D-7494・#7499）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "選択の持ち方は幅で変わらない");
+  await mockEvaluationScreen(page);
+  await page.goto("/evaluation");
+  await prepareEvaluationRun(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/evaluation/jobs/run", async (route) => {
+    await held;
+    return route.fulfill({ json: envelope(detail(JOBS.find((job) => job.job_id === "jobmine")!)) });
+  });
+  const started = page.waitForRequest("**/api/evaluation/jobs/run");
+  await page.getByRole("button", { name: "評価を開始", exact: true }).click();
+  await started;
+  const navigation = page.getByRole("navigation");
+  await navigation.getByRole("link", { name: "RAG 検索", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "RAG 検索" })).toBeVisible();
+  release();
+  await expect(page.getByText("評価を開始しました")).toBeVisible();
+  await expect(page).toHaveURL(/\/search/);
+  await navigation.getByRole("link", { name: "品質評価", exact: true }).click();
+  await expect(page.getByTestId("evaluation-run-job")).toContainText("完了");
+  await expect(page).toHaveURL(/\/evaluation$/);
 });

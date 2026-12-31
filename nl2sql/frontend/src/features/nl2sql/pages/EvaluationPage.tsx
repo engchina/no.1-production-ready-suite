@@ -41,8 +41,10 @@ import {
   DISPLAY_DATE_TIME,
   ServerPagedDataTable,
   type ServerPagedDataTableProps,
+  useAfterNavigation,
+  useRemovedTarget,
 } from "@production-ready/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CircleStop,
@@ -138,6 +140,16 @@ export function EvaluationPage() {
   const [storedJobId, setStoredJobId] = useWorkspaceState("jobId", "");
   const urlJobId = searchParams.get("job");
   const currentJobId = urlJobId ?? storedJobId;
+  const showJobInUrl = (jobId: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (jobId) next.set("job", jobId);
+    else next.delete("job");
+    setSearchParams(next, { replace: true });
+  };
+  const { removed: closeRemovedJob, removedId: removedJobId } = useRemovedTarget(currentJobId || null, () => {
+    setStoredJobId("");
+    showJobInUrl(null);
+  });
   // ダウンロードの失敗は押したボタンの直下に出す（template = テンプレート、results = 結果。messaging.md §10.1、#724）。
   const [downloadError, setDownloadError] = useState<{ origin: "template" | "results"; message: string } | null>(null);
   const [profileId, setProfileId] = useState("");
@@ -195,7 +207,7 @@ export function EvaluationPage() {
       apiGet<QualityEvaluationJobSummary>(
         `/api/nl2sql/quality-evaluations/${encodeURIComponent(currentJobId)}`
       ),
-    enabled: Boolean(currentJobId),
+    enabled: Boolean(currentJobId) && currentJobId !== removedJobId,
     retry: retryQualityEvaluationJob,
     refetchInterval: (query) =>
       qualityEvaluationQueryPollingInterval(query.state.data?.status, query.state.error),
@@ -250,22 +262,8 @@ export function EvaluationPage() {
     }
   }, [currentJobStatus, currentJobId, queryClient]);
 
-  // いま表示している評価と URL（画面を離れたら null）。開始・削除の応答が届いたときに見て、待つ間に開いた評価は
-  // 閉じず、別の画面へ移っていたら URL を変えない（引き戻さない）。
-  const shown = useRef<{ jobId: string; searchParams: URLSearchParams } | null>(null);
-  useLayoutEffect(() => {
-    shown.current = { jobId: currentJobId, searchParams };
-    return () => {
-      shown.current = null;
-    };
-  }, [currentJobId, searchParams]);
-  const showJobInUrl = (jobId: string | null) => {
-    if (!shown.current) return;
-    const next = new URLSearchParams(shown.current.searchParams);
-    if (jobId) next.set("job", jobId);
-    else next.delete("job");
-    setSearchParams(next, { replace: true });
-  };
+  // 開始・削除の応答を待つ間に別の画面へ移っていたら URL を変えず（引き戻さない）、待つ間に開いた評価は閉じない。
+  const openStarted = useAfterNavigation((jobId: string) => showJobInUrl(jobId));
 
   // 選んだ Excel は、選んだ時点で backend が検証する（保存しない。D-7500）。選び直すと、最後に選んだファイルの結果だけが残る。
   const importMutation = useMutation({
@@ -296,7 +294,7 @@ export function EvaluationPage() {
       queryClient.setQueryData(["quality-evaluations", "job", job.job_id], job);
       void queryClient.invalidateQueries({ queryKey: ["quality-evaluations", "jobs"] });
       setStoredJobId(job.job_id);
-      showJobInUrl(job.job_id);
+      openStarted(job.job_id);
       toast.success(t("qualityEvaluation.notice.started"));
     },
     onError: (cause) => {
@@ -316,16 +314,13 @@ export function EvaluationPage() {
       queryClient.removeQueries({
         queryKey: ["quality-evaluations", "results", deleted.job_id],
       });
-      if (deleted.job_id === (shown.current?.jobId ?? currentJobId)) {
-        setStoredJobId("");
-        showJobInUrl(null);
-        resultPages.reset();
-      }
+      // 画面を離れた後も、消えた評価を覚えたままにしない。
+      if (deleted.job_id === storedJobId) setStoredJobId("");
+      closeRemovedJob(deleted.job_id);
       toast.success(t("qualityEvaluation.notice.deleted"));
     },
   });
   // 開けた評価を、別の画面から戻ったときのために覚える。削除した評価は、URL から外れるまでの間に覚え直さない。
-  const removedJobId = deleteJobMutation.isError ? undefined : deleteJobMutation.variables?.job_id;
   useEffect(() => {
     if (urlJobId && loadedJobId === urlJobId && urlJobId !== removedJobId) setStoredJobId(urlJobId);
   }, [urlJobId, loadedJobId, removedJobId, setStoredJobId]);

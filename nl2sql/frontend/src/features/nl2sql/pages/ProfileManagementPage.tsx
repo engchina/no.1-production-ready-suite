@@ -49,6 +49,7 @@ import {
   TextareaField,
   FormGrid,
   dataLoadView,
+  useRemovedTarget,
 } from "@production-ready/ui";
 import { RoleNameBadges } from "@production-ready/system-settings";
 import { ErrorState } from "@/components/StateViews";
@@ -1351,6 +1352,7 @@ export function ProfileManagementPage() {
   const editTargetRef = useRef(profileParam);
   // 最新の編集対象を commit 時に入れる（render 中に ref を書かない）。
   useLayoutEffect(() => { editTargetRef.current = profileParam; });
+  const { removed: closeRemovedProfile } = useRemovedTarget(profileParam, () => setSearchParams({}, { replace: true }));
   // 編集の対象を替えたら、前の対象の削除の失敗は残さない（開き直したときに古い失敗を出さない。#6213）。
   if (useValuesChanged([profileParam]) && deleteError) setDeleteError(null);
   const [bulkSelecting, setBulkSelecting] = useState(false);
@@ -1947,9 +1949,7 @@ export function ProfileManagementPage() {
       if (!trackingRefresh) {
         await queryClient.invalidateQueries({ queryKey: ["nl2sql", "select-ai"] });
       }
-      if (editTargetRef.current === profile.id) {
-        setSearchParams({}, { replace: true });
-      }
+      closeRemovedProfile(profile.id);
       const cleanupWarnings = [...new Set(deleted.oracle_cleanup.map((item) => item.warning.trim()).filter(Boolean))];
       const cleanupExecuted = deleted.oracle_cleanup.some((item) => item.executed);
       toast.success(
