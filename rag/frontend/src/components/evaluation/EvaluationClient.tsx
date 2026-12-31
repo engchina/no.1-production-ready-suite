@@ -118,7 +118,6 @@ import { EvaluationHistory } from "./EvaluationHistory";
 import {
   EVALUATION_UPLOAD_ID,
   EvaluationRequestUpload,
-  evaluationUploadSelectionError,
 } from "./EvaluationRequestUpload";
 
 const ResultExportContext = createContext<{
@@ -253,19 +252,21 @@ export function EvaluationClient() {
     );
   };
 
-  const selectFiles = (files: File[]) => {
-    const selectionError = evaluationUploadSelectionError(files);
-    if (selectionError) {
-      setUploadError(selectionError);
-      return;
-    }
-    const [selected] = files;
-    if (!selected) return;
+  const selectFile = (selected: File) => {
     setFile(selected);
     setFileName(selected.name);
     setImportResult(null);
     if (profileId) validate(selected, profileId);
     else setUploadError(null);
+  };
+
+  // 受け付けないファイルを選んだら、前の Excel で評価を始めないよう選択も外す（#7500）。
+  const rejectFile = (message: string) => {
+    importSequence.current += 1;
+    setFile(null);
+    setFileName(null);
+    setImportResult(null);
+    setUploadError(message);
   };
 
   // 評価と一緒に消えた Excel を条件に残していたら、選んだファイルで検証し直すか、選び直してもらう（D-7494）。
@@ -432,7 +433,8 @@ export function EvaluationClient() {
                 maxMegabytes={EVALUATION_EXCEL_MAX_MEGABYTES}
                 templateDownloading={templateDownloading}
                 templateError={templateError}
-                onFiles={selectFiles}
+                onFile={selectFile}
+                onReject={rejectFile}
                 onDownloadTemplate={() => void downloadTemplate()}
               />
               {/* 並び・部品は「RAG 検索」の入力欄の上の設定と同じ（#7469）。 */}

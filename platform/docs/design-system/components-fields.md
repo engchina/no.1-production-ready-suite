@@ -828,7 +828,7 @@ import { RadioOptionGroup } from "@production-ready/ui";
 
 ## FileDropzone — 3 製品で 1 つの実装（#6296）
 
-コンパクトなファイルの選択とドラッグ＆ドロップの欄。**`@production-ready/system-settings` が持つ**（`packages/system-settings/src/oci/FileDropzone.tsx`。共有の設定画面の秘密鍵・Wallet ZIP と、製品の画面のファイルの選択が同じ部品を使う）。製品に別の実装を置かない。決定と理由は [decisions-controls.md](./decisions-controls.md)「ファイルのドロップ領域」。
+ファイルの選択とドラッグ＆ドロップの欄。中身を読み込むファイル（Excel・CSV・SQL・文書）は大きい枠（既定）、中身を見ない鍵・証明書（PEM・Wallet・CA 証明書）は 1 行の枠（`variant="compact"`）で出す（[D-7500](../../../docs/decisions/D-7500-one-upload-field.md)）。**`@production-ready/system-settings` が持つ**（`packages/system-settings/src/oci/FileDropzone.tsx`。共有の設定画面の秘密鍵・Wallet ZIP と、製品の画面のファイルの選択が同じ部品を使う）。製品に別の実装を置かない。決定と理由は [decisions-controls.md](./decisions-controls.md)「ファイルのドロップ領域」。
 
 ```tsx
 import { FileDropzone, mergeUniqueFiles } from "@production-ready/system-settings";
@@ -836,7 +836,12 @@ import { FileDropzone, mergeUniqueFiles } from "@production-ready/system-setting
 <FileDropzone
   label="取込ファイル"
   accept=".csv,.xlsx"
-  formatLabel=".CSV / .XLSX"
+  formatLabel=".csv / .xlsx"
+  maxRows={200}
+  maxBytes={10 * 1024 * 1024}
+  hint="1 行に 1 件を書いた表を選びます。"
+  labelAside={<Button size="sm" variant="secondary" icon={Download}>テンプレートをダウンロード</Button>}
+  guide={<MessageText text="必須は「名前」だけです。" />}
   selectedText={filename}
   required
   dataTestId="sample-file"
@@ -847,15 +852,19 @@ import { FileDropzone, mergeUniqueFiles } from "@production-ready/system-setting
 
 | prop | 内容 |
 |---|---|
+| `variant` | `area`（既定。大きい枠）/ `compact`（鍵・証明書の 1 行の枠） |
 | `label` / `ariaLabel` / `required` | 欄のラベル（共有の `FieldLabel`）と、ファイル入力の名前・必須 |
-| `accept` / `formatLabel` / `multiple` | 受け付ける形式（`<input accept>` と同じ規則）と、未選択のときに右に出す形式の表示。対象外・複数のファイルは部品が断り、欄の下にエラーを出す（`onReject` を渡すと呼び出し側が出す） |
-| `selectedText` / `selectedCount` | 選択済みの主な文（ファイル名など）。複数選択は件数 |
+| `accept` / `formatLabel` / `multiple` | 受け付ける形式（`<input accept>` と同じ規則）と、形式の表示（小文字。`.xlsx`）。大きい枠は主な文の下、1 行の枠は未選択のときの右。対象外・複数のファイルは部品が断り、欄の下にエラーを出す（`onReject` を渡すと呼び出し側が出す） |
+| `maxRows` / `maxBytes` / `details` / `guide` | 大きい枠だけ。形式の後ろに出す行数・サイズの上限、枠の中に足す行、枠の下の閉じた「列構成と記入ルール」 |
+| `acceptAll` | 形式・件数を部品で確かめず、そのまま渡す（文書のアップロードのように、画面がファイルごとに理由を出すとき） |
+| `selectedText` / `selectedCount` | 選んだファイルの名前（大きい枠は「…を選択中。別のファイルを…」と置き換えの案内まで部品が書く）。複数選択は件数 |
 | `actionText` / `activeText` / `replaceText` / `addText` / `loadingText` / `clearText` | 既定の文言の差し替え（既定は `OCI_MESSAGES` の `common.fileDropzone.*`） |
-| `status` | ラベルの行の右端の状態（`StatusBadge`） |
-| `hint` / `errorText` | 欄の下の補足・エラー |
+| `labelAside` | ラベルの行の右端。状態（`StatusBadge`）か、テンプレート・エクスポートのボタン（`size="sm"`） |
+| `hint` / `errorText` | 補足（大きい枠は枠の上、1 行の枠は枠の下）・枠の下のエラー |
 | `loading` / `disabled` / `resetSignal` | 読み込み中（欄の下に `ProcessingIndicator`）・無効・外からの解除 |
-| `onFiles` / `onClear` / `onReject` | 選んだファイル・解除（渡すと「クリア」のボタンが出る）・断った理由 |
+| `onFiles` / `onClear` / `onReject` | 選んだファイル・解除（渡すと「クリア」のボタンが出る。大きい枠は選択中だけ、ラベルの行の右）・断った理由 |
 
-- **中の文は切らない**: 主な文（`data-file-dropzone-text="main"`）と形式・操作の表示（`"action"`）は、1 行に入る幅では 1 行（高さは入力欄と同じ md）、入らない幅では表示が主な文の下へ回り、長い文は枠の中で折り返す。高さは中身に合わせて伸びる。`className` / `controlClassName` で高さ・`truncate` を足さない。
+- **中の文は切らない**: 主な文（`data-file-dropzone-text="main"`）と形式・操作の表示（`"action"`）は、1 行の枠では 1 行に入る幅なら 1 行（高さは入力欄と同じ md）、入らない幅では表示が主な文の下へ回る。大きい枠はいつも縦に並べる。どちらも長い文は枠の中で折り返す。高さは中身に合わせて伸びる。`className` / `controlClassName` で高さ・`truncate` を足さない。
+- **検証の誤り・警告は `FileImportIssues`**（件数の `Banner` と、場所・内容の表）。場所の文（「3 行目・質問」）は呼び出し側が作る。読み込んだ行のプレビューは画面ごとに持つ。
 - ファイルの判定の関数（`fileMatchesAccept`・`validateFileDropzoneSelection`・`mergeUniqueFiles`）も同じ package から出す。
 - e2e: 共通の `findClippedFileDropzoneTexts`（切れた・枠の外へ出た文）と `measureFileDropzones`（高さ・並び）。3 製品の `test` がテストの終わりに自動で確かめる（`platform/packages/ui/e2e/file-dropzone-text-fixture.ts`）。1280px と 375px を続けて確かめるシナリオは `platform/packages/system-settings/e2e/file-dropzone-layout.ts` の `expectFileDropzoneKeepsText`。

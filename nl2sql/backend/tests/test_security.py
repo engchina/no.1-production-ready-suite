@@ -2392,8 +2392,8 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # ログインだけ。モデルを使っている所の一覧と切り替え（#7235）は menu.settings_model。
     # 質問テンプレート（#7273）は menu.question_templates（共通の変更は router が管理の権限を
     # 確かめる）。
-    assert len(mounted) == 264
-    assert len(ROUTE_PERMISSIONS) == 251
+    assert len(mounted) == 265
+    assert len(ROUTE_PERMISSIONS) == 252
     for method, path in (
         ("GET", "/settings/trusted-ca"),
         ("POST", "/settings/trusted-ca"),
@@ -2579,6 +2579,7 @@ _LEGACY_PREFIX_RULE_RESULTS: tuple[tuple[str, str, set[str]], ...] = (
         {"nl2sql.feedback.manage", "nl2sql.feedback.write"},
     ),
     ("GET", "/nl2sql/quality-evaluations/{job_id}/results.xlsx", {"menu.evaluation"}),
+    ("POST", "/nl2sql/quality-evaluations/cases/import", {"menu.evaluation"}),
     ("POST", "/nl2sql/reverse/deep", {"menu.sql_to_question"}),
     ("GET", "/nl2sql/history", {"menu.history", "nl2sql.feedback.manage", "nl2sql.query.generate"}),
     ("POST", "/nl2sql/preview", {"nl2sql.query.generate"}),

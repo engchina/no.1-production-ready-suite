@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from test_nl2sql_quality_evaluation import (
     _evaluation_job,
@@ -31,6 +32,7 @@ from app.features.nl2sql.quality_evaluation_service import (
     QualityEvaluationService,
 )
 from app.features.nl2sql.quality_evaluation_store import OracleQualityEvaluationRepository
+from app.main import app
 from app.settings import get_settings
 
 openpyxl = importlib.import_module("openpyxl")
@@ -109,6 +111,48 @@ def test_uploaded_sheets_cells_and_formats_are_kept() -> None:
     assert sheet["A4"].comment.text == "合成のコメント"
     assert sheet.column_dimensions["B"].width == 41
     assert sheet.freeze_panes == "A2"
+
+
+async def test_import_api_reports_rows_and_columns_without_saving() -> None:
+    """検証の API は、誤りの行・列か読み込んだケースを返し、評価を作らない（D-7500）。"""
+
+    def book(*rows: list[object]) -> bytes:
+        workbook = openpyxl.Workbook()
+        for row in (["ケースID", "質問", "期待SQL"], *rows):
+            workbook.active.append(row)
+        output = io.BytesIO()
+        workbook.save(output)
+        return output.getvalue()
+
+    path = "/api/nl2sql/quality-evaluations"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        before = (await client.get(path)).json()["data"]["total"]
+        good = await client.post(
+            f"{path}/cases/import", files={"file": ("a.xlsx", book([None, "合成の質問", _SQL]))}
+        )
+        bad = await client.post(
+            f"{path}/cases/import",
+            files={"file": ("b.xlsx", book(["X", "", _SQL], ["X", "質問", "DROP TABLE t"]))},
+        )
+        broken = await client.post(f"{path}/cases/import", files={"file": ("c.xlsx", b"x")})
+        after = (await client.get(path)).json()["data"]["total"]
+
+    data = good.json()["data"]
+    assert (data["file_name"], data["error_count"]) == ("a.xlsx", 0)
+    assert [(c["excel_row"], c["case_id"], c["question"]) for c in data["cases"]] == [
+        (2, "CASE-0001", "合成の質問")
+    ]
+    data = bad.json()["data"]
+    assert data["cases"] == []
+    assert [(e["row"], e["column"]) for e in data["errors"]] == [
+        (2, "質問"),
+        (3, "期待SQL"),
+        (3, "ケースID"),
+    ]
+    assert broken.json()["data"]["errors"][0]["row"] is None
+    assert after == before
 
 
 def test_results_follow_row_numbers_for_each_repetition() -> None:

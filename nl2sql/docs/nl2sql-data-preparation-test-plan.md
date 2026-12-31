@@ -81,7 +81,7 @@ DB 管理チャットを対象外にする理由: 会話・生成・文ごとの
 
 | ID | データ | 手順 | 期待結果 |
 |---|---|---|---|
-| DP-SQL-001 | `sql/06_admin_select.sql` | 「SQL ファイル読込 (.sql/.txt)」で読み込み、「取得件数上限」のまま「SQL 実行」 | 単一の SELECT なので「実行確認語」の欄は出ない。結果の表に 8 行が出る（応答は `executed=true`・`committed=false`）（e2e: `nl2sql-workflows.spec.ts`） |
+| DP-SQL-001 | `sql/06_admin_select.sql` | 「SQL ファイル」で読み込み、「取得件数上限」のまま「SQL 実行」 | 単一の SELECT なので「実行確認語」の欄は出ない。結果の表に 8 行が出る（応答は `executed=true`・`committed=false`）（e2e: `nl2sql-workflows.spec.ts`） |
 | DP-SQL-002 | `sql/07_admin_confirmed_dml_batch.sql` | 読み込んで、確認語を入れずに実行を試す | 「実行確認語」の欄（期待値 `ADMIN_EXECUTE`）が出て、「SQL 実行」は押せない（e2e: `nl2sql-workflows.spec.ts`） |
 | DP-SQL-003 | 同上 | `ADMIN_EXECUTE` 入力後に「SQL 実行」 | DML だけの複数の文として実行され、「実行済み」「コミット済み」が表示される。`TD_NL2SQL_AUDIT_EVENTS` が 1 件増える（e2e: `nl2sql-workflows.spec.ts`） |
 | DP-SQL-004 | `sql/08_admin_partial_success_dml.sql` | `ADMIN_EXECUTE` 付きで実行 | 「一部実行」「コミット済み」。1 文目は「成功」、重複 PK の 2 文目は「エラー」で、警告 `部分的に成功しました(1/2 件)。` が出る（成功した文だけ commit）（e2e: `nl2sql-workflows.spec.ts`） |

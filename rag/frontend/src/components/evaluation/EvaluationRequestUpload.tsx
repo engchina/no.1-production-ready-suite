@@ -1,40 +1,24 @@
+import { FileDropzone, FileImportIssues } from "@production-ready/system-settings";
 import {
-  MessageText,
   Banner,
   Button,
-  DataTable,
-  Disclosure,
-  FieldError,
-  FieldLabel,
   FormStatus,
-  INFORMATION_TABLE_ROW_CLASS,
-  INFORMATION_TABLE_VISIBLE_ROWS,
+  MessageText,
   PAGE_SIZE_OPTIONS,
   PagedDataTable,
   ProcessingIndicator,
 } from "@production-ready/ui";
-import { Download, FileSpreadsheet } from "lucide-react";
-import { useId, useRef, useState, type DragEvent } from "react";
+import { Download } from "lucide-react";
 
 import type { EvaluationCase, EvaluationImportIssue, EvaluationImportResult, EvaluationImportRow } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useClientListPaging } from "@/lib/list-paging";
 import { paginationLabels } from "@/lib/pagination-labels";
-import { cn } from "@/lib/utils";
 
 import { evaluationImportCounts, evaluationImportIssueLocation } from "./evaluation-input";
 
 /** 評価リクエストの Excel のアップロードの欄の id（実行の検証でここへフォーカスを移す）。 */
 export const EVALUATION_UPLOAD_ID = "evaluation-request-upload";
-export const EVALUATION_UPLOAD_ERROR_ID = "evaluation-request-upload-error";
-
-const XLSX_ACCEPT = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
-/** 選んだファイルの検証（1 つ・.xlsx）。問題が無ければ null。サイズ・中身は backend が確かめる。 */
-export function evaluationUploadSelectionError(files: readonly File[]): string | null {
-  if (files.length !== 1) return t("evaluation.import.multiple");
-  return files[0]?.name.toLowerCase().endsWith(".xlsx") ? null : t("evaluation.import.invalidType");
-}
 
 /**
  * 評価リクエストの Excel（#2065）: テンプレートのダウンロード、ファイルの選択（ドラッグ＆ドロップ・クリック・
@@ -52,7 +36,8 @@ export function EvaluationRequestUpload({
   maxMegabytes,
   templateDownloading,
   templateError,
-  onFiles,
+  onFile,
+  onReject,
   onDownloadTemplate,
 }: {
   /** 選んだファイルの名前（未選択は null）。 */
@@ -68,38 +53,17 @@ export function EvaluationRequestUpload({
   maxMegabytes: number;
   templateDownloading: boolean;
   templateError: string | null;
-  onFiles: (files: File[]) => void;
+  onFile: (file: File) => void;
+  /** 選べないファイル（複数・形式違い）の理由。 */
+  onReject: (message: string) => void;
   onDownloadTemplate: () => void;
 }) {
-  const labelId = useId();
-  const hintId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [dragOver, setDragOver] = useState(false);
-  const open = () => {
-    if (!disabled) inputRef.current?.click();
-  };
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setDragOver(false);
-    if (disabled) return;
-    const files = Array.from(event.dataTransfer.files ?? []);
-    if (files.length) onFiles(files);
-  };
-
   return (
     <div className="grid min-w-0 gap-2.5" data-testid="evaluation-request-upload">
-      <div className="grid min-w-0 gap-1">
-        {/* 選ぶ部品は role="button" の領域で、ネイティブの file 入力は隠す（ラベルは aria-labelledby で結び、
-            ラベルを押しても選べるよう htmlFor は file 入力に向ける）。
-            aria-required を持てないので、必須のタグは読み上げ対象に残す（README §4「必須の表示」）。 */}
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <FieldLabel
-            id={labelId}
-            htmlFor={`${EVALUATION_UPLOAD_ID}-input`}
-            label={t("evaluation.import.label")}
-            required
-            requiredAnnouncedByControl={false}
-          />
+      <FileDropzone
+        id={EVALUATION_UPLOAD_ID}
+        label={t("evaluation.import.label")}
+        labelAside={
           <Button
             type="button"
             size="sm"
@@ -110,81 +74,27 @@ export function EvaluationRequestUpload({
           >
             {t("evaluation.import.template")}
           </Button>
-        </div>
-        <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
-          <MessageText text={t("evaluation.input.description")} />
-        </p>
-        {templateError ? <FormStatus tone="danger" message={templateError} /> : null}
-      </div>
-      <div
-        id={EVALUATION_UPLOAD_ID}
-        role="button"
-        tabIndex={disabled ? -1 : 0}
-        aria-labelledby={`${labelId} ${EVALUATION_UPLOAD_ID}-text ${EVALUATION_UPLOAD_ID}-hint`}
-        aria-describedby={error ? `${hintId} ${EVALUATION_UPLOAD_ERROR_ID}` : hintId}
-        aria-invalid={error ? true : undefined}
-        aria-disabled={disabled || undefined}
-        data-surface-tint={dragOver ? "info" : undefined}
-        data-testid="evaluation-request-dropzone"
-        onClick={open}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            open();
-          }
+        }
+        hint={t("evaluation.input.description")}
+        accept=".xlsx"
+        formatLabel=".xlsx"
+        maxRows={maxRows}
+        maxBytes={maxMegabytes * 1024 * 1024}
+        icon="spreadsheet"
+        required
+        selectedText={fileName ?? ""}
+        errorText={error ?? ""}
+        disabled={disabled}
+        guide={<MessageText text={t("evaluation.import.templateHint")} />}
+        dataTestId="evaluation-request"
+        onReject={(reason) =>
+          onReject(t(reason === "multiple-files" ? "evaluation.import.multiple" : "evaluation.import.invalidType"))
+        }
+        onFiles={([file]) => {
+          if (file) onFile(file);
         }}
-        onDragOver={(event) => {
-          event.preventDefault();
-          if (!disabled) setDragOver(true);
-        }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={handleDrop}
-        className={cn(
-          "flex min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed bg-surface px-4 py-3.5 text-center transition-colors",
-          error
-            ? "border-danger-border"
-            : dragOver
-              ? "border-accent-emphasis bg-info-subtle"
-              : "border-border hover:border-accent-emphasis",
-          disabled && "cursor-not-allowed opacity-60"
-        )}
-      >
-        <FileSpreadsheet size={20} className="text-accent-fg" aria-hidden />
-        <p id={`${EVALUATION_UPLOAD_ID}-text`} className="break-all text-sm font-medium text-fg">
-          <MessageText text={fileName
-            ? t("evaluation.import.dropzoneReplace", { name: fileName })
-            : t("evaluation.import.dropzone")} />
-        </p>
-        <p id={`${EVALUATION_UPLOAD_ID}-hint`} className="text-xs text-fg-muted">
-          {t("evaluation.import.dropzoneHint", { rows: maxRows, size: maxMegabytes })}
-        </p>
-        <input
-          ref={inputRef}
-          id={`${EVALUATION_UPLOAD_ID}-input`}
-          type="file"
-          className="hidden"
-          accept={XLSX_ACCEPT}
-          disabled={disabled}
-          tabIndex={-1}
-          aria-hidden="true"
-          data-testid="evaluation-request-file"
-          onChange={(event) => {
-            const files = Array.from(event.target.files ?? []);
-            if (files.length) onFiles(files);
-            event.target.value = "";
-          }}
-        />
-      </div>
-      <FieldError id={EVALUATION_UPLOAD_ERROR_ID} message={error} />
-
-      <Disclosure
-        size="sm"
-        surface="sunken"
-        summary={t("evaluation.import.guideSummary")}
-        data-testid="evaluation-excel-guide"
-      >
-        <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={t("evaluation.import.templateHint")} /></p>
-      </Disclosure>
+      />
+      {templateError ? <FormStatus tone="danger" message={templateError} /> : null}
 
       {notice ? <Banner severity="info">{notice}</Banner> : null}
       {validating ? (
@@ -203,41 +113,9 @@ export function EvaluationRequestUpload({
   );
 }
 
-/** 誤り・警告の行・列・内容の表。 */
-function EvaluationImportIssueTable({
-  issues,
-  label,
-}: {
-  issues: readonly EvaluationImportIssue[];
-  label: string;
-}) {
-  return (
-    <DataTable<EvaluationImportIssue & { key: string }>
-      ariaLabel={label}
-      rows={issues.map((issue, index) => ({ ...issue, key: `${index}` }))}
-      getRowKey={(issue) => issue.key}
-      rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
-      stickyHeader
-      visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
-      scrollAriaLabel={label}
-      tableClassName="w-full text-sm"
-      columns={[
-        {
-          key: "location",
-          header: t("evaluation.import.column.location"),
-          rowHeader: true,
-          className: "font-medium text-fg md:whitespace-nowrap",
-          render: (issue) => evaluationImportIssueLocation(issue),
-        },
-        {
-          key: "message",
-          header: t("evaluation.import.column.message"),
-          className: "break-words text-fg",
-          render: (issue) => issue.message,
-        },
-      ]}
-    />
-  );
+/** 共有の誤りの表に渡す形。 */
+function fileImportIssues(issues: readonly EvaluationImportIssue[]) {
+  return issues.map((issue) => ({ location: evaluationImportIssueLocation(issue), message: issue.message }));
 }
 
 /**
@@ -248,21 +126,12 @@ function EvaluationImportSummary({ result }: { result: EvaluationImportResult })
   if (result.error_count > 0) {
     return (
       <div className="grid min-w-0 gap-2" data-testid="evaluation-import-errors">
-        <Banner
-          severity="danger"
-          title={t("evaluation.import.errorsTitle", { file: result.file_name, count: result.error_count })}
-        >
-          <p>{t("evaluation.import.fixErrors")}</p>
-          {result.errors.length < result.error_count ? (
-            <p>
-              {t("evaluation.import.errorsTruncated", {
-                shown: result.errors.length,
-                count: result.error_count,
-              })}
-            </p>
-          ) : null}
-        </Banner>
-        <EvaluationImportIssueTable issues={result.errors} label={t("evaluation.import.errorsLabel")} />
+        <FileImportIssues
+          fileName={result.file_name}
+          issues={fileImportIssues(result.errors)}
+          count={result.error_count}
+          hint={t("evaluation.import.fixErrors")}
+        />
       </div>
     );
   }
@@ -285,18 +154,13 @@ function EvaluationImportSummary({ result }: { result: EvaluationImportResult })
       </div>
       {warningCount > 0 ? (
         <div className="grid min-w-0 gap-2" data-testid="evaluation-import-warnings">
-          <Banner
+          <FileImportIssues
+            fileName={result.file_name}
+            issues={fileImportIssues(warnings)}
+            count={warningCount}
             severity="warning"
-            title={t("evaluation.import.warningsTitle", { file: result.file_name, count: warningCount })}
-          >
-            <p><MessageText text={t("evaluation.import.warningsHint")} /></p>
-            {warnings.length < warningCount ? (
-              <p>
-                {t("evaluation.import.errorsTruncated", { shown: warnings.length, count: warningCount })}
-              </p>
-            ) : null}
-          </Banner>
-          <EvaluationImportIssueTable issues={warnings} label={t("evaluation.import.warningsLabel")} />
+            hint={t("evaluation.import.warningsHint")}
+          />
         </div>
       ) : null}
       <EvaluationImportPreview rows={result.rows} cases={result.cases} />

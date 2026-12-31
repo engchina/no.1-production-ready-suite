@@ -18,7 +18,7 @@ export function tabularFileFormatConfig(
   const uniqueExtensions = [...new Set(extensions)];
   return {
     accept: uniqueExtensions.join(","),
-    formatLabel: uniqueExtensions.map((extension) => extension.toUpperCase()).join(" / "),
+    formatLabel: uniqueExtensions.join(" / "),
   };
 }
 
@@ -26,5 +26,8 @@ export const CORE_TABULAR_FILE_FORMATS = tabularFileFormatConfig();
 
 export const XLSX_TEMPLATE_FILE_FORMATS: TabularFileFormatConfig = {
   accept: ".xlsx",
-  formatLabel: ".XLSX",
+  formatLabel: ".xlsx",
 };
+
+/** 用語集・共通ルールの Excel の上限（backend の `LEARNING_MATERIAL_UPLOAD_MAX_BYTES` と同じ）。 */
+export const LEARNING_MATERIAL_MAX_BYTES = 5 * 1024 * 1024;

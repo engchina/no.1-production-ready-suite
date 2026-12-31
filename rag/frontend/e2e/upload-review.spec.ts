@@ -755,7 +755,7 @@ test(
     });
 
     await page.goto("/upload");
-    await expect(page.getByText("PDF・Office・テキスト・HTML・画像をここにドラッグ＆ドロップ")).toBeVisible();
+    await expect(page.getByTestId("upload-file-dropzone")).toContainText("ファイルをドラッグ＆ドロップするか、クリックして選択");
     // 対応形式の一覧は主要な形式だけで、HEIC / HEIF・EPUB・音声・動画は未対応と変換の方法を出す。
     const formats = page.getByText(/^対応形式: /);
     await expect(formats).toHaveText(

@@ -44,6 +44,15 @@ async function expectVerticalOrder(locators: Locator[]) {
   }
 }
 
+/** Excel の検証で読み込んだ合成のケース。 */
+const importedCases = [1, 2].map((number) => ({
+  case_no: number,
+  case_id: `CASE-00${number}`,
+  excel_row: number + 1,
+  question: `合成の質問 ${number}`,
+  expected_sql: "SELECT 1 FROM DUAL",
+}));
+
 const capabilities = {
   generation: { available: true, reason: "" },
   judge: { available: true, reason: "", provider: "OCI Enterprise AI" },
@@ -267,6 +276,7 @@ async function mockQualityApi(
     judgeAvailable?: boolean;
     fixedStatus?: "completed" | "completed_with_errors" | "failed";
     generation?: typeof capabilities.generation;
+    importErrors?: { row: number | null; column: string; message: string }[];
     resultItems?: typeof results;
     currentJob?: ReturnType<typeof job>;
     recentJobs?: ReturnType<typeof job>[];
@@ -332,6 +342,15 @@ async function mockQualityApi(
                 provider: "OCI Enterprise AI",
               }
             : capabilities.judge,
+      });
+    }
+    if (path.endsWith("/cases/import")) {
+      const errors = options.importErrors ?? [];
+      return envelope(route, {
+        file_name: "quality-cases.xlsx",
+        cases: errors.length ? [] : importedCases,
+        error_count: errors.length,
+        errors,
       });
     }
     if (path.endsWith("/template.xlsx")) {
@@ -748,8 +767,10 @@ test("desktop runs each case twice, restores the job URL and downloads Excel", a
       visibleBox(estimateValue),
       visibleBox(actionFooter),
     ]);
-  expect(Math.abs(profileBox.y - fileBox.y)).toBeLessThanOrEqual(3);
-  expect(repeatLabelBox.y).toBeGreaterThanOrEqual(inputRowBox.y + inputRowBox.height - 1);
+  // 業務プロファイル → 全幅の Excel の欄 → 繰り返し回数の順（RAG の品質評価と同じ。D-7500）。
+  expect(fileBox.y).toBeGreaterThanOrEqual(profileBox.y + profileBox.height - 1);
+  expect(fileBox.width).toBeGreaterThanOrEqual(inputRowBox.width - 1);
+  expect(repeatLabelBox.y).toBeGreaterThanOrEqual(fileBox.y + fileBox.height - 1);
   expect(Math.abs(repeatLabelBox.y - estimateLabelBox.y)).toBeLessThanOrEqual(3);
   expect(Math.abs(repeatInputBox.y - estimateValueBox.y)).toBeLessThanOrEqual(3);
   expect(estimateValueBox.height).toBeLessThanOrEqual(repeatInputBox.height + 8);
@@ -787,6 +808,11 @@ test("desktop runs each case twice, restores the job URL and downloads Excel", a
       content: "mock xlsx",
     },
   ]);
+  // 選んだ時点で検証し、読み込んだケースと実行見込み（2 件 × 2 回）を出す。
+  const ready = page.getByTestId("quality-evaluation-import-ready");
+  await expect(ready).toContainText("quality-cases.xlsx: 2 件のケースを評価できます。");
+  await expect(ready.getByRole("row", { name: /合成の質問 2/ })).toContainText("SELECT 1 FROM DUAL");
+  await expect(estimateValue).toHaveText("SQL 生成 4 回 / LLM 分析最大 4 回");
   await page.getByRole("button", { name: "評価を開始" }).click();
 
   await expect(page).toHaveURL(/\?job=job-001/);
@@ -1298,6 +1324,54 @@ test("start validation errors stay in the action footer", { tag: "@responsive" }
   expect(noHorizontalOverflow).toBe(true);
 });
 
+test("Excel の誤りは選んだ時点で行・列・内容の表に出し、評価を始めない (D-7500)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  const state = await mockQualityApi(page, {
+    importErrors: [
+      { row: 3, column: "期待SQL", message: "期待SQLは必須です。" },
+      { row: null, column: "", message: "ケース数が上限 100 件を超えています。" },
+    ],
+  });
+  await page.goto("/evaluation");
+  await page.getByTestId("quality-evaluation-file-input").setInputFiles({
+    name: "quality-cases.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: Buffer.from("mock xlsx"),
+  });
+  const errors = page.getByTestId("quality-evaluation-import-errors");
+  await expect(errors).toContainText("quality-cases.xlsx に 2 件の誤りがあります。");
+  await expect(errors.getByRole("row", { name: /3 行目・期待SQL/ })).toContainText("期待SQLは必須です。");
+  await expect(errors.getByRole("row", { name: /ファイル全体/ })).toBeVisible();
+  await expect(page.getByTestId("quality-evaluation-estimate-value")).toContainText("Excel 検証後に確定");
+  await page.getByRole("button", { name: "評価を開始" }).click();
+  await expect(page.getByTestId("quality-evaluation-file-input")).toHaveAccessibleDescription(
+    /Excel の誤りを直して、もう一度アップロードしてください。/
+  );
+  await expect(page.getByTestId("quality-evaluation-file-input")).toBeFocused();
+  expect(state.submittedBody()).toBeFalsy();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("evaluation-import-errors.png"), fullPage: true });
+});
+
+test("受け付けないファイルに選び直したら、前の Excel では評価を始めない (D-7500)", async ({ page }) => {
+  const state = await mockQualityApi(page);
+  await page.goto("/evaluation");
+  const input = page.getByTestId("quality-evaluation-file-input");
+  const mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  await input.setInputFiles({ name: "quality-cases.xlsx", mimeType, buffer: Buffer.from("mock xlsx") });
+  await expect(page.getByTestId("quality-evaluation-file")).toContainText("quality-cases.xlsx を選択中");
+  await input.setInputFiles({ name: "too-large.xlsx", mimeType, buffer: Buffer.alloc(10 * 1024 * 1024 + 1) });
+  await expect(input).toHaveAccessibleDescription(/上限 10 MiB を超えています/);
+  await expect(page.getByTestId("quality-evaluation-file")).not.toContainText("quality-cases.xlsx");
+  // 形式の違うファイルでも同じ。
+  await input.setInputFiles({ name: "quality-cases.xlsx", mimeType, buffer: Buffer.from("mock xlsx") });
+  await expect(page.getByTestId("quality-evaluation-file")).toContainText("quality-cases.xlsx を選択中");
+  await input.setInputFiles({ name: "cases.csv", mimeType: "text/csv", buffer: Buffer.from("a") });
+  await expect(page.getByTestId("quality-evaluation-file")).not.toContainText("quality-cases.xlsx");
+  await page.getByRole("button", { name: "評価を開始" }).click();
+  await expect(input).toBeFocused();
+  expect(state.submittedBody()).toBeFalsy();
+});
+
 test("SQL を生成できない環境では理由を示して開始を止める", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "desktop unavailable generation state");
   await mockQualityApi(page, { generation: { available: false, reason: "SQL の生成が未構成です。" } });
@@ -1408,7 +1482,8 @@ test("form errors, Judge readiness and failed jobs are explicit", async ({
     "accept",
     ".xlsx"
   );
-  await expect(page.getByText(".XLSX", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("quality-evaluation-file-input")).toBeFocused();
+  await expect(page.getByTestId("quality-evaluation-file-dropzone")).toContainText(/\.xlsx・\d+ 行・\d+MB まで/);
   await dropFiles(page, page.getByTestId("quality-evaluation-file-dropzone"), [
     {
       name: "invalid.csv",

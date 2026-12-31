@@ -151,7 +151,7 @@ for (const viewport of [
       await expect(conditions.getByRole("switch", { name: "LLM で回答を生成する" })).toHaveAttribute("aria-checked", "true");
       await expect(conditions).not.toContainText("比較");
       // 詳細な 5 列の記入ルールは Disclosure で開閉でき、デスクトップでは基準カードがコンパクトに収まる（#6114）。
-      const guide = page.getByTestId("evaluation-excel-guide");
+      const guide = page.getByTestId("evaluation-request-guide");
       await expect(guide).toHaveAttribute("data-state", "closed");
       await guide.locator("summary").click();
       await expect(guide).toHaveAttribute("data-state", "open");
@@ -183,7 +183,7 @@ for (const viewport of [
       await chooseEvaluationProfile(page);
       await expect(knowledgeBase.getByRole("alert")).toHaveCount(0);
       await run.click();
-      const dropzone = page.getByTestId("evaluation-request-dropzone");
+      const dropzone = page.getByTestId("evaluation-request-input");
       await expect(dropzone).toHaveAccessibleDescription(/評価リクエストの Excel をアップロードしてください。/);
       await expect(dropzone).toHaveAttribute("aria-invalid", "true");
       await expect(dropzone).toBeFocused();
@@ -224,7 +224,7 @@ for (const viewport of [
       const warnings = page.getByTestId("evaluation-import-warnings");
       await expect(warnings).toContainText("cases.xlsx に 2 件の警告があります。");
       await expect(warnings).toContainText("評価は実行できますが");
-      const table = warnings.getByRole("table", { name: "Excel の警告。スクロールできます。" });
+      const table = warnings.getByRole("table", { name: "ファイルの警告。スクロールできます。" });
       await expect(table.getByRole("row", { name: /2 行目・期待する根拠/ })).toHaveCount(2);
       await expect(table).toContainText("表計算の文書で、ページがありません");
       await expectNoPageOverflow(page);
@@ -259,13 +259,13 @@ for (const viewport of [
 
       const errors = page.getByTestId("evaluation-import-errors");
       await expect(errors).toContainText("cases.xlsx に 3 件の誤りがあります。");
-      const table = errors.getByRole("table", { name: "Excel の誤り。スクロールできます。" });
+      const table = errors.getByRole("table", { name: "ファイルの誤り。スクロールできます。" });
       await expect(table.getByRole("row", { name: /3 行目・期待する根拠/ })).toContainText("無い規程.pdf");
       await expect(table.getByRole("row", { name: /4 行目・質問/ })).toContainText("質問を入力してください。");
       await expect(table.getByRole("row", { name: /ファイル全体/ })).toBeVisible();
 
       await page.getByRole("button", { name: "評価を開始" }).click();
-      await expect(page.getByTestId("evaluation-request-dropzone")).toHaveAccessibleDescription(
+      await expect(page.getByTestId("evaluation-request-input")).toHaveAccessibleDescription(
         /Excel の誤りを直して、もう一度アップロードしてください。/
       );
       expect(jobs.runPayloads).toHaveLength(0);
@@ -368,7 +368,7 @@ test("テンプレートをダウンロードでき、選んだナレッジベ�
   });
 
   await page.goto("/evaluation");
-  await expect(page.getByText(/検索・回答プロファイルを選んでからダウンロードすると、参照する文書の一覧/)).toBeVisible();
+  await expect(page.getByText(/先に検索・回答プロファイルを選ぶと、テンプレートに参照する文書の一覧/)).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "テンプレートをダウンロード" }).click();
 
@@ -384,17 +384,23 @@ test("テンプレートをダウンロードでき、選んだナレッジベ�
   expect(new URL(urls[1] ?? "").searchParams.getAll("search_answer_profile_id")).toEqual(["profile-base"]);
 });
 
-test("Excel の形式でないファイルは検証に送らず欄の直下に出す", async ({ page }) => {
+test("Excel の形式でないファイルは検証に送らず欄の直下に出す (D-7500)", async ({ page }) => {
   const imports = await mockEvaluationImport(page);
   await page.goto("/evaluation");
   await chooseEvaluationProfile(page);
 
   await uploadEvaluationExcel(page, "cases.csv");
 
-  await expect(page.getByTestId("evaluation-request-dropzone")).toHaveAccessibleDescription(
+  await expect(page.getByTestId("evaluation-request-input")).toHaveAccessibleDescription(
     /Excel（.xlsx）のファイルを選んでください。/
   );
   expect(imports.requests).toHaveLength(0);
+
+  // 受け付けないファイルに選び直したら、前の Excel では評価を始めない。
+  await uploadEvaluationExcel(page, "cases.xlsx");
+  await expect(page.getByTestId("evaluation-request")).toContainText("cases.xlsx を選択中");
+  await uploadEvaluationExcel(page, "cases.csv");
+  await expect(page.getByTestId("evaluation-request")).not.toContainText("cases.xlsx");
 });
 
 test("プロファイルより先に Excel を選ぶと、選んだ時点で検証し、変えたら検証し直す", async ({ page }) => {

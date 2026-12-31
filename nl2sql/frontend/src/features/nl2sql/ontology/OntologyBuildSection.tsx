@@ -1393,11 +1393,10 @@ export function OntologyBuildSection({
               label={t("profiles.ontologyBuild.qaFile")}
               accept={ONTOLOGY_QA_FILE_FORMATS.accept}
               icon="spreadsheet"
-              selectedText={
-                qaFile ? t("profiles.ontologyBuild.qaFileSelected", { name: qaFile.name }) : undefined
-              }
+              selectedText={qaFile?.name}
               formatLabel={ONTOLOGY_QA_FILE_FORMATS.formatLabel}
-              hint={t("profiles.ontologyBuild.qaFileEmpty")}
+              hint={t("profiles.ontologyBuild.qaFileHint")}
+              guide={<MessageText text={t("profiles.ontologyBuild.qaFileGuide")} />}
               dataTestId="ontology-build-qa-file"
               onFiles={([file]) => { if (file) setQaFile(file); }}
               onClear={() => {

@@ -5,12 +5,10 @@
 export const uploadJa = {
   "upload.selection.listLabel": "選んだファイルの一覧",
 
-  "upload.dropzone":
-    "PDF・Office・テキスト・HTML・画像をここにドラッグ＆ドロップ",
+  "upload.file": "ファイル",
   "upload.dropzoneHint":
     "一度に {count} 件まで選べます（1 ファイル・合計とも最大 {size}）。",
   "upload.dropzoneMultiple": "複数選択できます。",
-  "upload.dropzoneFiles": "ファイルをここにドラッグ＆ドロップ",
   "upload.dropzoneExtensions": "対応拡張子: {formats}",
   "upload.dropzoneContentTypes": "この環境で許可されている MIME タイプ: {formats}",
   "upload.dropzoneNoContentTypes": "この環境で許可されている MIME タイプはありません。",

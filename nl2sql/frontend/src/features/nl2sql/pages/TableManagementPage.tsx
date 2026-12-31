@@ -251,25 +251,21 @@ function ImportWizard({
           width="md"
           className="min-w-0"
         />
-
-        <FileDropzone
-          label={t("dataTools.dbAdmin.file")}
-          accept={CORE_TABULAR_FILE_FORMATS.accept}
-          selectedText={filename ? t("tableMgmt.importWizard.selectedFile", { filename }) : ""}
-          formatLabel={CORE_TABULAR_FILE_FORMATS.formatLabel}
-          resetSignal={fileResetSignal}
-          required
-          actionText={t("common.fileDropzone.action")}
-          replaceText={t("tableMgmt.importWizard.fileReplace")}
-          clearAriaLabel={t("tableMgmt.importWizard.clearFile")}
-          icon="spreadsheet"
-          className="col-span-full w-full"
-          dataTestId="table-import-file-field"
-          disabled={loading}
-          onFiles={([file]) => onFilePick(file)}
-          onClear={onFileClear}
-        />
       </FormGrid>
+      <FileDropzone
+        label={t("dataTools.dbAdmin.file")}
+        accept={CORE_TABULAR_FILE_FORMATS.accept}
+        selectedText={filename}
+        formatLabel={CORE_TABULAR_FILE_FORMATS.formatLabel}
+        resetSignal={fileResetSignal}
+        required
+        clearAriaLabel={t("tableMgmt.importWizard.clearFile")}
+        icon="spreadsheet"
+        dataTestId="table-import-file-field"
+        disabled={loading}
+        onFiles={([file]) => onFilePick(file)}
+        onClear={onFileClear}
+      />
 
       <div className="grid gap-3">
         <Button type="button" icon={Eye} onClick={onPreview} loading={loading}

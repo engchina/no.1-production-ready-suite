@@ -99,7 +99,7 @@ updated: 2026-12-30
 
 | ID | 機能 | 手順 | 期待結果 | テストデータ |
 | --- | --- | --- | --- | --- |
-| DIR-001 | 初期表示 | `/direct-sql` を開く | 「SQL」の入力欄、「SQL ファイル読込 (.sql/.txt)」、取得件数上限（既定 100）、「SQL 実行」、「SQL 入力・結果をリセット」（入力が無い間は押せない）が表示される（e2e: `nl2sql-workflows.spec.ts`） | - |
+| DIR-001 | 初期表示 | `/direct-sql` を開く | 「SQL」の入力欄、「SQL ファイル」、取得件数上限（既定 100）、「SQL 実行」、「SQL 入力・結果をリセット」（入力が無い間は押せない）が表示される（e2e: `nl2sql-workflows.spec.ts`） | - |
 | DIR-002 | 権限なし | `menu.direct_sql` の無いロールで `/direct-sql` を開く | サイドナビに出ず、直接開くと「この機能を利用する権限がありません」の画面になり、実行フォームは出ない（e2e: `security-rbac.spec.ts`） | - |
 | DIR-003 | SELECT 実行 | SELECT SQL を入力し「SQL 実行」 | `/api/nl2sql/execute` の payload に SQL と `row_limit` が入り、「実行結果（… 行）」の結果表が表示される。管理 SQL の API は呼ばない（e2e: `nl2sql-workflows.spec.ts`） | `sql/direct-select.sql`、`mock-responses/execute.success.json` |
 | DIR-004 | WITH 実行 | WITH SQL を入力し実行 | SELECT-only として許可される | `sql/direct-with.sql` |

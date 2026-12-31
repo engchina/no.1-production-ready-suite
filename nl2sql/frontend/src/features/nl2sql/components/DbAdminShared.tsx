@@ -689,9 +689,8 @@ export function SqlFileInput({
       label={t("dbAdmin.runner.filePick")}
       accept=".sql,.txt"
       selectedText={filename}
-      formatLabel={t("dbAdmin.runner.fileFormats")}
-      actionText={t("dbAdmin.runner.fileDropAction")}
-      replaceText={t("dbAdmin.runner.fileReplaceShort")}
+      formatLabel=".sql / .txt"
+      maxBytes={MAX_SQL_FILE_BYTES}
       icon="upload"
       disabled={disabled}
       dataTestId="sql-file-input"
