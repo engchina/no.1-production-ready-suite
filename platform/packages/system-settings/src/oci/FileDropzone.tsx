@@ -239,12 +239,11 @@ export function FileDropzone({
           ? t("common.fileDropzone.selectedCount", { count: selectedCount })
           : actionText);
 
-  const markSize = area ? 20 : 16;
   const mark = loading ? (
     // eslint-disable-next-line design-system/restricted-syntax -- 欄の中の読み込みの印（経過時間は欄の下の ProcessingIndicator が出す）。
-    <Spinner size={markSize} />
+    <Spinner size={16} />
   ) : (
-    <Icon size={markSize} />
+    <Icon size={area ? 20 : 16} />
   );
   const limits = [
     maxRows ? t("common.fileDropzone.rows", { count: maxRows }) : "",
@@ -343,7 +342,7 @@ export function FileDropzone({
         >
           {area ? (
             <>
-              <span className="text-accent-fg" aria-hidden="true">
+              <span className="grid h-5 place-items-center text-accent-fg" aria-hidden="true">
                 {mark}
               </span>
               <span id={textId} data-file-dropzone-text="main" className="pr-message-text min-w-0 max-w-full text-sm font-medium text-fg">
