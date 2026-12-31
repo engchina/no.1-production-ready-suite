@@ -675,6 +675,31 @@ test("評価セットのエディタでも評価する版を選べる", async ({
   expect(mockApi.lastRequest("POST", "/api/evaluations")?.body).toEqual({ set_id: "evset-seeded", agent_version: "draft" });
 });
 
+test("業務 Agent は説明の文字で絞り込んで選べる（#7501）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  const base = mockApi.state.agents.find((item) => item.id === "default");
+  if (!base) throw new Error("default agent missing");
+  mockApi.state.agents.push({
+    ...structuredClone(base),
+    id: "agent-7501",
+    name: "Agent A",
+    description: "合成の議事録を要約する",
+    created_at: "2999-01-01T00:00:00Z",
+  });
+  await page.goto("/evaluation");
+  const field = page.locator("#evaluation-agent");
+  await expect(field).toContainText(String(base.name));
+  await field.click();
+  const options = page.getByRole("listbox").getByRole("option");
+  // 既定の業務 Agent が先頭、ほかは名前の順。
+  await expect(options.first()).toHaveAttribute("data-value", "default");
+  await expect(options.nth(1)).toHaveAttribute("data-value", "agent-7501");
+  await page.getByRole("dialog").getByRole("combobox").fill("議事録");
+  await expect(options).toHaveCount(1);
+  await expect(options).toContainText("合成の議事録を要約する");
+  await options.click();
+  await expect(field).toContainText("Agent A");
+});
+
 test("評価セットを URL で開いて評価を始めると、一覧の業務 Agent は評価した業務 Agent になる", async ({ page, mockApi }) => {
   // #2589: 業務 Agent の選択が既定（最初に作った業務 Agent）のまま、評価結果だけが別の業務 Agent の評価にならないこと。
   // 一覧は名前の順（#2765）なので、「Agent Z」は先頭に出るが既定ではない（後から作った）。

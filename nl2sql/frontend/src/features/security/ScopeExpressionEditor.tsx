@@ -7,6 +7,7 @@ import {
   ProcessingIndicator,
   SearchableSelectField,
   SelectField,
+  targetOptions,
   TextField,
   useConfirm,
 } from "@production-ready/ui";
@@ -20,6 +21,7 @@ import {
   formatEntitlementTargetName,
   splitDbObjectName,
 } from "@/features/nl2sql/dbObjectIdentity";
+import { profileTarget } from "@/features/nl2sql/profileDisplay";
 import { securityApi } from "./api";
 import { useAuth } from "./AuthProvider";
 import {
@@ -557,13 +559,13 @@ function RelatedEditor({
         labels={searchableSelectLabels()}
         id={`deepsec-scope-related-profile-${path}`}
         label={text("expression.profile")}
-        width="md"
+        width="lg"
         className="min-w-0"
         value={node.profile_id}
         placeholder={text("expression.select")}
         options={[
           { value: "", label: text("expression.unselected") },
-          ...eligible.map((p) => ({ value: p.id, label: p.name })),
+          ...targetOptions(eligible.map(profileTarget)),
           // 保存済みの Profile が候補から外れても値を残し、利用できないことを示す。
           ...(node.profile_id && !eligible.some((p) => p.id === node.profile_id)
             ? [{ value: node.profile_id, label: text("expression.unavailable") }]

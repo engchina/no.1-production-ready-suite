@@ -17,7 +17,7 @@ import {
   FieldActionRow,
   FormGrid,
   TextareaField,
-  SearchableSelectField,
+  TargetSelectField,
   FormStatus,
   ProcessingIndicator,
   FieldSkeleton,
@@ -77,7 +77,7 @@ import { SelectAiCredentialPrecondition } from "./components/SelectAiCredentialP
 import { useSelectAiCredentialReadiness } from "./useSelectAiCredentialReadiness";
 import { prefillFromSearchParams, type QueryPrefill } from "./queryPrefillState";
 import { Nl2SqlQuestionTemplatePicker } from "./components/Nl2SqlQuestionTemplatePicker";
-import { profileDisplayLabel } from "./profileDisplay";
+import { profileTarget } from "./profileDisplay";
 import type {
   HistoryData,
   HistoryItem,
@@ -1088,14 +1088,15 @@ function ExecutableNl2SqlWorkbench() {
                         testId="nl2sql-profile-select-skeleton"
                       />
                     ) : (
-                      <SearchableSelectField
+                      <TargetSelectField
+                        placement="form"
                         labels={searchableSelectLabels()}
                         id="nl2sql-profile-select"
                         label={t("nl2sql.profile.label")}
                         value={profileId}
                         // 受け取った業務プロファイルが使えず空のとき（#3355）に出す。
                         placeholder={t("nl2sql.profile.selectPlaceholder")}
-                        options={profileOptions.map((profile) => ({ value: profile.id, label: profileDisplayLabel(profile) }))}
+                        targets={profileOptions.map(profileTarget)}
                         onValueChange={(nextProfileId) => {
                           setProfileId(nextProfileId);
                           setSelection(emptySelection());
@@ -1104,8 +1105,6 @@ function ExecutableNl2SqlWorkbench() {
                           setSchemaDetailError("");
                         }}
                         disabled={active || noProfiles}
-                        // 対象の選択（業務プロファイル）は lg（#1891）。
-                        width="lg"
                       />
                     )}
                   </FieldActionRow>

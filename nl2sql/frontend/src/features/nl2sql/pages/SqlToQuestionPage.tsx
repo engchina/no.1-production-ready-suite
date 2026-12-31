@@ -16,7 +16,7 @@ import {
   TimedLoadingState,
   FixedSplitPane,
   TextareaField,
-  SearchableSelectField,
+  TargetSelectField,
   FormGrid,
   DISPLAY_DATE_TIME_SECONDS,
   formatDisplayDateTime,
@@ -39,7 +39,7 @@ import {
 } from "../components/DbObjectManagementShared";
 import { QuestionText } from "../components/QuestionText";
 import { FIXED_SPLIT_STORAGE_PREFIX } from "@/lib/ui-store";
-import { profileDisplayLabel } from "../profileDisplay";
+import { profileDisplayLabel, profileTarget } from "../profileDisplay";
 import { DbObjectName } from "../components/DbObjectName";
 import { formatDbObjectName } from "../dbObjectIdentity";
 import type {
@@ -482,12 +482,13 @@ export function SqlToQuestionPage() {
               <FormGrid columns={1}>
                 {/* 業務プロファイルは空にできない選択欄（読み込み後に先頭を選ぶ）で、API で省略したときも backend が
                     既定の業務プロファイルを使うので、「必須」は付けない（UX 契約 messaging.md §3.2.1。#540）。 */}
-                <SearchableSelectField
+                <TargetSelectField
+                  placement="form"
                   labels={searchableSelectLabels()}
                   id="sql-to-question-profile"
                   label={t("sqlToQuestion.profile.label")}
                   value={selectedProfileId}
-                  options={profiles.map((profile) => ({ value: profile.id, label: profileDisplayLabel(profile) }))}
+                  targets={profiles.map(profileTarget)}
                   onValueChange={(nextProfileId) => {
                     // 業務プロファイルの切り替えによる読込はボタンを回さない（#819）。
                     setRefreshOrigin(null);
@@ -496,8 +497,6 @@ export function SqlToQuestionPage() {
                     setActivePanel("input");
                   }}
                   disabled={loading || actionBusy || profiles.length === 0}
-                  width="lg"
-                  className="min-w-0"
                 />
 
                 <TextareaField

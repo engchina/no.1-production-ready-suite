@@ -2,7 +2,7 @@ import { callBodyPath, sortByName, type CallBodyRequest, type ChatHistoryMatch, 
 import { DEFAULT_API_ERROR_DETAIL_LABELS, apiErrorDetail, httpApiErrorPresentation, isAbortError, toApiTransportError, type ApiErrorDetailLabels, type ApiErrorPresentable, type ApiErrorPresentation } from "@production-ready/ui";
 import { csrfHeader, notifyAuthResponse, type BaseCurrentUser } from "../index";
 import { productPath } from "./base-path";
-import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatDownloadFormat, ChatModelOption } from "@production-ready/ui";
+import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatDownloadFormat, ChatModelOption, SelectTarget } from "@production-ready/ui";
 
 export interface ApiResponse<T> {
   data: T;
@@ -729,6 +729,19 @@ async function fetchWithSession(path: string, init: RequestInit = {}, product: P
 function transportFailure(cause: unknown, path: string, method: string | undefined): unknown {
   if (isAbortError(cause)) return cause;
   return toApiTransportError(cause, { method: (method ?? "GET").toUpperCase(), path }) ?? cause;
+}
+
+/** backend の組み込みの業務 Agent（`DEFAULT_AGENT_ID`）。 */
+const DEFAULT_AGENT_ID = "default";
+
+/** 業務 Agent を共有の選択欄（`TargetSelectField` / `targetOptions`）の対象にする（#7501）。 */
+export function agentTarget(agent: Pick<AgentProfile, "id" | "name" | "description">): SelectTarget {
+  return {
+    id: agent.id,
+    name: agent.name,
+    description: agent.description,
+    isDefault: agent.id === DEFAULT_AGENT_ID,
+  };
 }
 
 /**

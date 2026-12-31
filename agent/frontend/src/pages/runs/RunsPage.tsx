@@ -18,7 +18,7 @@ import {
   notifyRefreshSuccess,
   PageBody,
   PageHeader,
-  SearchableSelectField,
+  TargetSelectField,
   Skeleton,
   Switch,
   TextareaField,
@@ -30,7 +30,7 @@ import { isString, RunHistoryPage, useWorkspaceState } from "@production-ready/s
 import { AddToEvaluationCase, useCanEditEvaluationSets } from "@/components/evaluation/AddToEvaluationCase";
 import { QueryState } from "@/components/ListViews";
 import { NonPersistentStorageNotice } from "@/components/system/StorageNotice";
-import { agentApi, oldestCreated, type RunState } from "@/lib/api";
+import { agentApi, agentTarget, oldestCreated, type RunState } from "@/lib/api";
 import { type EditorRoute, useEditorRoute } from "@/lib/editor-route";
 import { t } from "@/lib/i18n";
 import { useEditorLeaveGuard } from "@/lib/leave-guard";
@@ -161,17 +161,13 @@ function NewRunPage({ editor }: { editor: EditorRoute }) {
                 <CardTitle>{t("run.form.submit")}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                {/* grid の外に単独で置く選択欄は値の長さの幅（業務 Agent の名前は lg。#613）。 */}
-                <SearchableSelectField
+                <TargetSelectField
+                  placement="form"
                   labels={searchableSelectLabels()}
                   id="run-agent"
                   label={t("run.form.agent")}
-                  width="lg"
                   value={selectedAgentId}
-                  options={runnableAgents.map((agent) => ({
-                    value: agent.id,
-                    label: agent.name,
-                  }))}
+                  targets={runnableAgents.map(agentTarget)}
                   onValueChange={setAgentId}
                 />
                 {capabilities.admin ? (

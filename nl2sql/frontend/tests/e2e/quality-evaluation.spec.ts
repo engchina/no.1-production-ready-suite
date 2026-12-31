@@ -1583,6 +1583,33 @@ test("業務プロファイルを切り替えても評価の条件のフォー�
   await expect(page.getByText("cases.xlsx", { exact: false }).first()).toBeVisible();
 });
 
+test("業務プロファイルは説明の文字で絞り込んで選べ、並べ替えても最初の選択は変わらない（#7501）", { tag: "@responsive" }, async ({ page }) => {
+  await mockQualityApi(page);
+  const profile = (id: string, name: string, category: string, description: string) => ({ id, name, category, description, archived: false });
+  await page.route("**/api/nl2sql/profiles/search**", (route) =>
+    envelope(route, {
+      items: [
+        profile("synthetic-a", "合成プロファイル A", "", "在庫の数を調べる"),
+        profile("synthetic-b", "合成プロファイル B", "分類 1", "売上を月ごとに集計する"),
+        profile("default", "標準プロファイル", "", ""),
+      ],
+      next_cursor: null,
+      total: 3,
+    })
+  );
+  await page.goto("/evaluation");
+  const field = page.locator("#quality-evaluation-profile");
+  await expect(field).toContainText("合成プロファイル A");
+  await field.click();
+  const options = page.getByRole("listbox").getByRole("option");
+  await expect(options).toHaveText([/標準プロファイル/, /合成プロファイル A/, /合成プロファイル B（分類 1）/]);
+  await expect(options.nth(1)).toContainText("在庫の数を調べる");
+  await page.getByRole("dialog").getByRole("combobox").fill("月ごと");
+  await expect(options).toHaveCount(1);
+  await options.click();
+  await expect(field).toContainText("合成プロファイル B（分類 1）");
+});
+
 test("評価の削除・中止の失敗は backend の理由を起点の近くに残す (#995)", async ({ page }, testInfo) => {
   await mockQualityApi(page, {
     currentJob: job("running", { job_id: "job-001", profile_name: "実行中の評価" }),

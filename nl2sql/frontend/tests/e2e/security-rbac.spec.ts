@@ -6706,7 +6706,9 @@ test.afterEach(async ({ page }, testInfo) => {
 
 test("DeepSec 条件グループ: OR・括弧・関連条件・草稿復元と確認解除", async ({ page }, testInfo) => {
   const { role } = await mockReviewedDeepSec(page);
-  await page.route("**/api/security/deepsec/scope-profiles", route => fulfill(route, [{ id: "hr", name: "人事", object_scope_version: 1, objects: ["HR.EMPLOYEES", "HR.DEPARTMENTS"] }]));
+  await page.route("**/api/security/deepsec/scope-profiles", route => fulfill(route, [
+    ["synthetic-10", "合成プロファイル 10"], ["synthetic-2", "合成プロファイル 2"], ["default", "標準プロファイル"], ["hr", "人事"],
+  ].map(([id, name]) => ({ id, name, object_scope_version: 1, objects: ["HR.EMPLOYEES", "HR.DEPARTMENTS"] }))));
   await page.route("**/api/security/deepsec/relations?*", route => fulfill(route, { profile_id: "hr", object_scope_version: 1, objects: ["HR.DEPARTMENTS"], relations: [{ id: "HR.FK_DEPT", source: "FOREIGN_KEY", version: "fk-v1", target: "HR.DEPARTMENTS", join_keys: [{ source_column: "DEPARTMENT_CODE", target_column: "CODE" }] }] }));
   await page.route("**/api/security/deepsec/target-objects/HR/DEPARTMENTS?*", route => fulfill(route, { owner: "HR", name: "DEPARTMENTS", object_type: "TABLE", comment: "部署", columns: [{ column_name: "CODE", data_type: "VARCHAR2", logical_name: "", nullable: false, comment: "" }, { column_name: "LOCATION", data_type: "VARCHAR2", logical_name: "", nullable: true, comment: "" }] }));
   let submitted: ScopeSubmission | undefined;
@@ -6727,6 +6729,10 @@ test("DeepSec 条件グループ: OR・括弧・関連条件・草稿復元と�
   await nested.getByLabel("値", { exact: true }).fill("SALES");
   await nested.getByRole("button", { name: "関連テーブル条件を追加" }).click();
   const related = page.getByTestId("scope-related-0-1-1");
+  // 先頭は「未選択」。その後ろは既定の業務プロファイル、ほかは名前の順（#7501）。
+  expect((await selectFieldOptionLabels(related.getByLabel("候補を選ぶ業務プロファイル"))).slice(1)).toEqual(
+    ["標準プロファイル", "合成プロファイル 2", "合成プロファイル 10", "人事"]
+  );
   await chooseSelectFieldOption(related.getByLabel("候補を選ぶ業務プロファイル"), "hr");
   await chooseSelectFieldOption(related.getByRole("button", { name: /^関連テーブル / }), "HR.DEPARTMENTS");
   await chooseSelectFieldOption(related.getByLabel("関連キーの設定方法"), "HR.FK_DEPT");

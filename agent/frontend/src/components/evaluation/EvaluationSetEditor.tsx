@@ -17,7 +17,7 @@ import {
   PageHeader,
   SaveErrorBanner,
   Section,
-  SearchableSelectField,
+  TargetSelectField,
   Switch,
   TextareaField,
   TextField,
@@ -50,6 +50,7 @@ import {
 } from "@/components/evaluation/ExpectedOutputField";
 import {
   agentApi,
+  agentTarget,
   type AgentOutputField,
   type AgentProfile,
   type EvaluationCase,
@@ -459,15 +460,14 @@ export function EvaluationSetEditor({
                 </p>
                 {/* 「評価を開始」（上の操作）で評価する業務 Agent（#1845）と版（#810）。 */}
                 <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-                  <SearchableSelectField
+                  <TargetSelectField
+                    placement="form"
                     labels={searchableSelectLabels()}
                     id="evaluation-set-evaluated-agent"
                     label={t("evaluation.set.evaluatedAgent")}
                     helper={t("evaluation.set.evaluatedAgentHelper")}
-                    // 対象の選択（業務 Agent）は lg（#1891）。
-                    width="lg"
                     value={evaluatedAgent?.id ?? draft.agentId}
-                    options={agents.map((agent) => ({ value: agent.id, label: agent.name }))}
+                    targets={agents.map(agentTarget)}
                     onValueChange={(value) => {
                       setEvaluatedAgentId(value);
                       setVersionChoice(null);
@@ -484,14 +484,14 @@ export function EvaluationSetEditor({
               </>
             ) : (
               <>
-              <SearchableSelectField
+              <TargetSelectField
+                placement="form"
                 labels={searchableSelectLabels()}
                 id="evaluation-set-agent"
                 label={t("evaluation.form.agent")}
                 helper={t("evaluation.set.agentHelper")}
-                width="lg"
                 value={draft.agentId}
-                options={agents.map((agent) => ({ value: agent.id, label: agent.name }))}
+                targets={agents.map(agentTarget)}
                 onValueChange={(value) => setField("agentId", value)}
               />
               {agentsFailure}
