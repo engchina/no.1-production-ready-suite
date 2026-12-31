@@ -39,7 +39,6 @@ import {
   PageHeader,
   PageBody,
   useConfirm,
-  useMediaQuery,
   SearchableSelectField,
   targetOptions,
   SelectField,
@@ -1012,7 +1011,7 @@ export function FeedbackManagementPage() {
                   splitId="feedback-management-entries-split"
                   minLeftPaneWidthPx={560}
                   minRightPaneWidthPx={400}
-                  left={
+                  left={(sideBySide) =>
                     initialEntriesLoading ? (
                       <FeedbackEntriesListSkeleton />
                     ) : feedback?.read_failed || (loadFailed && !feedback) ? (
@@ -1020,6 +1019,7 @@ export function FeedbackManagementPage() {
                       <p className="p-3 text-sm text-fg-muted" data-testid="feedback-entries-load-failed">{t("common.list.loadUnavailable")}</p>
                     ) : (
                       <FeedbackEntriesList
+                        sideBySide={sideBySide}
                         entries={selectAiFeedbackItems}
                         total={feedback?.total ?? selectAiFeedbackItems.length}
                         offset={feedback?.offset ?? entriesPaging.offset}
@@ -1627,6 +1627,7 @@ function feedbackEntryRowKey(entry: SelectAiFeedbackEntry, index: number) {
 }
 
 function FeedbackEntriesList({
+  sideBySide,
   entries,
   total,
   offset,
@@ -1637,6 +1638,8 @@ function FeedbackEntriesList({
   selectedIndex,
   onSelect,
 }: {
+  /** 詳細と左右に並んでいるか（`FixedSplitPane` の実際の並び。#7533）。 */
+  sideBySide: boolean;
   /** 今のページの行（サーバー側の offset 型のページング。#1891）。 */
   entries: SelectAiFeedbackEntry[];
   /** Select AI の feedback の全件（API の total）。 */
@@ -1649,7 +1652,6 @@ function FeedbackEntriesList({
   selectedIndex: number | null;
   onSelect: (index: number) => void;
 }) {
-  const sideBySide = useMediaQuery("(min-width: 1280px)", false);
   const columns: Array<DataTableColumn<SelectAiFeedbackEntry>> = [
     {
       key: "content",
@@ -1729,7 +1731,7 @@ function FeedbackEntriesList({
         testId="feedback-management-entries-table"
         scrollTestId="feedback-management-entries-scroll-region"
         tableClassName="w-full table-fixed md:min-w-[640px]"
-        // 縦積みの幅では、下の詳細を画面の外へ押し出さない（FixedSplitPane が左右に並べるのは 1280px から）。
+        // 縦積みでは、下の詳細を画面の外へ押し出さない。
         growToViewport={sideBySide}
         paginationAriaLabel={t("feedbackManagement.entries.pagination")}
         paginationTestId="feedback-management-entries-pagination"
