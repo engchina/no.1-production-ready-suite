@@ -35,8 +35,8 @@ export interface FilterSelectProps<T extends string> {
    */
   defaultValue?: T;
   /**
-   * 幅（既定 `sm` 12rem）。「ラベル: 値」の長さで選ぶ（短い状態・種類は `sm`、名前・長い選択肢は `md`、
-   * 対象の選択は `lg`）。sm（640px）未満は全幅。
+   * 幅（既定 `sm` 12rem）。「ラベル: 値」の長さで選ぶ（短い状態・種類は `sm`、名前・長い選択肢・
+   * 対象（プロファイル・業務 Agent）は `md`。#7501）。sm（640px）未満は全幅。
    */
   width?: Exclude<FieldWidth, "full">;
   /** 高さ（既定 md）。ツールバーの検索欄と同じ size にする。 */

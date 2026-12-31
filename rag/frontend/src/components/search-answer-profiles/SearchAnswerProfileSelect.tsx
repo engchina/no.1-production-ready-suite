@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  compareNames,
-  FieldSkeleton,
-  SearchableSelectField,
-  type SearchableSelectOption,
-} from "@production-ready/ui";
-import { useMemo } from "react";
+import { FieldSkeleton, type SelectTarget, TargetSelectField } from "@production-ready/ui";
 
 import { DEFAULT_SEARCH_ANSWER_PROFILE_NAME, type SearchAnswerProfileSummary } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -14,11 +8,8 @@ import { t } from "@/lib/i18n";
 /**
  * 対象の検索・回答プロファイルを 1 つ選ぶ欄（検索の画面と品質評価で同じ部品・同じ文言。#635）。
  *
- * 共有の SearchableSelectField（ボタン → 検索欄と候補の一覧）。ボタンに虫眼鏡は付けない（虫眼鏡は開いた後の検索欄だけ。#1771）。検索・回答プロファイルは件数が少ない前提で、
- * 全件を画面側で名前と説明で絞り込む。候補の右端に参照 KB の件数を出し、参照 KB が 0 件の検索・回答プロファイルは
- * 後ろに並べる（選んだときの理由の表示と送信の抑止は画面側）。
- *
- * 幅は全幅にする。検索の画面は compact でツールバーの中に置く。
+ * 幅・並び・候補の中身は 3 製品で共通の TargetSelectField が決める（#7501）。候補の右端に参照 KB の件数を出す
+ * （参照 KB が無いものを選んだときの理由の表示と送信の抑止は画面側）。検索の画面は compact でツールバーの中に置く。
  * 欄の下に説明文（helper）は出さない（毎回読む情報ではなく、縦の面積を取るため。#664）。
  */
 export function SearchAnswerProfileSelect({
@@ -42,33 +33,23 @@ export function SearchAnswerProfileSelect({
   /** 欄の直下に出す誤り（未選択・参照 KB なしなど）。 */
   error?: string;
 }) {
-  const options = useMemo<SearchableSelectOption[]>(
-    () =>
-      sortSearchAnswerProfiles(items).map((view) => ({
-        value: view.id,
-        label: view.name,
-        searchText: `${view.name} ${view.description ?? ""}`,
-        meta: t("searchAnswerProfileSelect.knowledgeBaseCount", { count: view.knowledge_base_count }),
-      })),
-    [items]
-  );
-
   return (
-    <SearchableSelectField
+    <TargetSelectField
       id={id}
-      labelPlacement={compact ? "compact" : "top"}
-      size={compact ? "sm" : "md"}
+      placement={compact ? "composer" : "form"}
       label={t("searchAnswerProfiles.scope.label")}
       required
       value={value ?? ""}
-      options={options}
+      targets={items.map((view) => ({
+        ...searchAnswerProfileTarget(view),
+        meta: t("searchAnswerProfileSelect.knowledgeBaseCount", { count: view.knowledge_base_count }),
+      }))}
       onValueChange={(next) => {
         if (!disabled) onChange(next);
       }}
       placeholder={placeholder}
       error={error || undefined}
       disabled={disabled}
-      width="full"
       labels={{
         searchPlaceholder: t("searchAnswerProfileSelect.searchPlaceholder"),
         clearSearch: t("common.clearSearch"),
@@ -92,16 +73,19 @@ export function SearchAnswerProfileSelectSkeleton({
     <FieldSkeleton
       searchable
       size={compact ? "sm" : "md"}
+      width={compact ? "full" : "lg"}
       fieldLabel={compact ? false : t("searchAnswerProfiles.scope.label")}
       testId={testId}
     />
   );
 }
 
-function sortSearchAnswerProfiles(items: SearchAnswerProfileSummary[]) {
-  return [...items].sort((a, b) => {
-    if (a.name === DEFAULT_SEARCH_ANSWER_PROFILE_NAME) return -1;
-    if (b.name === DEFAULT_SEARCH_ANSWER_PROFILE_NAME) return 1;
-    return compareNames(a.name, b.name);
-  });
+/** 検索・回答プロファイルを共有の選択欄の対象にする（一覧の絞り込みでも使う。#7501）。 */
+export function searchAnswerProfileTarget(view: SearchAnswerProfileSummary): SelectTarget {
+  return {
+    id: view.id,
+    name: view.name,
+    description: view.description,
+    isDefault: view.name === DEFAULT_SEARCH_ANSWER_PROFILE_NAME,
+  };
 }

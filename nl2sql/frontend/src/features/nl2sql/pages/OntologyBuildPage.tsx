@@ -5,7 +5,7 @@ import {
   EmptyState,
   PageHeader,
   PageBody,
-  SearchableSelectField,
+  TargetSelectField,
 } from "@production-ready/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useValuesChanged } from "@/lib/render-sync";
@@ -28,7 +28,7 @@ import {
   useProfileSummaries,
 } from "../incrementalQueries";
 import { classifyOntologyWorkspaceError, ontologyWorkspaceErrorPresentation } from "../ontologyWorkspaceError";
-import { profileDisplayLabel } from "../profileDisplay";
+import { profileDisplayLabel, profileTarget } from "../profileDisplay";
 import { ONTOLOGY_SCHEMA_REFRESH_BUILD, OntologyBuildSection } from "../ontology/OntologyBuildSection";
 import {
   ONTOLOGY_SCHEMA_REFRESH_PLAYGROUND,
@@ -314,17 +314,15 @@ export function OntologyBuildPage() {
           ) : (
             <div className="grid min-w-0 gap-3">
               <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
-                <SearchableSelectField
+                <TargetSelectField
+                  placement="form"
                   labels={searchableSelectLabels()}
                   id="ontology-build-profile"
                   label={t("ontologyBuild.profile.selectLabel")}
                   value={selectedProfileId}
                   placeholder={t("nl2sql.workspace.profileUnavailable")}
-                  options={activeProfiles.map((profile) => ({ value: profile.id, label: profileDisplayLabel(profile) }))}
+                  targets={activeProfiles.map(profileTarget)}
                   onValueChange={selectProfile}
-                  // grid の外で操作ボタンと並べる単独の選択欄。対象の選択（業務プロファイル）は lg（#613 / #1891）。
-                  width="lg"
-                  className="min-w-0"
                 />
                 {profilesQuery.hasNextPage ? (
                   <Button icon={ListPlus}

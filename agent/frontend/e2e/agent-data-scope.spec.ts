@@ -63,15 +63,23 @@ test("業務プロファイルを複数選んで既定を決め、検索・回�
 
   await pickProfiles(page, `${AGENT_ID}-data-scope-nl2sql`, ["売上", "原価"]);
   await expect(nl2sql).toContainText("2 件から選ぶ");
-  const defaultField = page.getByTestId(`${AGENT_ID}-data-scope-nl2sql-default`);
+  const defaultField = page.locator(`#${AGENT_ID}-data-scope-nl2sql-default`);
   await expectSelectFieldValue(defaultField, "profile-sales");
+  // 既定の候補は選んだ対象だけで、説明の文字でも絞り込める（#7501）。
+  await defaultField.click();
+  const defaultOptions = page.getByRole("listbox", { name: "既定の業務プロファイル" }).getByRole("option");
+  await expect(defaultOptions).toHaveCount(2);
+  await page.getByRole("dialog", { name: "既定の業務プロファイル" }).getByRole("combobox").fill("粗利");
+  await expect(defaultOptions).toHaveCount(1);
+  await expect(defaultOptions).toContainText("原価と粗利");
+  await page.keyboard.press("Escape");
   await chooseSelectFieldOption(defaultField, "profile-cost");
 
   await pickProfiles(page, `${AGENT_ID}-data-scope-rag`, ["営業の検索・回答プロファイル"]);
   await expect(rag).toContainText("1 件に固定");
   await expect(rag).toContainText("このプロファイルだけを使います");
   // 1 つだけなら既定の選択欄は出さない（それが既定）。
-  await expect(page.getByTestId(`${AGENT_ID}-data-scope-rag-default`)).toHaveCount(0);
+  await expect(page.locator(`#${AGENT_ID}-data-scope-rag-default`)).toHaveCount(0);
   await expectNoPageHorizontalOverflow(page);
 
   await page.getByRole("button", { name: "保存", exact: true }).click();

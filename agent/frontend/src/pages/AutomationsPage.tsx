@@ -27,7 +27,7 @@ import {
   RowTitleButton,
   SaveErrorBanner,
   Section,
-  SearchableSelectField,
+  TargetSelectField,
   SelectField,
   StatusBadge,
   Switch,
@@ -52,6 +52,7 @@ import { MissingEditorTarget } from "@/components/EntityLayout";
 import { PagedDataTable, listScrollLabel } from "@/components/ListViews";
 import { ListSearchField, listCount, matchesSearch, NoMatchState, useListSearch } from "@/components/ListFilters";
 import {
+  agentTarget,
   oldestCreated,
   agentApi,
   type AgentProfile,
@@ -592,13 +593,13 @@ function AutomationEditor({
       : draft.agentId && draft.agentId === savedAgentId && savedAgentUnavailable
         ? t("automation.agentUnavailableHint")
         : undefined;
-  const agentOptions = [
-    ...agents.map((agent) => ({ value: agent.id, label: agent.name })),
+  const agentTargets = [
+    ...agents.map(agentTarget),
     ...(savedAgentUnavailable && !agentsLoading
       ? [
           {
-            value: savedAgentId,
-            label: savedAgent
+            id: savedAgentId,
+            name: savedAgent
               ? t("automation.agentUnavailable", { name: savedAgent.name })
               : t("automation.agentMissing", { id: savedAgentId }),
           },
@@ -730,15 +731,15 @@ function AutomationEditor({
                         testId="automation-agent-loading"
                       />
                     ) : (
-                      <SearchableSelectField
+                      <TargetSelectField
+                        placement="form"
                         labels={searchableSelectLabels()}
                         id="automation-agent"
                         label={t("automation.agent")}
-                        width="lg"
                         required
                         placeholder={t("automation.agentPlaceholder")}
                         value={draft.agentId}
-                        options={agentOptions}
+                        targets={agentTargets}
                         error={agentError}
                         helper={agentHelper}
                         onValueChange={(value) => setField("agentId", value)}
