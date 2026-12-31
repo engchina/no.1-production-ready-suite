@@ -167,7 +167,7 @@ export function usePagedSelectionList<T>({
 
 /**
  * 一覧の画面のページ送り（表の直下。#1891）。`usePagedSelectionList` の戻り値を渡す。
- * 1 ページに収まるときは部品が範囲と表示件数の選択だけを出す（件数は `ListToolbar` の `ListCount`）。
+ * 1 件以上なら 1 ページでも出す（#7513。件数は `ListToolbar` の `ListCount`）。
  */
 export function SecurityListPagination({
   list,

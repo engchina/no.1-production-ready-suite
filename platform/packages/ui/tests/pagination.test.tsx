@@ -69,11 +69,28 @@ describe("usePagination", () => {
 });
 
 describe("Pagination", () => {
-  it("1 ページしかなく、表示件数の選択も無いときは出さない", () => {
-    const html = renderToStaticMarkup(
-      <Pagination page={1} totalPages={1} range={{ start: 1, end: 3, total: 3 }} onPageChange={() => undefined} />
-    );
-    expect(html).toBe("");
+  it("1 件以上なら 1 ページでも出し、送りは押せない。0 件では出さない（D-7513）", () => {
+    const pager = (total: number, extra: { hideSinglePage?: boolean; showWhenEmpty?: boolean } = {}) =>
+      renderToStaticMarkup(
+        <Pagination
+          page={1}
+          totalPages={1}
+          range={{ start: Math.min(1, total), end: total, total }}
+          pageSize={100}
+          onPageSizeChange={() => undefined}
+          onPageChange={() => undefined}
+          {...extra}
+        />
+      );
+    const html = pager(3);
+    expect(html).toContain("1–3 / 3 件");
+    expect(html).toContain("1 / 1 ページ");
+    expect(html.match(/<button[^>]*disabled=""/g)).toHaveLength(4);
+    expect(html).not.toContain("表示件数");
+    expect(pager(0)).toBe("");
+    // 狭い一覧（会話の履歴・図の詳細など）は 2 ページ以上のときだけ。知識の 3 つの一覧は 0 件でも出す（#3719）。
+    expect(pager(3, { hideSinglePage: true })).toBe("");
+    expect(pager(0, { showWhenEmpty: true })).toContain("1 / 1 ページ");
   });
 
   it("2 ページ以上で範囲・最初へ・前へ・ページ番号の入力・次へ・最後へを出し、端では押せない（#1891）", () => {
@@ -115,8 +132,7 @@ describe("Pagination", () => {
     expect(withSize).toContain("1–20 / 20 件");
     expect(withSize).toContain("表示件数");
     expect(withSize).toContain("25 件");
-    // 1 ページなのでページ送りは出さない
-    expect(withSize).not.toContain("ページ番号");
+    expect(withSize).toContain("1 / 1 ページ");
     const few = renderToStaticMarkup(
       <Pagination
         page={1}
@@ -127,7 +143,7 @@ describe("Pagination", () => {
         onPageChange={() => undefined}
       />
     );
-    expect(few).toBe("");
+    expect(few).not.toContain("表示件数");
   });
 
   it("shouldShowPageSize の判定", () => {
@@ -223,15 +239,16 @@ describe("paginationRange / lastPageOffset / outOfRangeOffset", () => {
 });
 
 describe("OffsetPagination（サーバー側の一覧の直下）", () => {
-  it("offset / limit / total から件数とページを出し、1 ページなら出さない", () => {
+  it("offset / limit / total から件数とページを出し、1 ページでも出す。0 件は出さない（D-7513）", () => {
     const html = renderToStaticMarkup(
       <OffsetPagination offset={10} limit={10} total={25} count={10} onPageChange={() => undefined} testId="pager" />
     );
     expect(html).toContain("11–20 / 25 件");
     expect(html).toContain("2 / 3 ページ");
-    expect(
-      renderToStaticMarkup(<OffsetPagination offset={0} limit={10} total={5} count={5} onPageChange={() => undefined} />)
-    ).toBe("");
+    const single = (total: number) =>
+      renderToStaticMarkup(<OffsetPagination offset={0} limit={10} total={total} count={total} onPageChange={() => undefined} />);
+    expect(single(5)).toContain("1–5 / 5 件");
+    expect(single(0)).toBe("");
     // 表示件数を変えられる一覧は limit を選択に出す
     const sized = renderToStaticMarkup(
       <OffsetPagination offset={0} limit={50} total={120} count={50} onPageChange={() => undefined} onPageSizeChange={() => undefined} />

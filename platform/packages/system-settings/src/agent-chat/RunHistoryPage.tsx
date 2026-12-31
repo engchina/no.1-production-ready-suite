@@ -47,7 +47,6 @@ import { ChatRunPage } from "./ChatRunPage";
 import { t } from "./messages";
 import { QueryView } from "./QueryView";
 import { agentRunHistoryLabels } from "./run-history";
-import { agentPaginationLabels } from "./shared";
 import { useViewSwitchFocus } from "./view-switch-focus";
 import { isNullableString, isOneOf, isString, useWorkspaceState } from "./workspace-state";
 
@@ -379,7 +378,6 @@ function RunHistoryList({
                     onPageChange={setPage}
                     onPageSizeChange={change(setPageSize)}
                     pageSizeOptions={PAGE_SIZE_OPTIONS}
-                    labels={agentPaginationLabels()}
                     testId="run-history-pagination"
                   />
                 </div>

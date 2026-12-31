@@ -4,24 +4,21 @@ import { Download, Layers3, RefreshCw } from "lucide-react";
 import {
   apiErrorMessage,
   Button,
-  DataTable,
   EmptyState,
   toast,
-  usePagination,
   ListToolbar,
   PageHeader,
   PageBody,
   ProcessingIndicator,
-  Pagination,
+  PagedDataTable,
   useConfirm,
-  INFORMATION_LIST_SCROLL_CLASS,
 } from "@production-ready/ui";
 
 import { OperationErrorBanner, PageNotice } from "@/components/page-notice";
 import { FileDropzone } from "@production-ready/system-settings";
 import { apiFetch, apiGet, isAbortError } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { listCountLabels, listScrollLabel, paginationLabels } from "@/lib/pagination-labels";
+import { listCountLabels, listScrollLabel } from "@/lib/pagination-labels";
 import { useWorkspacePaging } from "@/lib/use-workspace-paging";
 import { LEARNING_MATERIAL_MAX_BYTES, XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
 import { downloadBlob } from "../components/DbAdminShared";
@@ -300,13 +297,8 @@ function importErrorMessage(
 function RulesPreviewTable({ rules }: { rules: string[] }) {
   // ページ番号と表示件数は作業状態に残す（再読込・画面の移動のあとも同じページに戻る。#1891）。
   const paging = useWorkspacePaging("globalRulesPaging");
-  const { page: currentPage, setPage, totalPages, pageItems: visibleRows, range } = usePagination(
-    rules,
-    paging.pageSize,
-    { page: paging.page, onPageChange: paging.setPage }
-  );
-  // 行番号は全体の通し番号（今のページの先頭の位置から数える）。
-  const start = range.start === 0 ? 0 : range.start - 1;
+  // 行番号は全体の通し番号。
+  const rows = rules.map((rule, index) => ({ rule, number: index + 1 }));
 
   if (rules.length === 0) {
     return (
@@ -320,7 +312,7 @@ function RulesPreviewTable({ rules }: { rules: string[] }) {
     <div className="grid gap-2" data-testid="global-rules-preview">
       {/* 件数はツールバーの ListCount 1 か所（見出しのバッジに出さない。#1891）。 */}
       <ListToolbar count={{ total: rules.length, labels: listCountLabels() }} testId="global-rules-toolbar" />
-      <DataTable
+      <PagedDataTable
         columns={[
           {
             key: "number",
@@ -328,38 +320,32 @@ function RulesPreviewTable({ rules }: { rules: string[] }) {
             align: "right",
             headerClassName: "w-12",
             className: "tabular-nums text-fg-muted",
-            render: (_, index) => <span data-testid="global-rules-row-number">{start + index + 1}</span>,
+            render: (row) => <span data-testid="global-rules-row-number">{row.number}</span>,
           },
           {
             key: "rule",
             header: "RULE",
             className: "min-w-0 align-top text-sm",
-            render: (rule) => (
+            render: ({ rule }) => (
               <ScrollablePreviewText testId="global-rules-preview-text">
                 {rule}
               </ScrollablePreviewText>
             ),
           },
         ]}
-        rows={visibleRows}
-        getRowKey={(rule, index) => `${start + index}-${rule.slice(0, 24)}`}
+        rows={rows}
+        getRowKey={(row) => row.number}
         tableClassName="w-full table-fixed"
         // セルが最大 15rem まで高くなるので、実測の 10 行ではなく共通の高さの上限で止める（page-archetypes.md の例外
         // 「長い文章を持つ一覧」。#4636）。
-        stickyHeader
-        className={INFORMATION_LIST_SCROLL_CLASS}
+        viewport="bounded"
         scrollAriaLabel={listScrollLabel(t("globalRules.preview.scrollLabel"))}
-      />
-      <Pagination
-        page={currentPage}
-        totalPages={totalPages}
-        onPageChange={setPage}
-        range={range}
+        page={paging.page}
+        onPageChange={paging.setPage}
         pageSize={paging.pageSize}
         onPageSizeChange={paging.setPageSize}
-        labels={paginationLabels()}
-        ariaLabel={t("globalRules.pagination.label")}
-        testId="global-rules-pagination"
+        paginationAriaLabel={t("globalRules.pagination.label")}
+        paginationTestId="global-rules-pagination"
       />
     </div>
   );

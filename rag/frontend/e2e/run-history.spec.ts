@@ -405,8 +405,8 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
 
     await page.goto("/history");
     await expect(page.getByTestId("run-row-run-3")).toContainText("システム管理者");
-    // 1 ページしかないときはページングを出さない。
-    await expect(page.getByTestId("run-history-pagination")).toHaveCount(0);
+    // 1 ページでもページ送りを出す（D-7513）。
+    await expect(page.getByTestId("run-history-pagination")).toContainText("1–3 / 3 件");
     await expectNoPageOverflow(page);
 
     // 実行者の絞り込み（既定はすべて）。選んだ値は API の executor と作業状態に残す。

@@ -262,7 +262,7 @@ export function ChatSkeleton({ turns = 2, className, testId }: ChatSkeletonProps
       scrollAriaLabel={t("xxx.scrollLabel")}
       …
     />
-    <Pagination page={page} totalPages={totalPages} range={range} onPageChange={setPage} labels={paginationLabels()} />
+    <Pagination page={page} totalPages={totalPages} range={range} onPageChange={setPage} />
   </div>
 )}
 ```
@@ -285,7 +285,6 @@ export interface PaginationLabels {
   rows={rows}                 // 全件。表示する 100 件（既定）はこの部品が切り出す
   columns={columns}
   getRowKey={(row) => row.id}
-  paginationLabels={labels}   // 任意。製品の i18n で作る（省くと共通の既定の日本語）
   scrollAriaLabel={t("xxx.scrollLabel")}
   resetKey={query}            // 任意。検索語・絞り込みが変わったときだけ 1 ページ目へ戻す
   page={page} onPageChange={setPage} // 任意。ページ番号を作業状態に残すとき
@@ -294,13 +293,13 @@ export interface PaginationLabels {
 
 - `stickyHeader`・`visibleRows`（`INFORMATION_TABLE_VISIBLE_ROWS`）・行の最小高さ（`INFORMATION_TABLE_ROW_CLASS`。`rowProps` の className と合わせる）はこの部品が付けます。
 - `resetKey` を省くと、再取得で行が変わってもページを戻しません（Agent の Run・承認の 5 秒ごとの再取得など）。行が減って範囲外になったら表示だけ末尾のページに寄せます。
-- `paginationLabels` は任意です（#1266。省くと共通の既定 `DEFAULT_PAGINATION_LABELS`）。製品は i18n の文字列を返す `paginationLabels()` の 1 関数（RAG `lib/pagination-labels.ts`、Agent `components/ListViews.tsx` の `agentPaginationLabels`、NL2SQL `lib/pagination-labels.ts`）だけを持ち、部品を包み直しません（Agent はページ番号を `sessionStorage` の作業状態に残す `pageKey` のラッパーだけ残す）。
-- サーバー側のページング（offset / limit / total）は `DataTable` + `OffsetPagination`（#1266）。今のページが 0 件で返ったら（削除・期間の変更・保存していたページが無くなった）最後のページへ寄せて `onPageChange(page, offset)` を呼ぶので、画面で書き写しません（Agent のフィードバック・評価のジョブ・監査、RAG の文書・ナレッジベース・検索・回答プロファイル・チャットの会話一覧、NL2SQL の実行履歴・アプリのフィードバック・質問の学習の候補・品質評価・チャットの会話一覧。#1891）。
+- 文言は共通の既定（`DEFAULT_PAGINATION_LABELS`）を使い、製品は写しを持ちません（#7513。`ResultTable` だけは行の呼び方が違うので部品の中で渡す）。
+- サーバー側のページング（offset / limit / total）は `ServerPagedDataTable`（#7513。`page`＝`{ items, total, limit, offset }`、`onPageChange`、`onPageSizeChange`、取り直し中は `stale`）。表でない一覧と一覧 + 詳細の列だけ `OffsetPagination` を直接置きます。今のページが 0 件で返ったら（削除・期間の変更・保存していたページが無くなった）最後のページへ寄せて `onPageChange(page, offset)` を呼ぶので、画面で書き写しません（Agent のフィードバック・評価のジョブ・監査、RAG の文書・ナレッジベース・検索・回答プロファイル・チャットの会話一覧、NL2SQL の実行履歴・アプリのフィードバック・質問の学習の候補・品質評価・チャットの会話一覧。#1891）。
 
 ```tsx
 const [offset, setOffset] = useWorkspaceState(…);       // ページは作業状態に残す（offset でも page でもよい）
-<OffsetPagination offset={offset} limit={limit} total={page.total} count={page.items.length}
-  onPageChange={(_page, nextOffset) => setOffset(nextOffset)} labels={paginationLabels()} ariaLabel={…} testId={…} />
+<ServerPagedDataTable page={page} onPageChange={(_page, nextOffset) => setOffset(nextOffset)} onPageSizeChange={…}
+  columns={columns} getRowKey={(row) => row.id} paginationAriaLabel={…} paginationTestId={…} />
 ```
 
 - カーソル（`next_cursor`）を返す API を「前へ / 次へ」で送る一覧は、`useCursorPages`（前へ戻るカーソルの履歴。`resetKey` で先頭へ）と `CursorPagination`（`cursorPagination` で `page` / `totalPages` / `range` を作る）を使います（#1266）。総数を返せる一覧は offset 型にし、ページ番号を入れて移れるようにします（#1891。NL2SQL の実行履歴・フィードバック・学習の候補・品質評価はカーソル型から移した）。
@@ -308,7 +307,7 @@ const [offset, setOffset] = useWorkspaceState(…);       // ページは作業�
 ```tsx
 const pages = useCursorPages({ resetKey: filters });     // pages.cursor を API に送る（最初のページは null）
 <CursorPagination depth={pages.depth} total={data.total ?? 0} count={data.items.length} nextCursor={data.next_cursor}
-  onPrevious={pages.prev} onNext={pages.next} labels={paginationLabels()} ariaLabel={…} testId={…} />
+  onPrevious={pages.prev} onNext={pages.next} ariaLabel={…} testId={…} />
 ```
 
 - 1 ページの件数を選べる一覧は `PageSizeSelect`（`value` / `onValueChange` / `options`（既定 `PAGE_SIZE_OPTIONS` = 10 / 50 / 100）/ `labels`（既定「1 ページの件数」「{n} 件」）。幅は `sm`、`ResultTable` は `xs`）。件数の範囲の文言は `paginationRange(page, pageSize, count, total)`、「さらに読み込む」の失敗の文言は `loadMoreErrorMessage(error, { timeoutMessage, fallback })`。

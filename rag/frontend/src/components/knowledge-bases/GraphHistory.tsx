@@ -1,8 +1,9 @@
 import { deletedUserLabel } from "@production-ready/system-settings";
 import {
   MessageText,
-  Banner, Button, DataTable, DEFAULT_PAGE_SIZE, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS,
-  ListSkeleton, OffsetPagination, StatusBadge, TimedLoadingState, notifyRefreshSuccess, type StatusVariant, useActionPending,
+  Banner, Button, DEFAULT_PAGE_SIZE,
+  ListSkeleton, StatusBadge, TimedLoadingState, notifyRefreshSuccess, type StatusVariant, useActionPending,
+  ServerPagedDataTable,
 } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, X } from "lucide-react";
@@ -12,7 +13,6 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { paginationLabels } from "@/lib/pagination-labels";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { GraphUsage } from "./GraphUsage";
 import { buildState, graphPath, graphPost, type Build } from "./kb-graph";
@@ -77,8 +77,12 @@ export function GraphHistory({ id, denied }: { id: string; denied: boolean }) {
     {cancel.isError && <Banner severity="danger" title={t("knowledgeBases.graph.actionError")} />}
     {total === 0 ? <EmptyState title={t("knowledgeBases.graph.noHistory")} /> :
       <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
-        <DataTable<Build> stickyHeader visibleRows={INFORMATION_TABLE_VISIBLE_ROWS} rows={items} getRowKey={(row) => row.build_id}
-          ariaLabel={t("knowledgeBases.graph.history")} rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
+        <ServerPagedDataTable<Build>
+          page={{ items, total, limit, offset }}
+          onPageChange={(_, nextOffset) => setOffset(nextOffset)}
+          onPageSizeChange={(size) => { setLimit(size); setOffset(0); }}
+          getRowKey={(row) => row.build_id}
+          ariaLabel={t("knowledgeBases.graph.history")}
           columns={[
             { key: "created", rowHeader: true, header: t("knowledgeBases.graph.requested"), className: "tnum whitespace-nowrap", render: (row) => formatDateTime(row.created_at) },
             { key: "kind", header: t("knowledgeBases.graph.kind"), className: "whitespace-nowrap", render: (row) => <>
@@ -104,11 +108,10 @@ export function GraphHistory({ id, denied }: { id: string; denied: boolean }) {
                 aria-label={t("knowledgeBases.graph.usageOpen", { date: formatDateTime(row.created_at) })}
                 onClick={(e) => { usageTrigger.current = e.currentTarget; setUsageId(row.build_id); }}>{t("knowledgeBases.graph.usageShow")}</Button> },
             { key: "actor", header: t("knowledgeBases.graph.actor"), className: "break-all", render: (row) => row.actor_display_name?.trim() || deletedUserLabel() },
-          ]} />
+          ]}
+          paginationAriaLabel={t("knowledgeBases.graph.pagination")}
+        />
         <GraphUsage trigger={usageTrigger} row={items.find(row => row.build_id === usageId)} onClose={() => setUsageId(undefined)} />
-        <OffsetPagination total={total} offset={offset} limit={limit} count={items.length}
-          onPageChange={(_, nextOffset) => setOffset(nextOffset)} onPageSizeChange={(size) => { setLimit(size); setOffset(0); }}
-          labels={paginationLabels()} ariaLabel={t("knowledgeBases.graph.pagination")} />
       </div>}
   </div>;
 }

@@ -127,7 +127,7 @@ import { ConfirmationRecordBubble, PendingConfirmationCard } from "./RunConfirma
 import { agentConfirmationRecords, pendingConfirmation, responseRecord } from "./confirmation";
 import { AnswerBody, OutputResultTable, ToolResultTable } from "./ResultTables";
 import { t } from "./messages";
-import { agentPaginationLabels, ToolCallArguments } from "./shared";
+import { ToolCallArguments } from "./shared";
 import { processFailureLabels, runFailure } from "./process-failure";
 import { CAPABILITY_PERMISSIONS, MENU_PERMISSIONS, useAuth, useCapabilities } from "./viewer";
 import { answerNoticeText, answerText, runFileArtifacts } from "./run-artifacts";
@@ -1046,7 +1046,6 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 historySearch.query
                   ? setHistorySearch({ ...historySearch, offset: nextOffset })
                   : setThreadsOffset(nextOffset),
-              labels: agentPaginationLabels(),
               ariaLabel: t("chat.threads.pagination"),
             }
           : undefined

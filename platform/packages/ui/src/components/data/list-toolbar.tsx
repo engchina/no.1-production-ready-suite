@@ -72,6 +72,8 @@ export interface ListToolbarProps {
    * 件数はここ 1 か所に出し、カードの見出しのバッジと二重にしない。
    */
   count?: ListCountProps;
+  /** 件数を一覧の見出しの右に出す画面で、狭い置き場所のシートの「N 件を表示」にだけ使う件数（#7513）。 */
+  matchedCount?: number;
   /** 件数のほかに右側に出す状態の文言（例:「選択中 3 件」）。件数には `count` を使う。 */
   summary?: ReactNode;
   /** 右端に置く一覧全体への操作（追加・一括操作など）。主操作は最後（右端）に置く。 */
@@ -132,6 +134,7 @@ export function ListToolbar({
   onClearFilters,
   filtersLayout = "wrap",
   count,
+  matchedCount = count ? (count.matched ?? count.total) : undefined,
   summary,
   actions,
   labels: labelOverrides,
@@ -171,7 +174,7 @@ export function ListToolbar({
   const hasEnd = Boolean(count) || Boolean(summary) || Boolean(actions);
   if (!hasStart && !hasEnd) return null;
 
-  const matchedText = count ? formatPaginationNumber(Math.max(0, count.matched ?? count.total)) : undefined;
+  const matchedText = matchedCount === undefined ? undefined : formatPaginationNumber(Math.max(0, matchedCount));
 
   return (
     <div

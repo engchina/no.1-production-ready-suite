@@ -15,7 +15,6 @@ import { explorerLabels, layoutLabels } from "@/components/graph-labels";
 import { useAuth } from "@/components/security/AuthProvider";
 import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { paginationLabels } from "@/lib/pagination-labels";
 import { GraphSource, SourceQuote, sourceHeadings } from "./GraphSource";
 import { GraphFilters, allSources, filterSources, revealing } from "./GraphFilters";
 import { GraphFind } from "./GraphFind";
@@ -401,7 +400,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
                   { key: "relations", header: t("wiki.graph.relationCount"), align: "right", className: "tnum whitespace-nowrap", render: (item) => item.relations ?? "—" },
                 ]} />
               <Pagination page={paging.page} totalPages={paging.totalPages} onPageChange={paging.setPage} range={paging.range}
-                pageSize={listSize} onPageSizeChange={setListSize} pageSizeOptions={PAGE_SIZE_OPTIONS} labels={paginationLabels()} ariaLabel={t("wiki.search.list")} />
+                pageSize={listSize} onPageSizeChange={setListSize} pageSizeOptions={PAGE_SIZE_OPTIONS} ariaLabel={t("wiki.search.list")} />
             </div>}
           </TabPanel>
           <TabPanel idPrefix="graph-results" id="paths" value={view} className={`space-y-3 ${column}`}>

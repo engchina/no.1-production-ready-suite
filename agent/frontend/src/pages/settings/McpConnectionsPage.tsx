@@ -76,7 +76,7 @@ import {
 } from "@/components/ListFilters";
 import { useEditorRoute } from "@/lib/editor-route";
 import { focusFirstInvalidField, numberFieldError } from "@/lib/field-validation";
-import { agentPaginationLabels, formatNumber } from "@production-ready/system-settings/agent-chat";
+import { formatNumber } from "@production-ready/system-settings/agent-chat";
 import {
   a2aAgentCardOf,
   mcpAuthModesFor,
@@ -401,7 +401,6 @@ function McpToolsList({
   // 表示件数（10 / 25 / 50 / 100。#1891）。接続ごとの一覧なので、開いている間だけ保つ。
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [sort, setSort] = useState<DataTableSort | null>(null);
-  const labels = agentPaginationLabels();
   const mcpToolColumns: DataTableColumn<ExternalMcpToolInfo>[] = [
     {
       key: "name",
@@ -491,7 +490,6 @@ function McpToolsList({
         pageSize={pageSize}
         pageSizeOptions={PAGE_SIZE_OPTIONS}
         onPageSizeChange={setPageSize}
-        labels={labels}
         testId="mcp-tools-pagination"
       />
     </div>
