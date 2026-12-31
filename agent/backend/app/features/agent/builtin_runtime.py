@@ -4947,17 +4947,28 @@ async def _control_plane_nl2sql_call(
         ),
         None,
     )
+
+    def unavailable(reason: str) -> None:
+        # 後始末が送られなかった理由を残す（呼び出し側は None からは区別できない。#7514）。
+        logger.warning(
+            "builtin_runtime_nl2sql_cleanup_unavailable",
+            extra={"run_id": run.id, "tool_name": tool_name, "reason": reason},
+        )
+
     if config is None:
+        unavailable("connection_missing")
         return None
     context = _run_tool_context(run)
     try:
         listed = await asyncio.to_thread(
             list_mcp_connection_tools, config.server_id, context=context
         )
-    except (KeyError, ExternalToolError):
+    except (KeyError, ExternalToolError) as exc:
+        unavailable(type(exc).__name__)
         return None
     tool = next((item for item in listed.tools if item.name == tool_name), None)
     if tool is None:
+        unavailable("tool_missing")
         return None
     definition = mcp_tool_definition(config, tool)
     recorder = _ToolRecorder(run.id)
@@ -5020,6 +5031,7 @@ async def cancel_run_nl2sql_jobs(
                 return
             jobs = in_flight_nl2sql_jobs(list(run.steps))
             if not jobs:
+                logger.info("builtin_runtime_nl2sql_no_job_to_cancel", extra={"run_id": run_id})
                 return
             if data_scopes is None:
                 agents = await asyncio.to_thread(runtime_repository.list_agents)
