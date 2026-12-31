@@ -1183,6 +1183,8 @@ function documentColumns({
       header: t("settings.language.release.usedVersion"),
       narrow: "summary",
       summaryLabel: true,
+      // 長い状態は印の中で折り返し、1440px で日時と行の操作まで収める（#7496）。
+      className: "[&_[data-status-variant]]:whitespace-normal",
       render: (doc) => <LanguagePackUseSummary use={doc.language_pack} />,
     },
     {

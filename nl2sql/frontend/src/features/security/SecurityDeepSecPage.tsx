@@ -65,7 +65,7 @@ import {
   WorkSection,
 } from "@/features/nl2sql/components/DbAdminShared";
 import { isAbortError } from "@/lib/api";
-import { formatDateTimeWithYear } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { useUnsavedChangesGuard } from "@/lib/useUnsavedChangesGuard";
 import { listCountLabels } from "@/lib/pagination-labels";
@@ -627,7 +627,7 @@ function DeepSecPlanSteps({
                   className="whitespace-nowrap font-sans tabular-nums text-fg"
                   dateTime={step.executed_at}
                 >
-                  {formatDateTimeWithYear(step.executed_at)}
+                  {formatDateTime(step.executed_at)}
                 </time>
               </span>
             ) : null}

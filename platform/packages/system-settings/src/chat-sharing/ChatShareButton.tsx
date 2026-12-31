@@ -8,6 +8,7 @@ import {
   Button,
   compareNames,
   DataLoadFailureState,
+  DISPLAY_DATE_TIME,
   displayDateTimeFormat,
   FormStatus,
   SearchableMultiSelect,
@@ -24,7 +25,7 @@ import type { ChatSharingApi, ShareCandidates, SharePerson, ShareState } from ".
 
 /** backend（`chat_sharing/router.py` の `KEYWORD_MIN_CHARS`）と同じ。 */
 const KEYWORD_MIN_CHARS = 2;
-const dateFormatter = displayDateTimeFormat({ dateStyle: "medium", timeStyle: "short" });
+const dateFormatter = displayDateTimeFormat(DISPLAY_DATE_TIME);
 
 export interface ChatShareButtonProps {
   api: ChatSharingApi;

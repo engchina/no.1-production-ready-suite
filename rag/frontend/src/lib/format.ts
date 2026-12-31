@@ -1,6 +1,6 @@
 /** 表示用フォーマッタ（ロケール ja-JP。日時はシステムの設定の時間帯。#3265）。 */
 
-import { displayDateTimeFormat, parseApiDateTime } from "@production-ready/ui";
+import { DISPLAY_DATE_TIME, displayDateTimeFormat, parseApiDateTime } from "@production-ready/ui";
 
 export { parseApiDateTime };
 
@@ -11,14 +11,9 @@ export function formatNumber(value: number): string {
   return numberFormat.format(value);
 }
 
-const dateTimeFormat = displayDateTimeFormat({
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const dateTimeFormat = displayDateTimeFormat(DISPLAY_DATE_TIME);
 
-/** ISO 文字列を「MM/DD HH:mm」へ。未設定・無効値はダッシュ。 */
+/** ISO 文字列を「YYYY/MM/DD HH:mm」へ。未設定・無効値はダッシュ。 */
 export function formatDateTime(iso: string | null | undefined): string {
   const date = parseApiDateTime(iso);
   return date ? dateTimeFormat.format(date) : "—";
