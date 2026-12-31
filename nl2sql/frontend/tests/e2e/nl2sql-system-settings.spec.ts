@@ -962,10 +962,13 @@ test("テストの処理中に利用者がスクロールしたら、結果へ�
   });
   await page.goto("/settings/database");
   const button = page.getByRole("button", { name: "DB 接続テスト" });
+  const main = page.locator("#pr-main");
+  // ボタンが初めの画面に入る高さだと、上へ戻しても位置が変わらず、利用者のスクロールにならない。
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 600 });
   await button.evaluate((element) => element.scrollIntoView({ block: "end" }));
+  await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBeGreaterThan(50);
   await button.click();
   await expect(page.getByTestId("settings-database-test-processing")).toBeAttached();
-  const main = page.locator("#pr-main");
   await main.evaluate((element) => element.scrollTo({ top: 0, behavior: "instant" }));
   release();
   await expect(page.getByTestId("settings-database-test-result")).toBeAttached();
