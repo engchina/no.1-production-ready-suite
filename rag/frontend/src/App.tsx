@@ -35,7 +35,6 @@ import { WikiSearchClient } from "@production-ready/system-settings/rag-screens/
 import { SearchClient } from "@production-ready/system-settings/rag-screens/search/SearchClient";
 import { PersonalDocumentDetailPage } from "@production-ready/system-settings/rag-screens/personal-documents/PersonalDocumentDetailPage";
 import { PersonalDocumentsClient } from "@production-ready/system-settings/rag-screens/personal-documents/PersonalDocumentsClient";
-import { RunHistoryDetailClient } from "@/components/history/RunHistoryClient";
 import { RememberedSearchParams } from "@/components/RememberedSearchParams";
 import { DatabaseSettingsClient } from "@/components/settings/DatabaseSettingsClient";
 import { AnswerNoticeSettingsClient } from "@/components/settings/AnswerNoticeSettingsClient";
@@ -120,7 +119,7 @@ export function App() {
         <Route path={`${APP_ROUTES.personalDocuments}/:id`} element={<PersonalDocumentDetailRoute />} />
         {/* 実行履歴（3 製品の実行。#1890）。詳細は全幅（Agent の実行履歴と同じ型）。 */}
         <Route path={APP_ROUTES.history} element={<RunHistoryPage />} />
-        <Route path={`${APP_ROUTES.history}/:runId`} element={<RunHistoryDetailRoute />} />
+        <Route path={`${APP_ROUTES.history}/:runId`} element={<RunHistoryRedirect />} />
         <Route path={APP_ROUTES.evaluation} element={<EvaluationClient />} />
         <Route
           path={APP_ROUTES.feedback}
@@ -389,10 +388,10 @@ function KnowledgeBaseDetailRoute() {
   return <KnowledgeBaseDetailClient key={id} knowledgeBaseId={id} />;
 }
 
-function RunHistoryDetailRoute() {
-  const { runId } = useParams<{ runId: string }>();
-  if (!runId) return <Navigate to={APP_ROUTES.history} replace />;
-  return <RunHistoryDetailClient key={runId} runId={runId} />;
+/** 前の形の詳細の URL（`/history/<run_id>`）を、3 製品で同じ `?id=<run_id>` へ送る（#7520）。 */
+function RunHistoryRedirect() {
+  const { runId = "" } = useParams<{ runId: string }>();
+  return <Navigate to={`${APP_ROUTES.history}?${new URLSearchParams({ id: runId }).toString()}`} replace />;
 }
 
 function SettingsPipelineRoute() {

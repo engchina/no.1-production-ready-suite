@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import {
@@ -18,6 +18,7 @@ import {
   PAGE_SIZE_OPTIONS,
   PageBody,
   PageHeader,
+  PageLoadingState,
   RUN_EXECUTOR_FILTERS,
   RUN_PERIODS,
   RUN_STATUSES,
@@ -42,7 +43,7 @@ import {
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { request, type Page, type RunState } from "./api";
-import { chatHost, hostPath, productScreen } from "./base-path";
+import { chatHost, hostPath, isChatHost } from "./base-path";
 import { ChatRunPage } from "./ChatRunPage";
 import { t } from "./messages";
 import { QueryView } from "./QueryView";
@@ -106,24 +107,35 @@ const STATUS_LABELS = { waiting: t("run.status.waiting") };
 
 const kindLabel = (kind: RunHistoryKind) => t(`run.kind.${kind}`);
 
-/** チャットの詳細の検索パラメータ。`id` は、Agent では今までのリンク、NL2SQL では SQL 生成の詳細が使う。 */
-const chatRunParam = () => (chatHost() === "agent" ? "id" : "run");
+/** RAG 検索・Wiki 検索・Graph 検索の詳細と、SQL 生成の詳細。開いたときだけ読み込む。 */
+const RagRunDetail = lazy(() =>
+  import("../rag-screens/history/RunHistoryClient").then((module) => ({ default: module.RunHistoryDetailClient }))
+);
+const SqlRunDetail = lazy(() =>
+  import("../sql-screens/history/HistoryRunDetail").then((module) => ({ default: module.HistoryRunDetail }))
+);
 
-/**
- * 詳細の画面の path。チャット（Agent の Run）は、開いている製品の実行履歴の中で開く。ほかは持ち主の製品の詳細へ移る（#7353）。
- */
+/** 詳細の検索パラメータ。開いている製品が持つ実行は `id`、ほかの製品が持つ実行は製品ごとの名前。 */
+const RUN_PARAMS: Record<ProductId, string> = { agent: "run", rag: "rag", nl2sql: "sql" };
+const runParam = (product: ProductId) => (isChatHost(product) ? "id" : RUN_PARAMS[product]);
+
+/** 詳細の画面の path。どの製品が持つ実行も、開いている製品の実行履歴の中で開く（D-7516）。 */
 function detailPath(run: Pick<RunHistoryRow, "product" | "run_id">, historyPath: string): string {
-  const id = encodeURIComponent(run.run_id);
-  if (run.product === "agent") return `${historyPath}?${chatRunParam()}=${id}`;
-  return run.product === "rag" ? `/history/${id}` : `/history?id=${id}`;
+  return `${historyPath}?${runParam(run.product)}=${encodeURIComponent(run.run_id)}`;
 }
 
-/** 詳細を開いている製品の中で開くか（ほかの製品の画面へは、ページごと移る）。 */
-const opensHere = (run: Pick<RunHistoryRow, "product">) => run.product === "agent" || run.product === chatHost();
+/** URL が指す実行。 */
+function openedRun(params: URLSearchParams): Pick<RunHistoryRow, "product" | "run_id"> | null {
+  for (const product of ["agent", "rag", "nl2sql"] as const) {
+    const run_id = params.get(runParam(product))?.trim();
+    if (run_id) return { product, run_id };
+  }
+  return null;
+}
 
 /**
  * 実行履歴（3 製品で同じ画面。#7353・D-7348。UX 契約 run-history.md）。一覧は 3 製品で共有する記録を、開いている製品の
- * API から読む。チャットの詳細はこの画面の中で開き、RAG 検索・SQL 生成などの詳細は持ち主の製品の画面へ移る。
+ * API から読む。詳細はどの種類もこの画面の中で開き、持ち主の製品の API を呼ぶ（D-7516。#7520）。
  */
 export function RunHistoryPage({
   actions = [],
@@ -135,15 +147,15 @@ export function RunHistoryPage({
   actions?: PageHeaderAction[];
   /** 本文の先頭に出す案内（Agent の保存先の案内）。 */
   notice?: ReactNode;
-  /** 一覧の代わりに出す、製品の画面（NL2SQL の SQL 生成の詳細・Agent の実行の作成）。 */
+  /** 一覧の代わりに出す、製品の画面（Agent の実行の作成）。 */
   detail?: ReactNode;
   /** チャットの詳細の、管理者の評価の下に足す操作（Agent だけ）。 */
   reviewExtra?: (run: RunState) => ReactNode;
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedRunId, setSelectedRunId] = useWorkspaceState("runs", "selectedRunId", null as string | null, isNullableString);
-  const param = chatRunParam();
-  const runId = detail ? null : searchParams.get(param)?.trim() || null;
+  const opened = detail ? null : openedRun(searchParams);
+  const runId = opened?.run_id ?? null;
   const view = detail ? "detail" : (runId ?? "list");
   useViewSwitchFocus(view, view === "list" && selectedRunId ? `a[data-run-id="${CSS.escape(selectedRunId)}"]` : null);
   useEffect(() => {
@@ -153,21 +165,25 @@ export function RunHistoryPage({
   }, [runId, setSelectedRunId]);
 
   if (detail) return <>{detail}</>;
-  if (runId) {
+  if (opened) {
+    const { product, run_id } = opened;
+    const onBack = () =>
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current);
+        next.delete(runParam(product));
+        return next;
+      });
+    if (product === "agent") {
+      return <ChatRunPage key={run_id} runId={run_id} notice={notice} reviewExtra={reviewExtra} onBack={onBack} />;
+    }
     return (
-      <ChatRunPage
-        key={runId}
-        runId={runId}
-        notice={notice}
-        reviewExtra={reviewExtra}
-        onBack={() =>
-          setSearchParams((current) => {
-            const next = new URLSearchParams(current);
-            next.delete(param);
-            return next;
-          })
-        }
-      />
+      <Suspense fallback={<PageLoadingState label={t("loading.runs")} operationKey="run-detail-screen" />}>
+        {product === "rag" ? (
+          <RagRunDetail key={run_id} runId={run_id} onBack={onBack} />
+        ) : (
+          <SqlRunDetail key={run_id} historyId={run_id} onBack={onBack} />
+        )}
+      </Suspense>
     );
   }
   return <RunHistoryList actions={actions} notice={notice} selectedRunId={selectedRunId} onSelect={setSelectedRunId} />;
@@ -255,7 +271,7 @@ function RunHistoryList({
     id: run.run_id,
     title: run.question || t("run.questionMissing"),
     target: run.target_name || null,
-    href: opensHere(run) ? hostPath(detailPath(run, pathname)) : productScreen(run.product, detailPath(run, pathname)),
+    href: hostPath(detailPath(run, pathname)),
     status: run.status,
     kind: kindLabel(run.kind),
     models: run.models,
@@ -266,8 +282,7 @@ function RunHistoryList({
   });
   const open = (run: RunHistoryRow) => {
     onSelect(run.run_id);
-    if (opensHere(run)) navigate(detailPath(run, pathname));
-    else window.location.assign(productScreen(run.product, detailPath(run, pathname)));
+    navigate(detailPath(run, pathname));
   };
 
   const empty =

@@ -133,3 +133,24 @@ test("修正した回答を付けた評価が RAG へ届かなければ知らせ
   const rating = { rating: "not_helpful", reason: "incomplete", comment: "", corrected_answer: "合成の正しい回答" };
   expect(chat.rated).toEqual([rating, rating]);
 });
+
+test("SQL の回答に、RAG のメニューに無い「SELECT SQL を実行で開く」を出さない（D-7516）", async ({ page }) => {
+  const sql = "SELECT COUNT(*) FROM SYNTHETIC_ORDERS";
+  await mockDatabaseReady(page);
+  await mockAuthUser(page, { permissions: ["menu.chat", "menu.direct_sql"], is_system_admin: false });
+  await mockAgentChat(page, {
+    answer: {
+      steps: [{
+        id: "s-1", index: 0, status: "completed", kind: "tool", title: "", started_at: "2026-06-01T09:00:00Z", completed_at: "2026-06-01T09:00:01Z",
+        tool_call: { id: "c-1", name: "nl2sql__nl2sql_query", arguments: { question: "合成の質問" } },
+        tool_result: { success: true, output: { status: "error", generated_sql: sql, is_safe: true }, error: null },
+      }],
+    },
+  });
+  await page.goto("/chat");
+  await send(page, "合成の質問");
+  const conversation = page.getByTestId("chat-conversation");
+  await expect(conversation.getByText(sql)).toBeVisible();
+  await expect(conversation.getByRole("button", { name: /コピー/ }).first()).toBeVisible();
+  await expect(page.getByTestId("chat-open-direct-sql")).toHaveCount(0);
+});

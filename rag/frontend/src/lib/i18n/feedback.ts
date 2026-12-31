@@ -27,8 +27,6 @@ export const feedbackJa = {
   "feedback.filters.search": "問題・回答・コメントを検索",
   "feedback.target.answer": "回答",
   "feedback.target.citation": "引用",
-  "feedback.rating.helpful": "解決した",
-  "feedback.rating.notHelpful": "解決しなかった",
   "feedback.summary.questionRate": "質問の解決率",
   "feedback.summary.unretried": "解決しなかった・再回答なし",
   "feedback.summary.retryRate": "再回答後の解決率",

@@ -352,7 +352,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(page.getByTestId("run-row-run-7").locator('[data-run-status="failed"]:visible')).toBeVisible();
     // 題名は詳細へのリンク（新しいタブでも開ける）。下に検索・回答プロファイル。
     const title = page.getByTestId("run-row-run-1").locator('[data-run-id="run-1"]');
-    await expect(title).toHaveAttribute("href", /\/history\/run-1$/);
+    await expect(title).toHaveAttribute("href", /\/history\?id=run-1$/);
     await expect(page.getByTestId("run-row-run-1")).toContainText("受注業務");
 
     if (isNarrow(page)) {
@@ -554,7 +554,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     const citation = { ...CITATION, file_name: longName, metadata: { page: 12 } };
     await mockRuns(page, [run(1, { answer, citations: [citation] })]);
 
-    await page.goto("/history/run-1");
+    await page.goto("/history?id=run-1");
     const card = page.getByTestId("run-history-answer");
     const link = card.getByTestId("answer-citation-link").first();
     await expect(link).toBeVisible();
@@ -622,7 +622,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       ];
       await mockRuns(page, [run(1, { answer, citations })]);
 
-      await page.goto("/history/run-1");
+      await page.goto("/history?id=run-1");
       const card = page.getByTestId("run-history-answer");
       const section = card
         .getByTestId("answer-section")
@@ -672,7 +672,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       await route.fallback();
     });
 
-    await page.goto("/history/run-1");
+    await page.goto("/history?id=run-1");
     const timeline = page.getByTestId("run-history-timeline");
     const loading = timeline.getByTestId("run-history-timeline-loading");
     await expect(loading).toContainText("処理の経過を読み込んでいます");
@@ -700,7 +700,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await jumpToPage(page.getByTestId("run-history-pagination"), 2);
     await expect(page.getByTestId("run-history-pagination")).toContainText("11–15 / 15 件");
     await page.getByTestId("run-row-run-21").locator('[data-run-id="run-21"]').click();
-    await expect(page).toHaveURL(/\/history\/run-21$/);
+    await expect(page).toHaveURL(/\/history\?id=run-21$/);
 
     const detailRoot = page.getByTestId("run-history-detail");
     const sections = await detailRoot.evaluate((element) =>
@@ -821,7 +821,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       }),
     ]);
 
-    await page.goto("/history/run-2");
+    await page.goto("/history?id=run-2");
     const summary = page.getByTestId("run-history-summary");
     await expect(summary).toBeVisible();
     await expect(summary.locator('[data-run-fact="kind"] dd')).toHaveText("RAG 検索");
@@ -829,7 +829,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(page.getByTestId("run-history-answer")).toHaveCount(0);
     await expect(page.getByTestId("run-history-citations")).toContainText("受注マニュアル.pdf");
 
-    await page.goto("/history/run-4");
+    await page.goto("/history?id=run-4");
     await expect(summary).toBeVisible();
     await expect(summary.locator("[data-run-status]")).toHaveCount(0);
     // 失敗は共通の失敗のカード: 止まった段を含む 1 文目・次の操作・開いた「詳細」（#2342）。
@@ -846,13 +846,13 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(page.getByTestId("run-history-timeline").locator('[data-status="failed"]')).toContainText("失敗");
     await expect(page.getByTestId("run-history-evidence")).toHaveCount(0);
 
-    await page.goto("/history/run-6");
+    await page.goto("/history?id=run-6");
     const storage = page.getByTestId("run-history-storage-failure");
     await expect(storage).toContainText("回答は表示していますが、一部を保存できませんでした。");
     await expect(storage).toContainText("回答の記録を保存できなかったため");
     await expect(storage.getByRole("alert")).toHaveCount(0);
 
-    await page.goto("/history/run-missing");
+    await page.goto("/history?id=run-missing");
     await expect(page.getByText("実行が見つかりません。")).toBeVisible();
   });
 
@@ -875,7 +875,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
           paths: 3, max_hops: 2, partial: false, truncated: true, requested_strategy: requested, fallback_reason: reason },
         graph_diagnostics: { seeds: 7, duplicate_refs: 9, generation_calls: null, embedding_calls: 0, stops: ["time", "fanout"] },
       })]);
-      await page.goto("/history/run-graph");
+      await page.goto("/history?id=run-graph");
       const summary = page.getByTestId("run-history-summary");
       await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText(requested === "keyword" ? method : `${method} → キーワード（廃止）`);
       await expect(summary.locator('[data-run-fact="graphSeeds"] dd')).toHaveText("7 件");
@@ -898,7 +898,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
         paths: 0, max_hops: 0, partial: false, truncated: false, requested_strategy: "graph", fallback_reason: null },
       graph_diagnostics: { seeds: 7, duplicate_refs: 0, generation_calls: 0, embedding_calls: 1, stops: [] },
     })]);
-    await page.goto("/history/run-graph");
+    await page.goto("/history?id=run-graph");
     const summary = page.getByTestId("run-history-summary");
     await expect(summary.locator('[data-run-fact="graphStrategy"] dd')).toHaveText("Graph 検索");
     await expect(summary.locator('[data-run-fact="graphPaths"]')).toHaveCount(0);
@@ -978,7 +978,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await page.screenshot({ path: testInfo.outputPath("wiki-run-list.png"), fullPage: true });
 
     await page.getByTestId("run").getByRole("link").click();
-    await expect(page).toHaveURL(/\/history\/run-wiki$/);
+    await expect(page).toHaveURL(/\/history\?id=run-wiki$/);
     const summary = page.getByTestId("run-history-summary");
     await expect(summary.locator('[data-run-fact="kind"] dd')).toHaveText("Wiki 検索");
     await expect(summary.locator('[data-run-fact="wikiKnowledgeBases"] dd')).toHaveText("ナレッジベース A");
@@ -1020,7 +1020,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
             // 許可されない追加項目は表示に渡さない。
             failure_diagnosis: item.diagnosis ? { ...item.diagnosis, ...{ message: "synthetic-private-token", url: "https://synthetic.invalid/private" } } : null,
           })));
-          await page.goto(`/history/run-${index + 20}`);
+          await page.goto(`/history?id=run-${index + 20}`);
           await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
           const summary = page.getByTestId("run-history-summary");
           const failure = page.getByTestId("run-history-failure");
@@ -1057,7 +1057,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       usage: { models: ["provider.synthetic", "provider.other"], requests: 2, input_tokens: 10, output_tokens: 5, total_tokens: 15, cached_input_tokens: null, reasoning_output_tokens: null, measurement: "complete", measured_requests: 2 },
       answer_diagnostics: { models: { llm: { model_id: "provider.synthetic", label: "合成モデル" }, embedding: "synthetic-embedding", rerank: "synthetic-rerank" } },
     })]);
-    await page.goto("/history/run-1");
+    await page.goto("/history?id=run-1");
     await page.getByTestId("run-history-timeline-summary").click();
     await page.getByTestId("run-history-process-details").click();
     const models = page.getByTestId("answer-models");
@@ -1075,7 +1075,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       usage: { models: ["provider.other"], requests: 2, input_tokens: 10, output_tokens: 5, total_tokens: 15, cached_input_tokens: null, reasoning_output_tokens: null, measurement: "complete", measured_requests: 2 },
       answer_diagnostics: { models: { llm: { model_id: "provider.synthetic", label: "合成モデル", response_model_ids: ["provider.other"], unreported_response_model_calls: 0 }, embedding: "synthetic-embedding", rerank: "" } },
     })]);
-    await page.goto("/history/run-1");
+    await page.goto("/history?id=run-1");
     await page.getByTestId("run-history-timeline-summary").click();
     await page.getByTestId("run-history-process-details").click();
     const models = page.getByTestId("answer-models");
@@ -1110,7 +1110,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     ]);
     const summary = page.getByTestId("run-history-summary");
     const fact = (id: string) => summary.locator(`[data-run-fact="${id}"] dd`);
-    await page.goto("/history/run-1");
+    await page.goto("/history?id=run-1");
     await expect(fact("modelTokens")).toHaveText("model-light: 3,300 トークン（1 回） ／ model-strong: 6,600 トークン（2 回）");
     // モデルの ID は「モデル」の行と同じ等幅の書体（共有の --font-mono）で、数の文言は本文の書体のまま（#4599）。
     const monoFont = await fact("model").evaluate((node) => getComputedStyle(node).fontFamily);
@@ -1132,7 +1132,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       await summary.screenshot({ path: testInfo.outputPath(`model-tokens-summary-${theme}.png`) });
     }
     // モデルが 1 つならモデルごとの token は出さない。
-    await page.goto("/history/run-2");
+    await page.goto("/history?id=run-2");
     await expect(fact("model")).toBeVisible();
     await expect(summary.locator('[data-run-fact="modelTokens"]')).toHaveCount(0);
   });
@@ -1154,7 +1154,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       }),
       run(2, { question: "合成の質問", answer: "合成の回答", citations: [], model_id: "model-light", answer_diagnostics: { models } }),
     ]);
-    await page.goto("/history/run-1");
+    await page.goto("/history?id=run-1");
     // 本文には出さず、畳んだ「処理の詳細」を開いたときだけ見える。
     await expect(page.getByTestId("answer-degraded-steps")).toBeHidden();
     await page.getByTestId("run-history-timeline-summary").click();
@@ -1170,7 +1170,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
       await degraded.screenshot({ path: testInfo.outputPath(`degraded-steps-${theme}.png`) });
     }
-    await page.goto("/history/run-2");
+    await page.goto("/history?id=run-2");
     await page.getByTestId("run-history-timeline-summary").click();
     await page.getByTestId("run-history-process-details").click();
     await expect(page.getByTestId("answer-models").locator("dd")).toContainText(["モデル Light"]);
@@ -1183,7 +1183,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       run(1, { question: "合成の質問", answer: "合成の回答です。", citations: [], answer_diagnostics: { outcome: "answered", confidence: "low", citation_missing: true } }),
       run(3, { question: "合成の質問", answer: "合成の回答です。", citations: [], answer_diagnostics: { outcome: "answered", confidence: "low" } }),
     ]);
-    await page.goto("/history/run-1");
+    await page.goto("/history?id=run-1");
     const answer = page.getByTestId("run-history-answer");
     const notice = answer.getByTestId("answer-citation-missing");
     // 色だけにしない: 見出しと文で示す。回答の本文の下に、畳まずに出す。
@@ -1192,7 +1192,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expect(answer.getByTestId("answer-notices")).toHaveCount(1);
     await expectNoPageOverflow(page);
     await notice.screenshot({ path: testInfo.outputPath("citation-missing.png") });
-    await page.goto("/history/run-3");
+    await page.goto("/history?id=run-3");
     await expect(page.getByTestId("run-history-answer")).toContainText("合成の回答です。");
     await expect(page.getByTestId("answer-citation-missing")).toHaveCount(0);
   });
@@ -1233,7 +1233,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     const factOrder = () =>
       summary.locator("[data-run-fact]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-run-fact")));
 
-    await page.goto("/history/run-1");
+    await page.goto("/history?id=run-1");
     await expect(fact("model")).toHaveText("model-a、model-rewrite");
     await expect(fact("tokens")).toHaveText("13,500 トークン");
     await expect(summary.locator('[data-run-fact="tokens"] dt')).toHaveText("トークン数");
@@ -1252,7 +1252,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expectNoPageOverflow(page);
     await summary.screenshot({ path: testInfo.outputPath("summary-usage-models.png") });
 
-    await page.goto("/history/run-2");
+    await page.goto("/history?id=run-2");
     await expect(fact("kind")).toHaveText("RAG 検索");
     await expect(fact("model")).toHaveText("model-a");
     await expect(fact("tokens")).toHaveText("9,000 トークン（一部計測）");
@@ -1260,13 +1260,13 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     await expectNoPageOverflow(page);
     await summary.screenshot({ path: testInfo.outputPath("summary-usage-search.png") });
 
-    await page.goto("/history/run-4");
+    await page.goto("/history?id=run-4");
     await expect(fact("kind")).toHaveText("RAG 検索");
     await expect(summary.locator('[data-run-fact="model"]')).toHaveCount(0);
     await expect(fact("tokens")).toHaveText("0 トークン");
     await expect(fact("modelCalls")).toHaveText("0 回（入力 0 / 出力 0 トークン）");
 
-    await page.goto("/history/run-6");
+    await page.goto("/history?id=run-6");
     await expect(fact("kind")).toHaveText("RAG 検索");
     await expect(summary.locator('[data-run-fact="model"]')).toHaveCount(0);
     await expect(summary).not.toContainText("既定のテキストモデル");
@@ -1383,11 +1383,11 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       await route.abort();
     });
 
-    await page.goto("/history/run-4");
+    await page.goto("/history?id=run-4");
     await expect(page.getByTestId("run-history-summary")).toBeVisible();
     await expect(page.getByTestId("run-history-open-search")).toHaveCount(0);
 
-    await page.goto("/history/run-2");
+    await page.goto("/history?id=run-2");
     const open = page.getByTestId("run-history-open-search");
     await expect(open).toHaveText("RAG 検索で開く");
     // 読み上げ名は見えている文言で始める（WCAG 2.5.3 Label in Name。#4558）。
@@ -1451,7 +1451,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       });
     });
 
-    await page.goto("/history/run-2");
+    await page.goto("/history?id=run-2");
     await page.getByTestId("run-history-open-search").click();
 
     await expect(page).toHaveURL(/\/search$/);
@@ -1483,7 +1483,7 @@ test.describe("実行履歴の処理の経過（共通の span の表。#3226）
       {key: "root", spec: ragSpan.root(), at: [0, 2]},
       {key: "skip", spec: ragSpan.step("用語・同義語による検索文の追加"), status: "skipped", at: [0, .1], details: {fields: [{label: "結果", value: result}]}},
     ])});
-    await page.goto(`/history/${row.run_id}`);
+    await page.goto(`/history?id=${row.run_id}`);
     const timeline = page.getByTestId("run-history-timeline");
     await page.getByTestId("run-history-timeline-summary").click();
     await expect(timeline.locator("[data-run-result-summary]")).toHaveText(result);
@@ -1502,7 +1502,7 @@ test.describe("実行履歴の処理の経過（共通の span の表。#3226）
       {key: "root", spec: ragSpan.root(), at: [0, 2]},
       {key: "empty", spec: ragSpan.step("検索文をまとめ、検索語を作る"), at: [0, .1]},
     ])});
-    await page.goto(`/history/${row.run_id}`);
+    await page.goto(`/history?id=${row.run_id}`);
     const timeline = page.getByTestId("run-history-timeline");
     await page.getByTestId("run-history-timeline-summary").click();
     await inspectTraceStep(page, timeline, spanStepId("empty"));
@@ -1538,7 +1538,7 @@ test.describe("実行履歴の処理の経過（共通の span の表。#3226）
       {key: "root", spec: ragSpan.root(), at: [0, 2]},
       {key: "first-page", spec: ragSpan.step("文書の先頭ページの読み込み"), at: [0, .1]},
     ])});
-    await page.goto(`/history/${row.run_id}`);
+    await page.goto(`/history?id=${row.run_id}`);
     await page.getByTestId("run-history-timeline-summary").click();
     const timeline = page.getByTestId("run-history-timeline");
     await expect(timeline).toContainText("文書の先頭ページを読み込む");
@@ -1561,7 +1561,7 @@ test.describe("実行履歴の処理の経過（共通の span の表。#3226）
       {key: "rrf", spec: ragSpan.step("検索結果の統合（RRF）", "search"), at: [1.5,1.6], details: nativeRrfDetails},
     ]);
     await mockTraceApi(page, {[row.run_id]: events});
-    await page.goto(`/history/${row.run_id}`);
+    await page.goto(`/history?id=${row.run_id}`);
     const timeline = page.getByTestId("run-history-timeline");
     await page.getByTestId("run-history-timeline-summary").click();
     for (const key of ["native", "rrf"]) {
@@ -1611,7 +1611,7 @@ test.describe("実行履歴の処理の経過（共通の span の表。#3226）
       {key: "legacy", spec: ragSpan.step("全文検索", "search"), at: [.2, 1.8]},
     ]);
     await mockTraceApi(page, {[row.run_id]: events});
-    await page.goto(`/history/${row.run_id}`);
+    await page.goto(`/history?id=${row.run_id}`);
     const timeline = page.getByTestId("run-history-timeline");
     await page.getByTestId("run-history-timeline-summary").click();
     for (const key of ["merge", "vector", "text", "rrf", "legacy"]) {
@@ -1669,14 +1669,14 @@ test.describe("実行履歴の処理の経過（共通の span の表。#3226）
       ],
     });
 
-    await page.goto(`/history/${partial.run_id}`);
+    await page.goto(`/history?id=${partial.run_id}`);
     await page.getByTestId("run-history-timeline-summary").click();
     await expect(page.getByTestId("run-history-timeline-partial")).toHaveText("一部の処理だけを記録しています。");
     // 画面は実行の id で読む（任意の trace id を渡さない）。
     expect(trace.requests).toContain(partial.run_id);
     await expectNoPageOverflow(page);
 
-    await page.goto(`/history/${legacy.run_id}`);
+    await page.goto(`/history?id=${legacy.run_id}`);
     // 終わった直後の記録と区別できないので、書き終わりを待つ読み直し（共通の hook。およそ 3 秒）の後に出る。
     await expect(page.getByTestId("run-history-timeline-empty")).toHaveText(
       "この実行は古い形式の記録のため、処理の経過を表示できません。",
@@ -1718,7 +1718,7 @@ test.describe("実行履歴の処理の経過（共通の span の表。#3226）
       ),
     });
 
-    await page.goto(`/history/${row.run_id}`);
+    await page.goto(`/history?id=${row.run_id}`);
     await page.getByTestId("run-history-timeline-summary").click();
     const steps = page.getByTestId("run-history-timeline").locator("[data-run-timeline-step]");
     // 包む段 → 質問から対象と条件を読み取る → 一致する用語の別名を検索文に加える（同じ段の子でこの順）。
@@ -1800,7 +1800,7 @@ test.describe("実行履歴の処理の経過（共通の span の表。#3226）
       [current, false],
       [saved, true],
     ] as const) {
-      await page.goto(`/history/${row.run_id}`);
+      await page.goto(`/history?id=${row.run_id}`);
       await page.getByTestId("run-history-timeline-summary").click();
       const steps = page.getByTestId("run-history-timeline").locator("[data-run-timeline-step]");
       // 包む段 → 質問の理解 → 検索文をまとめ、検索語を作る。
@@ -1842,7 +1842,7 @@ test.describe("実行履歴の詳細の権限の無い根拠（#3252）", { tag:
       run(2, { citations: [], withheld_evidence_count: 1 }),
     ]);
 
-    await page.goto("/history/run-1");
+    await page.goto("/history?id=run-1");
     const evidence = page.getByTestId("run-history-evidence");
     const summary = evidence.locator("summary");
     await expect(summary).toContainText("AI に渡した 3 件");
@@ -1858,12 +1858,12 @@ test.describe("実行履歴の詳細の権限の無い根拠（#3252）", { tag:
     await expectNoPageOverflow(page);
 
     // 見られる根拠が無い回答も、折りたたみに数だけを出す（「根拠はありません」にしない）。
-    await page.goto("/history/run-3");
+    await page.goto("/history?id=run-3");
     await expect(evidence.locator("summary")).toContainText("AI に渡した 1 件 ／ 権限の無い根拠 1 件");
     await expect(page.getByText("根拠はありません")).toHaveCount(0);
 
     // 回答を作らない検索の結果も、数の行を一覧の上に出す。
-    await page.goto("/history/run-2");
+    await page.goto("/history?id=run-2");
     await expect(evidence.getByTestId("evidence-withheld")).toContainText("権限の無い根拠 1 件");
     await expect(evidence.getByTestId("evidence-card")).toHaveCount(0);
     await expectNoPageOverflow(page);
@@ -1881,7 +1881,7 @@ test.describe("実行履歴の詳細の幅とテーマ", () => {
       await mockRuns(page, [run(1)]);
       for (const width of [1280, 1920]) {
         await page.setViewportSize({ width, height: 900 });
-        await page.goto("/history/run-1");
+        await page.goto("/history?id=run-1");
         await expect(page.getByTestId("run-history-summary")).toBeVisible();
         expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
         const titleLeft = await page.getByRole("heading", { level: 1, name: "実行の詳細" }).evaluate(
@@ -1899,7 +1899,7 @@ test("フィードバックの表は 320px でも横にあふれず、375px で�
   await page.setViewportSize({ width: 375, height: 812 });
   await mockLocalAuth(page);
   await mockRuns(page, [run(1)]);
-  await page.goto("/history/run-1");
+  await page.goto("/history?id=run-1");
   const open = page.getByTestId("run-history-feedback-open-fb-1");
   const table = page.getByTestId("run-history-feedback").getByRole("table");
   await expect(open).toBeVisible();
@@ -1926,7 +1926,7 @@ test.describe("実行履歴の詳細の長い章節の根拠（#3422）", { tag:
       }),
     ]);
 
-    await page.goto("/history/run-1");
+    await page.goto("/history?id=run-1");
     const evidence = page.getByTestId("run-history-evidence").getByTestId("answer-citations");
     const summary = evidence.locator("summary");
     if (testInfo.project.use.hasTouch) {
@@ -1973,7 +1973,7 @@ test("保存した回答の記録から同頁の説明と全確定根拠を開�
     question: "合成の質問", search_answer_profile_name: "プロファイル A",
     answer_generated: true, answer: itemCitationText, citations: itemCitationChunks, citation_count: 2,
   })]);
-  await page.goto("/history/run-0");
+  await page.goto("/history?id=run-0");
   await expectItemCitationSources(page, page.getByTestId("answer-text"));
   await page.screenshot({ path: testInfo.outputPath("item-citations-history.png"), fullPage: true });
 });
@@ -2003,7 +2003,7 @@ test("全工程の詳細を五つのタブで確認できる", { tag: "@responsi
     { key: "tool-2", spec: ragSpan.technical("gen_ai.execute_tool", "root", { "gen_ai.tool.name": "synthetic-tool-2" }), at: [4, 7], details: { call: syntheticCallDetails } },
     { key: "model-3", spec: ragSpan.technical("gen_ai.chat", "root", { "gen_ai.request.model": "synthetic-model" }), at: [7, 8], details: { call: syntheticCallDetails } },
   ]) });
-  await page.goto(`/history/${row.run_id}`);
+  await page.goto(`/history?id=${row.run_id}`);
   await page.getByTestId("run-history-timeline-summary").click();
   await expect(page.locator("[data-run-timeline]")).not.toContainText("Span name");
   await expect(page.locator("[data-run-timeline]")).not.toContainText("Parent span ID");
@@ -2020,7 +2020,7 @@ test("処理の段階の見出しと「軌跡を調べる」を軌跡の調査�
     { key: "root", spec: ragSpan.root(), at: [0, 7] },
     ...Array.from({ length: 62 }, (_, index) => ({ key: `step-${index}`, spec: ragSpan.step(`合成の工程 ${index + 1}`, "root"), at: [index * 0.1, (index + 1) * 0.1] as [number, number] })),
   ]) });
-  await page.goto(`/history/${row.run_id}`);
+  await page.goto(`/history?id=${row.run_id}`);
   await page.getByTestId("run-history-timeline-summary").click();
   const card = page.getByTestId("run-history-timeline");
   await expect.poll(() => progressCardLayout(card)).toMatchObject({ explorerTopRight: true, detailsAfterSteps: true });
@@ -2069,7 +2069,7 @@ test("前後文脈と章節の読取・採用・重複を入力と結果で分�
     { key: "section", spec: ragSpan.step("章節の拡張", "root"), at: [1, 2], details: detail(contextExpansionTrace.section) },
     { key: "legacy", spec: ragSpan.step("章節の拡張", "root"), at: [1, 2] },
   ]) });
-  await page.goto(`/history/${row.run_id}`);
+  await page.goto(`/history?id=${row.run_id}`);
   await page.getByTestId("run-history-timeline-summary").click();
   const timeline = page.getByTestId("run-history-timeline");
   for (const key of ["neighbor", "section"]) {
@@ -2102,7 +2102,7 @@ test("Oracle内部で統合済みの場合だけ追加の統合をスキップ�
     {key: "outer", spec: ragSpan.step("検索結果の統合（RRF）", "root"), at: [.1, 2],
       details: weightedRrfDetails},
   ])});
-  await page.goto(`/history/${row.run_id}`);
+  await page.goto(`/history?id=${row.run_id}`);
   await page.getByTestId("run-history-timeline-summary").click();
   const timeline = page.getByTestId("run-history-timeline");
   const native = timeline.locator(`[data-run-timeline-step="${spanStepId("native-only")}"]`);
@@ -2149,7 +2149,7 @@ test("保存済みの全文を分段取得して末尾まで確認する", {tag:
     const first = Number(new URL(route.request().url()).searchParams.get("first_part")); reads.push(first);
     return route.fulfill({json: {data: body.page(first)}});
   });
-  await page.goto(`/history/${row.run_id}`);
+  await page.goto(`/history?id=${row.run_id}`);
   const timeline = page.getByTestId("run-history-timeline");
   await page.getByTestId("run-history-timeline-summary").click();
   await inspectTraceStep(page, timeline, spanStepId("full"));
@@ -2201,7 +2201,7 @@ test("入力の安全確認を五Tabで開き、実行結果と再利用を区�
     {key: "checked", spec: ragSpan.stage("query_guardrail"), at: [0, 1], details: detail(false)},
     {key: "reused", spec: ragSpan.stage("query_guardrail"), at: [1, 2], status: "skipped", details: detail(true)},
   ])});
-  await page.goto(`/history/${row.run_id}`);
+  await page.goto(`/history?id=${row.run_id}`);
   await page.getByTestId("run-history-timeline-summary").click();
   const timeline = page.getByTestId("run-history-timeline");
   await expect(timeline).toContainText("質問に安全上の問題がないか検査する");
@@ -2238,7 +2238,7 @@ test("多様性補充の設定上限と実績を履歴の経過と軌跡で区�
       params: stage.params, details: stage.details,
     })),
   ])});
-  await page.goto(`/history/${row.run_id}`);
+  await page.goto(`/history?id=${row.run_id}`);
   await page.getByTestId("run-history-timeline-summary").click();
   const timeline = page.getByTestId("run-history-timeline");
   for (const stage of diversityStages) {
@@ -2260,7 +2260,7 @@ test("多様性補充の設定上限と実績を履歴の経過と軌跡で区�
     await mockLocalAuth(page);
     const answer = ["合成の回答。", "資料により確認できた事項", "・合成の単価は 3。", "根拠：合成 A.pdf p.1", "", "資料をもとに導いた結論", "・合成の結果は 6。", "前提：2 回使用", "当てはめ：3 × 2 = 6", "根拠：合成 A.pdf p.1"].join("\n");
     await mockRuns(page,[run(1,{answer,citations:[{...CITATION,file_name:"合成 A.pdf",metadata:{page:1}}] })]);
-    await page.goto("/history/run-1");
+    await page.goto("/history?id=run-1");
     for (const reload of [false,true]) {
       if (reload) await page.reload();
       const card = page.getByTestId("run-history-answer");
@@ -2284,7 +2284,7 @@ test("補助工程の省略・0件・失敗・再利用を同じ履歴snapshot�
       status: stage.status === "skipped" ? "skipped" as const : stage.status === "failed" ? "failed" as const : "done" as const,
     })),
   ])});
-  await page.goto(`/history/${row.run_id}`);
+  await page.goto(`/history?id=${row.run_id}`);
   await page.getByTestId("run-history-timeline-summary").click();
   const timeline = page.getByTestId("run-history-timeline");
   for (const stage of stageOutcomes) {
@@ -2313,7 +2313,7 @@ for (const generated of generatedAnswers) {
     await mockLocalAuth(page);
     const citations = generated.sources.map((file_name, index) => ({ ...CITATION, document_id: `doc-${index + 1}`, chunk_id: `doc-${index + 1}:c1`, file_name, metadata: { page: 1 } }));
     await mockRuns(page, [run(1, { question: "合成の質問", answer: generated.answer, citations })]);
-    await page.goto("/history/run-1");
+    await page.goto("/history?id=run-1");
     for (const reload of [false, true]) {
       if (reload) await page.reload();
       const answer = page.getByTestId("run-history-answer");
@@ -2341,7 +2341,7 @@ for (const fusionStatus of ["done", "skipped", "failed"] as const) {
       ...fixture.spans.map(span => ({key: span.key, spec: ragSpan.step(span.stage, "search"), at: span.at as [number, number], status: span.key === "fusion" ? fusionStatus : span.status as "done"})),
     ], {base: fixture.base, terminal: "done"});
     await mockTraceApi(page, {[row.run_id]: events});
-    await page.goto(`/history/${row.run_id}`);
+    await page.goto(`/history?id=${row.run_id}`);
     await page.getByTestId("run-history-timeline-summary").click();
     const timeline = page.getByTestId("run-history-timeline");
     const normal = [];
@@ -2379,7 +2379,7 @@ test("不足から3拡張を補搜した実編排の記録が経過と軌跡で�
   const row = run(1, {run_id: "synthetic-recovery", question: "合成対象Bの値を教えてください。", answer: "合成対象Bの値は42です。", created_at: finishedAt, elapsed_ms: Date.parse(finishedAt) - Date.parse(startedAt)});
   await mockRuns(page, [row]);
   await page.route("**/api/history/runs/synthetic-recovery/trace", route => route.fulfill({json: apiEnvelope(recoveryGeneratedTrace)}));
-  await page.goto(`/history/${row.run_id}`);
+  await page.goto(`/history?id=${row.run_id}`);
   await page.getByTestId("run-history-timeline-summary").click();
   const timeline = page.getByTestId("run-history-timeline");
   // 段が 10 を超えると畳むので、全部の段を開いてから確かめる（#4636）。
@@ -2434,7 +2434,7 @@ test("読取省略と保存欠落を空の記録も含めて履歴の経過と�
   const readerText = "取得件数の上限に達したため、一部の処理だけを表示しています。";
   const writerText = "一部の処理だけを記録しています。";
   for (const item of variants) {
-    await page.goto(`/history/${item.row.run_id}`);
+    await page.goto(`/history?id=${item.row.run_id}`);
     const timeline = page.getByTestId("run-history-timeline");
     if (!item.empty) await page.getByTestId("run-history-timeline-summary").click();
     const notice = page.getByTestId("run-history-timeline-partial");
@@ -2480,7 +2480,7 @@ test("Graph 履歴の原文は開くたびに照合し、失効後は表示し�
       evidence: [{ id: "s", kb_id: "a", document_id: "d".repeat(64), chunk_id: "c".repeat(64), text: "合成の担当者 A は企画部に所属します。" }],
     }) });
   });
-  await page.goto("/history/run-proof");
+  await page.goto("/history?id=run-proof");
   const load = page.getByRole("button", { name: "経路と原文を確認" });
   await expect(load).toBeVisible();
   expect(calls).toBe(0);

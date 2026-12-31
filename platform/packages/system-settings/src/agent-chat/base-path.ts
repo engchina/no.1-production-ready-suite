@@ -1,4 +1,4 @@
-import { productLinks, withBasePath, type ProductId } from "@production-ready/ui";
+import { withBasePath, type ProductId } from "@production-ready/ui";
 
 let current: { product: ProductId; base: string } = { product: "agent", base: "/" };
 
@@ -23,16 +23,6 @@ export function hostPath(path: string): string {
 /** チャットを開いている製品か。 */
 export function isChatHost(product: ProductId): boolean {
   return current.product === product;
-}
-
-/**
- * 製品の画面の URL。ほかの製品は、製品の切り替えと同じ URL（配備は `/<製品>/`、ローカルの開発は製品ごとの port。
- * Vite の proxy が渡すのは API だけ。#7384）。
- */
-export function productScreen(product: ProductId, path: string): string {
-  if (isChatHost(product)) return hostPath(path);
-  const link = productLinks(current.product, current.base).find(({ id }) => id === product);
-  return `${link?.href ?? "/"}${path.slice(1)}`;
 }
 
 /**

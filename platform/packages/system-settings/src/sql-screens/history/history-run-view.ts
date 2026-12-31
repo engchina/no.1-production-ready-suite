@@ -1,7 +1,5 @@
-// 実行履歴（#1955）の一覧の取得条件と、行 → 共通の実行履歴の形への写し。画面の部品（`RunHistoryTable` など）は
+// SQL 生成の実行の詳細（#1955）で、記録を共通の実行履歴の形へ写す。画面の部品（`RunDetailLayout` など）は
 // `@production-ready/ui` が持ち、ここは NL2SQL の行をどう写すかだけを書く（UX 契約 run-history.md「状態の写し方」）。
-//
-// node:test(jiti)から直接 import されるため、"@/" alias でなく相対 path を使う。
 import {
   runUsageView,
   type RunCancellation,
@@ -10,10 +8,10 @@ import {
   type RunUsageView,
 } from "@production-ready/ui";
 
-import { t } from "../../lib/i18n";
-import { APP_ROUTES } from "../../lib/routes";
-import { querySqlGenerationUrl } from "@production-ready/system-settings/sql-screens/queryPrefillState";
-import type { HistoryItem } from "./types";
+import { t } from "../lib/i18n";
+import { SQL_SCREEN_PATHS } from "../lib/screen-paths";
+import { querySqlGenerationUrl } from "../queryPrefillState";
+import type { HistoryItem } from "../types";
 
 /** 行の種類（SQL 生成 / MCP / 品質評価。backend の `HistoryItem.kind`。#1986）。 */
 export type HistoryKind = "query" | "mcp" | "evaluation";
@@ -23,7 +21,7 @@ export const HISTORY_KINDS: readonly HistoryKind[] = ["query", "mcp", "evaluatio
 /** 行の状態（共通の 7 つのうち NL2SQL が写せるもの）。 */
 export function historyRunStatus(item: HistoryItem): RunStatus {
   if (isCancelledHistory(item)) return "cancelled";
-  // MCP の SQL の生成前の確認で SQL を作らずに終えた行（#6030）。文言は `historyRunStatusLabel`。
+  // MCP の SQL の生成前の確認で SQL を作らずに終えた行（#6030）。
   if (item.run_status === "needs_clarification") return "waiting";
   if (item.run_status === "unanswerable") return "failed";
   if (!item.safety_is_safe) return "blocked";
@@ -115,7 +113,7 @@ export function historySqlGenerationHref(
 ): string | null {
   if (!canOpenQuery || historyKind(item) !== "query" || item.executed_by_me !== true) return null;
   if (!item.question.trim()) return null;
-  return querySqlGenerationUrl(item, APP_ROUTES.query);
+  return querySqlGenerationUrl(item, SQL_SCREEN_PATHS.query);
 }
 
 /** 利用量の文言（NL2SQL の i18n。RAG と同じ文言。表示の規則は共通の `runUsageView` / `runListUsage`。#3543）。 */

@@ -192,3 +192,7 @@ export function chatQueueProgressSteps(createdAt: string | null | undefined): Ch
 
 /** ジョブの処理の経過の API（#3226 の案 A。span の表の snapshot）。 */
 export const jobTracePath = (jobId: string) => `/api/nl2sql/jobs/${encodeURIComponent(jobId)}/trace`;
+
+/** 実行履歴の行の処理の経過の API。 */
+export const historyTracePath = (historyId: string) =>
+  `/api/nl2sql/history/${encodeURIComponent(historyId)}/trace`;

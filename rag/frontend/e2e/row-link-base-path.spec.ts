@@ -98,13 +98,13 @@ test.describe("一覧の題名のリンクの base（#4560）", { tag: "@respons
 
     await page.goto(`${BASE}/history`);
     const link = page.getByRole("link", { name: /合成の質問 A/ });
-    await expect(link).toHaveAttribute("href", `${BASE}/history/${RUN.run_id}`);
+    await expect(link).toHaveAttribute("href", `${BASE}/history?id=${RUN.run_id}`);
     await page.screenshot({ path: testInfo.outputPath("history-row-link.png") });
 
     // 画面内のクリックは今までどおり同じ詳細へ移る（base を二重に付けない）。
     const href = (await link.getAttribute("href"))!;
     await link.click();
-    await expect(page).toHaveURL(new RegExp(`${BASE}/history/${RUN.run_id}$`));
+    await expect(page).toHaveURL(new RegExp(`${BASE}/history\\?id=${RUN.run_id}$`));
     await expect(page.getByTestId("run-history-detail")).toBeVisible();
 
     // 新しいタブ・URL のコピーと同じく、href をそのまま読み込んでも詳細を開く。

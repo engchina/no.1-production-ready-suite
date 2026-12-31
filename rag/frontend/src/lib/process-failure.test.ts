@@ -1,7 +1,7 @@
 import { processFailureDetails } from "@production-ready/ui";
 import { describe, expect, it } from "vitest";
 
-import { failedStageLabel, runFailure, storageFailureNotice } from "./process-failure";
+import { failedStageLabel, runFailure, storageFailureNotice } from "@production-ready/system-settings/rag-screens/lib/process-failure";
 
 describe("RAG の失敗を共通の失敗の表示に写す（Issue 2342）", () => {
   it("止まった段はパイプラインの工程・回答フローの工程のどちらの名前でも引く", () => {

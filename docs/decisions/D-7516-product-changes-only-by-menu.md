@@ -7,13 +7,14 @@ guards:
   - agent/frontend/e2e/rag-screens.spec.ts
   - agent/frontend/e2e/sql-screens.spec.ts
   - agent/frontend/e2e/product-switcher.spec.ts
+  - agent/frontend/e2e/shared-run-history.spec.ts
+  - rag/frontend/e2e/shared-run-history.spec.ts
+  - nl2sql/frontend/tests/e2e/shared-run-history.spec.ts
 ---
 
 # D-7516 製品が変わるのは、サイドバーの最上部の製品名のメニューで選んだときだけにする
 
 [D-7348](./D-7348-ai-use-one-set.md) のうち、画面の開き方（Agent の「AI 活用」で RAG / NL2SQL の項目を押すと、その製品の画面へ移る・実行の詳細は持ち主の製品の画面で開く）を置き換える。
-
-> 段階（#7517〜#7520）に分けて入れる。実行の詳細・メニューに無い機能のボタン（#7520）は、その段階が入るまで今の形のままにする。
 
 ## 決定
 
@@ -47,3 +48,4 @@ guards:
 - `agent/frontend/e2e/rag-screens.spec.ts`（RAG の 4 画面が Agent の中で開き、製品が変わらないこと）
 - `agent/frontend/e2e/sql-screens.spec.ts`（NL2SQL の 3 画面が Agent の中で開き、製品が変わらないこと）
 - `agent/frontend/e2e/product-switcher.spec.ts`（Agent のナビに、ほかの製品へのリンクが無いこと）
+- 3 製品の `shared-run-history.spec.ts`（どの種類の実行の詳細も開いている製品の中で開き、メニューに無い画面を開くボタンを出さないこと）

@@ -10,6 +10,7 @@ import {
   PageHeader,
   RunDetailSkeleton,
   toast,
+  TraceDetailsLabelsProvider,
   useActionPending,
   useConfirm,
   type EntityAction,
@@ -18,6 +19,7 @@ import {
 import { AgentViewerGate } from "./AgentViewerGate";
 import { agentApi, ApiError, type RunState } from "./api";
 import { isOwnDecision } from "./approval-decision";
+import { AGENT_TRACE_DETAILS_LABELS } from "./chat-progress";
 import { t } from "./messages";
 import { QueryView } from "./QueryView";
 import { useRunEventSource } from "./run-event-stream";
@@ -52,7 +54,9 @@ export function ChatRunPage(props: ChatRunPageProps) {
         </>
       )}
     >
-      <ChatRunView {...props} />
+      <TraceDetailsLabelsProvider labels={AGENT_TRACE_DETAILS_LABELS}>
+        <ChatRunView {...props} />
+      </TraceDetailsLabelsProvider>
     </AgentViewerGate>
   );
 }

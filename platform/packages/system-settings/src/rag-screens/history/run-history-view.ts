@@ -18,15 +18,15 @@ import {
   operationTimestampMs,
 } from "@production-ready/ui";
 
-import { outcomeBadge, type AnswerOutcome } from "@production-ready/system-settings/rag-screens/lib/answer-diagnostics";
+import { outcomeBadge, type AnswerOutcome } from "../lib/answer-diagnostics";
 import type {
   RunDetail,
   RunStatus,
   RunSummary,
   RunSurface,
-} from "@/lib/api";
-import { t } from "@/lib/i18n";
-import { searchPrefillHref } from "@production-ready/system-settings/rag-screens/search/search-prefill";
+} from "../lib/api";
+import { t } from "../lib/i18n";
+import { searchPrefillHref } from "../search/search-prefill";
 
 export interface BadgeView {
   variant: StatusVariant;

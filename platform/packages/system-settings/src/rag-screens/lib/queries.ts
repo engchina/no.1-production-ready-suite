@@ -450,3 +450,14 @@ export function useDeletePersonalDocument() {
     onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.personalDocuments }),
   });
 }
+
+/** 実行履歴の詳細（回答・根拠・処理の経過・フィードバック）。 */
+export function useRunHistoryDetail(runId: string | null) {
+  return useQuery({
+    queryKey: ["run-history", "detail", runId],
+    queryFn: () => api.getRun(runId as string),
+    enabled: Boolean(runId),
+    // 見え方の外・保存期間を過ぎた実行は 404。理由をすぐに出す（再試行しない）。
+    retry: retryUnlessNotFound,
+  });
+}

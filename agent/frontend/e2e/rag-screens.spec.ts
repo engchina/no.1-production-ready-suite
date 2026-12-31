@@ -87,6 +87,7 @@ test("RAG の画面の権限が無い利用者には、項目を出さず、URL 
   mockApi.state.auth.currentUser = dbUser({ permissions: ["menu.chat", "menu.search"] });
   await page.goto("/search");
   await expect(page.getByRole("heading", { level: 1, name: "RAG 検索" })).toBeVisible();
+  await expect.poll(() => calls).toContain("/search-answer-profiles"); // 前の画面の呼び出しが届いてから数え始める
   calls.length = 0;
   for (const path of ["/wiki-search", "/graph-search", "/personal-documents", "/personal-documents/p-1"]) {
     await page.goto(path);

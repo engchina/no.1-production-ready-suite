@@ -20,4 +20,6 @@ export const feedbackJa = {
   "feedback.reason.missing_knowledge": "ナレッジ不足（必要な情報が登録文書にない）",
   "feedback.reason.outdated_source": "情報が古い（出典が現在の仕様・運用と違う）",
   "feedback.reason.ambiguous_question": "質問が曖昧（意図や前提を特定できない）",
+  "feedback.rating.helpful": "解決した",
+  "feedback.rating.notHelpful": "解決しなかった",
 } as const;

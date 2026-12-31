@@ -10,7 +10,7 @@ import {
   answerStageLabel,
   currentAnswerStage,
   type AnswerStageEvent,
-} from "./answer-progress";
+} from "@production-ready/system-settings/rag-screens/lib/answer-progress";
 import { t } from "./i18n";
 
 describe("answer-progress（Issue 375）", () => {
