@@ -65,6 +65,11 @@ export interface UseUrlSelectionOptions {
    * ブラウザの「戻る」と「一覧へ戻る」で一覧へ戻れるようにする。2 ペインで選び直すときは置き換える（replace）。
    */
   singlePane: boolean;
+  /**
+   * この選択が URL を持っているか（既定 true）。画面・タブを離れている間は false を渡す。離れた後の選択は URL を置き換えて
+   * 戻すので、履歴の 1 つ前は一覧ではない。「一覧へ戻る」で `history.back()` を使わない（#7570）。
+   */
+  active?: boolean;
   /** `history.back()` の代わり（テスト用）。既定は `window.history.back()`。 */
   goBack?: () => void;
 }
@@ -105,12 +110,16 @@ export function useUrlSelection({
   searchParams,
   setSearchParams,
   singlePane,
+  active = true,
   goBack,
 }: UseUrlSelectionOptions): UrlSelection {
   const raw = searchParams.get(param);
   const selectedId = raw && raw.trim() ? raw : null;
   // この画面の操作で push して詳細へ入ったか（「一覧へ戻る」を history.back() にできるか）。
   const pushedRef = useRef(false);
+  useEffect(() => {
+    if (!active) pushedRef.current = false;
+  }, [active]);
 
   const select = useCallback(
     (id: string) => {

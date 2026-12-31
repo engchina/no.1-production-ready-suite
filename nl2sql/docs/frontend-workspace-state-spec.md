@@ -37,7 +37,7 @@ updated: 2026-12-30
 | テーブル / ビュー管理 | Tab、検索・所有者・ソート、詳細の選択対象と表示 Tab、共通 SQL runner の入力 |
 | データ管理 | 表示 Tab、プレビュー対象と検索・種類・ソート・件数、生成用の指示・件数等 |
 | 実行履歴 | 検索と絞り込み（状態・種類・期間・実行者。`filters`）・一覧のページ番号と表示件数（`listPaging`。#1764 / #1891）・最後に開いた実行（`selectedId`。一覧へ戻ったときの `aria-current`）。詳細は URL の `?id=<run_id>`（#1955） |
-| フィードバック管理 | アプリ内フィードバック: 履歴の検索・利用者評価・業務プロファイルの絞り込み、一覧のページ番号と表示件数（`appFeedbackPaging`）。Select AI feedback の一覧のページ番号と表示件数（`selectAiFeedbackEntriesPaging`。#1764 / #1891） |
+| フィードバック管理 | アプリ内フィードバック: 履歴の検索・利用者評価・業務プロファイルの絞り込み、一覧のページ番号と表示件数（`appFeedbackPaging`）。Select AI feedback の一覧のページ番号と表示件数（`selectAiFeedbackEntriesPaging`。#1764 / #1891）。選んだ行は作業状態に入れず、URL の `?entry=` に持つ（D-7570） |
 | 品質評価 | 見ていた評価（`jobId`。URL の `?job=` が正本。URL に無ければこれを出し、消えていれば外す。D-7494）、過去の評価とケース別結果のページ番号・表示件数・並べ替え（`recentJobsPaging` / `resultsPaging`。ケース別結果は開いている評価（`resultsJobId`）が変わったら 1 ページ目。#1891） |
 | 用語・同義語 / 共通ルール | 一覧のページ番号と表示件数（#1891） |
 | 業務プロファイル | 一覧の検索（`profileSearch`。#1933） |

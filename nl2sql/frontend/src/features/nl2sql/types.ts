@@ -1079,6 +1079,8 @@ export interface SelectAiProfilesExportData {
 
 
 export interface SelectAiFeedbackEntry {
+  /** 行の ID（表の ROWID）。 */
+  entry_id: string;
   content: string;
   sql_id: string;
   sql_text: string;
