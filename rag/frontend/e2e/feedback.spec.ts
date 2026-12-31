@@ -9,7 +9,7 @@ import {
   mockDatabaseReady,
   mockLocalAuth,
 } from "./_helpers";
-import { findClippedNameTexts, jumpToPage } from "../../../platform/packages/ui/e2e/layout-checks";
+import { findClippedNameTexts, jumpToPage, measureMainList } from "../../../platform/packages/ui/e2e/layout-checks";
 
 test.beforeEach(async ({ page }) => {
   await mockDatabaseReady(page);
@@ -904,7 +904,12 @@ test("明細を下へ送っても、並べ替えの見出しが見えたまま�
   const region = page.getByTestId("feedback-scroll-region");
   const header = region.getByRole("columnheader", { name: "質問" });
   await expect(region.getByRole("row").nth(1)).toBeVisible();
-  await region.getByRole("row").last().scrollIntoViewIfNeeded();
+  // 表を画面の上端に合わせ、表の中を最後の行まで送る（狭い画面は、表の上に集計がある）。
+  await region.evaluate((node) => {
+    node.scrollIntoView({ block: "start" });
+    node.scrollTop = node.scrollHeight;
+  });
+  await expect(region.getByRole("row").last()).toBeInViewport();
   await expect(region.getByRole("row").nth(1)).not.toBeInViewport();
   await expect(header).toBeInViewport({ ratio: 1 });
 });
@@ -1155,3 +1160,23 @@ for (const [kind, label, promotable] of [
     await expect(detail.getByTestId("feedback-promote-unavailable")).toHaveCount(promotable ? 0 : 1);
   });
 }
+
+test("フィードバックの一覧は広い画面で下端まで伸びる（#7524）", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "広い画面だけを見る");
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  const envelope = feedbackEnvelope(100, 0);
+  const base = envelope.data.items.items[0]!;
+  const items = Array.from({ length: 60 }, (_, index) => ({ ...base, feedback_id: `synthetic-${index}`, question_preview: `合成の質問 ${index}` }));
+  await page.route("**/api/feedback**", (route) =>
+    route.fulfill({ json: { ...envelope, data: { ...envelope.data, items: { ...envelope.data.items, total: 60, has_next: false, items } } } })
+  );
+  await page.goto("/feedback");
+  await page.getByTestId("feedback-row-synthetic-0").waitFor();
+  await page.screenshot({ path: testInfo.outputPath("long.png") });
+  await expect.poll(async () => (await measureMainList(page))?.contentHeight ?? 0).toBeGreaterThan(400);
+  const list = (await measureMainList(page))!;
+  expect(list.contentHeight, "表の中でスクロールする").toBeGreaterThan(list.height);
+  // 表の下に残すのは、ページ送り（4.5rem）と本文の下の余白（1.5rem）の分だけ（ルートは 14px）。
+  expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(6 * 14 + 2);
+  expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);
+});

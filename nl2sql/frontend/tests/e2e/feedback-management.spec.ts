@@ -7,8 +7,7 @@ import {
   findToolbarFieldWidthMismatch,
   findToolbarMisalignment,
   jumpToPage,
-  measureHorizontalOverflow,
-} from "../../../../platform/packages/ui/e2e/layout-checks";
+  measureHorizontalOverflow, measureMainList } from "../../../../platform/packages/ui/e2e/layout-checks";
 
 /**
  * フィードバック管理（#968）: 履歴検索のフォーカス・数値欄のキーボード入力・Select AI feedback の登録先。
@@ -706,3 +705,23 @@ test("Select AI feedback の削除が成功し、その後の取り直しだけ�
   await expect(detail).not.toContainText("合成の失敗: 一覧を取得できません。");
   await expect(page.getByText("Select AI feedback の削除に失敗しました。")).toHaveCount(0);
 });
+
+// #7524: タブの中の一覧も、後ろにページ送りしか無ければ画面の下端まで伸びる。
+for (const tab of ["アプリ内フィードバック", "Select AI feedback"]) {
+  test(`「${tab}」の一覧は広い画面で下端まで伸びる`, async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "広い画面だけを見る");
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    const items = Array.from({ length: 40 }, (_, index) => feedbackItem(`hist-${index}`, `合成の質問 ${index}`));
+    await mockFeedbackApi(page, { items: () => items, selectAiEntryCount: 40 });
+    await page.goto("/feedback-management");
+    await page.getByRole("tab", { name: tab, exact: true }).click();
+    await page.locator('[data-page-body] tr[data-row-kind="data"]').first().waitFor();
+    await page.screenshot({ path: testInfo.outputPath("long.png") });
+    await expect.poll(async () => (await measureMainList(page))?.contentHeight ?? 0).toBeGreaterThan(400);
+    const list = (await measureMainList(page))!;
+    expect(list.contentHeight, "表の中でスクロールする").toBeGreaterThan(list.height);
+    // 表の下に残すのは、ページ送り（4.5rem）と本文の下の余白（1.5rem）の分だけ（ルートは 14px）。
+    expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(6 * 14 + 2);
+    expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);
+  });
+}

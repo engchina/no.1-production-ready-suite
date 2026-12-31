@@ -1728,6 +1728,7 @@ function FeedbackEntriesList({
         tableClassName="w-full table-fixed md:min-w-[640px]"
         stickyHeader
         visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+        growToViewport
       />
       {/* サーバー側のページング（advanced。表示件数・ページ番号の入力。#1891）。 */}
       <OffsetPagination
@@ -2021,6 +2022,7 @@ function FeedbackHistoryList({
       scrollTestId="feedback-history-list"
       stickyHeader
       visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+      growToViewport
       tableClassName="w-full table-fixed"
     />
   );
