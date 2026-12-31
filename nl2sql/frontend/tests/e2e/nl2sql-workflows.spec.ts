@@ -6250,8 +6250,10 @@ test("生成 SQL を読み取り専用 Ontology グラフへ接地して確認�
   const rightEdge = async () => { const box = await nodeBox("project-table"); return box.x + box.width; };
   const wideGraph = await graphBox();
   for (let i = 0; i < 30 && await rightEdge() < wideGraph.x + wideGraph.width - 40; i++) await pan("左へ移動");
-  for (let i = 0; i < 30 && (await nodeBox("project-table")).y + (await nodeBox("project-table")).height > wideGraph.y; i++) await pan("下へ移動");
-  await expect.poll(async () => { const box = await nodeBox("project-table"); return box.y + box.height; }).toBeLessThanOrEqual(wideGraph.y);
+  // ボタンを押すとページが送られることがあるので、図の枠の位置は毎回測る。
+  const belowTop = async () => { const [box, graph] = [await nodeBox("project-table"), await graphBox()]; return box.y + box.height - graph.y; };
+  for (let i = 0; i < 30 && await belowTop() > 0; i++) await pan("下へ移動");
+  await expect.poll(belowTop).toBeLessThanOrEqual(0);
   const aboveX = (await nodeBox("project-table")).x;
   await toggleDetails.click();
   await expect(details).toBeVisible();
