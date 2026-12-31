@@ -71,7 +71,7 @@ export function FileTypeDefaultsSettingsClient() {
 
   if (query.isPending) {
     return (
-      <PageBody wide>
+      <PageBody>
         <TimedLoadingState
           label={t("settings.fileTypeDefaults.loading")}
           operationKey="settings-file-type-defaults-load"
@@ -86,7 +86,7 @@ export function FileTypeDefaultsSettingsClient() {
 
   if (query.isError) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ApiErrorState
           error={query.error}
           fallback={t("settings.fileTypeDefaults.loadError")}
@@ -120,7 +120,7 @@ export function FileTypeDefaultsSettingsClient() {
   }
 
   return (
-    <PageBody wide>
+    <PageBody>
       <Section>
         <p className="text-sm text-fg-muted">
           <MessageText text={t("settings.fileTypeDefaults.summary", {

@@ -134,7 +134,6 @@ export function AgentsPage() {
     return (
       <>
         <PageHeader
-          wide
           title={t("nav.agents")}
           subtitle={t("page.agents.subtitle")}
           actions={
@@ -153,7 +152,7 @@ export function AgentsPage() {
               : []
           }
         />
-        <PageBody wide>
+        <PageBody>
           <NonPersistentStorageNotice />
           {/* 承認された共有のお知らせは 1 つの Banner にまとめ、名前の一覧は行リストの高さで止める（承認の数だけ
               Banner を並べない。#4636）。 */}
@@ -234,10 +233,9 @@ export function AgentsPage() {
     return (
       <>
         <PageHeader
-          wide
           title={t("nav.agents")}
         />
-        <PageBody wide>
+        <PageBody>
           <QueryState query={agents} loadingLabel={t("loading.agents")} skeleton={<FormSkeleton fields={3} />}>
             {selectedApproval ? (
               <div data-testid="agent-share-approved-notice"><Banner severity="info">

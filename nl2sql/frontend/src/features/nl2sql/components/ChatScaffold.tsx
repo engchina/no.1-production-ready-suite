@@ -216,8 +216,8 @@ export function Nl2SqlChatPage({
 }) {
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
-      <PageHeader wide title={title} subtitle={subtitle} />
-      <PageBody wide className="flex min-h-0 flex-1 flex-col gap-4" data-testid={testId}>
+      <PageHeader title={title} subtitle={subtitle} />
+      <PageBody className="flex min-h-0 flex-1 flex-col gap-4" data-testid={testId}>
         {children}
       </PageBody>
     </div>

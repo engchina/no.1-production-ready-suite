@@ -125,7 +125,6 @@ function NewRunPage({ editor }: { editor: EditorRoute }) {
   return (
     <>
       <PageHeader
-        wide
         title={t("run.form.submit")}
         back={{ label: t("common.backToList"), onClick: () => void backToList(), disabled: createRun.isPending }}
         actions={[
@@ -140,7 +139,7 @@ function NewRunPage({ editor }: { editor: EditorRoute }) {
           },
         ]}
       />
-      <PageBody wide>
+      <PageBody>
         <NonPersistentStorageNotice />
         {capabilities.operateRuns ? (
         // 業務 Agent と実行環境は同じ時に読み込む。経過時間は 1 か所で続けて数え、途中で文言を替えない（#4649）。

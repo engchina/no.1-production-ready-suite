@@ -984,7 +984,7 @@ export function DataManagementPage() {
 
   return (
     <>
-      <PageHeader wide
+      <PageHeader
         // データの表示の全幅の詳細（#4645）は見出しを対象名にし、種類・行数のバッジとコメントを添える。
         title={showingPreviewDetail ? previewObject : t("nav.dataManagement")}
         subtitle={showingPreviewDetail ? selectedPreviewObjectItem?.comment || undefined : undefined}
@@ -1033,7 +1033,7 @@ export function DataManagementPage() {
         ]}
         actionsTestId="data-management-actions"
       />
-      <PageBody wide className="grid gap-4">
+      <PageBody className="grid gap-4">
         <SchemaSyncNotice
           sync={schemaSync}
           scope="page"

@@ -15,7 +15,7 @@ import { Button, type ButtonVariantToneProps } from "../ui/button";
 import { BackButton } from "./BackButton";
 import { contextualMenuLabel, FloatingActionMenu } from "../ui/floating-menu";
 import { useDocumentTitle } from "./document-title";
-import { measureClass } from "./PageBody";
+import { PAGE_MEASURE_CLASS } from "./PageBody";
 import { useStickyScrollPadding } from "./sticky-scroll-padding";
 import { MessageText } from "../ui/message-text";
 
@@ -248,7 +248,6 @@ function OverflowMenu({ actions, label, context }: { actions: PageHeaderAction[]
 /**
  * 画面共通ヘッダー。lg 以上ではスクロールしても上端に貼り付き（sticky）、タイトルと主要操作に常に手が届く。
  * `<header>` は画面幅いっぱい（背景と罫線）、中身は PageBody と同じ計測コンテナに入れる。
- * `wide` は PageBody と必ず同じ値にする（ずらすと 1920px でタイトルと本文の左端がずれる）。
  * 貼り付いている間はスクロール領域の上の余白をヘッダーの高さにし、Tab でフォーカスした部品をヘッダーの下に隠さない
  * （WCAG 2.4.11。`useStickyScrollPadding`）。document の `<title>` を「`title` - 製品の名前」にする（2.4.2。見えている `PageHeader` のうち後から出たもの。`useDocumentTitle`。#6303）。
  */
@@ -264,7 +263,6 @@ export function PageHeader({
   actionsTestId,
   moreActionsLabel = "その他の操作",
   tabs,
-  wide = false,
   className,
 }: {
   title: string;
@@ -296,7 +294,6 @@ export function PageHeader({
   moreActionsLabel?: string;
   /** `<Tabs>` を渡すとヘッダー下端に吸い付く（ビュー切替の唯一の置き場所）。 */
   tabs?: ReactNode;
-  wide?: boolean;
   className?: string;
 }) {
   const compact = useCompact();
@@ -339,7 +336,7 @@ export function PageHeader({
         className
       )}
     >
-      <div className={cn(measureClass(wide), "flex flex-wrap items-start justify-between gap-4")}>
+      <div className={cn(PAGE_MEASURE_CLASS, "flex flex-wrap items-start justify-between gap-4")}>
         {/*
           md 未満はタイトルの塊を全幅にし、ページの操作を常にタイトル（と補足）の下の段に置く。通知（Toast）は
           md 未満で上端のバーに重ねて出るので、短いタイトルの右に操作が入ると 1 段目の操作が通知の範囲に入る（#4571）。
@@ -381,7 +378,7 @@ export function PageHeader({
           </div>
         ) : null}
       </div>
-      {tabs ? <div className={measureClass(wide)}>{tabs}</div> : null}
+      {tabs ? <div className={PAGE_MEASURE_CLASS}>{tabs}</div> : null}
     </header>
   );
 }

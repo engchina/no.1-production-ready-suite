@@ -89,7 +89,6 @@ export function AccountPage({ loginRoute, apiKeys, answerStyleApi, describePassw
   return (
     <>
       <PageHeader
-        wide
         title={m.accountTitle}
         subtitle={user ? formatMessage(m.accountSubtitle, { name, roles }) : undefined}
         tabs={
@@ -106,7 +105,7 @@ export function AccountPage({ loginRoute, apiKeys, answerStyleApi, describePassw
           />
         }
       />
-      <PageBody wide>
+      <PageBody>
         <TabPanel idPrefix={TAB_ID_PREFIX} id="api-keys" value={tab} className="grid content-start gap-6">
           <MyApiKeysPanel
             api={apiKeys.api}

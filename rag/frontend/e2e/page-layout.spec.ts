@@ -4,8 +4,7 @@ import { APP_ROUTES } from "../src/lib/routes";
 import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 import { readDocumentTitle } from "../../../platform/packages/ui/e2e/focus-checks";
 
-// RAG の全画面は画面幅いっぱい（共有 PageHeader / PageBody の `wide`）で統一する（#107。#96 の作業画面だけの wide を置き換え）。
-// PageHeader と PageBody の wide がずれると、1920px 以上でタイトルと本文の左端がずれる。
+// RAG の全画面は画面幅いっぱい（共有 PageHeader / PageBody が常に全幅）で統一する（#107・#7507）。
 // 同じ全画面で、document の <title> が「画面の見出し - 製品の名前」であることも確かめる（WCAG 2.4.2。#6303）。
 
 const CONTENT_MAX_WIDTH = 1440;
@@ -42,7 +41,7 @@ const PATHS = [
 async function layoutProblems(page: Page, { wide }: { wide: boolean }) {
   const layout = await page.locator("main").evaluate((root) => {
     const h1 = root.querySelector("h1");
-    // 共有 measureClass（PageHeader の中身と PageBody が共有）の目印になるクラスの組み合わせ。
+    // 共有 PAGE_MEASURE_CLASS（PageHeader の中身と PageBody が共有）の目印になるクラスの組み合わせ。
     const containers = [...root.querySelectorAll<HTMLElement>('[class~="w-full"][class~="min-w-0"][class~="lg:px-8"]')];
     return {
       titleLeft: h1 ? Math.round(h1.getBoundingClientRect().left) : null,

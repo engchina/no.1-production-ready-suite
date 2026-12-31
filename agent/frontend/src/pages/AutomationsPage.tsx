@@ -178,8 +178,8 @@ export function AutomationsPage() {
       // 読み込み中・失敗・見つからないときも画面の見出しを保つ（AppShell → PageHeader → PageBody。#5522）。
       return (
         <>
-          <PageHeader wide title={t("nav.automations")} />
-          <PageBody wide>
+          <PageHeader title={t("nav.automations")} />
+          <PageBody>
             {detail.isLoading ? (
               <TimedLoadingState label={t("loading.automation")} testId="automation-loading">
                 <ListSkeleton rows={4} />
@@ -374,7 +374,6 @@ function AutomationList({
   return (
     <>
       <PageHeader
-        wide
         title={t("nav.automations")}
         subtitle={t("page.automations.subtitle")}
         actions={
@@ -393,7 +392,7 @@ function AutomationList({
             : []
         }
       />
-      <PageBody wide>
+      <PageBody>
         <NonPersistentStorageNotice />
         <Card className="min-w-0">
           <CardContent className="pt-5">
@@ -661,7 +660,6 @@ function AutomationEditor({
   return (
     <>
       <PageHeader
-        wide
         title={automation ? automation.name : t("automation.create")}
         subtitle={t("page.automations.subtitle")}
         // 一覧へ戻るは左上（#618）。確定（作成・保存と変更を破棄）はフォームの末尾の FormActionBar（#1786）。
@@ -672,7 +670,7 @@ function AutomationEditor({
           testId: "editor-back",
         }}
       />
-      <PageBody wide className="space-y-6">
+      <PageBody className="space-y-6">
         {/* 保存の対象（基本・起動の条件）を包み、その末尾に確定の行を置く（#1786）。 */}
         <div className="min-w-0 space-y-6">
           <fieldset disabled={readOnly} className="min-w-0">

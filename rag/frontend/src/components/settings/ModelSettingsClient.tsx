@@ -15,7 +15,7 @@ const MODEL_DEPENDENT_QUERY_KEYS = [queryKeys.searchAnswerModels, graphPolicyKey
 export function ModelSettingsClient() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsModel")} />
+      <PageHeader title={t("nav.settingsModel")} />
       <ModelSettingsPage
         api={api}
         draftGuardMessages={draftGuardMessages()}

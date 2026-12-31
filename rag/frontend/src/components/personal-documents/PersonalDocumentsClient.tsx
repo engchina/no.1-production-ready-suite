@@ -73,7 +73,6 @@ export function PersonalDocumentsClient() {
   return (
     <div>
       <PageHeader
-        wide
         title={t("nav.personalDocuments")}
         subtitle={t("personalDocuments.subtitle")}
         meta={usage.data ? <UsageText usage={usage.data} /> : undefined}
@@ -87,7 +86,7 @@ export function PersonalDocumentsClient() {
           testId: "personal-documents-refresh",
         }]}
       />
-      <PageBody wide>
+      <PageBody>
         {usage.isError && !usage.data ? (
           <DataLoadFailure layout="field" error={usage.error} fallback={t("personalDocuments.usage.loadError")}
             onRetry={() => void usage.refetch()} retrying={usage.isFetching} testId="personal-documents-usage-failed" />

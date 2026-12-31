@@ -1,6 +1,6 @@
 ---
 title: "意図的な見た目の変更と API の非互換（README §7）"
-version: 3.1.1
+version: 3.2.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -517,3 +517,4 @@ QA に事前共有してください。
 | `STATUS_COLUMN_WRAP_CLASS`（#7291） | **新規 export**（追加のみ）。狭い画面で長い状態を印の中で折り返す列の `className`。`StatusBadge` は 5 文字までのラベルの要素に `data-status-short-label` を付ける（見た目は変えない） |
 | `ChatModelSelect` / `SelectField`（#7432） | 追加のみ。`ChatModelSelect` に `defaultModelName`（「既定」で使うモデルの表示名）、`SelectField` に `aria-label`（画面のラベルと違う読み上げ名。`TextField` と同じ）を追加。渡さなければ `SelectField` は変わらない |
 | `FileDropzone`（#7500。`system-settings`） | 既定が大きい枠になる（1 行の枠は `variant="compact"`）。`status` を `labelAside` に改名。`id`・`maxRows`・`maxBytes`・`details`・`guide`・`acceptAll` と、誤りの表の `FileImportIssues` を追加 |
+| `PageHeader` / `PageBody`（#7507） | `wide` を**削除**。どちらも常に全幅（3 製品の全画面が渡していた値）で、見た目は変わらない。`--content-max-width` のトークンも削除 |

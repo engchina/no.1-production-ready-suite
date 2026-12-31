@@ -68,8 +68,8 @@ test.describe("全画面の横あふれ", { tag: "@responsive" }, () => {
   });
 });
 
-// Agent の全画面は画面幅いっぱい（共有 PageHeader / PageBody の `wide`）で統一する（#28。#13 の Run・監査だけの wide を置き換え）。
-test.describe("画面幅（PageHeader / PageBody の wide）", { tag: "@responsive" }, () => {
+// Agent の全画面は画面幅いっぱい（共有 PageHeader / PageBody が常に全幅）で統一する（#28・#7507）。
+test.describe("画面幅（PageHeader / PageBody）", { tag: "@responsive" }, () => {
   for (const { width, height } of [
     { width: 1920, height: 1080 },
     { width: 2560, height: 1200 },

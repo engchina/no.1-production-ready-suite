@@ -192,7 +192,7 @@ export function AnswerNoticeSettingsPage({
 
   if (query.isPending) {
     return (
-      <PageBody wide>
+      <PageBody>
         <TimedLoadingState label={m.loading} operationKey="answer-notice-settings" testId="settings-answer-notice-loading">
           <FormSkeleton fields={2} />
         </TimedLoadingState>
@@ -202,7 +202,7 @@ export function AnswerNoticeSettingsPage({
 
   if (query.isError && !query.data) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ErrorState
           message={errorMessage?.(query.error) ?? m.loadError}
           onRetry={() => void query.refetch()}
@@ -223,7 +223,7 @@ export function AnswerNoticeSettingsPage({
   const saveError = (save.error && errorMessage?.(save.error)) || m.saveError;
 
   return (
-    <PageBody wide>
+    <PageBody>
       {query.isError ? (
         <Banner
           severity="warning"

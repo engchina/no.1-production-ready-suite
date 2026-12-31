@@ -73,7 +73,7 @@ export function EvaluationSettingsClient() {
 
   if (query.isPending) {
     return (
-      <PageBody wide>
+      <PageBody>
         <TimedLoadingState
           label={t("settings.loading")}
           operationKey="settings-evaluation-load"
@@ -88,7 +88,7 @@ export function EvaluationSettingsClient() {
 
   if (query.isError) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ApiErrorState
           error={query.error}
           fallback={t("settings.evaluation.loadError")}
@@ -133,7 +133,7 @@ export function EvaluationSettingsClient() {
   }
 
   return (
-    <PageBody wide>
+    <PageBody>
       <Card>
         <CardHeader>
           <div className="flex items-start gap-3">

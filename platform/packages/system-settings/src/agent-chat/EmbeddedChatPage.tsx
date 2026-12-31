@@ -11,8 +11,8 @@ export function EmbeddedChatPage() {
       allowed={(capabilities) => capabilities.operateRuns}
       fallback={(state) => (
         <>
-          <PageHeader wide title={t("chat.title")} subtitle={t("chat.subtitle")} />
-          <PageBody wide>{state}</PageBody>
+          <PageHeader title={t("chat.title")} subtitle={t("chat.subtitle")} />
+          <PageBody>{state}</PageBody>
         </>
       )}
     >

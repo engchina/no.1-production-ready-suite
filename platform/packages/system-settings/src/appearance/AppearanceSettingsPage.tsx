@@ -46,8 +46,8 @@ export function AppearanceSettingsPage({
   const m = { ...APPEARANCE_MESSAGES, ...messages };
   return (
     <>
-      <PageHeader wide title={m.title} />
-      <PageBody wide className="grid gap-4">
+      <PageHeader title={m.title} />
+      <PageBody className="grid gap-4">
         <Card>
           <CardHeader>
             <CardTitle>{m.themeLabel}</CardTitle>

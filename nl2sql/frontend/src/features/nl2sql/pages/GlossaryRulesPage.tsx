@@ -184,7 +184,7 @@ export function GlossaryRulesPage() {
 
   return (
     <>
-      <PageHeader wide
+      <PageHeader
         title={t("nav.glossaryRules")}
         subtitle={t("glossary.subtitle")}
         actions={[
@@ -199,7 +199,7 @@ export function GlossaryRulesPage() {
           },
         ]}
       />
-      <PageBody wide className="grid gap-4">
+      <PageBody className="grid gap-4">
         <PageNotice notice={errorText ? { tone: "danger", message: errorText } : null} />
 
         <DbObjectManagementPanelShell

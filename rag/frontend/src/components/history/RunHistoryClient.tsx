@@ -84,7 +84,6 @@ export function RunHistoryDetailClient({ runId }: { runId: string }) {
   return (
     <div>
       <PageHeader
-        wide
         title={t("history.detail.title")}
         back={{
           label: t("common.backToList"),
@@ -103,7 +102,7 @@ export function RunHistoryDetailClient({ runId }: { runId: string }) {
           },
         ]}
       />
-      <PageBody wide className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1 gap-5">
         {detail.isError ? (
           <ApiErrorState
             error={detail.error}

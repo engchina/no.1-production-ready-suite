@@ -4,14 +4,11 @@ import { cn } from "../../lib/utils";
 import { MessageText } from "../ui/message-text";
 
 /**
- * 本文の計測コンテナ（最大幅 --content-max-width = 1440px で中央寄せ、左右ガター 1rem / 1.5rem / 2rem）。
+ * 本文の計測コンテナ（常に画面幅いっぱい。左右ガター 1rem / 1.5rem / 2rem）。
  * PageHeader の中身と PageBody で共有し、ワイドモニタでもタイトルと本文の左端を揃える。
- * `wide` は PageHeader と PageBody で必ず同じ値にする。
+ * 幅を画面ごとに選ぶ引数は持たない（3 製品の全画面が全幅。#7507）。
  */
-export function measureClass(wide: boolean) {
-  // 狭い画面ほどガターを詰める。lg（1024px）以上は 2rem で、ワイドモニタでの左端の揃えは変わらない。
-  return cn("w-full min-w-0 px-4 sm:px-6 lg:px-8", wide ? "max-w-none" : "mx-auto max-w-[var(--content-max-width)]");
-}
+export const PAGE_MEASURE_CLASS = "w-full min-w-0 max-w-none px-4 sm:px-6 lg:px-8";
 
 /**
  * md 以上で、通知（Toast）が出ている間だけページの末尾に空ける下の余白（#5388。#5354 の常時の 14rem を置き換えた）。
@@ -44,15 +41,14 @@ export function pageBodyRestingBottomInset(body: Element) {
  * PageHeader の直後に置く本文コンテナ（左右ガター 2rem / 上 1.5rem / セクション間 1.5rem。
  * 下は 1.5rem。md 以上は通知の表示中だけ通知の領域の高さまで広げる。`PAGE_BODY_TOAST_RESERVE_CLASS`）。
  * 手書きの `<div style={{ padding: "1.5rem 2rem" }}>` を置き換える。
- * 表を画面幅いっぱいに出す画面だけ `wide`（PageHeader にも同じ値を渡す）。
  */
-export function PageBody({ wide = false, className, children, ...props }: ComponentProps<"div"> & { wide?: boolean }) {
+export function PageBody({ className, children, ...props }: ComponentProps<"div">) {
   // grid item は既定で min-width: auto になり、横スクロールする表などが main の外へはみ出すため min-w-0 を付ける。
   return (
     <div
       {...props}
       data-page-body=""
-      className={cn(measureClass(wide), "grid content-start gap-6 py-6 [&>*]:min-w-0", PAGE_BODY_TOAST_RESERVE_CLASS, className)}
+      className={cn(PAGE_MEASURE_CLASS, "grid content-start gap-6 py-6 [&>*]:min-w-0", PAGE_BODY_TOAST_RESERVE_CLASS, className)}
     >
       {children}
     </div>

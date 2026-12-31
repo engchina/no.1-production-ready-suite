@@ -21,7 +21,7 @@ export function AnswerPromptSettingsClient() {
   const query = useAnswerPrompts();
   if (query.isPending) {
     return (
-      <PageBody wide>
+      <PageBody>
         <TimedLoadingState
           label={t("settings.loading")}
           operationKey="settings-prompts-load"
@@ -35,14 +35,14 @@ export function AnswerPromptSettingsClient() {
   }
   if (query.isError) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ErrorState message={t("settings.answerPrompts.loadError")} onRetry={() => void query.refetch()} />
       </PageBody>
     );
   }
   const stages = query.data.stages.filter((stage) => stage.phase !== "ingestion" && !isRetrievalPromptStage(stage) && stage.id !== "evaluation");
   return (
-    <PageBody wide>
+    <PageBody>
       <AnswerTermSettingsCard />
       <AnswerPromptStages stages={stages} />
     </PageBody>

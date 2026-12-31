@@ -47,8 +47,8 @@ export function ChatRunPage(props: ChatRunPageProps) {
       allowed={(capabilities) => capabilities.viewRuns}
       fallback={(state) => (
         <>
-          <PageHeader wide title={t("run.detail")} back={{ label: t("common.backToList"), onClick: props.onBack }} />
-          <PageBody wide>{state}</PageBody>
+          <PageHeader title={t("run.detail")} back={{ label: t("common.backToList"), onClick: props.onBack }} />
+          <PageBody>{state}</PageBody>
         </>
       )}
     >
@@ -199,7 +199,6 @@ function ChatRunView({ runId, notice, reviewExtra, onBack }: ChatRunPageProps) {
   return (
     <>
       <PageHeader
-        wide
         title={t("run.detail")}
         back={{ label: t("common.backToList"), onClick: onBack }}
         actions={[
@@ -214,7 +213,7 @@ function ChatRunView({ runId, notice, reviewExtra, onBack }: ChatRunPageProps) {
           },
         ]}
       />
-      <PageBody wide>
+      <PageBody>
         {notice}
         {detail.error && isRunGone(detail.error) ? (
           <EmptyState

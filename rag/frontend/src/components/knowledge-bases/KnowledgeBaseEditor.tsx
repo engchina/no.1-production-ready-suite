@@ -189,7 +189,6 @@ export function KnowledgeBaseEditor({
   return (
     <div>
       <PageHeader
-        wide
         title={title}
         status={initial ? <KnowledgeBaseStatusPill status={initial.status} /> : undefined}
         subtitle={initial?.description || t("knowledgeBases.subtitle")}
@@ -202,7 +201,7 @@ export function KnowledgeBaseEditor({
           testId: "editor-back",
         }}
       />
-      <PageBody wide className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1 gap-5">
         {isArchived ? <Banner severity="warning">{t("knowledgeBases.archivedReadonly")}</Banner> : null}
         <Card>
           <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">

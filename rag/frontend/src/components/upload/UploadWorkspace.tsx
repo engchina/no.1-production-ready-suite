@@ -187,8 +187,8 @@ export function UploadWorkspace() {
 
   return (
     <div>
-      <PageHeader wide title={t("nav.upload")} />
-      <PageBody wide>
+      <PageHeader title={t("nav.upload")} />
+      <PageBody>
         {!uploaded ? (
           <>
             <UploadStorageNotice />

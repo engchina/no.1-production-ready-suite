@@ -608,8 +608,8 @@ export function SearchClient() {
 
   return (
     <div>
-      <PageHeader wide title={t("nav.search")} subtitle={t("search.initial")} />
-      <PageBody wide>
+      <PageHeader title={t("nav.search")} subtitle={t("search.initial")} />
+      <PageBody>
         <section className="space-y-6">
           {searchAnswerProfilesQuery.isLoading ? (
             <Card>

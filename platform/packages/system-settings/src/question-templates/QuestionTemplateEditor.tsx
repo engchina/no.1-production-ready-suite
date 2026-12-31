@@ -176,12 +176,11 @@ export function QuestionTemplateEditor({
   return (
     <>
       <PageHeader
-        wide
         title={saved ? saved.name : m.createTitle}
         status={kindBadge}
         back={{ label: m.back, onClick: () => void back(), disabled: save.isPending, testId: "question-template-back" }}
       />
-      <PageBody wide className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1 gap-5">
         {readOnly ? (
           <Banner severity="info">{saved.kind === "shared" ? m.readOnlyShared : m.readOnlyOthers}</Banner>
         ) : null}

@@ -131,7 +131,7 @@ export function ParserAdapterSettingsClient() {
 
   if (query.isPending) {
     return (
-      <PageBody wide>
+      <PageBody>
         <TimedLoadingState
           label={t("settings.loading")}
           operationKey="settings-parser-adapters-load"
@@ -147,7 +147,7 @@ export function ParserAdapterSettingsClient() {
 
   if (query.isError) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ApiErrorState
           error={query.error}
           fallback={t("settings.parserAdapters.loadError")}
@@ -193,7 +193,7 @@ export function ParserAdapterSettingsClient() {
   }
 
   return (
-    <PageBody wide>
+    <PageBody>
       <OverviewCard
         dirty={dirty}
         form={form}

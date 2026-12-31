@@ -660,7 +660,6 @@ export function McpConnectionsPage() {
     return (
       <>
         <PageHeader
-          wide
           title={listTitle}
           subtitle={t("page.settings.mcp.subtitle")}
           actions={
@@ -679,7 +678,7 @@ export function McpConnectionsPage() {
               : []
           }
         />
-        <PageBody wide className="space-y-6">
+        <PageBody className="space-y-6">
           <NonPersistentStorageNotice />
           <Section title={t("settings.mcpConnections.title")} description={t("settings.mcpConnections.description")}>
             <ListToolbar
@@ -721,8 +720,8 @@ export function McpConnectionsPage() {
   if (target.kind === "edit" && !connection) {
     return (
       <>
-        <PageHeader wide title={listTitle} />
-        <PageBody wide>
+        <PageHeader title={listTitle} />
+        <PageBody>
           <QueryState query={connections} loadingLabel={t("loading.mcpServers")} skeleton={<FormSkeleton fields={4} />}>
             <MissingEditorTarget id={target.id} onBack={() => editor.backToList()} />
           </QueryState>
@@ -928,13 +927,12 @@ function McpConnectionEditor({
   return (
     <>
       <PageHeader
-        wide
         title={title}
         subtitle={connection ? connection.server_id : t("page.settings.mcp.subtitle")}
         // 一覧へ戻るは左上（#618）。確定（作成・保存と変更を破棄）はフォームの末尾の FormActionBar（#1786）。
         back={{ label: t("common.backToList"), ariaLabel: t("editor.backToListOf", { list: listTitle }), onClick: () => void back(), testId: "editor-back" }}
       />
-      <PageBody wide className="space-y-6">
+      <PageBody className="space-y-6">
         {connection ? (
           <Card className="min-w-0">
             <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">

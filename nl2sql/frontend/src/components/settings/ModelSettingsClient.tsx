@@ -10,7 +10,7 @@ import { APP_ROUTES } from "@/lib/routes";
 export function ModelSettingsClient() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsModel")} />
+      <PageHeader title={t("nav.settingsModel")} />
       <ModelSettingsPage
         api={api}
         draftGuardMessages={draftGuardMessages()}
