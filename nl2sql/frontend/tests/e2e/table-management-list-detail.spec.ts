@@ -288,6 +288,13 @@ test.describe("テーブルの管理の全幅の一覧 → 全幅の詳細（Lis
     await expect(page.getByTestId("db-object-header-badges")).toContainText("50 行");
     const pager = page.getByTestId("table-management-detail-pager");
     const loadedBox = await pager.boundingBox();
+    // 見た目の順（幅で変わる）と DOM の順をそろえる（#7529）。
+    const actionsBox = await page.getByTestId("table-management-detail-actions").boundingBox();
+    const pagerFirst = await pager.evaluate((element) => {
+      const actions = document.querySelector('[data-testid="table-management-detail-actions"]')!;
+      return Boolean(element.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    expect(pagerFirst).toBe(actionsBox!.y >= loadedBox!.y + loadedBox!.height);
 
     await page.getByTestId("table-management-detail-pager-next").click();
     await expect(page).toHaveURL(/\?table=APP\.TABLE_06$/);
@@ -309,7 +316,7 @@ test.describe("テーブルの管理の全幅の一覧 → 全幅の詳細（Lis
     const { exactCountRequests } = await mockTableManagement(page);
     await page.goto("/table-management");
     await page.getByTestId("table-management-row-actions-APP.TABLE_03-trigger").click();
-    await expect(page.getByRole("menuitem")).toHaveText(["正確な件数を取得", "XLSX ダウンロード", "削除"]);
+    await expect(page.getByRole("menuitem")).toHaveText(["正確な件数を取得", "列情報 Excel をダウンロード", "削除"]);
     await page.getByRole("menuitem", { name: "COUNT(*) で正確な行数を取得" }).click();
     await expect(page).toHaveURL(/\?table=APP\.TABLE_03$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("APP.TABLE_03");
@@ -418,7 +425,7 @@ test.describe("ビューの管理の全幅の一覧 → 全幅の詳細（#4645�
     await expect(page.locator("#view-management-panel-joinWhere")).toHaveCount(0);
 
     await page.getByTestId("view-management-row-actions-APP.VIEW_02-trigger").click();
-    await expect(page.getByRole("menuitem")).toHaveText(["XLSX ダウンロード", "削除"]);
+    await expect(page.getByRole("menuitem")).toHaveText(["列情報 Excel をダウンロード", "削除"]);
     await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: "APP.VIEW_02 を表示" }).click();
@@ -466,11 +473,11 @@ test.describe("操作の失敗は起点の直下に出す（ページ先頭の�
     );
     await page.goto("/table-management");
 
-    // 一覧の行の「XLSX ダウンロード」の失敗は、一覧の操作の列の下・表の上に出る。
+    // 一覧の行の「列情報 Excel をダウンロード」の失敗は、一覧の操作の列の下・表の上に出る。
     await page.getByTestId("table-management-row-actions-APP.TABLE_03-trigger").click();
-    await page.getByRole("menuitem", { name: "列情報を XLSX ダウンロード" }).click();
+    await page.getByRole("menuitem", { name: "列情報 Excel をダウンロード" }).click();
     const failure = page.getByTestId("table-management-operation-error");
-    await expect(failure).toContainText("列情報 XLSX のダウンロードに失敗しました。");
+    await expect(failure).toContainText("列情報 Excel をダウンロードできませんでした。");
     await expectBelow(page.getByTestId("table-management-toolbar"), failure);
     await expectBelow(failure, page.getByTestId("table-management-grid"));
     // 一覧の読み込みの失敗ではないので、ページ先頭の「再試行」（一覧の取り直し）は出さない。
@@ -504,9 +511,9 @@ test.describe("操作の失敗は起点の直下に出す（ページ先頭の�
     await page.goto("/view-management");
     await rowButton(page, "VIEW_02").click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("APP.VIEW_02");
-    await page.getByTestId("view-management-detail-actions").getByRole("button", { name: "ビュー列情報を XLSX ダウンロード" }).click();
+    await page.getByTestId("view-management-detail-actions").getByRole("button", { name: "列情報 Excel をダウンロード" }).click();
     const failure = page.getByTestId("view-management-operation-error");
-    await expect(failure).toContainText("ビュー列情報 XLSX のダウンロードに失敗しました。");
+    await expect(failure).toContainText("列情報 Excel をダウンロードできませんでした。");
     await expectBelow(page.getByTestId("view-management-detail-header"), failure);
     await expect(page.getByTestId("view-management-notice-retry")).toHaveCount(0);
   });

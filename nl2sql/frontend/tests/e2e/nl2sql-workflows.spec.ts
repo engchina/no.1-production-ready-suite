@@ -10448,7 +10448,7 @@ test("glossary page manages global terms only", async ({ page }) => {
   await expect(page.getByRole("button", { name: "グローバルルール Excel 出力" })).toHaveCount(0);
 
   const termsDownloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "用語・同義語 Excel 出力" }).click();
+  await page.getByRole("button", { name: "用語・同義語 Excel をダウンロード" }).click();
   const termsDownload = await termsDownloadPromise;
   expect(termsDownload.suggestedFilename()).toBe("terms.xlsx");
 
@@ -10616,9 +10616,9 @@ test("glossary and global rules imports use stable errors for non JSON responses
   await page.route("**/api/nl2sql/legacy-learning-material/terms/export.xlsx", (route) =>
     route.fulfill({ status: 500, contentType: "text/plain", body: "server error" })
   );
-  const glossaryExport = page.getByRole("button", { name: "用語・同義語 Excel 出力" });
+  const glossaryExport = page.getByRole("button", { name: "用語・同義語 Excel をダウンロード" });
   await glossaryExport.click();
-  await expect(glossaryFailure).toContainText("用語・同義語データの出力に失敗しました。");
+  await expect(glossaryFailure).toContainText("用語・同義語 Excel をダウンロードできませんでした。");
   await expect(glossaryFailure).not.toContainText("取込に失敗しました");
   await expectStackedBelow(glossaryExport, glossaryFailure);
 
@@ -10649,9 +10649,9 @@ test("glossary and global rules imports use stable errors for non JSON responses
   await page.route("**/api/nl2sql/legacy-learning-material/rules/export.xlsx", (route) =>
     route.fulfill({ status: 500, contentType: "text/plain", body: "server error" })
   );
-  const rulesExport = page.getByRole("button", { name: "共通ルール Excel 出力" });
+  const rulesExport = page.getByRole("button", { name: "共通ルール Excel をダウンロード" });
   await rulesExport.click();
-  await expect(rulesFailure).toContainText("共通ルールの出力に失敗しました。");
+  await expect(rulesFailure).toContainText("共通ルール Excel をダウンロードできませんでした。");
   await expectStackedBelow(rulesExport, rulesFailure);
   await page.setViewportSize({ width: 375, height: 900 });
   await expectNoHorizontalScroll(page);
@@ -10736,7 +10736,7 @@ test("data preparation read results use the shared detail skeleton without stale
   await expect(invoicesSelectButton).toBeHidden();
   await expect(viewSelectButton).toBeHidden();
   await expect(page.getByTestId("data-management-preview-detail-pager-next")).toBeEnabled();
-  await expect(resultsActions.getByRole("button", { name: "XLSX ダウンロード" })).toBeDisabled();
+  await expect(resultsActions.getByRole("button", { name: "Excel をダウンロード" })).toBeDisabled();
   await expect(resultsActions.getByRole("button", { name: "その他の操作" })).toBeVisible();
   await resultsActions.getByRole("button", { name: "その他の操作" }).click();
   await expect(page.getByRole("menuitem", { name: "APP.INVOICES のデータを空にする" })).toBeDisabled();
@@ -11039,9 +11039,9 @@ test("JOIN WHERE and metadata read result branches replace their result areas wi
   await page.goto("/view-management");
   await expect(page.getByTestId("view-management-grid")).toBeVisible();
   await page.getByRole("button", { name: "APP.V_EMP_DEPT を表示" }).click();
-  await expect(page.getByRole("button", { name: /XLSX ダウンロード/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /列情報 Excel をダウンロード/ })).toBeVisible();
   const viewColumnsDownloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: /XLSX ダウンロード/ }).click();
+  await page.getByRole("button", { name: /列情報 Excel をダウンロード/ }).click();
   const viewColumnsDownload = await viewColumnsDownloadPromise;
   expect(viewColumnsDownload.suggestedFilename()).toBe("app_v_emp_dept_columns.xlsx");
   const autoDdlResponse = page.waitForResponse((response) =>
@@ -13181,7 +13181,7 @@ test("sample data and data management run imported workflows", { tag: "@responsi
   await expect(dataPreviewPanel.getByRole("button", { name: / のデータを表示$/ })).toHaveCount(0);
   const previewShowButton = dataPreviewPanel.getByRole("button", { name: "データを表示", exact: true });
   const previewResultsActions = dataPreviewPanel.getByTestId("data-preview-results-actions");
-  const previewExportButton = previewResultsActions.getByRole("button", { name: "XLSX ダウンロード" });
+  const previewExportButton = previewResultsActions.getByRole("button", { name: "Excel をダウンロード" });
   const previewMoreButton = previewResultsActions.getByRole("button", { name: "その他の操作" });
   // 一覧と詳細は 1 ペイン（#4645）。一覧を操作する前に、詳細から「一覧へ戻る」で戻る。
   const backToPreviewList = async () => {
@@ -13329,7 +13329,7 @@ test("sample data and data management run imported workflows", { tag: "@responsi
   expect(currentPreviewDataPayload()?.limit).toBe(25);
   expect(currentPreviewDataPayload()?.where_clause).toBe("");
   const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "XLSX ダウンロード" }).click();
+  await page.getByRole("button", { name: "Excel をダウンロード" }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe("app_v_emp_dept_preview.xlsx");
   await expect.poll(() => api.previewDataExportPayload?.object_name).toBe("V_EMP_DEPT");
@@ -14905,9 +14905,9 @@ test("table and view management pages run guarded DDL and AI workflows", { tag: 
   await expect(columnsPanel.getByRole("cell", { name: "税込請求金額" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "架空商事" })).toBeVisible();
   await expect(page.getByText("2 列")).toBeVisible();
-  await expect(page.getByRole("button", { name: /XLSX ダウンロード/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /列情報 Excel をダウンロード/ })).toBeVisible();
   const columnsDownloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: /XLSX ダウンロード/ }).click();
+  await page.getByRole("button", { name: /列情報 Excel をダウンロード/ }).click();
   const columnsDownload = await columnsDownloadPromise;
   expect(columnsDownload.suggestedFilename()).toBe("app_invoices_columns.xlsx");
   await expect
@@ -14932,7 +14932,7 @@ test("table and view management pages run guarded DDL and AI workflows", { tag: 
   await expect(page.getByText('CREATE TABLE "INVOICES"')).toBeVisible();
   await expectContentActionsRightAligned(page.getByTestId("table-management-ddl-actions"));
   const ddlDownloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "SQL 出力" }).click();
+  await page.getByRole("button", { name: "SQL をダウンロード" }).click();
   const ddlDownload = await ddlDownloadPromise;
   expect(ddlDownload.suggestedFilename()).toBe("app_invoices_ddl.sql");
 
@@ -17127,8 +17127,8 @@ for (const mode of ["comment", "annotation"] as const) {
 }
 
 for (const material of [
-  { path: "/glossary-rules", fileId: "glossary-rules-panel-heading-file-input", exportLabel: "用語・同義語 Excel 出力", importPath: "terms", preview: "glossary-terms-preview" },
-  { path: "/global-rules", fileId: "global-rules-file-input", exportLabel: "共通ルール Excel 出力", importPath: "rules", preview: "global-rules-preview" },
+  { path: "/glossary-rules", fileId: "glossary-rules-panel-heading-file-input", exportLabel: "用語・同義語 Excel をダウンロード", importPath: "terms", preview: "glossary-terms-preview" },
+  { path: "/global-rules", fileId: "global-rules-file-input", exportLabel: "共通ルール Excel をダウンロード", importPath: "rules", preview: "global-rules-preview" },
 ]) {
   test(`${material.path} の読込と取込は競合せず失敗後も再試行できる`, async ({ page }) => {
     await mockNl2SqlApi(page);

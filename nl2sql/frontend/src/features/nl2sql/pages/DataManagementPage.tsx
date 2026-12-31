@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowRight, Database, Eye, FileSpreadsheet, Play, RefreshCw, Table2, Trash2, Upload, X } from "lucide-react";
+import { ArrowRight, Database, Download, Eye, Play, RefreshCw, Table2, Trash2, Upload, X } from "lucide-react";
 
 import {
   MessageText,
@@ -1489,7 +1489,7 @@ function PreviewResultsPanel({
     {
       id: "download-preview-xlsx",
       label: t("dataMgmt.preview.exportXlsx"),
-      icon: FileSpreadsheet,
+      icon: Download,
       loading: exporting,
       disabled: !preview || preview.results.rows.length === 0 || hasRowLimitError,
       onSelect: onDownload,

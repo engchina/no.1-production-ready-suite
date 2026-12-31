@@ -20,7 +20,7 @@ function seedRuntimeSkill(mockApi: MockApi) {
   });
 }
 
-test("一覧の行の操作からスキルを zip で書き出す", async ({ page, mockApi }) => {
+test("一覧の行の操作からスキルを zip でダウンロードする", async ({ page, mockApi }) => {
   seedRuntimeSkill(mockApi);
   let requested = "";
   await page.route("**/api/skills/*/export", async (route) => {
@@ -35,12 +35,12 @@ test("一覧の行の操作からスキルを zip で書き出す", async ({ pag
   await page.goto("/skills");
   await page.getByTestId("skill-row-actions-Keiri_Steps").click();
   const downloading = page.waitForEvent("download");
-  await page.getByRole("menuitem", { name: "Agent Skills の形で書き出す" }).click();
+  await page.getByRole("menuitem", { name: "Agent Skills 形式でダウンロード" }).click();
   const download = await downloading;
   // 名前は backend が決めた Agent Skills の name（フォルダ名）。
   expect(download.suggestedFilename()).toBe("keiri-steps.zip");
   expect(requested).toBe("/api/skills/Keiri_Steps/export");
-  await expect(page.getByText("keiri-steps.zip を書き出しました")).toBeVisible();
+  await expect(page.getByText("keiri-steps.zip をダウンロードしました")).toBeVisible();
 });
 
 test("書き出しに失敗したら理由を出す", async ({ page, mockApi }) => {
@@ -54,8 +54,8 @@ test("書き出しに失敗したら理由を出す", async ({ page, mockApi }) 
   );
   await page.goto("/skills");
   await page.getByTestId("skill-row-actions-Keiri_Steps").click();
-  await page.getByRole("menuitem", { name: "Agent Skills の形で書き出す" }).click();
-  await expect(page.getByText("スキルを書き出せませんでした。")).toBeVisible();
+  await page.getByRole("menuitem", { name: "Agent Skills 形式でダウンロード" }).click();
+  await expect(page.getByText("スキルをダウンロードできませんでした。")).toBeVisible();
 });
 
 // #4537: 概要の見出しはタイトルと対象の操作だけ。説明は状態のバッジの下の本文に全文で、横にあふれずに出す。
@@ -93,7 +93,7 @@ test("実行時のスキルも説明を概要の本文に出し、説明が空�
   );
   await page.goto("/skills?id=synthetic-runtime");
   await expectDescriptionInOverviewBody(page, "合成の説明。概要の本文に出します。");
-  const button = page.getByTestId("skill-object-actions").getByRole("button", { name: "Agent Skills の形で書き出す", exact: true });
+  const button = page.getByTestId("skill-object-actions").getByRole("button", { name: "Agent Skills 形式でダウンロード", exact: true });
   await expect(button).toBeInViewport({ ratio: 1 });
   await page.goto("/skills?id=synthetic-empty");
   await expect(page.getByRole("heading", { name: "説明のない合成スキル", level: 1 })).toBeVisible();
@@ -111,7 +111,7 @@ for (const theme of ["light","dark"] as const) {
     const zip=Buffer.from("PK\u0005\u0006"+"\u0000".repeat(18),"binary");let requested="";
     await page.route("**/api/skills/*/export",route=>{requested=decodeURIComponent(new URL(route.request().url()).pathname);return route.fulfill({contentType:"application/zip",headers:{"Content-Disposition":'attachment; filename="synthetic-skill.zip"'},body:zip});});
     await page.goto(`/skills?id=${encodeURIComponent(SYNTHETIC_SKILL_ID)}`);
-    const button=page.getByTestId("skill-object-actions").getByRole("button",{name:"Agent Skills の形で書き出す",exact:true});await expect(button).toBeVisible();
+    const button=page.getByTestId("skill-object-actions").getByRole("button",{name:"Agent Skills 形式でダウンロード",exact:true});await expect(button).toBeVisible();
     const geometry=await page.getByTestId("skill-instructions-view").locator("..").evaluate(e=>({height:e.clientHeight,scroll:e.scrollHeight,max:getComputedStyle(e).maxHeight}));
     await testInfo.attach("instruction-geometry",{body:JSON.stringify(geometry),contentType:"application/json"});
     await testInfo.attach("export-geometry",{body:JSON.stringify(await button.boundingBox()),contentType:"application/json"});
