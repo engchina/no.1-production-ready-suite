@@ -294,7 +294,7 @@ export interface DisclosureProps
   size?: DisclosureSize;         // 見出しの文字。md 14px / sm 12px
   summaryProps?: HTMLAttributes<HTMLElement>;  // data-testid など
   summaryClassName?: string;     // 見出しの局所的な調整（sticky・余白など）
-  contentClassName?: string;     // 内容の領域。card の既定は border-t + p-frame、plain は pt-action。子の間は 1rem（#7515）。間隔と余白のクラスは渡さない
+  contentClassName?: string;     // 内容の領域。card の既定は border-t + p-3、plain は pt-2。子の間は 1rem（#7515）。間隔と余白のクラスは渡さない
   children?: ReactNode;
 }
 ```

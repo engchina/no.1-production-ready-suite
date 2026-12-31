@@ -183,7 +183,7 @@
           },
           {
             "selector": "JSXAttribute[name.name='style'] Property[key.name=/^(?:margin|padding|gap|rowGap|columnGap|borderRadius)(?:Top|Right|Bottom|Left|Inline|Block|InlineStart|InlineEnd|BlockStart|BlockEnd)?$/] > Literal[raw=/^(?:[1-9][\\d.]*|0?\\.\\d*[1-9]\\d*)$/]",
-            "message": "inline style の余白・角丸を数値（marginTop: 2 等。React は px として扱う）で書かない。余白・角丸のトークン（var(--space-*) / var(--radius-*)）か Tailwind のユーティリティ（mt-0.5 / rounded-md 等）を使う（#800）。"
+            "message": "inline style の余白・角丸を数値（marginTop: 2 等。React は px として扱う）で書かない。余白・角丸のトークン（var(--space-*) / var(--radius-*)）か Tailwind のユーティリティ（p-frame / rounded-md 等）を使う（#800）。"
           },
           {
             "selector": "JSXAttribute[name.name='textareaClassName'] :matches(Literal[value=/(?:^|\\s)(?:[\\w@\\[\\]&_\\/.-]+:)*(?:h|min-h)-/], TemplateElement[value.raw=/(?:^|\\s)(?:[\\w@\\[\\]&_\\/.-]+:)*(?:h|min-h)-/])",
@@ -230,7 +230,7 @@
           },
           {
             "selector": ":matches(Literal[value=/(?:^|\\s)(?:\\S+:)?!?-?(?:gap(?:-[xy])?|space-[xy]|[pm][xytrblse]?)-\\[-?[\\d.]+px\\]/], TemplateElement[value.raw=/(?:^|\\s)(?:\\S+:)?!?-?(?:gap(?:-[xy])?|space-[xy]|[pm][xytrblse]?)-\\[-?[\\d.]+px\\]/])",
-            "message": "余白（gap / space / p / m）を任意の px（gap-[8px] / px-[6px] 等）で書かない。余白は rem のトークン（gap-2 = --gap-action / p-3 等。docs/agents/ui.md「単位の境界」）を使う。px で書くとルートの文字サイズ（14px）の rem と 1px ずれる（#5522）。"
+            "message": "余白（gap / space / p / m）を任意の px（gap-[8px] / px-[6px] 等）で書かない。余白は段の名前（gap-action / p-frame 等。docs/design-system/tokens.md「間隔の 4 段と余白の 3 種類」）を使う。px で書くとルートの文字サイズ（14px）の rem と 1px ずれる（#5522）。"
           },
           {
             "selector": ":matches(Literal[value=/(?:^|\\s)!?outline-none(?![\\w-])/]:not([value=/focus-visible:outline-(?!none)/]), TemplateElement[value.raw=/(?:^|\\s)!?outline-none(?![\\w-])/]:not([value.raw=/focus-visible:outline-(?!none)/])):not(JSXOpeningElement:has(JSXAttribute[name.name='tabIndex'] UnaryExpression[operator='-'][argument.value=1]) *):not(CallExpression:has(> Literal[value=/focus-visible:outline-(?!none)/]) > Literal)",

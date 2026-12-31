@@ -131,7 +131,7 @@ updated: 2026-12-31
 | 行ごとに並ぶ同じ欄 | 画面のラベルに番号を付けず、読み上げの名前だけに付ける | [components-fields.md](../../platform/docs/design-system/components-fields.md)（#7432） |
 | 応答の後に対象を開く・閉じる処理 | `useAfterNavigation` / `useRemovedTarget` を使う | [components-layout.md](../../platform/docs/design-system/components-layout.md)（#7499・#7531） |
 | サイドバーの開閉 | 利用者が閉じたセクションは、製品を移っても閉じたまま | [decisions-layout.md](../../platform/docs/design-system/decisions-layout.md)（#7517） |
-| チャットに似た画面 | 「新しい会話」・モデルの選択・履歴の行をチャットと同じにする | [page-archetypes.md §6](../../platform/docs/ux-contracts/page-archetypes.md)（#7510） |
+| チャットに似た画面 | 「新しい会話」・モデルの選択・履歴の行をチャットと同じにする | [page-archetypes.md §6](../../platform/docs/ux-contracts/page-archetypes.md)・[components-chat.md](../../platform/docs/design-system/components-chat.md)（`ChatHistoryList`）・[D-7510](../../nl2sql/docs/decisions/D-7510-db-admin-chat-matches-chat.md) |
 | 品質評価の画面 | 区画・列・文言を 3 製品でそろえる | [D-7494](../decisions/D-7494-evaluation-screens-same-shape.md) |
 
 ## lint
