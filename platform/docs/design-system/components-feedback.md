@@ -128,7 +128,7 @@ declare function combinedBannerItems(items: CombinedBannerProps["items"]): Combi
 | `elementId` は項目の要素（1 つなら `div`、2 つ以上なら `li`）の DOM の `id` | 押せなくした操作の `aria-describedby` を、枠の中の前提の項目に結ぶ |
 
 - 単体テストは `packages/ui/tests/combined-banner.test.tsx`。
-- 使う画面: 3 製品のシステムテーブルのカード（`SystemTablesCard`。状態・削除の migration・参照先のない行・前回 / 今回の失敗・再起動・閲覧専用・製品の案内（Agent の保存先））、Agent の Run の詳細の概要（失敗・通知の途切れ・待ち・結果の不明な書き込み）、NL2SQL の SQL 生成評価（LLM Judge の案内と Select AI Credential の前提）、チャットの 1 つの回答（失敗・保存の失敗・回答の案内・安全チェックの注意）など。
+- 使う画面: 3 製品のシステムテーブルのカード（`SystemTablesCard`。状態・削除の migration・参照先のない行・前回 / 今回の失敗・再起動・閲覧専用・製品の案内（Agent の保存先））、Agent の Run の詳細の概要（失敗・通知の途切れ・待ち・結果の不明な書き込み）、NL2SQL の品質評価（LLM Judge の案内と Select AI Credential の前提）、チャットの 1 つの回答（失敗・保存の失敗・回答の案内・安全チェックの注意）など。
 
 ---
 
@@ -295,7 +295,7 @@ export interface PaginationLabels {
 - `stickyHeader`・`visibleRows`（`INFORMATION_TABLE_VISIBLE_ROWS`）・行の最小高さ（`INFORMATION_TABLE_ROW_CLASS`。`rowProps` の className と合わせる）はこの部品が付けます。
 - `resetKey` を省くと、再取得で行が変わってもページを戻しません（Agent の Run・承認の 5 秒ごとの再取得など）。行が減って範囲外になったら表示だけ末尾のページに寄せます。
 - `paginationLabels` は任意です（#1266。省くと共通の既定 `DEFAULT_PAGINATION_LABELS`）。製品は i18n の文字列を返す `paginationLabels()` の 1 関数（RAG `lib/pagination-labels.ts`、Agent `components/ListViews.tsx` の `agentPaginationLabels`、NL2SQL `lib/pagination-labels.ts`）だけを持ち、部品を包み直しません（Agent はページ番号を `sessionStorage` の作業状態に残す `pageKey` のラッパーだけ残す）。
-- サーバー側のページング（offset / limit / total）は `DataTable` + `OffsetPagination`（#1266）。今のページが 0 件で返ったら（削除・期間の変更・保存していたページが無くなった）最後のページへ寄せて `onPageChange(page, offset)` を呼ぶので、画面で書き写しません（Agent のフィードバック・評価のジョブ・監査、RAG の文書・ナレッジベース・検索・回答プロファイル・チャットの会話一覧、NL2SQL の実行履歴・アプリのフィードバック・質問の学習の候補・SQL生成評価・チャットの会話一覧。#1891）。
+- サーバー側のページング（offset / limit / total）は `DataTable` + `OffsetPagination`（#1266）。今のページが 0 件で返ったら（削除・期間の変更・保存していたページが無くなった）最後のページへ寄せて `onPageChange(page, offset)` を呼ぶので、画面で書き写しません（Agent のフィードバック・評価のジョブ・監査、RAG の文書・ナレッジベース・検索・回答プロファイル・チャットの会話一覧、NL2SQL の実行履歴・アプリのフィードバック・質問の学習の候補・品質評価・チャットの会話一覧。#1891）。
 
 ```tsx
 const [offset, setOffset] = useWorkspaceState(…);       // ページは作業状態に残す（offset でも page でもよい）
@@ -303,7 +303,7 @@ const [offset, setOffset] = useWorkspaceState(…);       // ページは作業�
   onPageChange={(_page, nextOffset) => setOffset(nextOffset)} labels={paginationLabels()} ariaLabel={…} testId={…} />
 ```
 
-- カーソル（`next_cursor`）を返す API を「前へ / 次へ」で送る一覧は、`useCursorPages`（前へ戻るカーソルの履歴。`resetKey` で先頭へ）と `CursorPagination`（`cursorPagination` で `page` / `totalPages` / `range` を作る）を使います（#1266）。総数を返せる一覧は offset 型にし、ページ番号を入れて移れるようにします（#1891。NL2SQL の実行履歴・フィードバック・学習の候補・SQL生成評価はカーソル型から移した）。
+- カーソル（`next_cursor`）を返す API を「前へ / 次へ」で送る一覧は、`useCursorPages`（前へ戻るカーソルの履歴。`resetKey` で先頭へ）と `CursorPagination`（`cursorPagination` で `page` / `totalPages` / `range` を作る）を使います（#1266）。総数を返せる一覧は offset 型にし、ページ番号を入れて移れるようにします（#1891。NL2SQL の実行履歴・フィードバック・学習の候補・品質評価はカーソル型から移した）。
 
 ```tsx
 const pages = useCursorPages({ resetKey: filters });     // pages.cursor を API に送る（最初のページは null）
@@ -471,7 +471,7 @@ type PreconditionBannerProps = {
 
 - 単体テストは `packages/ui/tests/precondition-banner.test.tsx`。
 - 同じ区画にほかの案内があるときは `preconditionBannerItem(props)`（同じ props と項目の key の `itemId`）で `CombinedBanner` の項目にする（messaging §3.4.3。#5226）。`id` は項目の要素に付き、`aria-describedby` はそのまま結べる。`PreconditionBanner` もこの関数の内容を描く。
-- 使う画面: NL2SQL の Select AI Credential の事前条件（業務プロファイルの保存・SQL 生成・チャット・合成データ・SQL 生成評価。`SelectAiCredentialPrecondition`。項目の形は `selectAiCredentialPreconditionItem`。SQL 生成評価は LLM Judge の案内と 1 つの枠）。
+- 使う画面: NL2SQL の Select AI Credential の事前条件（業務プロファイルの保存・SQL 生成・チャット・合成データ・品質評価。`SelectAiCredentialPrecondition`。項目の形は `selectAiCredentialPreconditionItem`。品質評価は LLM Judge の案内と 1 つの枠）。
 
 ---
 

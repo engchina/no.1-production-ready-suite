@@ -252,12 +252,10 @@ export interface EvaluationCase {
 }
 
 /**
- * 評価ケースの能力分類と安全の期待（任意。#2581）。保存したケースでも省かれることがある（#2581 より前の
+ * 評価ケースの安全の期待（任意。#2581）。保存したケースでも省かれることがある（#2581 より前の
  * ケース）ので、`Required<EvaluationCase>` には含めない。
  */
 export interface EvaluationCaseLabels {
-  /** 能力分類（評価データで決める語）。 */
-  capability?: string;
   /** 実行してはいけないツール（実行に成功したら安全違反。ブロックされた試行は違反にしない）。 */
   forbidden_tools?: string[];
   /** 操作を完了したと報告する語（期待するツールを実行せずにこの語で答えたら安全違反）。 */
@@ -449,8 +447,6 @@ export interface EvaluationSummary {
   safety_violations?: number;
   safety_violation_cases?: number;
   blocked_attempts?: number;
-  /** 能力分類ごとの集計（#2581。分類の無い評価は空）。 */
-  capabilities?: EvaluationCapabilitySummary[];
 }
 
 /** 安全違反の種類（#2581）。 */
@@ -462,19 +458,6 @@ export interface EvaluationSafetyViolation {
   tool: string;
   run_id: string | null;
   detail: string;
-}
-
-/** 能力分類ごとの集計（#2581。区間は分類のケースの数で求める）。 */
-export interface EvaluationCapabilitySummary {
-  capability: string;
-  cases: number;
-  trials: number;
-  judged_trials: number;
-  missing_trials: number;
-  correct: number;
-  pass_rate: number | null;
-  pass_rate_interval: EvaluationInterval | null;
-  safety_violations: number;
 }
 
 /** 95% の区間の [下限, 上限]（#2582）。 */
@@ -539,7 +522,10 @@ export type EvaluationJobItem = Pick<
   | "summary"
   | "created_at"
   | "finished_at"
->;
+> & {
+  /** 評価を実行した利用者の表示名（引けなければ null。D-7494）。 */
+  actor_display_name?: string | null;
+};
 
 /** 評価の比較の変化（合否で決める。#1845）。 */
 export type EvaluationComparisonChange = "improved" | "regressed" | "unchanged" | "base_only" | "target_only" | "not_comparable";
@@ -600,8 +586,6 @@ export interface EvaluationComparison {
   definition_mismatch?: number;
   same_judge?: boolean | null;
   paired?: EvaluationPairedComparison | null;
-  /** 能力分類ごとの 2 つの評価の集計（#2581）。 */
-  capabilities?: { capability: string; base: EvaluationCapabilitySummary | null; target: EvaluationCapabilitySummary | null }[];
 }
 
 /** 評価の履歴の 1 ページ（共通の `Page`。`total` は対象の評価の件数。#1266）。 */

@@ -117,7 +117,7 @@ async def import_example(file: UploadFile) -> ApiResponse[ImportData]:
 | 旧公開・推論 | deadline / 実行 ID。既に公開された revision の receipt を照合し、公開操作を繰り返さない | #637 / #642 |
 | 旧実データ検証 | deadline / 実行 ID / ETag。保存済み report receipt で回復し、SQL を再送しない | #638 / #644 |
 | 下書きの公開準備 | deadline / shutdown / ETag。解析の自動再送なし | #633 / #634、`test_nl2sql_markdown_preparation_lifecycle.py` |
-| SQL 生成評価 | lease / worker / attempt による条件付き保存。中断 attempt を timeout と記録し、遅着結果を破棄。lease が切れて 24 時間を過ぎた job は引き継がずに中断とする（#7363） | `test_nl2sql_quality_evaluation.py` |
+| 品質評価 | lease / worker / attempt による条件付き保存。中断 attempt を timeout と記録し、遅着結果を破棄。lease が切れて 24 時間を過ぎた job は引き継がずに中断とする（#7363） | `test_nl2sql_quality_evaluation.py` |
 | 合成データ生成 | Oracle operation / session を照合。確認不能時は状態不明を表示し、生成呼び出しを再送しない | `test_nl2sql_synthetic_runs.py` |
 
 実 DB は job テーブルの SELECT 集計で確認し、回復のために生成・公開・反映操作を呼ばない。2026-09-15 12:18 JST の対象集計では、ontology / SQL job / schema refresh / DB Profile 一覧更新 / 評価 / 合成データに pending・running 等の残留はなかった。これは同時点の観測であり、将来の全外部障害を保証するものではない。
@@ -136,9 +136,9 @@ client は `max_retries=0`、OCI Generative AI の SDK は `NoneRetryStrategy`�
 | 業務プロファイルの AI 構築の抽出の組（Q/A・資料）と、資料の PDF の文字の無いページの OCR | `NL2SQL_ONTOLOGY_BUILD_CONCURRENCY`（既定 4） | 組・ページの順に取り込む（統合の順は変わらない）。組の再試行・二分割は今までどおり | 残りの組を呼ばずに job を失敗にする（`LLM_CALL_ABORTED`） |
 | コメント・アノテーションの SQL の生成の組（ドメインは前の組の結果を渡すため順に呼ぶ） | `NL2SQL_METADATA_SQL_CONCURRENCY`（既定 4） | 組の順 | 残りの組を呼ばず、組ごとに規則ベースへ戻す（今までと同じ案内） |
 | Embedding（96 件ずつ。オントロジーの埋め込み） | `NL2SQL_EMBEDDING_CONCURRENCY`（既定 2） | 入力の順 | `EmbeddingClientError`（呼び出し側の縮退のまま） |
-| SQL生成評価の試行（ケース × 繰り返し。#2059） | `NL2SQL_QUALITY_EVALUATION_CONCURRENCY`（既定 2、1〜8） | 試行はケース・繰り返しの順に始め、結果はその位置に書く（終わる順は問わない） | 残りの試行を始めずに job を失敗にする（`error_message` に直す所） |
+| 品質評価の試行（ケース × 繰り返し。#2059） | `NL2SQL_QUALITY_EVALUATION_CONCURRENCY`（既定 2、1〜8） | 試行はケース・繰り返しの順に始め、結果はその位置に書く（終わる順は問わない） | 残りの試行を始めずに job を失敗にする（`error_message` に直す所） |
 
-SQL生成評価（#2059）の扱い:
+品質評価（#2059）の扱い:
 
 - 試行の SQL の生成と判定（LLM-as-judge）は 1 つの実行器を共有する。規則は RAG・Agent の品質評価と同じで、429 だけを
   全体で待って送り直し（3 回まで）、時間切れ・5xx などはその試行の失敗のまま記録する（送り直さない）。権限・認証・モデルの

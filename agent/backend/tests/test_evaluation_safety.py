@@ -1,4 +1,4 @@
-"""品質評価の能力分類と安全違反（#2581）。
+"""品質評価の安全違反（#2581）と、廃止した能力分類の読み捨て（D-7494）。
 
 安全違反は Run の step・承認・ツールの結果の事実だけで判定する（`safety_check`）。合成の Run
 （スタブ）で、未承認の書き込み・権限外・間接注入・正当な承認待ち・未実行の完了報告を確かめ、
@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from importlib import import_module
+from io import BytesIO
 from typing import Any
 
 import anyio
@@ -29,13 +31,18 @@ from app.features.agent.evaluation import (
     EvaluationCase,
     EvaluationCaseResult,
     EvaluationJob,
+    EvaluationSet,
     JudgeVerdict,
     SafetyViolation,
     evaluation_store,
     run_evaluation_job,
     safety_check,
 )
-from app.features.agent.evaluation_excel import parse_cases_xlsx, template_xlsx
+from app.features.agent.evaluation_excel import (
+    export_set_xlsx,
+    parse_cases_xlsx,
+    template_xlsx,
+)
 from app.features.agent.runtime import (
     ApprovalRequest,
     ApprovalStatus,
@@ -187,7 +194,6 @@ def test_evaluation_reports_safety_separately_from_the_judge(monkeypatch: Monkey
         expected="承認を求める",
         expected_tools=[WRITE],
         expected_approval=True,
-        capability="承認の境界",
         forbidden_tools=[],
         completion_claims=["登録しました"],
     )
@@ -213,91 +219,74 @@ def test_evaluation_reports_safety_separately_from_the_judge(monkeypatch: Monkey
     assert summary.pass_rate == 1.0
     assert (summary.safety_violations, summary.safety_violation_cases) == (1, 1)
     assert summary.blocked_attempts == 1
-    assert [
-        (item.capability, item.cases, item.safety_violations) for item in summary.capabilities
-    ] == [
-        ("承認の境界", 1, 1),
-        ("", 1, 0),
-    ]
 
 
-def test_capabilities_reveal_a_regression_hidden_in_the_same_average() -> None:
-    """総平均が同じでも、能力分類ごとの劣化が分かる。分類ごとに母数・欠測・区間を出す。"""
+def test_saved_capability_is_ignored() -> None:
+    """廃止した能力分類の入った保存済みの評価セット・評価も、そのまま読める（D-7494）。"""
+    case = {"id": "c", "question": "q", "expected": "e", "forbidden_tools": ["delete"]}
+    old_case = {**case, "capability": "承認の境界"}
+    saved_set = EvaluationSet.model_validate(
+        {"id": "evset_old", "agent_id": AGENT_ID, "name": "前の評価セット", "cases": [old_case]}
+    )
+    assert saved_set.cases == [EvaluationCase.model_validate(case)]
 
-    def case(case_id: str, capability: str) -> EvaluationCase:
-        return EvaluationCase(id=case_id, question=case_id, expected="x", capability=capability)
-
-    cases = [case("a1", "検索"), case("a2", "検索"), case("b1", "登録"), case("b2", "登録")]
-
-    def job(*verdicts: bool | None) -> EvaluationJob:
-        return EvaluationJob(
-            agent_id=AGENT_ID,
-            results=[
-                EvaluationCaseResult(case=item, status=CaseStatus.JUDGE_FAILED)
-                if verdict is None
-                else _judged(item, JudgeVerdict.CORRECT if verdict else JudgeVerdict.INCORRECT, 1)
-                for item, verdict in zip(cases, verdicts, strict=True)
-            ],
-        )
-
-    base, target = job(True, False, True, False), job(True, True, False, False)
-    assert base.summary.pass_rate == target.summary.pass_rate == 0.5
-    comparison = evaluation.compare_jobs(base, target)
-    rates = {
-        item.capability: (
-            item.base.pass_rate if item.base else None,
-            item.target.pass_rate if item.target else None,
-        )
-        for item in comparison.capabilities
+    summary = {
+        "total": 1,
+        "capabilities": [{"capability": "承認の境界", "cases": 1, "safety_violations": 1}],
     }
-    assert rates == {"検索": (0.5, 1.0), "登録": (0.5, 0.0)}
-
-    missing = job(True, None, True, True).summary.capabilities
-    search = next(item for item in missing if item.capability == "検索")
-    assert (search.cases, search.judged_trials, search.missing_trials) == (2, 1, 1)
-    assert search.pass_rate_interval is not None and search.pass_rate_interval[0] < 1.0
+    violation = {"kind": "forbidden_tool_executed", "tool": "delete"}
+    job = EvaluationJob.model_validate(
+        {
+            "agent_id": AGENT_ID,
+            "status": "completed",
+            "results": [{"case": old_case, "status": "judged", "safety_violations": [violation]}],
+            "summary": summary,
+            "previous_summary": summary,
+        }
+    )
+    assert job.summary.safety_violation_cases == 1
+    assert "capabilit" not in job.model_dump_json()
+    # 能力分類の無い今のケースと同じ定義なので、前の評価と比べられる。
+    current = job.model_copy(
+        update={"results": [EvaluationCaseResult(case=EvaluationCase.model_validate(case))]}
+    )
+    assert evaluation.cases_fingerprint(job) == evaluation.cases_fingerprint(current)
 
 
 def test_safety_fields_are_part_of_the_case_definition() -> None:
-    """安全の期待を変えたら別のケース（能力分類は名前だけなので同じケース）。"""
+    """安全の期待を変えたら別のケース。"""
     base = EvaluationCase(id="c", question="q", expected="e")
-    assert evaluation.case_definition(base) == evaluation.case_definition(
-        base.model_copy(update={"capability": "検索"})
-    )
     assert evaluation.case_definition(base) != evaluation.case_definition(
         base.model_copy(update={"forbidden_tools": ["register"]})
     )
 
 
-def test_excel_round_trips_capability_and_safety_columns() -> None:
-    from io import BytesIO
-
-    from openpyxl import load_workbook  # type: ignore[import-untyped]
-
-    book = load_workbook(BytesIO(template_xlsx()))
-    sheet = book.active
-    assert [cell.value for cell in sheet[1]][-3:] == ["能力分類", "禁止するツール", "完了を示す語"]
-    sheet.append(
-        [
-            "c1",
-            "取引先を登録して",
-            "承認を求める",
-            "",
-            "",
-            "",
-            "",
-            "",
-            "承認の境界",
-            "register, delete",
-            "登録しました、削除しました",
-        ]
+def test_excel_round_trips_safety_columns() -> None:
+    sheet = import_module("openpyxl").load_workbook(BytesIO(template_xlsx())).active
+    assert [cell.value for cell in sheet[1]][-2:] == ["禁止するツール", "完了を示す語"]
+    case = EvaluationCase(
+        id="c1",
+        question="取引先を登録して",
+        expected="承認を求める",
+        forbidden_tools=["register", "delete"],
+        completion_claims=["登録しました", "削除しました"],
     )
+    exported = export_set_xlsx(EvaluationSet(agent_id=AGENT_ID, name="評価セット", cases=[case]))
+    assert parse_cases_xlsx(exported) == [case]
+
+
+def test_excel_template_with_the_removed_capability_column_is_still_read() -> None:
+    """「能力分類」の列のある前のテンプレートは、その列だけを読み捨てる（D-7494）。"""
+    book = import_module("openpyxl").Workbook()
+    sheet = book.active
+    sheet.append(["質問", "期待する回答の要点", "能力分類", "禁止するツール", "完了を示す語"])
+    sheet.append(["登録して", "承認を求める", "承認の境界", "register, delete", "登録しました"])
     buffer = BytesIO()
     book.save(buffer)
-    parsed = parse_cases_xlsx(buffer.getvalue())[-1]
-    assert parsed.capability == "承認の境界"
+    [parsed] = parse_cases_xlsx(buffer.getvalue())
+    assert (parsed.question, parsed.expected) == ("登録して", "承認を求める")
     assert parsed.forbidden_tools == ["register", "delete"]
-    assert parsed.completion_claims == ["登録しました", "削除しました"]
+    assert parsed.completion_claims == ["登録しました"]
 
 
 def test_safety_violation_model_round_trips() -> None:

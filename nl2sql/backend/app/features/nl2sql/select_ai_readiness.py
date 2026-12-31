@@ -2,7 +2,7 @@
 
 DBMS_CLOUD_AI Profile は Select AI の Credential（`NL2SQL_SELECT_AI_CREDENTIAL_NAME`。既定
 `NL2SQL_OCI_CRED`）を参照する。Credential が無いと、業務プロファイルの Oracle 反映・SQL の生成・
-合成データ・SQL 生成評価が Oracle の処理の途中で失敗する。これらの操作は、Oracle に触る処理を
+合成データ・品質評価が Oracle の処理の途中で失敗する。これらの操作は、Oracle に触る処理を
 始める前にここで確かめ、無ければ 409 `SELECT_AI_CREDENTIAL_MISSING` で止める。画面は
 `GET /api/nl2sql/select-ai/credential-readiness` で同じ状態を読み、操作の直前に事前条件を示す。
 

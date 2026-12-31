@@ -7136,6 +7136,35 @@ class OracleClient:
 
         return await self._run_transaction(operation) > 0
 
+    async def delete_evaluation_job(self, job_id: str) -> bool:
+        """終わった品質評価の job を、結果の記録（`rag_evaluation_runs`）と一緒に消す。
+
+        呼び出し元が操作できる利用者（実行した本人・system_admin）かを確かめてから呼ぶ（D-7494）。
+        ケースの結果は外部キー（ON DELETE CASCADE）で消える。実行中・無い job は消さず False。
+        """
+
+        def operation(connection: OracleConnectionProtocol) -> int:
+            binds: dict[str, object] = {"job_id": job_id}
+            if not _lock_evaluation_jobs(
+                connection, "job_id = :job_id AND status <> 'RUNNING'", binds
+            ):
+                return 0
+            _execute(
+                connection,
+                """
+                DELETE FROM rag_evaluation_runs
+                WHERE evaluation_run_id = (
+                    SELECT j.evaluation_run_id FROM rag_evaluation_jobs j WHERE j.job_id = :job_id
+                )
+                """,
+                binds,
+            )
+            return _execute_count(
+                connection, "DELETE FROM rag_evaluation_jobs WHERE job_id = :job_id", binds
+            )
+
+        return await self._run_transaction(operation) > 0
+
     async def fail_stale_evaluation_jobs(
         self,
         *,

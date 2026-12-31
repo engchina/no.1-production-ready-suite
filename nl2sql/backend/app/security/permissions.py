@@ -168,7 +168,7 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
     _menu_permission(
         "menu.evaluation",
         "改善・運用",
-        "SQL 生成評価",
+        "品質評価",
         implies=(PROFILE_READ_PERMISSION, QUERY_GENERATE_PERMISSION),
     ),
     _menu_permission(
@@ -973,7 +973,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/nl2sql/ontology/revisions/{revision_id}/drafts"): _ONTOLOGY_BUILD,
     # ---- Oracle への同期 ----
     # Select AI の Credential が作成済みか（#1683 / #1688）。業務プロファイルの保存（Oracle 反映）・
-    # SQL 生成・合成データ・SQL 生成評価・Select AI の資産の画面が、操作の前に読む。
+    # SQL 生成・合成データ・品質評価・Select AI の資産の画面が、操作の前に読む。
     ("GET", "/nl2sql/select-ai/credential-readiness"): _SELECT_AI_CREDENTIAL_READINESS,
     ("GET", "/nl2sql/oracle-sync-jobs/{job_id}"): _ORACLE_SYNC,
     ("POST", "/nl2sql/oracle-sync-jobs/{job_id}/retry"): _ORACLE_SYNC,

@@ -160,7 +160,7 @@ def _comparable(base: EvaluationJob, target: EvaluationJob) -> list[str]:
     ):
         reasons.append("評価者（判定のモデル・指示）が違う")
     if base.trials != target.trials:
-        reasons.append("試行の回数が違う")
+        reasons.append("繰り返し回数が違う")
     return reasons
 
 

@@ -1,10 +1,10 @@
-"""品質評価の過去の評価の見え方・一覧・取り消しのテスト（#4811）。
+"""品質評価の過去の評価の見え方・一覧・中止のテスト（#4811）。
 
 見え方の規則（`EvaluationJobViewer`）:
 - 使った検索・回答プロファイルの分かる job は、そのプロファイルをすべて今使える利用者が見られる。
 - プロファイルの分からない job（記録の無い古い行・プロファイルを使わない評価）は、実行した本人と
   system_admin だけ。
-- 取り消しは見える job のうち、実行した本人と system_admin だけ。
+- 中止は見える job のうち、実行した本人と system_admin だけ。
 内容はすべて合成の値。
 """
 
@@ -89,7 +89,7 @@ def _record(
 
 
 @pytest.mark.parametrize(
-    ("viewer", "visible", "can_cancel"),
+    ("viewer", "visible", "can_manage"),
     [
         (_OWNER_WITH_PROFILE, True, True),
         (_OWNER_WITHOUT_PROFILE, False, False),
@@ -108,11 +108,11 @@ def _record(
     ],
 )
 def test_job_with_known_profile_is_visible_to_profile_users(
-    viewer: EvaluationJobViewer, visible: bool, can_cancel: bool
+    viewer: EvaluationJobViewer, visible: bool, can_manage: bool
 ) -> None:
     record = _record("job-known")
     assert viewer.can_view(record) is visible
-    assert viewer.can_cancel(record) is can_cancel
+    assert viewer.can_manage(record) is can_manage
 
 
 @pytest.mark.parametrize(
@@ -131,7 +131,7 @@ def test_job_without_known_profile_is_visible_to_owner_and_admin(
     """プロファイルの分からない古い行は、今の規則（本人と system_admin）だけ。"""
     record = _record("job-legacy", profile=None)
     assert viewer.can_view(record) is visible
-    assert viewer.can_cancel(record) is visible
+    assert viewer.can_manage(record) is visible
 
 
 def test_other_tenant_never_sees_the_job() -> None:
@@ -194,7 +194,7 @@ async def test_list_shows_only_visible_jobs_newest_first(
     assert [item.job_id for item in items] == ["job-new", "job-old"]
     assert items[0].passed is True
     assert items[0].total_cases == 2
-    assert (items[0].owned, items[0].can_cancel) == (False, False)
+    assert (items[0].owned, items[0].can_manage) == (False, False)
 
     items, total = await service.list_jobs(offset=1, limit=1)
     assert (total, [item.job_id for item in items]) == (2, ["job-old"])
@@ -202,7 +202,7 @@ async def test_list_shows_only_visible_jobs_newest_first(
     _as_viewer(monkeypatch, _OWNER_WITH_PROFILE)
     items, _ = await service.list_jobs(offset=0, limit=25)
     assert [item.job_id for item in items] == ["job-legacy", "job-new", "job-old"]
-    assert all(item.owned and item.can_cancel for item in items)
+    assert all(item.owned and item.can_manage for item in items)
 
     _as_viewer(monkeypatch, _SYSTEM_ADMIN)
     _, total = await service.list_jobs(offset=0, limit=25)
@@ -247,7 +247,7 @@ async def test_get_hides_jobs_the_viewer_cannot_see(
     _as_viewer(monkeypatch, _OTHER_WITH_PROFILE)
     job = await service.get("job-known")
     assert job.search_answer_profile_id == "profile-a"
-    assert (job.owned, job.can_cancel) == (False, False)
+    assert (job.owned, job.can_manage) == (False, False)
     for job_id in ("job-legacy", "job-missing"):
         with pytest.raises(EvaluationJobNotFoundError):
             await service.get(job_id)
@@ -257,7 +257,7 @@ async def test_get_hides_jobs_the_viewer_cannot_see(
         await service.get("job-known")
 
     _as_viewer(monkeypatch, _SYSTEM_ADMIN)
-    assert (await service.get("job-legacy")).can_cancel
+    assert (await service.get("job-legacy")).can_manage
 
 
 async def test_cancel_is_only_for_the_owner_and_system_admin(
@@ -351,7 +351,7 @@ async def test_list_api_returns_page_with_names(
     assert item["search_answer_profile_name"] == "プロファイル A"
     assert item["actor_display_name"] == "利用者 A"
     assert item["passed"] is True
-    assert item["can_cancel"] is False
+    assert item["can_manage"] is False
     assert item["total_cases"] == 2
     # 利用者の UUID は表示名を引くためだけに使い、応答に出さない。
     assert "actor_user_uuid" not in item

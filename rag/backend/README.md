@@ -59,7 +59,7 @@ uv run bandit -r app          # セキュリティ
 | `POST /api/search` | 回答フロー（質問の理解・hybrid 検索（RRF）・rerank・small-to-big）による citation-grounded 回答生成 |
 | `POST /api/search/stream` | SSE 形式で回答・引用をストリーミング |
 | `POST /api/evaluation/jobs/run` | golden set 評価を job として投入（#390） |
-| `GET /api/evaluation/jobs/{job_id}` | 評価の job の進捗と結果（`POST .../cancel` で取り消し） |
+| `GET /api/evaluation/jobs/{job_id}` | 評価の job の進捗と結果（`POST .../cancel` で中止、`DELETE` で終わった評価を削除） |
 | `POST /api/mcp` | Agent 向けの MCP サーバー（Streamable HTTP の JSON 応答）。サービストークンの利用者として検索・回答を呼ぶ（下記「MCP」。#232。会話は提供しない。#787） |
 | `GET /metrics` | Prometheus metrics |
 

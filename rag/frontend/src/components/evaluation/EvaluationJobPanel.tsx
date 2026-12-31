@@ -12,12 +12,13 @@ import {
   Skeleton,
   StatusBadge,
   TimedLoadingState,
+  DISPLAY_DATE_TIME,
+  formatDisplayDateTime,
 } from "@production-ready/ui";
 import { CircleStop, ListChecks } from "lucide-react";
 
 import { ErrorState } from "@/components/StateViews";
 import type { EvaluationJob } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
 import {
@@ -33,8 +34,8 @@ import {
 
 /**
  * 品質評価の job（#390）の実行状況。durable job なので、進捗（終わったケースの数 / 全体・今のケース）と
- * サーバーの開始時刻からの経過時間を `ProcessingIndicator placement="job"` で出し、同じ領域に取り消しを置く
- * （messaging.md §3.7）。終わった後は状態と処理時間・実行日時を残し、失敗・取り消しは理由を 1 か所に出す。
+ * サーバーの開始時刻からの経過時間を `ProcessingIndicator placement="job"` で出し、同じ領域に中止を置く
+ * （messaging.md §3.7）。終わった後は状態と処理時間・実行日時を残し、失敗・中止は理由を 1 か所に出す。
  */
 export function EvaluationJobPanel({
   job,
@@ -46,7 +47,7 @@ export function EvaluationJobPanel({
   meta,
 }: {
   job: EvaluationJob;
-  /** 取り消し。渡さなければ取り消しを出さない（実行した本人と system_admin だけ。#4811）。 */
+  /** 中止。渡さなければ中止を出さない（実行した本人と system_admin だけ。#4811）。 */
   onCancel?: (job: EvaluationJob) => void;
   cancelling: boolean;
   /** 見出し（省略時は評価の job の見出し）。 */
@@ -62,40 +63,37 @@ export function EvaluationJobPanel({
   const partialLabel = evaluationJobPartialLabel(job);
   return (
     <Card className="min-w-0" data-testid={testPrefix}>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+        <CardTitle className="flex items-center gap-2">
           <ListChecks size={16} className="text-accent-fg" aria-hidden />
           {title}
         </CardTitle>
+        {active && onCancel ? (
+          <Button
+            type="button"
+            variant="secondary"
+            tone="danger"
+            icon={CircleStop}
+            loading={cancelling}
+            disabled={cancelling}
+            onClick={() => onCancel(job)}
+          >
+            {t("evaluation.job.cancel")}
+          </Button>
+        ) : null}
       </CardHeader>
       <CardContent className="grid min-w-0 gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <StatusBadge
-              variant={EVALUATION_JOB_STATUS_VARIANT[job.status]}
-              label={evaluationJobStatusLabel(job.status)}
-            />
-            <span
-              className="tnum text-sm font-semibold text-fg"
-              data-testid={`${testPrefix}-count`}
-            >
-              {evaluationJobCountLabel(job)}
-            </span>
-          </div>
-          {active && onCancel ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              tone="danger"
-              icon={CircleStop}
-              loading={cancelling}
-              disabled={cancelling}
-              onClick={() => onCancel(job)}
-            >
-              {t("evaluation.job.cancel")}
-            </Button>
-          ) : null}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <StatusBadge
+            variant={EVALUATION_JOB_STATUS_VARIANT[job.status]}
+            label={evaluationJobStatusLabel(job.status)}
+          />
+          <span
+            className="tnum text-sm font-semibold text-fg"
+            data-testid={`${testPrefix}-count`}
+          >
+            {evaluationJobCountLabel(job)}
+          </span>
         </div>
         {currentCase ? (
           <p
@@ -120,7 +118,7 @@ export function EvaluationJobPanel({
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
           <span>{evaluationJobTimeLimitLabel(job)}</span>
           {/* 「過去の評価」の「実行日時」と同じ、開始した日時（#7490）。 */}
-          <span>{t("evaluation.job.createdAt", { time: formatDateTime(job.created_at) })}</span>
+          <span>{t("evaluation.job.createdAt", { time: formatDisplayDateTime(job.created_at, DISPLAY_DATE_TIME) })}</span>
           {(meta ?? []).map((item) => (
             <span key={item} className="break-words">
               {item}

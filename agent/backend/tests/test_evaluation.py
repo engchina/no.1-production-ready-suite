@@ -21,7 +21,7 @@ from openai import APIError
 from pytest import MonkeyPatch
 from security_support import ProductionAuth, client, enable_production_auth, login
 
-from app.features.agent import ai_calls, builtin_runtime, evaluation
+from app.features.agent import ai_calls, builtin_runtime, evaluation, user_names
 from app.features.agent.ai_calls import retry_model_target
 from app.features.agent.builtin_runtime import ModelTarget
 from app.features.agent.control_plane_store import (
@@ -65,6 +65,7 @@ from app.features.agent.runtime import (
 from app.features.agent.skills import AgentSkillDefinition, SkillMcpRequirement, skill_registry
 from app.features.agent.tools import ToolDefinition, ToolPermissionLevel, tool_registry
 from app.security.dependencies import local_debug_principal
+from app.security.domain import LOCAL_DEBUG_USER_UUID
 from app.security.permissions import ADMIN, MENU_EVALUATION, MENU_HISTORY
 from app.security.service import set_security_service
 
@@ -508,6 +509,52 @@ def test_history_is_sorted_by_column_before_paging(agent: None) -> None:
     assert (order("agent_version", "asc"), order("agent_version", "desc")) == ("BDCA", "CDBA")
     assert (order("status", "desc"), order("pass_rate", "asc")) == ("BDCA", "DCAB")
     assert client.get("/api/evaluations", params={"sort": "trials"}).status_code == 422
+
+
+def test_history_is_sorted_by_the_number_of_cases(agent: None) -> None:
+    """件数はケースの数で並べる（繰り返しの試行は数えない。D-7494）。"""
+    del agent
+    now = datetime.now(UTC)
+    sizes = {"2 件": (2, 1), "1 件 × 3 回": (1, 3), "3 件": (3, 1)}
+    for index, (name, (cases, trials)) in enumerate(sizes.items()):
+        job = _finished_job(now - timedelta(days=index), set_id="evset_cases")
+        results = [
+            EvaluationCaseResult(case=_case(f"c{number}", f"q{number}", "x"), trial=trial)
+            for trial in range(1, trials + 1)
+            for number in range(cases)
+        ]
+        evaluation_store.restore(job.model_copy(update={"set_name": name, "results": results}))
+
+    def order(direction: str) -> list[str]:
+        params = {"set_id": "evset_cases", "sort": "case_count", "order": direction}
+        items = client.get("/api/evaluations", params=params).json()["data"]["items"]
+        return [item["set_name"] for item in items]
+
+    assert order("asc") == ["1 件 × 3 回", "2 件", "3 件"]
+    assert order("desc") == ["3 件", "2 件", "1 件 × 3 回"]
+
+
+def test_history_shows_who_ran_the_evaluation(agent: None, monkeypatch: MonkeyPatch) -> None:
+    """過去の評価に実行者の表示名を出す。引けない利用者は空で、一覧は失敗しない（D-7494）。"""
+    del agent
+    now = datetime.now(UTC)
+    users = [LOCAL_DEBUG_USER_UUID, "deleted-user", None]
+    for index, user in enumerate(users):
+        job = _finished_job(now - timedelta(days=index), set_id="evset_actor")
+        evaluation_store.restore(job.model_copy(update={"created_by_user_uuid": user}))
+
+    def actors() -> list[str | None]:
+        response = client.get("/api/evaluations", params={"set_id": "evset_actor"})
+        assert response.status_code == 200
+        return [item["actor_display_name"] for item in response.json()["data"]["items"]]
+
+    assert actors() == [local_debug_principal().display_name, None, None]
+
+    def unavailable() -> Any:
+        raise RuntimeError("認証の表を読めません")
+
+    monkeypatch.setattr(user_names, "get_security_service", unavailable)
+    assert actors() == [local_debug_principal().display_name, None, None]
 
 
 def test_history_prune_applies_only_configured_limits(

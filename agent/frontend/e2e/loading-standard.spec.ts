@@ -45,14 +45,14 @@ test.describe("読み込み中の表示の基準", { tag: "@responsive" }, () =>
     await expect(page.locator("#evaluation-agent")).toBeVisible();
   });
 
-  test("品質評価: 最近の評価の読み込み中は、比べる評価の候補を形だけにして経過時間を重ねない", async ({
+  test("品質評価: 過去の評価の読み込み中は、比べる評価の候補を形だけにして経過時間を重ねない", async ({
     page,
   }, testInfo) => {
     const release = await hold(page, "**/api/evaluations?**");
     await page.goto("/evaluation");
 
     const loading = page.getByTestId("evaluations-loading");
-    await expect(loading).toContainText("最近の評価を読み込んでいます");
+    await expect(loading).toContainText("過去の評価を読み込んでいます");
     const compareOptions = page.getByTestId("evaluation-compare-options-loading");
     await expect(compareOptions).toHaveAttribute("aria-label", "比べる評価の候補を読み込んでいます");
     await expect(compareOptions.locator('[data-skeleton="field"]')).toHaveCount(2);

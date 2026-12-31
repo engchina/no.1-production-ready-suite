@@ -117,7 +117,7 @@ test(`評価のケース結果は多くても高さ固定・ヘッダー固定�
 
   await page.goto("/evaluation");
   await prepareEvaluationRun(page);
-  await page.getByRole("button", { name: "評価実行" }).click();
+  await page.getByRole("button", { name: "評価を開始" }).click();
 
   // 評価結果は観点ごとの指標とケースの表(取込品質の集計は #591 で評価の結果から外した)。
   await expect(page.getByTestId("evaluation-metric-required_evidence_recall")).toContainText("100%");

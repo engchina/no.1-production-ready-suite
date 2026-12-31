@@ -1,7 +1,8 @@
-"""品質評価の評価セットの Excel（#776）。NL2SQL の SQL生成評価と同じく、評価ケースを Excel で
+"""品質評価の評価セットの Excel（#776）。NL2SQL の品質評価と同じく、評価ケースを Excel で
 取り込み・書き出しする（1 行 1 ケース。列は ケースID・質問・期待する回答の要点・期待するツール・
 ツールの順（「順どおり」なら期待するツールを書いた順に呼ぶ。#1845）・問い返しへの答え（#1845）・
-期待する出力・承認による停止・能力分類・禁止するツール・完了を示す語（#2581））。
+期待する出力・承認による停止・禁止するツール・完了を示す語（#2581））。廃止した「能力分類」の列の
+ある前のテンプレートも読める（知らない見出しの列は読み捨てる。D-7494）。
 
 問い返しへの答えは 1 行に 1 件で、`<確認事項の ID> = <候補>, <候補> その他: <自由入力>` と書く
 （ID・候補・「その他:」はそれぞれ省ける）。
@@ -48,8 +49,7 @@ HEADERS = (
     "問い返しへの答え",
     "期待する出力（JSON）",
     "承認による停止を期待",
-    # 能力分類・禁止するツール・完了を示す語（#2581）。
-    "能力分類",
+    # 禁止するツール・完了を示す語（#2581）。
     "禁止するツール",
     "完了を示す語",
 )
@@ -66,7 +66,6 @@ _ALIASES: dict[str, tuple[str, ...]] = {
     "clarification_answers": ("問い返しへの答え", "clarification_answers"),
     "expected_approval": ("承認による停止を期待", "expected_approval"),
     "expected_output": ("期待する出力（json）", "期待する出力", "expected_output"),
-    "capability": ("能力分類", "capability"),
     "forbidden_tools": ("禁止するツール", "forbidden_tools"),
     "completion_claims": ("完了を示す語", "completion_claims"),
 }
@@ -88,7 +87,9 @@ _RESULT_COLUMNS = (
 )
 # 利用者がファイルの中で書き込む空欄（NL2SQL の結果の Excel と同じ）。
 _REVIEW_COLUMNS = (("人手判定", 16), ("人手コメント", 40))
-# 実行しなかった試行（途中で中止した評価の残り）。
+# 足す列の見出しの接頭辞（3 製品で同じ。利用者が書き込む列には付けない。D-7494）。
+_RESULT_PREFIX = "評価結果: "
+# 記録の無い試行（途中で止まった評価の残り）。
 _NOT_RUN_LABEL = "未実行"
 # 判定の表示（画面の `evaluation.status.*` と同じ語）。
 _VERDICT_LABELS = {
@@ -99,7 +100,7 @@ _VERDICT_LABELS = {
 _STATUS_LABELS = {
     CaseStatus.PENDING: "途中で終了",
     CaseStatus.RUNNING: "途中で終了",
-    CaseStatus.CANCELLED: "取り消し",
+    CaseStatus.CANCELLED: "中止",
     CaseStatus.JUDGED: "判定済み",
     CaseStatus.RUN_FAILED: "実行に失敗",
     CaseStatus.NEEDS_APPROVAL: "承認が必要",
@@ -147,14 +148,13 @@ def _workbook(cases: list[EvaluationCase]) -> bytes:
             # 期待する出力の項目（#2558）。行の配列の JSON（無ければ空）。
             json.dumps(case.expected_output, ensure_ascii=False) if case.expected_output else "",
             "はい" if case.expected_approval else "",
-            case.capability,
             ", ".join(case.forbidden_tools),
             ", ".join(case.completion_claims),
         ]
         # Excel に書けない制御文字は除く（あると書き出しの全体が失敗する）。
         sheet.append([clean_text(value) for value in values])
-    widths = (18, 48, 56, 28, 12, 40, 48, 24, 20, 28, 28)
-    for column, width in zip("ABCDEFGHIJK", widths, strict=True):
+    widths = (18, 48, 56, 28, 12, 40, 48, 24, 28, 28)
+    for column, width in zip("ABCDEFGHIJ", widths, strict=True):
         sheet.column_dimensions[column].width = width
     for row in sheet.iter_rows(min_row=2):
         for cell in row:
@@ -243,10 +243,9 @@ def _json(value: Any) -> str:
 
 def _result_values(result: EvaluationCaseResult | None) -> list[CellValue]:
     """1 回の試行の結果（`_RESULT_COLUMNS` の順）。"""
-    # 実行を始めてから取り消した試行は、呼んだツール・安全違反の記録が残るので「未実行」にしない。
+    # 中止した試行は画面と同じ「中止」にする（実行の途中なら、呼んだツール・安全違反の記録も出す）。
     if result is None or (
-        result.run_id is None
-        and result.status in {CaseStatus.PENDING, CaseStatus.RUNNING, CaseStatus.CANCELLED}
+        result.run_id is None and result.status in {CaseStatus.PENDING, CaseStatus.RUNNING}
     ):
         return [_NOT_RUN_LABEL, *[None] * (len(_RESULT_COLUMNS) - 1)]
     judgement = result.judgement if result.status == CaseStatus.JUDGED else None
@@ -276,11 +275,11 @@ def export_results_xlsx(job: EvaluationJob) -> bytes:
     trials = max(job.trials, trial_count(job.results))
     columns: list[AppendedColumn] = []
     for trial in range(1, trials + 1):
-        prefix = f"{trial}回目: " if trials > 1 else ""
+        prefix = f"{_RESULT_PREFIX}{trial}回目: " if trials > 1 else _RESULT_PREFIX
         columns.extend(
             AppendedColumn(f"{prefix}{header}", width=width) for header, width in _RESULT_COLUMNS
         )
-    columns.append(AppendedColumn("評価条件", width=36))
+    columns.append(AppendedColumn(f"{_RESULT_PREFIX}評価条件", width=36))
     columns.extend(AppendedColumn(header, width=width) for header, width in _REVIEW_COLUMNS)
 
     version = "記録なし" if job.agent_version is None else f"v{job.agent_version}"
@@ -374,7 +373,6 @@ def parse_cases_xlsx(data: bytes) -> list[EvaluationCase]:
                     in IN_ORDER_VALUES,
                     clarification_answers=parse_answers(answers_text),
                     expected_output=expected_output,
-                    capability=_text(values, columns.get("capability")),
                     forbidden_tools=_items(_text(values, columns.get("forbidden_tools"))),
                     completion_claims=_items(_text(values, columns.get("completion_claims"))),
                 )

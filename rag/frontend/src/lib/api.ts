@@ -2116,7 +2116,13 @@ export interface EvaluationJob {
   actor_display_name: string | null;
   /** 見ている利用者が実行した job か、取り消せるか（本人と system_admin。#4811）。 */
   owned: boolean;
-  can_cancel: boolean;
+  can_manage: boolean;
+}
+
+/** 過去の評価の削除の結果（D-7494）。 */
+export interface EvaluationJobDeletion {
+  /** 一緒に消した Excel の ID（消していなければ null）。 */
+  deleted_source_workbook_id: string | null;
 }
 
 /** 過去の品質評価の一覧の行（#4811）。結果の本体は持たず、全体の判定（成功した job だけ）を持つ。 */
@@ -2135,7 +2141,7 @@ export interface EvaluationJobSummary {
   answer_model_name: string | null;
   actor_display_name: string | null;
   owned: boolean;
-  can_cancel: boolean;
+  can_manage: boolean;
 }
 
 // --- 設定: モデル ---
@@ -4165,6 +4171,8 @@ export const api = {
     ),
   getEvaluationJob: (jobId: string) =>
     request<EvaluationJob>(`/api/evaluation/jobs/${encodeURIComponent(jobId)}`),
+  deleteEvaluationJob: (jobId: string) =>
+    request<EvaluationJobDeletion>(`/api/evaluation/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" }),
   cancelEvaluationJob: (jobId: string) =>
     request<EvaluationJob>(`/api/evaluation/jobs/${encodeURIComponent(jobId)}/cancel`, {
       method: "POST",

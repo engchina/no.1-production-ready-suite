@@ -43,7 +43,7 @@ function job(overrides: Partial<EvaluationJob> = {}): EvaluationJob {
     search_answer_profile_name: null,
     actor_display_name: null,
     owned: true,
-    can_cancel: true,
+    can_manage: true,
     ...overrides,
   };
 }
@@ -68,7 +68,7 @@ describe("評価 job の表示（Issue 390）", () => {
   it("状態は StatusBadge の variant と文言に対応する", () => {
     expect(EVALUATION_JOB_STATUS_VARIANT.RUNNING).toBe("info");
     expect(EVALUATION_JOB_STATUS_VARIANT.FAILED).toBe("danger");
-    expect(evaluationJobStatusLabel("CANCELLED")).toBe("取り消し済み");
+    expect(evaluationJobStatusLabel("CANCELLED")).toBe("中止");
     expect(isEvaluationJobActive(job())).toBe(true);
     expect(isEvaluationJobActive(job({ status: "FAILED" }))).toBe(false);
     expect(isEvaluationJobActive(null)).toBe(false);
@@ -141,7 +141,7 @@ describe("評価 job の失敗の文", () => {
     });
   });
 
-  it("エラー種別の無い文（中断・取り消しなど）はそのまま出す", () => {
+  it("エラー種別の無い文（中断・中止など）はそのまま出す", () => {
     expect(splitEvaluationJobFailure("サービスの停止・再起動で品質評価を中断しました。")).toEqual({
       message: "サービスの停止・再起動で品質評価を中断しました。",
       errorType: null,

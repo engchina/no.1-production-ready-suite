@@ -250,7 +250,7 @@ def test_not_applicable_and_not_comparable(agent: None) -> None:
     rows = {row["name"]: row for row in report["rows"]}
     assert rows["no-context_compaction"]["decision"] == "not_applicable"
     assert rows["no-tool_grounding"]["decision"] == "not_comparable"
-    assert "試行の回数が違う" in rows["no-tool_grounding"]["reason"]
+    assert "繰り返し回数が違う" in rows["no-tool_grounding"]["reason"]
     # 全構成をもう一度流した評価は、揺れ・順序の偏りの目安として並べる。
     assert rows["full-again"]["decision"] == "baseline_repeat"
     assert report["order"][0] == full.id

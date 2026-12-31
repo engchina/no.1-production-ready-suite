@@ -80,8 +80,7 @@ interface CaseDraft {
   sourceRunId: string | null;
   /** 期待する出力の項目（#2558）。 */
   output: ExpectedOutputRowDraft[];
-  /** 能力分類・禁止するツール・完了を示す語（#2581。ツールと語はカンマ区切り）。 */
-  capability: string;
+  /** 禁止するツール・完了を示す語（#2581。カンマ区切り）。 */
   forbiddenTools: string;
   completionClaims: string;
 }
@@ -111,7 +110,6 @@ function caseDraft(item?: EvaluationCase & EvaluationCaseLabels): CaseDraft {
     answers: (item?.clarification_answers ?? []).map((answer) => clarificationAnswerDraft(answer)),
     sourceRunId: item?.source_run_id ?? null,
     output: expectedOutputDrafts(item?.expected_output),
-    capability: item?.capability ?? "",
     forbiddenTools: (item?.forbidden_tools ?? []).join(", "),
     completionClaims: (item?.completion_claims ?? []).join(", "),
   };
@@ -205,8 +203,7 @@ function toPayload(draft: SetDraft, fields: AgentOutputField[]): EvaluationSetIn
       source_run_id: item.sourceRunId,
       // 期待する出力は書いたときだけ送る（#2558）。
       ...((output) => (output.length ? { expected_output: output } : {}))(toExpectedOutput(item.output, fields)),
-      // 能力分類と安全の期待も書いたときだけ送る（#2581）。
-      ...(item.capability.trim() ? { capability: item.capability.trim() } : {}),
+      // 安全の期待も書いたときだけ送る（#2581）。
       ...(listOf(item.forbiddenTools).length ? { forbidden_tools: listOf(item.forbiddenTools) } : {}),
       ...(listOf(item.completionClaims).length ? { completion_claims: listOf(item.completionClaims) } : {}),
     })),
@@ -216,7 +213,7 @@ function toPayload(draft: SetDraft, fields: AgentOutputField[]): EvaluationSetIn
 
 /**
  * 評価セットの全画面エディタ（A 型。`?id=new` / `?id=<評価セット ID>`。#776）。
- * 評価ケースは表で 1 件ずつ編集し、Excel で取り込み・書き出しできる（NL2SQL の SQL生成評価と同じ列）。
+ * 評価ケースは表で 1 件ずつ編集し、Excel で取り込み・書き出しできる（NL2SQL の 品質評価と同じ列）。
  */
 export function EvaluationSetEditor({
   evaluationSet,
@@ -615,16 +612,7 @@ export function EvaluationSetEditor({
                           value={item.tools}
                           onValueChange={(value) => updateCase(item.key, { tools: value })}
                         />
-                        {/* 能力分類と安全の期待（#2581）。分類の語は評価データで決める。 */}
-                        <TextField
-                          id={`${item.key}-capability`}
-                          label={t("evaluation.set.capability")}
-                          helper={t("evaluation.set.capabilityHelper")}
-                          width="full"
-                          maxLength={50}
-                          value={item.capability}
-                          onValueChange={(value) => updateCase(item.key, { capability: value })}
-                        />
+                        {/* 安全の期待（#2581）。 */}
                         <TextField
                           id={`${item.key}-forbidden-tools`}
                           label={t("evaluation.set.forbiddenTools")}
@@ -638,7 +626,6 @@ export function EvaluationSetEditor({
                           label={t("evaluation.set.completionClaims")}
                           helper={t("evaluation.set.completionClaimsHelper")}
                           width="full"
-                          className="col-span-full"
                           value={item.completionClaims}
                           onValueChange={(value) => updateCase(item.key, { completionClaims: value })}
                         />

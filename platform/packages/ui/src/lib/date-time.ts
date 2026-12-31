@@ -123,6 +123,15 @@ export function displayDateTimeFormat(options: Omit<Intl.DateTimeFormatOptions, 
   return { format: (value) => formatDisplayDateTime(value, options) };
 }
 
+/** 日付と時刻（「2026/10/25 13:45」）。画面の日時の既定の形。 */
+export const DISPLAY_DATE_TIME: Omit<Intl.DateTimeFormatOptions, "timeZone"> = {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+};
+
 /** 日付と時刻（「2026/10/25 13:45:55」。`toLocaleString("ja-JP")` と同じ形）。 */
 export const DISPLAY_DATE_TIME_SECONDS: Omit<Intl.DateTimeFormatOptions, "timeZone"> = {
   year: "numeric",

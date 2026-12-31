@@ -6,6 +6,7 @@ import importlib
 import io
 import logging
 import zipfile
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -24,7 +25,11 @@ from app.features.nl2sql.quality_evaluation_models import (
     QualityEvaluationStatus,
     QualityEvaluationVerdict,
 )
-from app.features.nl2sql.quality_evaluation_service import QualityEvaluationService
+from app.features.nl2sql.quality_evaluation_service import (
+    _STATUS_LABELS,
+    _VERDICT_LABELS,
+    QualityEvaluationService,
+)
 from app.features.nl2sql.quality_evaluation_store import OracleQualityEvaluationRepository
 from app.settings import get_settings
 
@@ -125,15 +130,15 @@ def test_results_follow_row_numbers_for_each_repetition() -> None:
     seen = set()
     for result in results:
         prefix = f"{result.repetition_no}回目"
-        generated = sheet.cell(result.excel_row, columns[f"{prefix}: 生成SQL"]).value
+        generated = sheet.cell(result.excel_row, columns[f"評価結果: {prefix}: 生成SQL"]).value
         assert generated == result.generated_sql
-        assert sheet.cell(result.excel_row, columns[f"{prefix}: 状態"]).value == "完了"
+        assert sheet.cell(result.excel_row, columns[f"評価結果: {prefix}: 状態"]).value == "完了"
         seen.add(generated)
     # 値がすべて違うので、行・列を取り違えれば上の比較で分かる。
     assert len(seen) == 12
     assert {result.excel_row for result in results} == {2, 4, 5}
     # 空の行・表の外の行には書かない。
-    first = columns["1回目: 状態"]
+    first = columns["評価結果: 1回目: 状態"]
     for number in (3, 9):
         assert all(sheet.cell(number, column).value is None for column in range(first, 100))
 
@@ -162,14 +167,51 @@ def test_all_result_items_are_written_for_one_attempt() -> None:
     items = [name for name, column in only.items() if only["生成SQL"] <= column < only["人手判定"]]
     assert len(items) == 18
     for name in items:
-        assert sheet.cell(2, columns[f"{name}"]).value == details.cell(2, only[name]).value
-    assert sheet.cell(2, columns["LLM判定"]).value == "incorrect"
-    assert sheet.cell(2, columns["差分"]).value == "差分 1\n差分 2"
-    suggestion = sheet.cell(2, columns["修正提案"])
+        assert (
+            sheet.cell(2, columns[f"評価結果: {name}"]).value == details.cell(2, only[name]).value
+        )
+    assert sheet.cell(2, columns["評価結果: LLM判定"]).value == "誤り"
+    assert sheet.cell(2, columns["評価結果: 差分"]).value == "差分 1\n差分 2"
+    suggestion = sheet.cell(2, columns["評価結果: 修正提案"])
     assert (suggestion.value, suggestion.data_type) == ("=1+1", "s")
-    # 人が書き込む欄は、最後に 1 組だけの空欄。
+    # 人が書き込む欄だけは接頭辞なしで、最後に 1 組だけの空欄（D-7494）。
+    added = list(columns)[list(columns).index("集計") + 1 :]
+    assert [name for name in added if not name.startswith("評価結果: ")] == [
+        "人手判定",
+        "人手コメント",
+    ]
     assert list(columns)[-2:] == ["人手判定", "人手コメント"]
     assert sheet.cell(2, columns["人手判定"]).value is None
+
+
+def test_verdict_labels_are_the_same_as_the_screen() -> None:
+    """結果の Excel の判定・状態は、画面の i18n と同じ語（D-7494）。"""
+    i18n = (Path(__file__).resolve().parents[2] / "frontend/src/lib/i18n.ts").read_text("utf-8")
+    for kind, labels in (("verdict", _VERDICT_LABELS), ("status", _STATUS_LABELS)):
+        for value, label in labels.items():
+            assert f'"qualityEvaluation.{kind}.{value.value}": "{label}"' in i18n
+    assert set(_VERDICT_LABELS) == set(QualityEvaluationVerdict)
+    assert set(_STATUS_LABELS) == set(QualityEvaluationStatus)
+
+
+@pytest.mark.parametrize("repeat_count", [1, 2])
+def test_result_workbook_can_be_used_as_the_next_input(repeat_count: int) -> None:
+    """結果の Excel を評価の Excel として入れ直しても、足した列は読み込みの邪魔をしない。"""
+    service = _service(generation_runner=lambda *_args: "SELECT 2 FROM dual", judge_runner=_judge)
+    first = _submit(service, repeat_count=repeat_count)
+    service.run_job(job_id=first)
+    result = service.results_workbook(first)[1]
+
+    cases = service.parse_cases(result, "結果.xlsx")
+
+    assert cases == service.parse_cases(_source(), "元.xlsx")
+    # 2 回目の結果は、前の結果の列を残したまま右に足す。
+    second = _submit(service, content=result, repeat_count=repeat_count)
+    service.run_job(job_id=second)
+    sheet = _book(service, second)["Cases"]
+    names = [cell.value for cell in sheet[1]]
+    assert names.count("質問") == names.count("期待SQL") == 1
+    assert names.count("人手判定") == 2
 
 
 def test_cancelled_job_marks_attempts_without_results_as_not_run() -> None:
@@ -194,12 +236,12 @@ def test_cancelled_job_marks_attempts_without_results_as_not_run() -> None:
     sheet = _book(service, job_id)["Cases"]
     columns = _columns(sheet)
     states = {
-        number: [sheet.cell(number, columns[f"{i}回目: 状態"]).value for i in (1, 2)]
+        number: [sheet.cell(number, columns[f"評価結果: {i}回目: 状態"]).value for i in (1, 2)]
         for number in (2, 4, 5)
     }
     assert states == {2: ["完了", "未実行"], 4: ["未実行", "未実行"], 5: ["エラー", "エラー"]}
-    assert sheet.cell(2, columns["2回目: 生成SQL"]).value is None
-    assert sheet.cell(5, columns["1回目: 生成エラー"]).value
+    assert sheet.cell(2, columns["評価結果: 2回目: 生成SQL"]).value is None
+    assert sheet.cell(5, columns["評価結果: 1回目: 生成エラー"]).value
 
 
 def _ready(_profile_id: str | None) -> tuple[bool, str]:
@@ -222,7 +264,7 @@ def test_active_sheet_is_used_when_no_sheet_is_named_cases() -> None:
     result = _book(service, job_id)
 
     assert result["先頭"].max_column == 1
-    assert result["二番目"]["C1"].value == "状態"
+    assert result["二番目"]["C1"].value == "評価結果: 状態"
     assert result["二番目"]["C2"].value == "完了"
 
 
@@ -388,7 +430,7 @@ def test_oracle_repository_reads_the_workbook_only_on_request() -> None:
             [[(_LobPayload(payload),)]],
             [[]],
             [[(_LobPayload(job),)]],
-            [[(1,)], [(_LobPayload(job),)]],
+            [[(1,)], [(_LobPayload(job), None)]],
             [[("job-1", _LobPayload(job))]],
             [],
         ]

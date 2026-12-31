@@ -1,7 +1,7 @@
 """Select AI の Credential が前提の操作の事前条件（#1688）。
 
 業務プロファイルの保存（#1683）と同じ確認（`select_ai_readiness`）を、SQL の生成（画面・MCP）・
-合成データ・SQL 生成評価・Select AI の資産の操作に使う。
+合成データ・品質評価・Select AI の資産の操作に使う。
 Credential が無いと分かったら、Oracle に触る処理（ジョブ・run・評価の job）を作る前に 409
 `SELECT_AI_CREDENTIAL_MISSING` で止める。LLM と Oracle は呼ばない。
 """
