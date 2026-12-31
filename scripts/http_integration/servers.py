@@ -108,7 +108,7 @@ def running_servers(
             if database and "BOUNDARY_READER_PASSWORD" in database:
                 secrets_to_check.append(database["BOUNDARY_READER_PASSWORD"])
 
-            def inspect_log() -> None:
+            def inspect_log(failure: type[BaseException] | None, *_: object) -> None:
                 logs.seek(0)
                 data = logs.read()
                 if any(value.encode() in data for value in secrets_to_check):
@@ -117,8 +117,11 @@ def running_servers(
                     rb"(?i)(?:bearer +[a-z0-9_.-]{12,}|pr_session=|pr_csrf=|set-cookie:)", data
                 ):
                     raise RuntimeError("ログに認証ヘッダーまたは Cookie が含まれています")
+                if failure is not None:
+                    # 認証情報が無いと確かめたログだけを、検査が失敗したときに残す（#7514）。
+                    print("サーバーログ", data.decode(errors="replace"), sep="\n", file=sys.stderr)
 
-            stack.callback(inspect_log)
+            stack.push(inspect_log)
         for product, sock in sockets.items():
             fd = sock.fileno()
             env = os.environ.copy()

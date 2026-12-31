@@ -199,6 +199,32 @@ def test_cancelling_a_waiting_run_cancels_the_job_left_running(
     assert len(mcp.calls_of("nl2sql_cancel_job")) == 1
 
 
+def test_the_log_says_why_the_job_cancel_was_not_sent(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp, caplog: pytest.LogCaptureFixture
+) -> None:
+    """呼び先のツールの一覧を読めず、取消を送れなかった理由がログに残る（#7514）。"""
+    run_id = _waiting_run(monkeypatch, mcp)
+    runtime_repository.cancel_run(run_id, cancelled_by="user-a")
+
+    def unreachable(*_args: Any, **_kwargs: Any) -> Any:
+        raise KeyError("nl2sql")
+
+    monkeypatch.setattr(builtin_runtime, "list_mcp_connection_tools", unreachable)
+    with caplog.at_level("INFO", logger=builtin_runtime.logger.name):
+        anyio.run(builtin_runtime.cancel_run_nl2sql_jobs, run_id)
+
+    assert mcp.calls_of("nl2sql_cancel_job") == []
+    [record] = [
+        item
+        for item in caplog.records
+        if item.message == "builtin_runtime_nl2sql_cleanup_unavailable"
+    ]
+    assert (record.__dict__["tool_name"], record.__dict__["reason"]) == (
+        "nl2sql_cancel_job",
+        "KeyError",
+    )
+
+
 def test_cancel_entry_points_schedule_the_job_cancel_only_without_an_executor(
     monkeypatch: MonkeyPatch, mcp: FakeProductMcp
 ) -> None:
