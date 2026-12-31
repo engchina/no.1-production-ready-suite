@@ -70,6 +70,14 @@ describe("FixedSplitPane", () => {
     expect(html).toContain("Equal 50%");
   });
 
+  it("left の関数に、今の並びを渡す（#7533）", () => {
+    const html = renderToStaticMarkup(
+      <FixedSplitPane splitId="list" left={(sideBySide) => (sideBySide ? "左右" : "縦積み")} right={null} />
+    );
+    expect(html).toContain('data-split-layout="stacked"');
+    expect(html).toContain("縦積み");
+  });
+
   it("構造 CSS を共有 tokens.css から配布する", () => {
     expect(tokensCss).toContain('@import "./structure/fixed-split-pane.css";');
   });
