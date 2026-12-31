@@ -46,7 +46,6 @@ export function AnswerPromptStages({
                   condition: t(`settings.answerPrompts.stage.${stage.id}.condition` as I18nKey),
                 })}
                 surface="sunken"
-                contentClassName="space-y-3"
                 data-testid={`answer-prompt-stage-${stage.id}`}
               >
                 <StagePromptParts stageId={stage.id} parts={stage.prompts} />

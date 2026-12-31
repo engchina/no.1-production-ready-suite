@@ -2120,7 +2120,6 @@ export function DocumentWorkspace({
           open={diagnosticsOpen}
           onOpenChange={setDiagnosticsOpen}
           data-testid="document-diagnostics"
-          summaryClassName="px-4"
         >
             {sourceProfile ? (
               <SourceProfilePanel documentId={documentId} profile={sourceProfile} />
@@ -2754,7 +2753,6 @@ function IngestionSegmentsPanel({
         </span>
       }
       data-testid="document-segments"
-      contentClassName="space-y-3"
     >
       {showRetry ? (
         <div className="min-w-0 space-y-2" data-testid="document-segments-retry">

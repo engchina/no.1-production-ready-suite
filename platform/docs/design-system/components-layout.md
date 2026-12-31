@@ -441,7 +441,7 @@ SQL・DDL・JSON・コマンドなど、書かれたとおりに見せる文字�
 - 長い行は折り返す。横のスクロールは出さない。
 - 高さは内容に合わせ、`min(24rem, 70dvh)` を超えたときだけ縦にスクロールする。
 - いつも `tabIndex={0}`・`role="region"`・`aria-label` を持つ（WCAG 2.1.1。#6293）。
-- 外側の余白は、呼び出し元が包む要素の `space-y-*` / `gap-*` / `mt-*` で付ける。
+- 外側の間隔は、置き場所の部品（`CardContent`・`Disclosure` など）か `Stack` が持つ（#7515）。
 - 製品で `<pre>` を手書きすると lint が止める。使わない所: 会話の流れの中のコード（`MarkdownText`・`ChatSqlBlock`）・文書の原文のプレビュー・表のセルの中の短い SQL・見出しと操作を持つ枠の中のログ。製品側の例外は理由を添えて行ごとに除外する。
 - 確かめ方: L（lint）・U（`packages/ui/tests/code-block.test.tsx`）。
 

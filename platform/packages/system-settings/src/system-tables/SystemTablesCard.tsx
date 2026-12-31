@@ -1090,7 +1090,7 @@ function SystemTablesDetails({
   return (
     <Disclosure
       summary={text("settings.database.systemTables.details.title", counts)}
-      summaryClassName="px-4 py-3 font-medium"
+      summaryClassName="font-medium"
     >
         {/* 適用済みは件数だけにする（migration は増え続け、全件を並べても判断に使えない）。
             未適用・不一致は「作成・更新」で直す対象なので名前を出す（#658）。 */}

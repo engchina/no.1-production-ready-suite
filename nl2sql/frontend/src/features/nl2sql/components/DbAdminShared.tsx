@@ -121,7 +121,6 @@ export function WorkSection({
       open={open}
       onOpenChange={onOpenChange}
       data-testid={dataTestId}
-      summaryClassName="px-4 py-3"
       contentClassName="rounded-b-md bg-surface"
     >
       {children}
