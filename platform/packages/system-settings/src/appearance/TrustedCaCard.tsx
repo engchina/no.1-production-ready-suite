@@ -205,6 +205,7 @@ export function TrustedCaCard({ api, messages: m }: TrustedCaCardProps) {
       </CardHeader>
       <CardContent className="grid min-w-0 gap-4">
         <FileDropzone
+          variant="compact"
           controlClassName={FIELD_WIDTH_CLASS.lg}
           label={m.trustedCaFileLabel}
           accept=".pem,.crt,.cer"

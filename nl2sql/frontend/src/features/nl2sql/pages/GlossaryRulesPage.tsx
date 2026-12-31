@@ -27,7 +27,7 @@ import { apiFetch, apiGet, isAbortError } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { listCountLabels, listScrollLabel, paginationLabels } from "@/lib/pagination-labels";
 import { useWorkspacePaging } from "@/lib/use-workspace-paging";
-import { XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
+import { LEARNING_MATERIAL_MAX_BYTES, XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
 import { downloadBlob } from "../components/DbAdminShared";
 import { DbManagementLoadingSkeleton, DbObjectManagementPanelShell, DbObjectPanelHeader, ScrollablePreviewText } from "../components/DbObjectManagementShared";
 import type { LegacyLearningMaterialData } from "../types";
@@ -324,33 +324,32 @@ function GlobalMaterialPanel({
         description={description}
         icon={BookOpen}
       />
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-        <FileDropzone
-          label={importLabel}
-          ariaLabel={importLabel}
-          accept={XLSX_TEMPLATE_FILE_FORMATS.accept}
-          selectedText={filename}
-          formatLabel={XLSX_TEMPLATE_FILE_FORMATS.formatLabel}
-          replaceText={t("glossary.file.replaceWorkbook")}
-          icon="spreadsheet"
-          required
-          disabled={disabled}
-          loading={busyAction === "import"}
-          dataTestId={`${headingId}-file`}
-          onFiles={([file]) => onImport(file)}
-        />
-        <Button
-          type="button"
-          variant="secondary"
-          // 隣のファイルの選択（md）と同じ高さ（#613）。
-          size="md"
-          className="md:self-end"
-          loading={busyAction === "export"}
-          disabled={disabled}
-          onClick={onExport} icon={Download}>
-          <span>{exportLabel}</span>
-        </Button>
-      </div>
+      <FileDropzone
+        label={importLabel}
+        labelAside={
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            icon={Download}
+            loading={busyAction === "export"}
+            disabled={disabled}
+            onClick={onExport}
+          >
+            {exportLabel}
+          </Button>
+        }
+        accept={XLSX_TEMPLATE_FILE_FORMATS.accept}
+        selectedText={filename}
+        formatLabel={XLSX_TEMPLATE_FILE_FORMATS.formatLabel}
+        maxBytes={LEARNING_MATERIAL_MAX_BYTES}
+        icon="spreadsheet"
+        required
+        disabled={disabled}
+        loading={busyAction === "import"}
+        dataTestId={`${headingId}-file`}
+        onFiles={([file]) => onImport(file)}
+      />
       {actionResult}
       {loading ? (
         <DbManagementLoadingSkeleton

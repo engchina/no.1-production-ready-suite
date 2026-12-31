@@ -19,6 +19,7 @@ import {
   FormGrid,
   FormStatus,
   PageBody,
+  MessageText,
   MetricTile,
   useConfirm,
   ProcessingIndicator,
@@ -56,7 +57,7 @@ import { selectAiCredentialPreconditionItem } from "../components/SelectAiCreden
 import { useSelectAiCredentialReadiness } from "../useSelectAiCredentialReadiness";
 
 import { ErrorState, LoadingState } from "@/components/StateViews";
-import { FileDropzone } from "@production-ready/system-settings";
+import { FileDropzone, FileImportIssues } from "@production-ready/system-settings";
 import { ApiError, apiDelete, apiFetch, apiGet, apiPost, apiPostForm } from "@/lib/api";
 import { downloadBlob, downloadFilename } from "@/lib/download";
 import { t } from "@/lib/i18n";
@@ -78,6 +79,7 @@ import {
 import type {
   ProfileSummaryPage,
   QualityEvaluationCapabilities,
+  QualityEvaluationImportResult,
   QualityEvaluationJobPage,
   QualityEvaluationJobSummary,
   QualityEvaluationResult,
@@ -96,6 +98,8 @@ const TERMINAL_STATUSES = new Set<QualityEvaluationStatus>([
 const ACTIVE_STATUSES = new Set<QualityEvaluationStatus>(["pending", "running"]);
 /** 「評価を開始」の aria-describedby が指す、Select AI の Credential の事前条件（#1688）。 */
 const EVALUATION_CREDENTIAL_PRECONDITION_ID = "quality-evaluation-credential-precondition";
+
+const EVALUATION_FILE_ID = "quality-evaluation-file";
 
 type FormErrors = Partial<Record<"profile" | "file" | "repeat", string>>;
 /** 過去の評価の、並べ替えられる列（API の `sort` の値）と既定の並び（新しい順。D-7494）。 */
@@ -135,7 +139,6 @@ export function EvaluationPage() {
   // ダウンロードの失敗は押したボタンの直下に出す（template = テンプレート、results = 結果。messaging.md §10.1、#724）。
   const [downloadError, setDownloadError] = useState<{ origin: "template" | "results"; message: string } | null>(null);
   const [profileId, setProfileId] = useState("");
-  const [file, setFile] = useState<File | null>(null);
   const [repeatCount, setRepeatCount] = useState(1);
   const [formErrors, setFormErrors] = useState<FormErrors>({});
   const [startError, setStartError] = useState("");
@@ -262,6 +265,18 @@ export function EvaluationPage() {
     setSearchParams(next, { replace: true });
   };
 
+  // 選んだ Excel は、選んだ時点で backend が検証する（保存しない。D-7500）。選び直すと、最後に選んだファイルの結果だけが残る。
+  const importMutation = useMutation({
+    mutationFn: (selected: File) => {
+      const form = new FormData();
+      form.append("file", selected);
+      return apiPostForm<QualityEvaluationImportResult>("/api/nl2sql/quality-evaluations/cases/import", form);
+    },
+  });
+  const file = importMutation.variables ?? null;
+  const imported = importMutation.data ?? null;
+  const readyCases = imported && imported.error_count === 0 ? imported.cases : null;
+
   const startMutation = useMutation({
     mutationFn: async () => {
       if (!file) throw new Error(t("qualityEvaluation.file.required"));
@@ -349,8 +364,10 @@ export function EvaluationPage() {
         validationMessage(code as QualityEvaluationValidationCode, capabilities),
       ])
     );
+    if (!next.file && imported?.error_count) next.file = t("qualityEvaluation.import.fixErrors");
     setFormErrors(next);
-    return Object.keys(next).length === 0;
+    if (!next.profile && (next.file || !readyCases)) document.getElementById(EVALUATION_FILE_ID)?.focus();
+    return Object.keys(next).length === 0 && readyCases !== null;
   };
 
   // SQL の生成は Select AI の Credential が前提（#1688）。無いと分かったら「評価を開始」の直前に
@@ -359,7 +376,7 @@ export function EvaluationPage() {
   const selectAiCredentialBlocked = selectAiCredential.missing;
 
   const startEvaluation = () => {
-    if (conditionsLocked || selectAiCredentialBlocked) return;
+    if (conditionsLocked || importMutation.isPending || selectAiCredentialBlocked) return;
     setDownloadError(null);
     setStartError("");
     if (validate()) startMutation.mutate();
@@ -485,42 +502,18 @@ export function EvaluationPage() {
                     width="lg"
                   />
                 </div>
+              </FormGrid>
 
-                <div className="grid min-w-0 content-start gap-2">
-                  <FileDropzone
-                    label={t("qualityEvaluation.file.label")}
-                    accept={XLSX_TEMPLATE_FILE_FORMATS.accept}
-                    formatLabel={XLSX_TEMPLATE_FILE_FORMATS.formatLabel}
-                    selectedText={
-                      file ? t("qualityEvaluation.file.selected", { name: file.name }) : ""
-                    }
-                    hint={t("qualityEvaluation.file.hint")}
-                    errorText={formErrors.file}
-                    icon="spreadsheet"
-                    required
-                    disabled={conditionsLocked}
-                    dataTestId="quality-evaluation-file"
-                    onReject={(reason) =>
-                      setFormErrors((current) => ({
-                        ...current,
-                        file:
-                          reason === "multiple-files"
-                            ? t("common.fileDropzone.error.multiple", {
-                                formats: XLSX_TEMPLATE_FILE_FORMATS.formatLabel,
-                              })
-                            : t("qualityEvaluation.file.invalidExtension"),
-                      }))
-                    }
-                    onFiles={([selectedFile]) => {
-                      setFile(selectedFile);
-                      setFormErrors((current) => ({ ...current, file: undefined }));
-                    }}
-                  />
-                  <div>
+              <div className="grid min-w-0 gap-2.5">
+                <FileDropzone
+                  id={EVALUATION_FILE_ID}
+                  label={t("qualityEvaluation.file.label")}
+                  labelAside={
                     <Button
                       type="button"
                       size="sm"
                       variant="secondary"
+                      icon={Download}
                       loading={downloading === "template"}
                       disabled={downloading === "results"}
                       onClick={() =>
@@ -529,15 +522,71 @@ export function EvaluationPage() {
                           "nl2sql_quality_evaluation_template.xlsx",
                           "template"
                         )
-                      } icon={Download}>
+                      }
+                    >
                       {t("qualityEvaluation.template.download")}
                     </Button>
-                    {downloadError?.origin === "template" ? (
-                      <FormStatus tone="danger" message={downloadError.message} className="mt-2" />
-                    ) : null}
-                  </div>
-                </div>
-              </FormGrid>
+                  }
+                  hint={t("qualityEvaluation.file.hint")}
+                  accept={XLSX_TEMPLATE_FILE_FORMATS.accept}
+                  formatLabel={XLSX_TEMPLATE_FILE_FORMATS.formatLabel}
+                  maxRows={capabilities?.limits.max_cases}
+                  maxBytes={capabilities?.limits.max_file_bytes}
+                  selectedText={file?.name}
+                  errorText={
+                    formErrors.file ??
+                    (importMutation.isError
+                      ? apiErrorMessage(importMutation.error, t("qualityEvaluation.import.error"))
+                      : undefined)
+                  }
+                  guide={<MessageText text={t("qualityEvaluation.file.guide")} />}
+                  icon="spreadsheet"
+                  required
+                  disabled={conditionsLocked}
+                  dataTestId="quality-evaluation-file"
+                  onReject={(reason) => {
+                    importMutation.reset();
+                    setFormErrors((current) => ({
+                      ...current,
+                      file:
+                        reason === "multiple-files"
+                          ? t("common.fileDropzone.error.multiple", {
+                              formats: XLSX_TEMPLATE_FILE_FORMATS.formatLabel,
+                            })
+                          : t("qualityEvaluation.file.invalidExtension"),
+                    }));
+                  }}
+                  onFiles={([selected]) => {
+                    const code = validateQualityEvaluationInput({
+                      profileId,
+                      file: selected,
+                      repeatCount,
+                      maxFileBytes: capabilities?.limits.max_file_bytes ?? 10 * 1024 * 1024,
+                    }).file;
+                    setFormErrors((current) => ({
+                      ...current,
+                      file: code ? validationMessage(code, capabilities) : undefined,
+                    }));
+                    // 受け付けないときは、前の Excel で評価を始めないよう前の検証の結果も捨てる。
+                    if (code) importMutation.reset();
+                    else importMutation.mutate(selected);
+                  }}
+                />
+                {downloadError?.origin === "template" ? (
+                  <FormStatus tone="danger" message={downloadError.message} />
+                ) : null}
+                {importMutation.isPending ? (
+                  <ProcessingIndicator
+                    active
+                    label={t("qualityEvaluation.import.validating")}
+                    operationKey="quality-evaluation-import"
+                    placement="action"
+                    testId="quality-evaluation-import-processing"
+                  />
+                ) : imported ? (
+                  <ImportedCases result={imported} />
+                ) : null}
+              </div>
 
               <div
                 className="grid min-w-0 gap-3 border-t border-border pt-4 lg:grid-cols-[minmax(13rem,20rem)_minmax(0,1fr)] lg:items-start"
@@ -578,10 +627,10 @@ export function EvaluationPage() {
                     className="flex min-h-11 min-w-0 items-center break-words leading-6 text-fg-muted"
                     data-testid="quality-evaluation-estimate-value"
                   >
-                    {currentJob
+                    {readyCases
                       ? t("qualityEvaluation.estimate.confirmed", {
-                          generations: currentJob.total_attempts,
-                          analyses: currentJob.total_attempts,
+                          generations: readyCases.length * (repeatCount || 0),
+                          analyses: readyCases.length * (repeatCount || 0),
                         })
                       : t("qualityEvaluation.estimate.formula", {
                           repeats: repeatCount || 0,
@@ -641,6 +690,7 @@ export function EvaluationPage() {
                   disabled={
                     running ||
                     startMutation.isPending ||
+                    importMutation.isPending ||
                     capabilitiesRefreshing ||
                     !capabilities?.generation.available ||
                     !capabilities.judge.available ||
@@ -1518,6 +1568,76 @@ function formatPercent(value: number | null | undefined) {
 
 function formatDate(value: string) {
   return formatDisplayDateTime(value, DISPLAY_DATE_TIME, value);
+}
+
+/** Excel の検証の結果。誤りがあれば行・列・内容の表、無ければ読み込んだケースのプレビュー（RAG の品質評価と同じ。D-7500）。 */
+function ImportedCases({ result }: { result: QualityEvaluationImportResult }) {
+  if (result.error_count > 0) {
+    return (
+      <div className="grid min-w-0 gap-2" data-testid="quality-evaluation-import-errors">
+        <FileImportIssues
+          fileName={result.file_name}
+          issues={result.errors.map((issue) => ({ location: importIssueLocation(issue), message: issue.message }))}
+          count={result.error_count}
+          hint={t("qualityEvaluation.import.fixErrors")}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="grid min-w-0 gap-2" data-testid="quality-evaluation-import-ready">
+      <FormStatus
+        tone="success"
+        message={t("qualityEvaluation.import.ready", { file: result.file_name, total: result.cases.length })}
+      />
+      <DataTable
+        ariaLabel={t("qualityEvaluation.import.previewLabel")}
+        scrollAriaLabel={t("qualityEvaluation.import.previewLabel")}
+        rows={result.cases}
+        getRowKey={(item) => item.case_id}
+        rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
+        stickyHeader
+        visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+        tableClassName="w-full text-sm"
+        columns={[
+          {
+            key: "row",
+            header: t("qualityEvaluation.import.column.row"),
+            className: "tnum whitespace-nowrap text-fg-muted",
+            render: (item) => item.excel_row,
+          },
+          {
+            key: "case",
+            header: t("qualityEvaluation.import.column.caseId"),
+            className: "break-words text-fg-muted",
+            narrow: "summary",
+            render: (item) => item.case_id,
+          },
+          {
+            key: "question",
+            header: t("qualityEvaluation.import.column.question"),
+            rowHeader: true,
+            className: "break-words font-medium text-fg",
+            render: (item) => item.question,
+          },
+          {
+            key: "expected_sql",
+            header: t("qualityEvaluation.details.expectedSql"),
+            className: "whitespace-pre-wrap break-words text-xs text-fg-muted",
+            narrow: "summary",
+            render: (item) => item.expected_sql,
+          },
+        ]}
+      />
+    </div>
+  );
+}
+
+function importIssueLocation({ row, column }: QualityEvaluationImportResult["errors"][number]) {
+  if (row === null) return t("qualityEvaluation.import.issue.file");
+  return column
+    ? t("qualityEvaluation.import.issue.rowColumn", { row, column })
+    : t("qualityEvaluation.import.issue.row", { row });
 }
 
 function validationMessage(

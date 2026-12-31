@@ -997,6 +997,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/nl2sql/quality-evaluations"): _EVALUATION,
     ("POST", "/nl2sql/quality-evaluations"): _EVALUATION,
     ("GET", "/nl2sql/quality-evaluations/capabilities"): _EVALUATION,
+    ("POST", "/nl2sql/quality-evaluations/cases/import"): _EVALUATION,
     ("GET", "/nl2sql/quality-evaluations/template.xlsx"): _EVALUATION,
     ("GET", "/nl2sql/quality-evaluations/{job_id}"): _EVALUATION,
     ("DELETE", "/nl2sql/quality-evaluations/{job_id}"): _EVALUATION,

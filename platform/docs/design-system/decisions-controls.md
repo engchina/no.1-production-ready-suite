@@ -190,15 +190,14 @@ import { Ellipsis, RefreshCw, Upload } from "lucide-react";
 
 | 決めたこと | 理由 |
 |---|---|
-| コンパクトなファイルの選択欄は共有の `FileDropzone`（`@production-ready/system-settings`）1 つ（アイコン・主な文・形式／操作の表示を 1 行に並べたコンパクトなファイルの選択欄。RAG の文書のアップロード・評価の Excel のような縦に積む大きなアップロード領域は対象外）。製品の画面のこの型の欄も同じ部品で出し、製品に別の実装を置かない（NL2SQL の `components/ui/file-dropzone.tsx` と `lib/file-dropzone.ts` は削除） | 2 つの実装は片方だけ直すとずれる。ファイルの判定（accept の規則・複数選択・重複の除去）も同じ package から出す |
+| ファイルの選択欄は共有の `FileDropzone`（`@production-ready/system-settings`）1 つ。中身を読み込むファイルは大きい枠、鍵・証明書は 1 行の枠（[D-7500](../../../docs/decisions/D-7500-one-upload-field.md)。下の行の「1 行」は鍵・証明書の枠の規則）。製品の画面の欄も同じ部品で出し、製品に別の実装を置かない（NL2SQL の `components/ui/file-dropzone.tsx` と `lib/file-dropzone.ts` は削除） | 2 つの実装は片方だけ直すとずれる。ファイルの判定（accept の規則・複数選択・重複の除去）も同じ package から出す |
 | **中の文（主な文と、形式・操作の表示）は切らない。** `truncate`・`line-clamp-*`・固定の最大幅を付けない | 主な文は「何をすればよいか」、右の表示は「受け付ける形式」「押すとどうなるか」で、どちらも欠けると操作を決められない。`title` の全文はタッチ端末では出ない |
 | 1 行に入る幅では今までどおり 1 行で、高さは入力欄と同じ md（36px。タッチ端末 44px） | 同じ行・同じフォームの入力欄と高さをそろえる（#613）。desktop の見た目は変えない |
 | 1 行に入らない幅では、形式・操作の表示を主な文の下へ回す（`flex-wrap`。主な文の基準の幅は文の長さ）。それでも入らない文（長いファイル名など）は枠の中で折り返す（`.pr-message-text`。文節で折り返し、長い語はその中で折り返す）。高さは中身に合わせて伸ばす（最小が md。固定しない） | 主な文を 2 行に割るより先に表示を下へ回すほうが、文がまとまって読める。高さを固定すると、折り返した文が枠の外へ出る |
 | 並びを切り替えるのは画面の幅（`sm:`）ではなく、置いた場所の幅と文の長さ | desktop でも狭い列（2 列の grid のセル・サイドパネル）に置く。文の長さは画面・言語・選んだファイルの名前で変わるので、決まった幅では切り替えられない |
 | 文の要素には目印（`data-file-dropzone`・`data-file-dropzone-text`）を付け、e2e の共通の検査（`findClippedFileDropzoneTexts`・`measureFileDropzones`。`platform/packages/ui/e2e/layout-checks.ts`）で確かめる。3 製品の e2e はテストの終わりの画面で自動で確かめる（`file-dropzone-text-fixture.ts`。desktop と 375px） | 画面ごとに test を書かなくても、ドロップ領域のあるどの画面でも切れを見つける |
 
-- クリアの操作（`onClear`）の置き方は変えない（sm 以上は右、sm 未満は下に全幅）。
-- 文言・受け付ける形式・desktop の配置は変えていない。
+- クリアの操作（`onClear`）は、1 行の枠では右（sm 未満は下に全幅）、大きい枠では選択中だけラベルの行の右に出す。
 
 ### `Tooltip`（新規）— ★ アイコンだけのボタンの説明（#372）
 

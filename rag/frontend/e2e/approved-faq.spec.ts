@@ -103,7 +103,7 @@ test.describe("登録済み Q&A の管理（質問と回答だけ）", { tag: "@
     await importOpen.click();
     const importSheet = page.getByRole("dialog", { name: "Excel 取込" });
     await expect(importSheet).toBeVisible();
-    await expect(page.getByTestId("approved-faq-import-help")).toContainText("ほかの列は無視します");
+    await expect(page.getByTestId("approved-faq-file")).toContainText("ほかの列は無視します");
     await expect(page.getByTestId("approved-faq-template")).toHaveText("テンプレートをダウンロード");
 
     expect(await findClippedPlaceholders(page)).toEqual([]);
@@ -219,7 +219,7 @@ test("テンプレートをダウンロードし、取込は取込モードだ�
   // 取り込めたら閉じ、開き直すと前のファイルは残らない（#7066）。
   await expect(page.getByRole("dialog", { name: "Excel 取込" })).toBeHidden();
   await page.getByTestId("approved-faq-import-open").click();
-  await expect(page.getByLabel("取込む Excel ファイル")).toHaveValue("");
+  await expect(page.getByTestId("approved-faq-file-dropzone")).not.toContainText("synthetic.xlsx");
   await expect(page.getByRole("button", { name: "取込", exact: true })).toBeDisabled();
 });
 

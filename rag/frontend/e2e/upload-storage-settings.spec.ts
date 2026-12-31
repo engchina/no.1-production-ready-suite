@@ -227,9 +227,9 @@ test("アップロード画面は現在の保存先を表示し、保存先設�
   await expect(
     page.getByRole("heading", { name: "所属させるナレッジベース" }),
   ).toBeVisible();
-  await expect(
-    page.getByText("PDF・Office・テキスト・HTML・画像"),
-  ).toBeVisible();
+  await expect(page.getByTestId("upload-file-dropzone")).toContainText(
+    "ファイルをドラッグ＆ドロップするか、クリックして選択",
+  );
   await expect(page.getByText("最大 100 MB")).toBeVisible();
   const acceptedTypes = await page
     .locator('input[type="file"]')

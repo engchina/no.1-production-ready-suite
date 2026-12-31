@@ -42,6 +42,8 @@ from .quality_evaluation_models import (
     QualityEvaluationCase,
     QualityEvaluationDeterministicAnalysis,
     QualityEvaluationGenerationCapability,
+    QualityEvaluationImportIssue,
+    QualityEvaluationImportResult,
     QualityEvaluationJobPage,
     QualityEvaluationJobRecord,
     QualityEvaluationJobSummary,
@@ -80,6 +82,8 @@ _TERMINAL_STATUSES = {
     QualityEvaluationStatus.CANCELLED,
 }
 _EMPTY_ROW_STOP_THRESHOLD = 100
+# Excel の検証の応答に載せる誤りの数（残りは件数だけ返す）。
+_IMPORT_ISSUE_LIMIT = 200
 _SQL_NO_SPACE_AROUND = frozenset("(),=<>+-*/")
 # 結果の Excel に出す語（画面の i18n の `qualityEvaluation.verdict.*` / `.status.*` と同じ）。
 _VERDICT_LABELS = {
@@ -493,29 +497,50 @@ class QualityEvaluationService:
         return buffer.getvalue()
 
     def parse_cases(self, content: bytes, filename: str) -> list[QualityEvaluationCase]:
+        cases, issues = self._read_cases(content, filename)
+        if issues:
+            raise QualityEvaluationValidationError([issue.text for issue in issues])
+        return cases
+
+    def check_cases(self, content: bytes, filename: str) -> QualityEvaluationImportResult:
+        """評価を始める前に Excel を検証する（保存しない。D-7500）。"""
+        cases, issues = self._read_cases(content, filename)
+        return QualityEvaluationImportResult(
+            file_name=Path(filename).name[:255],
+            cases=[] if issues else cases,
+            error_count=len(issues),
+            errors=issues[:_IMPORT_ISSUE_LIMIT],
+        )
+
+    def _read_cases(
+        self, content: bytes, filename: str
+    ) -> tuple[list[QualityEvaluationCase], list[QualityEvaluationImportIssue]]:
         limits = _quality_evaluation_limits()
-        errors: list[str] = []
+        errors: list[QualityEvaluationImportIssue] = []
+
+        def add(message: str, row: int | None = None, column: str = "") -> None:
+            errors.append(QualityEvaluationImportIssue(row=row, column=column, message=message))
+
         if Path(filename).suffix.lower() != ".xlsx":
-            errors.append(".xlsx ファイルのみアップロードできます。")
+            add(".xlsx ファイルのみアップロードできます。")
         if len(content) > limits.max_file_bytes:
-            errors.append(
+            add(
                 "ファイルサイズが上限 "
                 f"{limits.max_file_bytes // (1024 * 1024)} MiB を超えています。"
             )
         if errors:
-            raise QualityEvaluationValidationError(errors)
+            return [], errors
         try:
             workbook = load_workbook(io.BytesIO(content), data_only=False, read_only=True)
-        except Exception as exc:
-            raise QualityEvaluationValidationError(
-                ["ファイルを Excel ブックとして読み込めません。"]
-            ) from exc
+        except Exception:
+            add("ファイルを Excel ブックとして読み込めません。")
+            return [], errors
         sheet = _cases_sheet(workbook)
         header_map: dict[str, int] = {}
         header_row = next(sheet.iter_rows(min_row=1, max_row=1), ())
         for index, cell in enumerate(header_row, start=1):
             if cell.data_type == "f":
-                errors.append("行 1: ヘッダーに数式は使用できません。")
+                add("ヘッダーに数式は使用できません。", 1)
                 continue
             value = str(cell.value or "").strip().upper().replace(" ", "")
             for field, aliases in _HEADER_ALIASES.items():
@@ -527,9 +552,9 @@ class QualityEvaluationService:
         )
         for field, label in required_headers:
             if field not in header_map:
-                errors.append(f"行 1: 必須ヘッダー「{label}」がありません。")
+                add(f"必須ヘッダー「{label}」がありません。", 1)
         if errors:
-            raise QualityEvaluationValidationError(errors)
+            return [], errors
 
         cases: list[QualityEvaluationCase] = []
         seen_case_ids: set[str] = set()
@@ -570,9 +595,7 @@ class QualityEvaluationService:
         auto_case_no = 1
         for row_number, case_id_value, question, expected_sql, formula_fields in case_rows:
             if formula_fields:
-                errors.append(
-                    f"行 {row_number}: 数式セルは使用できません（{', '.join(formula_fields)}）。"
-                )
+                add(f"数式セルは使用できません（{', '.join(formula_fields)}）。", row_number)
                 continue
             if case_id_value:
                 case_id = case_id_value
@@ -584,14 +607,14 @@ class QualityEvaluationService:
                         case_id = candidate
                         break
             if not question:
-                errors.append(f"行 {row_number}: 質問は必須です。")
+                add("質問は必須です。", row_number, "質問")
             if not expected_sql:
-                errors.append(f"行 {row_number}: 期待SQLは必須です。")
+                add("期待SQLは必須です。", row_number, "期待SQL")
             elif not is_select_only(expected_sql):
-                errors.append(f"行 {row_number}: 期待SQLは SELECT/WITH のみ指定できます。")
+                add("期待SQLは SELECT/WITH のみ指定できます。", row_number, "期待SQL")
             duplicate_case_id = case_id in seen_case_ids
             if duplicate_case_id:
-                errors.append(f"行 {row_number}: ケースID「{case_id}」が重複しています。")
+                add(f"ケースID「{case_id}」が重複しています。", row_number, "ケースID")
             else:
                 # 不正な行も含め、ファイル全体で Case ID の一意性を検証する。
                 seen_case_ids.add(case_id)
@@ -606,12 +629,10 @@ class QualityEvaluationService:
                     )
                 )
         if not cases and not errors:
-            errors.append("評価ケースがありません。")
+            add("評価ケースがありません。")
         if len(cases) > limits.max_cases:
-            errors.append(f"ケース数が上限 {limits.max_cases} 件を超えています。")
-        if errors:
-            raise QualityEvaluationValidationError(errors)
-        return cases
+            add(f"ケース数が上限 {limits.max_cases} 件を超えています。")
+        return cases, errors
 
     def submit(
         self,

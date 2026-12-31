@@ -23,7 +23,7 @@ import { apiFetch, apiGet, isAbortError } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { listCountLabels, listScrollLabel, paginationLabels } from "@/lib/pagination-labels";
 import { useWorkspacePaging } from "@/lib/use-workspace-paging";
-import { XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
+import { LEARNING_MATERIAL_MAX_BYTES, XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
 import { downloadBlob } from "../components/DbAdminShared";
 import { DbManagementLoadingSkeleton, DbObjectManagementPanelShell, DbObjectPanelHeader, ScrollablePreviewText } from "../components/DbObjectManagementShared";
 import type { LegacyLearningMaterialData } from "../types";
@@ -208,33 +208,32 @@ export function GlobalRulesPage() {
               description={t("globalRules.hint")}
               icon={Layers3}
             />
-            <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-              <FileDropzone
-                label={t("globalRules.import")}
-                ariaLabel={t("globalRules.import")}
-                accept={XLSX_TEMPLATE_FILE_FORMATS.accept}
-                selectedText={filename}
-                formatLabel={XLSX_TEMPLATE_FILE_FORMATS.formatLabel}
-                replaceText={t("glossary.file.replaceWorkbook")}
-                icon="spreadsheet"
-                required
-                disabled={busy || loading}
-                loading={busyAction === "import"}
-                dataTestId="global-rules-file"
-                onFiles={([file]) => void importRules(file)}
-              />
-              <Button
-                type="button"
-                variant="secondary"
-                // 隣のファイルの選択（md）と同じ高さ（#613）。
-                size="md"
-                className="md:self-end"
-                loading={busyAction === "export"}
-                disabled={loading || busyAction === "import"}
-                onClick={() => void exportRules()} icon={Download}>
-                <span>{t("globalRules.export")}</span>
-              </Button>
-            </div>
+            <FileDropzone
+              label={t("globalRules.import")}
+              labelAside={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  icon={Download}
+                  loading={busyAction === "export"}
+                  disabled={loading || busyAction === "import"}
+                  onClick={() => void exportRules()}
+                >
+                  {t("globalRules.export")}
+                </Button>
+              }
+              accept={XLSX_TEMPLATE_FILE_FORMATS.accept}
+              selectedText={filename}
+              formatLabel={XLSX_TEMPLATE_FILE_FORMATS.formatLabel}
+              maxBytes={LEARNING_MATERIAL_MAX_BYTES}
+              icon="spreadsheet"
+              required
+              disabled={busy || loading}
+              loading={busyAction === "import"}
+              dataTestId="global-rules-file"
+              onFiles={([file]) => void importRules(file)}
+            />
             {/* 取込・出力の失敗は、押した操作の行の直下に操作の文で出す（ページ先頭の案内へ送らない。
                 messaging.md §3.3・§10.1。#6213）。 */}
             <OperationErrorBanner

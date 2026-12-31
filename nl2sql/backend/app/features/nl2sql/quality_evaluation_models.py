@@ -267,6 +267,27 @@ class QualityEvaluationLimits(BaseModel):
     attempt_timeout_seconds: float = 300.0
 
 
+class QualityEvaluationImportIssue(BaseModel):
+    """評価ケースの Excel の誤り 1 件（行・列が決まらないものは null / 空）。"""
+
+    row: int | None = None
+    column: str = ""
+    message: str
+
+    @property
+    def text(self) -> str:
+        return self.message if self.row is None else f"行 {self.row}: {self.message}"
+
+
+class QualityEvaluationImportResult(BaseModel):
+    """評価ケースの Excel の検証の結果。誤りがあれば `cases` は空。"""
+
+    file_name: str
+    cases: list[QualityEvaluationCase] = Field(default_factory=list)
+    error_count: int = 0
+    errors: list[QualityEvaluationImportIssue] = Field(default_factory=list)
+
+
 class QualityEvaluationCapabilities(BaseModel):
     generation: QualityEvaluationGenerationCapability
     judge: QualityEvaluationJudgeCapability

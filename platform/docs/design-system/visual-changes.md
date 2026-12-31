@@ -404,6 +404,8 @@ QA に事前共有してください。
 | 376 | **Agent の「品質評価」から「能力分類」が無くなる**（#7494。`EvaluationSetEditor`・`EvaluationCompare`・`EvaluationPage`） | 評価ケースの欄と、分類ごとの結果・比較の表がある → 出さない。Excel の列も無くなる | 使われていない集計のため（[D-7494](../../../docs/decisions/D-7494-evaluation-screens-same-shape.md)） |
 | 377 | **「品質評価」の日時に年が付き、評価を選ばずに開いたときの表示がそろう**（#7494。3 製品の「品質評価」） | 日時は RAG と Agent が「12/30 21:42」。Agent は開くと最新の評価の結果が出る。NL2SQL は別の画面から戻ると選択が消える → 日時は「2026/12/30 21:42」。初めて開いたときは何も選ばず、「まだ評価結果がありません。」の案内を出す。別の画面から戻ると、見ていた評価を出す | 年をまたぐ評価を見分けられ、製品ごとに開き方を覚え直さずに済む（[D-7494](../../../docs/decisions/D-7494-evaluation-screens-same-shape.md)） |
 | 378 | **3 製品の画面の日時が、年つきの「2026/12/30 21:42」になる**（#7496。`DISPLAY_DATE_TIME`） | 「12/30 21:42」だった文書・フィードバック・ナレッジベース・業務 Agent・自動実行・チャットの履歴・データベースの設定などの日時に、年が付く。実行履歴・監査ログ・時刻だけの表示は変わらない。RAG の「文書インデックス」は、「言語資源の使用版」の長い状態が印の中で折り返し、1440px で「操作」の列まで横にスクロールせずに見える | 年なしでは、年をまたいだ記録の時期が分からず、同じ製品の中でも年つきの画面と形が違っていたため |
+| 379 | **中身を読み込むファイルの選択欄が、3 製品で同じ大きい枠になる**（#7500。共有の `FileDropzone`） | NL2SQL の Excel・CSV・SQL と 3 製品のユーザーの CSV は 1 行の枠、RAG の文書は高い枠、FAQ はブラウザの標準の欄、Agent の評価ケースはボタン。テンプレートと説明の場所も画面ごとに違う → すべて RAG の「品質評価」の大きい枠。テンプレート・エクスポートは欄の名前の右、形式と上限は枠の中、記入ルールは枠の下に閉じて出す。鍵・証明書は 1 行の枠のまま | 同じ操作の形・説明の場所を 1 つにする（[D-7500](../../../docs/decisions/D-7500-one-upload-field.md)） |
+| 380 | **NL2SQL の「品質評価」が、Excel を選んだ時点で検証の結果を出す**（#7500） | 「評価を開始」を押すと誤りが出る。実行見込みは表示中の評価の値 → 選ぶと誤りの表か、読み込んだケースと実行見込みを出す | 始める前に直せる |
 
 確認カードの質問見出しは、青い外枠を表示しない。読み上げのための自動フォーカスと操作部品のキーボードフォーカス表示は維持する（#3118）。
 
@@ -512,3 +514,4 @@ QA に事前共有してください。
 | `ErrorState` / `ApiErrorState`（#5929） | 追加のみ。`ErrorState` に `layout?: "region" \| "page"`（既定 `region`。`ErrorStateLayout` を export）と `testId` を、`ApiErrorState` に `layout`・`testId`・`retrying` を追加。根の要素に `data-failure-layout` を出す。既定の見た目（#5904 の帯・閉じた「詳細」）は変えない |
 | `STATUS_COLUMN_WRAP_CLASS`（#7291） | **新規 export**（追加のみ）。狭い画面で長い状態を印の中で折り返す列の `className`。`StatusBadge` は 5 文字までのラベルの要素に `data-status-short-label` を付ける（見た目は変えない） |
 | `ChatModelSelect` / `SelectField`（#7432） | 追加のみ。`ChatModelSelect` に `defaultModelName`（「既定」で使うモデルの表示名）、`SelectField` に `aria-label`（画面のラベルと違う読み上げ名。`TextField` と同じ）を追加。渡さなければ `SelectField` は変わらない |
+| `FileDropzone`（#7500。`system-settings`） | 既定が大きい枠になる（1 行の枠は `variant="compact"`）。`status` を `labelAside` に改名。`id`・`maxRows`・`maxBytes`・`details`・`guide`・`acceptAll` と、誤りの表の `FileImportIssues` を追加 |

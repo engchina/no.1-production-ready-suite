@@ -101,6 +101,7 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("POST", "/schema/refresh-jobs"): operation(_TABLES, "スキーマの情報を更新"),
     # ---- 改善・運用 ----
     ("POST", "/nl2sql/quality-evaluations"): operation(_EVALUATION, "評価を開始"),
+    ("POST", "/nl2sql/quality-evaluations/cases/import"): NOT_RECORDED,
     ("DELETE", "/nl2sql/quality-evaluations/{job_id}"): operation(_EVALUATION, "評価を削除"),
     ("POST", "/nl2sql/quality-evaluations/{job_id}/cancel"): operation(_EVALUATION, "評価を中止"),
     ("GET", "/nl2sql/quality-evaluations/{job_id}/results.xlsx"): operation(

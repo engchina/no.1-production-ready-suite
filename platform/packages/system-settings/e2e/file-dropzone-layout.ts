@@ -1,7 +1,7 @@
 /**
  * 3 製品共通のファイルのドロップ領域（`FileDropzone`）が、文を切らずに出ることを確かめる（#6296）。
  *
- * - 1 行に入る幅（1280px）: 今までどおり 1 行で、高さは入力欄と同じ md（タッチ端末は 44px）。
+ * - 広い幅（1280px）: 鍵・証明書の枠は 1 行で、高さは入力欄と同じ md（タッチ端末は 44px）。大きい枠は形式が主な文の下。
  * - 入らない幅（375px）: 文を「…」で切らず、形式・操作の表示を主な文の下へ回すか枠の中で折り返す。高さは md 以上で
  *   中身に合わせて伸び、ページは横にあふれない。
  *
@@ -45,9 +45,11 @@ export async function expectFileDropzoneKeepsText(
   }, { message: `${dropzone} の文` }).toEqual(texts);
   expect(await clipped()).toEqual([]);
   const wide = await measure();
-  // 1 行に入る幅は今までどおり: 形式・操作の表示は主な文の右、高さは入力欄と同じ。
-  expect(wide?.stacked, "1280px では 1 行").toBe(false);
-  expect(wide?.height, "1280px の高さは入力欄と同じ").toBe(wide?.minHeight);
+  // 鍵・証明書の 1 行の枠（最小の高さを持つ）: 形式・操作の表示は主な文の右、高さは入力欄と同じ。
+  // 大きい枠（最小の高さなし。D-7500）は、広い幅でも形式の表示が主な文の下。
+  const compact = (wide?.minHeight ?? 0) > 0;
+  expect(wide?.stacked, "1280px の並び").toBe(!compact);
+  if (compact) expect(wide?.height, "1280px の高さは入力欄と同じ").toBe(wide?.minHeight);
 
   await page.setViewportSize({ width: 375, height: 812 });
   await expect.poll(clipped, { message: `375px の ${dropzone} の切れた文` }).toEqual([]);

@@ -26,6 +26,7 @@ NL2SQL の運用系 API は、ルート認可だけでなく profile 単位の�
 | Select AI assets | `POST /api/nl2sql/select-ai/profiles/refresh` | `profile_id` 省略時も default profile として確認する。 |
 | Select AI assets | `POST /api/nl2sql/select-ai/assets/cleanup` | `profile_id` 省略時も default profile として確認する。 |
 | Quality evaluation | `GET /api/nl2sql/quality-evaluations` | 許可 profile の job だけを返し、許可後にのみ in-process worker を wake する。 |
+| Quality evaluation | `POST /api/nl2sql/quality-evaluations/cases/import` | アップロードした Excel の形だけを検証し、何も保存しない。profile のデータを読まないので、評価のメニューの権限だけを確認する（D-7500）。 |
 | Quality evaluation | `GET /api/nl2sql/quality-evaluations/{job_id}*` | job record を wake せず peek して profile 確認後、必要な read のみ wake する。 |
 | Quality evaluation | `POST/DELETE /api/nl2sql/quality-evaluations/{job_id}*` | profile 確認に加え、profile 管理者以外は `actor_user_uuid` の所有者一致を要求する。 |
 | MCP | `POST /api/mcp` の `nl2sql_list_profiles` / `nl2sql_recommend_profile` | 画面の route と同じ `allowed_profile_ids_for_request` の範囲だけを返す（#231）。サービストークンの claim `profile_ids` があれば claim との積（#1379）。 |

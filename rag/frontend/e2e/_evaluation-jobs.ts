@@ -265,7 +265,7 @@ export async function mockEvaluationProfiles(page: Page) {
 
 /** 評価リクエストの Excel を選ぶ（中身は検証の API の mock が返すので、何でもよい）。 */
 export async function uploadEvaluationExcel(page: Page, name = "cases.xlsx") {
-  await page.getByTestId("evaluation-request-file").setInputFiles({
+  await page.getByTestId("evaluation-request-input").setInputFiles({
     name,
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: Buffer.from("xlsx"),
