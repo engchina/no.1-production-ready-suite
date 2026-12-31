@@ -1781,7 +1781,7 @@ export function OntologyBuildSection({
             {publishedMarkdown.trim() ? (
               <>
               <CodeBlock
-                language="markdown"
+                language="json"
                 testId="ontology-markdown-published-viewer"
                 label={t("profiles.ontologyBuild.markdownTabAria.published")}
               >

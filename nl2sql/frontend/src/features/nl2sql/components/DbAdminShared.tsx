@@ -522,7 +522,7 @@ function SqlRecoveryExamples({ examples }: { examples: { label: string; sql: str
       <p className="text-xs font-semibold text-danger-fg">{t("dbAdmin.result.error.examples")}</p>
       <p className="text-sm leading-6 text-fg/90"><MessageText text={t("dbAdmin.result.error.examples.hint")} /></p>
       {examples.map((example) => (
-        <div key={example.label} className="grid min-w-0 gap-2 rounded-md border border-border bg-surface p-3">
+        <div key={example.label} className="grid min-w-0 gap-2">
           <ContentActionBar ariaLabel={example.label} title={example.label}>
             <CopyButton
               size="sm"
