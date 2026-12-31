@@ -9,9 +9,9 @@ import {
   measureVisibleRowsHeight,
   resolveVisibleRows,
   shouldRemeasureOnResize,
-  stabilizeMeasuredHeight,
   type DataTableColumn,
 } from "../src/components/data/data-table";
+import { stabilizeMeasuredSize } from "../src/lib/measured-size";
 import { roomToBottom } from "../src/lib/room-to-bottom";
 
 type Row = { id: string; name: string; count: number };
@@ -193,15 +193,15 @@ describe("表示行数の計算", () => {
 
   it("測り直しが 1px を往復しても高さを変えない（拡大 125% の丸めで揺れない。#1222）", () => {
     // 159 → 158 → 159 → 158 … と測れても、最初に大きい方へ寄せた後は動かない。
-    let height = stabilizeMeasuredHeight(undefined, 158);
-    for (const measured of [159, 158, 159, 158]) height = stabilizeMeasuredHeight(height, measured);
+    let height = stabilizeMeasuredSize(undefined, 158, { prefer: "larger" });
+    for (const measured of [159, 158, 159, 158]) height = stabilizeMeasuredSize(height, measured, { prefer: "larger" });
     expect(height).toBe(159);
     // 2px 以上の変化（行の追加・幅の変化による折り返し）はそのまま反映する。
-    expect(stabilizeMeasuredHeight(159, 210)).toBe(210);
-    expect(stabilizeMeasuredHeight(210, 159)).toBe(159);
+    expect(stabilizeMeasuredSize(159, 210, { prefer: "larger" })).toBe(210);
+    expect(stabilizeMeasuredSize(210, 159, { prefer: "larger" })).toBe(159);
     // 未測定・測れないときは測定値に従う。
-    expect(stabilizeMeasuredHeight(undefined, 133)).toBe(133);
-    expect(stabilizeMeasuredHeight(133, undefined)).toBeUndefined();
+    expect(stabilizeMeasuredSize(undefined, 133, { prefer: "larger" })).toBe(133);
+    expect(stabilizeMeasuredSize(133, undefined, { prefer: "larger" })).toBeUndefined();
   });
 
   it("スクロール領域の高さだけの変化（自分で書いた max-height）では測り直さない（#1232）", () => {

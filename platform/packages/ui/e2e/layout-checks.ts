@@ -1382,7 +1382,7 @@ export interface ListPushingContent {
  * 表が下端まで伸びると、下に続く詳細・操作が画面の外へ出る。`findShortMainLists` の逆の向きの検査で、行の数・画面の高さに
  * 関わらず指定と配置だけを見る。表の右に並ぶ内容（一覧と詳細の 2 列）は、下に続かないので数えない。
  * シートの中の表は、部品が下に続く内容の高さを残す（#7430）ので見ない。
- * 続く 1 行の操作（4rem まで）は、表がその高さを残す（#7569）ので数えない。それより高い内容は、残すと表が 10 行まで縮む。
+ * 続く 1 行の操作（合計で 4rem まで）は、表がその高さを残す（#7569）ので数えない。それより高い内容は、残すと表が 10 行まで縮む。
  * 直し方: 内容が続く間は `growToViewport` を渡さない。
  */
 export async function findListsPushingContent(page: EvaluatePage): Promise<ListPushingContent[]> {
@@ -1399,18 +1399,24 @@ export async function findListsPushingContent(page: EvaluatePage): Promise<ListP
       if (!scroller.checkVisibility() || scroller.closest("[data-side-sheet-body]")) continue;
       const body = scroller.closest("[data-page-body]")!;
       const bottom = scroller.getBoundingClientRect().bottom;
+      // 低い要素がいくつも続くと表が縮むので、高さは合計で見る。
+      let total = 0;
+      const contents: string[] = [];
       for (let node: Element = scroller; node !== body; node = node.parentElement!) {
         for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
           if (!(next as HTMLElement).checkVisibility() || isPager(next)) continue;
           const box = next.getBoundingClientRect();
-          // 画面に重ねて出すもの（シート・通知）と、1 行の操作は押し出されない。
-          if (box.height <= rowPx || box.top < bottom - 1 || getComputedStyle(next).position === "fixed") continue;
-          results.push({
-            table: scroller.querySelector("table")?.getAttribute("aria-label") ?? (scroller.querySelector("thead")?.textContent ?? "").trim().slice(0, 40),
-            content: next.getAttribute("data-testid") ?? (next.textContent ?? "").trim().slice(0, 40),
-          });
+          // 画面に重ねて出すもの（シート・通知）は押し出されない。
+          if (box.height <= 1 || box.top < bottom - 1 || getComputedStyle(next).position === "fixed") continue;
+          total += box.height;
+          contents.push(next.getAttribute("data-testid") ?? (next.textContent ?? "").trim().slice(0, 40));
         }
       }
+      if (total <= rowPx) continue;
+      results.push({
+        table: scroller.querySelector("table")?.getAttribute("aria-label") ?? (scroller.querySelector("thead")?.textContent ?? "").trim().slice(0, 40),
+        content: contents.join(" / "),
+      });
     }
     return results;
   }, undefined);

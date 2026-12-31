@@ -184,8 +184,20 @@ test("一覧の下に続く 1 行の操作は画面の中に残り、高い内�
   expect(await findListsPushingContent(page)).toEqual([]);
   await page.evaluate(() => Object.assign(document.getElementById("after-list")!.style, { height: "200px" }));
   expect(await findListsPushingContent(page)).toMatchObject([{ content: "保存" }]);
-  await page.evaluate(() => document.getElementById("after-list")!.remove());
-  await expect.poll(async () => (await measureMainList(page))!.height).toBe(before.height);
+  // 低い要素がいくつも続くときも、合計の高さで見つける。
+  await page.evaluate(() => {
+    const row = document.getElementById("after-list")!;
+    row.style.height = "40px";
+    const text = Object.assign(document.createElement("p"), { textContent: "説明", id: "after-list-2" });
+    text.style.height = "40px";
+    row.after(text);
+  });
+  expect(await findListsPushingContent(page)).toMatchObject([{ content: "保存 / 説明" }]);
+  await page.evaluate(() => document.querySelectorAll("#after-list, #after-list-2").forEach((node) => node.remove()));
+  await expect.poll(async () => (await measureMainList(page))!.height).toBeGreaterThanOrEqual(before.height - 1);
+  // 残りの高さが 1px だけ減っても、表は大きいまま残らない（本文がはみ出してスクロールバーが出る）。
+  await page.setViewportSize({ width: 1440, height: 1099 });
+  await expect.poll(async () => (await measureMainList(page))!.height).toBeLessThanOrEqual(before.height - 1);
 });
 
 test("表の上に後から出た内容で押し下げられても、ページ送りは画面の中に残る", async ({ page, mockApi }, testInfo) => {

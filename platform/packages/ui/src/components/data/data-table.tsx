@@ -330,14 +330,6 @@ export function measureVisibleRowsHeight({
 }
 
 /**
- * 測り直した高さを、今の値との差が 1px 以内なら大きい方に寄せて変えない（#1222）。
- * 共通の `stabilizeMeasuredSize`（`larger`。中身を収める高さなので欠けさせない）を使う。
- */
-export function stabilizeMeasuredHeight(current: number | undefined, next: number | undefined) {
-  return stabilizeMeasuredSize(current, next, { prefer: "larger" });
-}
-
-/**
  * `ResizeObserver` の通知で測り直すか（#1232）。
  *
  * 測った高さは同じスクロール領域の `max-height` / `height` に書くので、スクロール領域の「高さ」の変化には
@@ -486,7 +478,7 @@ export function DataTable<T>({
     if (scroller.getClientRects().length === 0) return;
     if (rowLimit == null) {
       measuredRoom.current = roomToBottom(scroller);
-      setMeasuredHeight((current) => stabilizeMeasuredHeight(current, measuredRoom.current));
+      setMeasuredHeight((current) => stabilizeMeasuredSize(current, measuredRoom.current, { prefer: "smaller" }));
       return;
     }
     const tableTop = table.getBoundingClientRect().top;
@@ -511,14 +503,17 @@ export function DataTable<T>({
       chrome,
       fill: Boolean(fillVisibleRows),
     });
+    // 1px 以内の差では変えない（#1222）。行で決めたときは大きい方（中身を欠けさせない）、下端までの高さで決めたときは
+    // 小さい方に寄せる（大きい方だと本文が 1px はみ出してスクロールバーが出る）。
+    let prefer: "larger" | "smaller" = "larger";
     if (growToViewport && isMd && next != null) {
       measuredRoom.current = roomToBottom(scroller);
-      next = Math.max(next, measuredRoom.current);
+      if (measuredRoom.current > next) {
+        next = measuredRoom.current;
+        prefer = "smaller";
+      }
     }
-    setMeasuredHeight((current) => {
-      const stable = stabilizeMeasuredHeight(current, next);
-      return stable === current ? current : stable;
-    });
+    setMeasuredHeight((current) => stabilizeMeasuredSize(current, next, { prefer }));
   }, [rowLimit, fillVisibleRows, growToViewport, isMd]);
 
   useLayoutEffect(() => {
@@ -538,7 +533,7 @@ export function DataTable<T>({
     // 狭い画面は下端までの高さを使わないので見ない。
     const container = growToViewport && isMd ? scroller?.closest("[data-side-sheet-body], [data-page-body]") : null;
     const bodyObserver = new ResizeObserver(() => {
-      if (scroller?.getClientRects().length && Math.abs(roomToBottom(scroller) - measuredRoom.current) > 1) measure();
+      if (scroller?.getClientRects().length && roomToBottom(scroller) !== measuredRoom.current) measure();
     });
     if (container) bodyObserver.observe(container);
     // シートの本文は中身が増えても高さが変わらないので、中身も見る。
