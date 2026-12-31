@@ -161,7 +161,7 @@ class DbAdminChatStore:
                 return stored.summary.model_copy(deep=True) if stored else None
         with self.connection() as conn, conn.cursor() as cursor:
             cursor.execute(
-                f"SELECT {_SUMMARY_COLUMNS} "
+                f"SELECT {_SUMMARY_COLUMNS} "  # nosec B608 - 列名の定数だけ
                 "FROM NL2SQL_DB_ADMIN_CHATS "
                 "WHERE CONVERSATION_ID = :conversation_id AND DELETED_AT IS NULL",
                 {"conversation_id": conversation_id},
@@ -285,7 +285,7 @@ class DbAdminChatStore:
         """
         with connection() as conn, conn.cursor() as cursor:
             cursor.execute(
-                f"SELECT {_SUMMARY_COLUMNS} "
+                f"SELECT {_SUMMARY_COLUMNS} "  # nosec B608 - 列名の定数だけ
                 "FROM NL2SQL_DB_ADMIN_CHATS "
                 "WHERE DELETED_AT IS NULL AND OWNER_USER_UUID = :owner",
                 {"owner": owner_user_uuid},
