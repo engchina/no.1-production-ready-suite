@@ -63,6 +63,11 @@ updates:
     cooldown:
       default-days: 5
     groups:
+      # 型の情報だけの package。update-types を書いた下の group に入らず、1 件ずつ PR になっていた
+      # （版が日付を含む 4 つ組（6.0.12.20261226）のためと思われる。#7562）。先に当たった group に入るので、下の group より前に置く。
+      backend-types:
+        patterns:
+          - "types-*"
       backend-patch-minor:
         patterns:
           - "*"
