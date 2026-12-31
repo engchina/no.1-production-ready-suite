@@ -146,7 +146,7 @@ export function EvaluationSettingsClient() {
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-5">
+        <CardContent>
           <RadioOptionGroup<EvaluationSuiteName>
             id="settings-evaluation-suite"
             legend={t("settings.evaluation.suite")}

@@ -335,7 +335,7 @@ export function SampleDataPage() {
           },
         ]}
       />
-      <PageBody className="grid gap-4">
+      <PageBody className="grid">
         <PageNotice
           notice={
             message

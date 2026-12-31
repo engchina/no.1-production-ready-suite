@@ -129,7 +129,7 @@ export function LanguagePackOverridesFieldset({
       <Disclosure
         summary={t("searchAnswerProfiles.languagePack.title")}
         defaultOpen={false}
-        contentClassName="space-y-3 border-t border-border p-4"
+        contentClassName="border-t border-border"
         data-testid="search-answer-profile-language-pack"
       >
         <div className="flex flex-wrap items-center gap-2">

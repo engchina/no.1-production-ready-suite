@@ -130,7 +130,7 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
       {screen.action}
     </div>}
     {(asking || setup) && <Card className="pr-graph-question">
-      <CardContent className="space-y-3 pt-4">
+      <CardContent>
         <div className="flex flex-wrap items-start gap-3">
           {setup && picker}
           <div ref={setControls} className="contents" />
@@ -144,7 +144,7 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
         </FieldActionRow></div>}
       </CardContent>
     </Card>}
-    {guide && face === "start" && <Card><CardContent className="pt-5">
+    {guide && face === "start" && <Card><CardContent>
       <EmptyState title={t("search.initialPrompt")} />
     </CardContent></Card>}
     {workspace && <GraphWorkspace ref={search} key={key} {...props} scope={workspace.scope} screen={screen}

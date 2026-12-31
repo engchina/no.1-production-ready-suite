@@ -11,7 +11,7 @@ export function SearchAnswerProfileRequired() {
   const profiles = useRagAdminScreen("searchAnswerProfiles");
   return (
     <Card>
-      <CardContent className="pt-5">
+      <CardContent>
         <EmptyState
           title={t(profiles ? "search.searchAnswerProfileRequired.title" : "search.searchAnswerProfileRequired.askTitle")}
           hint={t(profiles ? "search.searchAnswerProfileRequired.hint" : "search.searchAnswerProfileRequired.askHint")}

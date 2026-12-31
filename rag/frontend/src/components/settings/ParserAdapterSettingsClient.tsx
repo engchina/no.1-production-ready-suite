@@ -288,7 +288,7 @@ function OverviewCard({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-5">
+      <CardContent>
         <div className="space-y-2">
           {/* 並びは正本（PARSER_BACKEND_ORDER）の順。列の数は置き場所の幅で決まり、375px の 1 列でも同じ順。 */}
           <RadioOptionGroup<ParserAdapterBackend>

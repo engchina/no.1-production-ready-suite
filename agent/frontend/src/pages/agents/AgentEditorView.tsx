@@ -541,9 +541,9 @@ export function AgentEditorView({
           ) : undefined
         }
       />
-      <PageBody className="space-y-6">
+      <PageBody>
         {agent && canTry ? (
-          <TabPanel idPrefix="agent-editor" id="try" value={activeTab} className="space-y-4">
+          <TabPanel idPrefix="agent-editor" id="try" value={activeTab}>
             <Section title={t("agent.try.title")}>
               {tryBlockedReason ? (
                 <div data-testid="agent-try-blocked">
@@ -570,7 +570,7 @@ export function AgentEditorView({
             </Section>
           </TabPanel>
         ) : null}
-        <TabPanel idPrefix="agent-editor" id="settings" value={activeTab} className="space-y-6">
+        <TabPanel idPrefix="agent-editor" id="settings" value={activeTab}>
         {!agent && !readOnly ? (
           <>
             <AgentDraftAssistant disabled={pending} onApply={(suggestion) => void applyDraftSuggestion(suggestion)} />
@@ -634,7 +634,7 @@ export function AgentEditorView({
                 testId="agent-object-actions"
               />
             </CardHeader>
-            <CardContent className="grid min-w-0 grid-cols-1 gap-3">
+            <CardContent className="grid min-w-0 grid-cols-1">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge
                   variant={agent.enabled ? "success" : "neutral"}
@@ -722,7 +722,7 @@ export function AgentEditorView({
               <Section title={t("agent.basic")}>
                 <Card className="min-w-0">
                   {/* 欄の並びは FormGrid（最大 60rem・2 列）。欄は値の種類の幅（名前 md・説明 full・モデル lg。指示は別の全幅区画。#1891）。 */}
-                  <CardContent className="space-y-4 pt-5">
+                  <CardContent>
                     <FormGrid>
                       <TextField
                         id={`${fieldId}-agent-name`}
@@ -931,7 +931,7 @@ export function AgentEditorView({
               {/* 回答前の確認（#1839。3 製品で業務の単位に置く設定。用語は UX 契約 confirm-before-answer.md）。 */}
               <Section title={t("agent.clarification.title")} description={t("agent.clarification.description")}>
                 <Card className="min-w-0">
-                  <CardContent className="pt-5">
+                  <CardContent>
                     <FormGrid data-testid="agent-clarification">
                       <SelectField
                         id={`${fieldId}-agent-clarification-policy`}
@@ -973,7 +973,7 @@ export function AgentEditorView({
                     description={t("agent.ungroundedAnswer.description")}
                   >
                     <Card className="min-w-0">
-                      <CardContent className="pt-5">
+                      <CardContent>
                         <FormGrid data-testid="agent-ungrounded-answer">
                           <SelectField
                             id={`${fieldId}-agent-ungrounded-answer-policy`}

@@ -56,7 +56,7 @@ export function SettingsPreviewCard({
           />
         </div>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent>
         <TextareaField
           id={previewId}
           label={ariaLabel ?? title}

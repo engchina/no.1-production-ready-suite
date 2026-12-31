@@ -30,7 +30,7 @@ export function AnswerPromptStages({
         </CardTitle>
         <CardDescription>{t(descriptionKey)}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
       {groupStagesByPhase(stages).map((group, index) => {
         const headingId = `answer-prompt-phase-${index}`;
         return (
@@ -46,7 +46,6 @@ export function AnswerPromptStages({
                   condition: t(`settings.answerPrompts.stage.${stage.id}.condition` as I18nKey),
                 })}
                 surface="sunken"
-                contentClassName="space-y-3"
                 data-testid={`answer-prompt-stage-${stage.id}`}
               >
                 <StagePromptParts stageId={stage.id} parts={stage.prompts} />

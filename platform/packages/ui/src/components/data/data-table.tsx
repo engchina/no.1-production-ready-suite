@@ -377,7 +377,7 @@ export function topInPage(element: Element) {
  * スクロール領域を下端まで伸ばしたときの高さ（px。`growToViewport`）。自分の高さには依らない（測り直しで循環しない）。
  *
  * - SideSheet の中: 本文の下端（footer があればその直上）まで。表の後ろの内容（ページ送り・操作）の高さを残す（#7430）。
- * - ページ: 画面の下端まで。ページ送り（4.5rem）と PageBody の通常の下余白（1.5rem）を残す。通知の表示中だけ足す余白
+ * - ページ: 画面の下端まで。ページ送り（4.625rem。間隔 1rem・ボタン・カードの下余白 1.25rem・枠）と PageBody の通常の下余白（1.5rem）を残す。通知の表示中だけ足す余白
  *   （#5388）は数えない（通知の表示中に測り直しても表が低くならず、通知が消えた後に低いまま残らない）。
  *   一覧の下に続く 1 行の操作には `data-list-trailing-row` を付ける。その高さも残す（#7541）。
  */
@@ -394,7 +394,7 @@ export function roomToBottom(scroller: Element) {
   const body = scroller.closest("[data-page-body]");
   const bodyBottom = body ? pageBodyRestingBottomInset(body) : 1.5 * rootRem;
   const trailing = body?.querySelector("[data-list-trailing-row]")?.getBoundingClientRect().height ?? 0;
-  return window.innerHeight - topInPage(scroller) - 4.5 * rootRem - bodyBottom - trailing;
+  return window.innerHeight - topInPage(scroller) - 4.625 * rootRem - bodyBottom - trailing;
 }
 
 function useMediaQuery(query: string) {

@@ -373,7 +373,7 @@ function SearchAnswerProfileList({
             : []
         }
       />
-      <PageBody className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1">
         {load.phase === "stale" ? (
           <DataLoadStaleNotice
             error={query.error}
@@ -865,7 +865,7 @@ function SearchAnswerProfileEditor({
           testId: "editor-back",
         }}
       />
-      <PageBody className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1">
         {isArchived ? (
           <Banner severity="warning">{t("searchAnswerProfiles.archivedReadonly")}</Banner>
         ) : (

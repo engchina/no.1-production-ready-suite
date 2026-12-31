@@ -64,7 +64,7 @@ export function EntityIndexSettingsClient() {
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-5">
+        <CardContent>
           <RadioOptionGroup<"off" | "on">
             id="entity-index-build"
             legend={t("settings.entityIndex.profile")}

@@ -329,7 +329,7 @@ function RunHistoryList({
           <CardHeader>
             <CardTitle>{t("run.history")}</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent>
             <RunHistoryToolbar
               idPrefix="run-history"
               testId="run-list-toolbar"

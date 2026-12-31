@@ -828,6 +828,7 @@ export {
   type RowTitleButtonProps,
   type RowTitleButtonMaxLines,
 } from "./components/data/row-title-button";
+export { Row, Stack, type SpaceStep } from "./components/ui/stack";
 export { CodeBlock, type CodeBlockProps } from "./components/data/code-block";
 export {
   ClampedText,

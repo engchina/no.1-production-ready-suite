@@ -164,7 +164,7 @@ export function LanguagePackSettingsClient() {
             {t("settings.language.fields.title")}
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent>
           <LanguagePackFieldsPanel
             idPrefix="language"
             fields={globalFields(data)}
@@ -238,7 +238,7 @@ function PreviewCard({ data, texts }: { data: LanguagePackData; texts: LanguageP
         </CardTitle>
         <CardDescription>{t("settings.language.preview.description")}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
         {/* 例の文は普通の欄なので、フォームの最大幅（60rem）で止める（#1891・#5851）。 */}
         <FormGrid columns={1}>
           <TextareaField

@@ -1617,7 +1617,7 @@ export function DocumentWorkspace({
           </div>
         </CardHeader>
       ) : null}
-      <CardContent className={showTitle ? "space-y-5" : "space-y-5 pt-5"}>
+      <CardContent>
         {doc.duplicate_of_document_id ? (
           <Banner severity="warning">
             <div className="space-y-1">
@@ -2120,8 +2120,6 @@ export function DocumentWorkspace({
           open={diagnosticsOpen}
           onOpenChange={setDiagnosticsOpen}
           data-testid="document-diagnostics"
-          contentClassName="space-y-5 px-4 py-3"
-          summaryClassName="px-4"
         >
             {sourceProfile ? (
               <SourceProfilePanel documentId={documentId} profile={sourceProfile} />
@@ -2755,7 +2753,6 @@ function IngestionSegmentsPanel({
         </span>
       }
       data-testid="document-segments"
-      contentClassName="space-y-3"
     >
       {showRetry ? (
         <div className="min-w-0 space-y-2" data-testid="document-segments-retry">
@@ -3699,7 +3696,6 @@ function DocumentClassificationEditor({
       surface="sunken"
       summary={t("documents.classification.title")}
       description={<span data-testid="document-classification-current">{classificationSummary(saved)}</span>}
-      contentClassName="space-y-3"
       data-testid="document-classification"
     >
       <p className="text-xs text-fg-muted"><MessageText text={t("documents.classification.description")} /></p>

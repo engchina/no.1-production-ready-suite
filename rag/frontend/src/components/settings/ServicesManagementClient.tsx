@@ -342,7 +342,7 @@ export function ServicesManagementClient() {
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-2">
+        <CardContent>
           {controlEnabled ? null : (
             <FormStatus tone="info" message={t("settings.services.controlDisabled.hint")} />
           )}
@@ -427,7 +427,7 @@ function ServiceGroup({
         {description ? <CardDescription>{description}</CardDescription> : null}
         {note ? <CardDescription>{note}</CardDescription> : null}
       </CardHeader>
-      <CardContent className="space-y-2">
+      <CardContent>
         <ul className="divide-y divide-border">
           {services.map((service) => (
             <ServiceRow

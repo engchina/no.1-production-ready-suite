@@ -430,7 +430,7 @@ export function SqlToQuestionPage() {
           },
         ]}
       />
-      <PageBody className="grid gap-4">
+      <PageBody className="grid">
         {/* 「再試行」は押したときだけ回す（ヘッダーの「最新情報を取得」・業務プロファイルの切り替えの読込では
             回さない。同じ処理のスピナーは 1 つ。components-reference「再試行の loading は押したときだけ」、#5955）。 */}
         {loadError ? (

@@ -175,7 +175,7 @@ export function MyApiKeysPanel({
           <CardTitle>{t("apiKeys.create.title")}</CardTitle>
           <CardDescription>{t("apiKeys.create.description", { max: API_KEY_MAX_PER_USER })}</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent>
           {atLimit ? (
             <Banner severity="info">{t("apiKeys.create.limit", { max: API_KEY_MAX_PER_USER })}</Banner>
           ) : null}
@@ -381,7 +381,7 @@ function McpEndpointsCard({
         <CardTitle>{t("apiKeys.endpoint.title")}</CardTitle>
         <CardDescription>{t("apiKeys.endpoint.description")}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent>
         <dl className="grid gap-4">
           {rows.map((row) => {
             const productLabel = t(`apiKeys.product.${row.product}`);

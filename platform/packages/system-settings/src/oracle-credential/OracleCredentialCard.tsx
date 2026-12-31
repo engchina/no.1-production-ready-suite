@@ -120,7 +120,7 @@ export function OracleCredentialCard({
       aria-busy={status.isFetching || change.isPending}
       data-testid={`${id}-card`}
     >
-      <CardHeader className="p-6 pb-0">
+      <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -136,7 +136,7 @@ export function OracleCredentialCard({
           ) : null}
         </div>
       </CardHeader>
-      <CardContent className="space-y-5 p-6">
+      <CardContent>
         {status.isPending ? (
           // 読み込み中は経過時間と、要約・欄・確認語の行の形の Skeleton を出す（UX 契約 messaging.md §3.6）。
           <TimedLoadingState

@@ -82,7 +82,7 @@ export function EvaluationJobPanel({
           </Button>
         ) : null}
       </CardHeader>
-      <CardContent className="grid min-w-0 gap-4">
+      <CardContent className="grid min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <StatusBadge
             variant={EVALUATION_JOB_STATUS_VARIANT[job.status]}
@@ -208,7 +208,7 @@ export function EvaluationResultSkeleton() {
       <CardHeader>
         <Skeleton className="h-6 w-40" aria-hidden="true" />
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Skeleton className="h-20 w-full" aria-hidden="true" />
           <Skeleton className="h-20 w-full" aria-hidden="true" />

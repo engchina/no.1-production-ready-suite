@@ -96,7 +96,7 @@ export function GuardrailSettingsPage({ api, errorMessage, messages, draftGuardM
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-5">
+        <CardContent>
           <Fieldset legend={m.selection}>
             <div className="space-y-3">
               {sides.map((side) => (

@@ -121,7 +121,7 @@ function LanguagePackDetails({ documentId, fileName, use, recipe, state, default
     if (ok) enqueue.mutate(startPhase);
   };
   const recorded = state.kind !== "unrecorded" && state.kind !== "firstBuild" && active?.release_id ? active : null;
-  return <Disclosure variant="plain" size="sm" summary={t("settings.language.release.detailsToggle")} open={open} onOpenChange={setOpen} summaryProps={{ "data-testid": "document-language-pack-details-toggle" }} data-testid="document-language-pack-details" contentClassName="space-y-4 pt-2">
+  return <Disclosure variant="plain" size="sm" summary={t("settings.language.release.detailsToggle")} open={open} onOpenChange={setOpen} summaryProps={{ "data-testid": "document-language-pack-details-toggle" }} data-testid="document-language-pack-details">
     <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
       <Fact label={t("settings.language.release.activeIndex")}>{active ? state.kind === "unrecorded" ? t("settings.language.release.unrecordedActive") : `v${active.version}` : t("settings.language.release.notBuilt")}</Fact>
       {state.kind === "built" ? <Fact label={t("settings.language.release.relationLabel")}>{t(`settings.language.release.relation.${state.relation}`)}</Fact> : null}

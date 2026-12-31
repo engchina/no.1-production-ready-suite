@@ -543,7 +543,7 @@ export function DatabaseSettingsPage({
               </div>
             </CardHeader>
 
-            <CardContent className="space-y-5">
+            <CardContent>
               {/* 接続情報は FormGrid（最大 60rem・置き場所 42rem 以上で 2 列）。意味のペア（ユーザー / パスワード、
                   接続方式 / Wallet ZIP、Wallet パスワード / サービス）を入力順のまま同じ行に置き、案内は全幅にする。
                   欄の幅は値の種類の段（#1891）。保存済みの値の削除は SecretField が入力欄の直下に出す。 */}
@@ -1072,7 +1072,7 @@ function AdbManagementCard({
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-5">
+      <CardContent>
 
         {/* リージョンは短い値（sm）、OCID は長い値なので全幅（FormGrid の最大 60rem まで。#1891）。 */}
         <FormGrid>

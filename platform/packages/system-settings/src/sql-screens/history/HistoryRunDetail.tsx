@@ -314,7 +314,7 @@ export function HistoryRunDetail({ historyId, onBack }: { historyId: string; onB
         ) : notFound ? (
           // 灰色の地に直接置かず、白い箱に入れる（#6248）。
           <Card data-testid="history-detail-not-found">
-            <CardContent className="pt-5">
+            <CardContent>
               <EmptyState
                 title={t("history.detail.notFound.title")}
                 hint={t("history.detail.notFound.hint")}

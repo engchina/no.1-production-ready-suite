@@ -66,6 +66,16 @@ function measureFocusedOverlap(): { element: string; band: string; overlap: { wi
   });
   const target = clip(active.getBoundingClientRect());
   if (target.right - target.left < 1 || target.bottom - target.top < 1) return null;
+  // 部品と帯の両方を含むスクロール領域（無ければ画面）の、見えている高さ。内側の表などの低い領域では測らない。
+  const visibleHeight = (band: HTMLElement) => {
+    for (let parent = active.parentElement; parent; parent = parent.parentElement) {
+      if (!parent.contains(band) || parent.scrollHeight <= parent.clientHeight) continue;
+      if (!/auto|scroll/.test(getComputedStyle(parent).overflowY)) continue;
+      const port = clip(parent.getBoundingClientRect());
+      return port.bottom - port.top;
+    }
+    return window.innerHeight;
+  };
   for (const node of document.querySelectorAll<HTMLElement>("body *")) {
     if (node === active || node.contains(active) || active.contains(node)) continue;
     const style = getComputedStyle(node);
@@ -77,6 +87,11 @@ function measureFocusedOverlap(): { element: string; band: string; overlap: { wi
     const band = clip(node.getBoundingClientRect());
     const width = Math.min(target.right, band.right) - Math.max(target.left, band.left);
     const height = Math.min(target.bottom, band.bottom) - Math.max(target.top, band.top);
+    // 帯を除いた見える範囲より背の高い部品（長いタブパネルなど）は、どこへ送っても上か下が隠れるので見ない（#7515）。
+    // 画面を覆う大きい帯の下に小さい部品が隠れるのは違反のまま（帯より背の高い部品だけを外す）。
+    const activeHeight = active.getBoundingClientRect().height;
+    const bandHeight = band.bottom - band.top;
+    if (activeHeight > bandHeight && activeHeight > visibleHeight(node) - bandHeight) continue;
     if (width > 1 && height > 1) {
       return { element: describe(active), band: describe(node), overlap: { width: Math.round(width), height: Math.round(height) } };
     }
@@ -103,7 +118,7 @@ function focusEdgeTabbable({ root, last }: { root: string; last: boolean }): boo
  * 本文（既定 `#pr-main`）の最初の要素から Tab で `steps` 回進め、次に本文の最後の要素から Shift+Tab で `steps` 回
  * 戻りながら、フォーカスした要素が固定の帯と重なった所を返す。進む向きでは下から入る要素（下部の固定の行・通知）、
  * 戻る向きでは上から入る要素（貼り付いた見出し・表の見出しの行）を確かめる。最初と最後の要素へのフォーカスも測る。
- * フォーカスが本文の外（サイドバー・ドロワー）へ出ても続ける。
+ * フォーカスが本文の外（サイドバー・ドロワー）へ出ても続ける。帯を除いた見える範囲に収まらない背の高い部品は対象外。
  */
 export async function findObscuredFocus(page: KeyboardPage, options: ObscuredFocusOptions = {}): Promise<ObscuredFocus[]> {
   const steps = options.steps ?? 40;

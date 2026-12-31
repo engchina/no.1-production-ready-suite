@@ -66,7 +66,7 @@ export function LanguagePackBulkReprocess({ disabled, expectedReleaseId, loadDoc
     <OperationErrorBanner error={prepare.isError ? prepare.error : null} operation={t("settings.language.release.prepareError")} onRetry={() => prepare.mutate()} testId="language-pack-bulk-prepare-error" />
     {prepare.data ? <Card>
       <CardHeader><CardTitle>{t("settings.language.release.selectRecipes")}</CardTitle></CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
         <p className="text-sm">{t("settings.language.release.current", { version: prepare.data.current_release.version })}</p>
         {prepare.data.unavailable_count ? <Banner severity="warning" title={t("settings.language.release.unavailable", { count: prepare.data.unavailable_count })}>{t("settings.language.release.unavailableHelp")}</Banner> : null}
         <ListToolbar count={{ total: rows.length, labels: listCountLabels() }} />

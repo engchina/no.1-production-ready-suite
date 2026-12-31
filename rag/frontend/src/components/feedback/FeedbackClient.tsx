@@ -431,7 +431,7 @@ export function FeedbackClient() {
               />
             ) : (
               <Card>
-                <CardContent className="space-y-4 pt-5">
+                <CardContent>
                   {listHeader}
                   <EmptyState title={t("feedback.list.empty")} hint={t("feedback.list.emptyHint")} />
                 </CardContent>
@@ -585,46 +585,48 @@ function FeedbackDetailPanel({ feedbackId }: { feedbackId: string }) {
 function SummaryPanel({ summary, previous }: { summary: FeedbackSummary; previous: FeedbackSummary | null }) {
   return (
     <Card>
-      <CardContent className="grid gap-3 py-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-        <section aria-labelledby="feedback-summary-heading">
-          <h2 id="feedback-summary-heading" className="mb-2 text-sm font-semibold text-fg">
-            {t("feedback.summary.title")}
-          </h2>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
-            <MetricTile label={t("feedback.summary.total")} value={formatNumber(summary.total)} detail={countDelta(summary.total, previous?.total)} />
-            <MetricTile label={t("feedback.summary.questionRate")} value={summary.question_total ? formatRate((summary.resolved_questions ?? 0)/summary.question_total) : "—"} detail={summary.question_total && previous?.question_total ? rateDelta((summary.resolved_questions ?? 0)/summary.question_total,(previous.resolved_questions ?? 0)/previous.question_total) : null} />
-            <MetricTile label={t("feedback.summary.unretried")} value={formatNumber(summary.unretried_unresolved ?? 0)} />
-            <MetricTile label={t("feedback.summary.retryRate")} value={summary.regenerated_questions ? formatRate((summary.resolved_after_retry ?? 0)/summary.regenerated_questions) : "—"} />
-          </div>
-        </section>
-        <section aria-labelledby="feedback-reasons-heading">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 id="feedback-reasons-heading" className="text-sm font-semibold text-fg">
-              {t("feedback.reasons.title")}
+      <CardContent>
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+          <section aria-labelledby="feedback-summary-heading">
+            <h2 id="feedback-summary-heading" className="mb-2 text-sm font-semibold text-fg">
+              {t("feedback.summary.title")}
             </h2>
-            <span className="text-xs tabular-nums text-fg-muted">
-              {t("feedback.summary.lowCount", { count: summary.not_helpful_count })}
-            </span>
-          </div>
-          {summary.reason_counts.length ? (
-            <div className="space-y-2">
-              {summary.reason_counts.map((item) => {
-                const ratio = summary.not_helpful_count ? item.count / summary.not_helpful_count : 0;
-                return (
-                  <div key={item.reason} className="grid grid-cols-[minmax(8rem,1fr)_minmax(5rem,1fr)_auto] items-center gap-2 text-xs">
-                    <span className="truncate text-fg" title={t(FEEDBACK_REASON_LABEL_KEYS[item.reason])}>{t(FEEDBACK_REASON_LABEL_KEYS[item.reason])}</span>
-                    <span data-surface-tint="neutral" className="h-1.5 overflow-hidden rounded-full bg-surface-hover" aria-hidden>
-                      <span className="block h-full rounded-full bg-danger-emphasis" style={{ width: `${Math.round(ratio * 100)}%` }} />
-                    </span>
-                    <span className="w-20 text-right tabular-nums text-fg-muted">{formatNumber(item.count)} / {formatRate(ratio)}</span>
-                  </div>
-                );
-              })}
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
+              <MetricTile label={t("feedback.summary.total")} value={formatNumber(summary.total)} detail={countDelta(summary.total, previous?.total)} />
+              <MetricTile label={t("feedback.summary.questionRate")} value={summary.question_total ? formatRate((summary.resolved_questions ?? 0)/summary.question_total) : "—"} detail={summary.question_total && previous?.question_total ? rateDelta((summary.resolved_questions ?? 0)/summary.question_total,(previous.resolved_questions ?? 0)/previous.question_total) : null} />
+              <MetricTile label={t("feedback.summary.unretried")} value={formatNumber(summary.unretried_unresolved ?? 0)} />
+              <MetricTile label={t("feedback.summary.retryRate")} value={summary.regenerated_questions ? formatRate((summary.resolved_after_retry ?? 0)/summary.regenerated_questions) : "—"} />
             </div>
-          ) : (
-            <p className="text-sm text-fg-muted">{t("feedback.reasons.empty")}</p>
-          )}
-        </section>
+          </section>
+          <section aria-labelledby="feedback-reasons-heading">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h2 id="feedback-reasons-heading" className="text-sm font-semibold text-fg">
+                {t("feedback.reasons.title")}
+              </h2>
+              <span className="text-xs tabular-nums text-fg-muted">
+                {t("feedback.summary.lowCount", { count: summary.not_helpful_count })}
+              </span>
+            </div>
+            {summary.reason_counts.length ? (
+              <div className="space-y-2">
+                {summary.reason_counts.map((item) => {
+                  const ratio = summary.not_helpful_count ? item.count / summary.not_helpful_count : 0;
+                  return (
+                    <div key={item.reason} className="grid grid-cols-[minmax(8rem,1fr)_minmax(5rem,1fr)_auto] items-center gap-2 text-xs">
+                      <span className="truncate text-fg" title={t(FEEDBACK_REASON_LABEL_KEYS[item.reason])}>{t(FEEDBACK_REASON_LABEL_KEYS[item.reason])}</span>
+                      <span data-surface-tint="neutral" className="h-1.5 overflow-hidden rounded-full bg-surface-hover" aria-hidden>
+                        <span className="block h-full rounded-full bg-danger-emphasis" style={{ width: `${Math.round(ratio * 100)}%` }} />
+                      </span>
+                      <span className="w-20 text-right tabular-nums text-fg-muted">{formatNumber(item.count)} / {formatRate(ratio)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-sm text-fg-muted">{t("feedback.reasons.empty")}</p>
+            )}
+          </section>
+        </div>
       </CardContent>
     </Card>
   );

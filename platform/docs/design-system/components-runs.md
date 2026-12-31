@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: 実行履歴・処理の経過"
-version: 1.1.0
+version: 1.1.1
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # 共有 UI の部品の参照: 実行履歴・処理の経過
@@ -86,7 +86,7 @@ type ChatProgressStep = {
 import { ChatProgress } from "@production-ready/ui";
 
 <Card>
-  <CardContent className="space-y-3">
+  <CardContent>
     <ChatProgress
       steps={steps}                 // ChatProgressStep[]
       active={inFlight}             // 省略時は段階から決める（running がある / 失敗が無く pending が残る）

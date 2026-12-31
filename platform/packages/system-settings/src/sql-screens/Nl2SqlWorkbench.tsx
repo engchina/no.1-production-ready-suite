@@ -951,7 +951,7 @@ function ExecutableNl2SqlWorkbench() {
         ]}
       />
 
-      <PageBody className="grid gap-4">
+      <PageBody className="grid">
         {visiblePageError && (visiblePageError.source === "profile-load" || visiblePageError.source === "schema-load") ? (() => {
           const updatedAt = visiblePageError.source === "profile-load" ? (selectedProfileQuery.isError ? selectedProfileQuery.dataUpdatedAt : profilesQuery.dataUpdatedAt) : Math.min(schemaObjectsQuery.dataUpdatedAt, schemaHeadQuery.dataUpdatedAt);
           const error = Object.assign(new Error(visiblePageError.message), { errorCode: visiblePageError.code });

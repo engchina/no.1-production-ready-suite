@@ -305,7 +305,7 @@ function BatchUploadSummary({
           {t("upload.batch.title")}
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
         <div className="grid gap-3 sm:grid-cols-4">
           <BatchMetric label={t("upload.batch.total")} value={items.length + failedItems.length} />
           <BatchMetric label={t("upload.batch.uploaded")} value={items.length} />
@@ -405,7 +405,6 @@ function UploadClassificationPicker({
       description={<span data-testid="upload-classification-current">{classificationSummary(value)}</span>}
       open={open}
       onOpenChange={onOpenChange}
-      contentClassName="space-y-3"
       data-testid="upload-classification"
     >
       <p className="text-xs text-fg-muted">{t("upload.classification.description")}</p>

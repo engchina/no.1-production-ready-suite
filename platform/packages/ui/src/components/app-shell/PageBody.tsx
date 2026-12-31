@@ -48,7 +48,7 @@ export function PageBody({ className, children, ...props }: ComponentProps<"div"
     <div
       {...props}
       data-page-body=""
-      className={cn(PAGE_MEASURE_CLASS, "grid content-start gap-6 py-6 [&>*]:min-w-0", PAGE_BODY_TOAST_RESERVE_CLASS, className)}
+      className={cn(PAGE_MEASURE_CLASS, "grid grid-cols-1 content-start gap-6 py-6 [&>*]:min-w-0", PAGE_BODY_TOAST_RESERVE_CLASS, className)}
     >
       {children}
     </div>
@@ -75,7 +75,7 @@ export function Section({
   actions?: ReactNode;
 }) {
   return (
-    <section aria-labelledby={title ? titleId : undefined} {...props} className={cn("grid min-w-0 gap-3", className)}>
+    <section aria-labelledby={title ? titleId : undefined} {...props} className={cn("grid min-w-0 gap-4", className)}>
       {title || actions ? (
         <div className="flex min-w-0 flex-col items-start justify-between gap-4 sm:flex-row">
           <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">

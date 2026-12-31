@@ -72,7 +72,7 @@ export function KnowledgeBaseWiki({ id, name, editable }: { id: string; name: st
   const progressLabel = failed > 0 ? t("wiki.progressFailed", { ready, total, failed }) : t("wiki.progress", { ready, total });
   return <Card data-testid="knowledge-base-wiki">
     <CardHeader><CardTitle className="flex items-center gap-2 text-base"><BookOpen className="size-4 text-fg-muted" aria-hidden />{t("wiki.title")}</CardTitle></CardHeader>
-    <CardContent className="space-y-4">
+    <CardContent>
       {!data && query.isPending ? <TimedLoadingState label={t("wiki.loading")}><FormSkeleton fields={1} actions={false} /></TimedLoadingState> : null}
       {!data && query.isError ? <DataLoadFailure error={query.error} fallback={t("wiki.loadError")} onRetry={() => void query.refetch()} retrying={query.isFetching} /> : null}
       {data ? <>

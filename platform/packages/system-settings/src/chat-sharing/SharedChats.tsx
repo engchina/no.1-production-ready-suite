@@ -68,7 +68,7 @@ export function ChatHistoryTabs({
     staleTime: 0,
   });
   const items = received.data?.items ?? [];
-  const panelClass = "flex min-h-0 flex-1 flex-col gap-3";
+  const panelClass = "flex min-h-0 flex-1 flex-col";
   return (
     <>
       <Tabs
@@ -82,10 +82,10 @@ export function ChatHistoryTabs({
         idPrefix={TABS_ID}
         className="shrink-0"
       />
-      <TabPanel id="mine" value={tab} idPrefix={TABS_ID} className={panelClass}>
+      <TabPanel id="mine" value={tab} idPrefix={TABS_ID} gap="block" className={panelClass}>
         {children}
       </TabPanel>
-      <TabPanel id="received" value={tab} idPrefix={TABS_ID} className={panelClass}>
+      <TabPanel id="received" value={tab} idPrefix={TABS_ID} gap="block" className={panelClass}>
         <ChatHistoryList
           items={items.map((item) => ({
             id: item.conversation_id,

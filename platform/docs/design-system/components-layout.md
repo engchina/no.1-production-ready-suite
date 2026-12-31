@@ -1,6 +1,6 @@
 ---
 title: "共有 UI の部品の参照: ページの骨格"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -396,6 +396,31 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 - NL2SQL のテーブル・ビューの管理とデータの表示（`DbObjectListDetail`）は `layout="single"` / `listVariant="table"` の全幅の一覧 → 全幅の詳細（A 型。#4645）。前へ / 次へは詳細の操作の行の右端（640px 未満は操作の上の行の右端。#7529）（`detail` を関数で渡す）。
 - 単体テストは `packages/ui/tests/list-detail-layout.test.tsx`・`url-selection.test.tsx`。実ブラウザは、2 ペイン（幅・開閉・↑ / ↓・一覧の列の高さ。1280px / 1920px で本文がスクロールしない・詳細が長いと列の高さが変わらず見出しの下に貼り付く。判定は `tests/e2e/_helpers/list-detail-fit.ts`。#2330）が NL2SQL の `tests/e2e/feedback-management.spec.ts`、`layout="single"` / `listVariant="table"`（全幅の表・戻るとページとフォーカス・前へ / 次へ）が `table-management-list-detail.spec.ts`・`data-management-list-detail.spec.ts`。
 
+## 間隔を持つ部品と Stack / Row — **新規**（#7515）
+
+部品どうしの間隔と、部品の中の余白は、次の部品が持つ。**間隔・余白のクラス（`space-y-*`・`gap-*`・`p*-*`）を渡さない。** 段と値は [tokens.md](./tokens.md)「間隔の 4 段と余白の 3 種類」。
+
+| 部品 | 中身の間隔 | 余白 |
+|---|---|---|
+| `PageBody` | `section` | 上下 1.5rem、左右は画面の幅で 1 / 1.5 / 2rem |
+| `Section` | `block` | — |
+| `CardHeader` | `text` | 1.25rem、下 1rem |
+| `CardContent` | `block` | 1.25rem。上は、見出しの無いカードだけ |
+| `TabPanel` | `section`。`Card` の中では `block` | — |
+| `Disclosure` | `block` | card 0.75rem、plain は上 0.5rem |
+
+部品で決められない並びは、縦を `Stack`、横を `Row` でまとめ、段を名前で選ぶ。
+
+```tsx
+<Stack gap="text"><h3>…</h3><p>…</p></Stack>
+<Row><Button>…</Button><Button>…</Button></Row>
+```
+
+- `Stack` の既定は `block`、`Row` の既定は `action`。`Row` は入りきらないと折り返す。
+- 列の並びを持つカードは、`CardContent` の中に grid の `div` を置く（`CardContent` を grid にして `gap` を渡すと、縦の間隔と足し合わさる）。
+- 図（Graph・Wiki・ER 図）とチャットの会話の流れは対象外。図の `TabPanel` は `gap="none"` で部品の間隔を消し、中身が持つ（`space-y-0` では、カードの中の既定が残る）。
+- 確かめ方: U（`packages/ui/tests/spacing.test.tsx`・`disclosure.test.tsx`）。
+
 ## CodeBlock — **新規**（#7509）
 
 SQL・DDL・JSON・コマンドなど、書かれたとおりに見せる文字の枠。文字の大きさ・余白・折り返し・スクロールが出る高さを部品が決め、画面ごとに変えない（`className` と高さの引数は無い）。
@@ -416,7 +441,7 @@ SQL・DDL・JSON・コマンドなど、書かれたとおりに見せる文字�
 - 長い行は折り返す。横のスクロールは出さない。
 - 高さは内容に合わせ、`min(24rem, 70dvh)` を超えたときだけ縦にスクロールする。
 - いつも `tabIndex={0}`・`role="region"`・`aria-label` を持つ（WCAG 2.1.1。#6293）。
-- 外側の余白は、呼び出し元が包む要素の `space-y-*` / `gap-*` / `mt-*` で付ける。
+- 外側の間隔は、置き場所の部品（`CardContent`・`Disclosure` など）か `Stack` が持つ（#7515）。
 - 製品で `<pre>` を手書きすると lint が止める。使わない所: 会話の流れの中のコード（`MarkdownText`・`ChatSqlBlock`）・文書の原文のプレビュー・表のセルの中の短い SQL・見出しと操作を持つ枠の中のログ。製品側の例外は理由を添えて行ごとに除外する。
 - 確かめ方: L（lint）・U（`packages/ui/tests/code-block.test.tsx`）。
 

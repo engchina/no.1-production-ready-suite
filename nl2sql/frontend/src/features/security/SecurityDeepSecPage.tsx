@@ -634,9 +634,9 @@ function DeepSecPlanSteps({
             ) : null}
           </div>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent>
           {step.error_message ? <Banner severity="danger">{step.error_message}</Banner> : null}
-          <Disclosure surface="sunken" summary={t("security.deepsec.sqlDetails")} contentClassName="space-y-4">
+          <Disclosure surface="sunken" summary={t("security.deepsec.sqlDetails")}>
               <p className="text-sm leading-6 text-fg-muted"><MessageText text={t("security.deepsec.sqlReadonly")} /></p>
               <div className="space-y-1">
                 <p className="text-xs font-medium text-fg-muted">{t("security.deepsec.checksum")}</p>
@@ -1686,7 +1686,7 @@ export function SecurityDeepSecPage() {
           },
         ]}
       />
-      <PageBody className="grid gap-4">
+      <PageBody className="grid">
         {/* fieldset は箱を作らない（`contents`）が、直下は常設の入れ物 1 つにし、並びはその div が持つ。箱を作らない
             fieldset でも、直下の要素（ページの案内）の出し入れがスタイルの再計算と重なると、Chromium が中の container query
             の入れ物（FormGrid）の中身を描かないことがある（DATA USER の欄が消える。#6339・#6083）。 */}
@@ -2048,7 +2048,7 @@ export function SecurityDeepSecPage() {
                 </CardTitle>
                 <p className="text-sm leading-6 text-fg-muted">{t("security.deepsec.entitlements.hint")}</p>
               </CardHeader>
-              <CardContent className="space-y-4">
+              <CardContent>
                 {/* データの権限のカードの案内は 1 つの枠（messaging.md §3.4.3。#5192）。 */}
                 <CombinedBanner
                   items={[
@@ -2563,7 +2563,6 @@ export function SecurityDeepSecPage() {
                             // 長い SQL は枠の中でスクロールし、見出しは上端に留める。
                             className="max-h-[min(28rem,45dvh)] overflow-y-auto overscroll-contain"
                             summaryClassName="sticky top-0 z-10 bg-surface-sunken"
-                            contentClassName="space-y-3"
                             data-testid="security-deepsec-sql-preview"
                           >
                               <div
@@ -2760,7 +2759,7 @@ export function SecurityDeepSecPage() {
                     </Button>
                   </div>
                 </CardHeader>
-                <CardContent className="space-y-2">
+                <CardContent>
                   <OperationErrorBanner
                     error={verifyError}
                     operation={t("security.deepsec.verifyError")}

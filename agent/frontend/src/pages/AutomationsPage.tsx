@@ -395,7 +395,7 @@ function AutomationList({
       <PageBody>
         <NonPersistentStorageNotice />
         <Card className="min-w-0">
-          <CardContent className="pt-5">
+          <CardContent>
             {list.isLoading ? (
               <TimedLoadingState label={t("loading.automations")} testId="automations-loading">
                 <TableSkeleton columns={5} />
@@ -670,7 +670,7 @@ function AutomationEditor({
           testId: "editor-back",
         }}
       />
-      <PageBody className="space-y-6">
+      <PageBody>
         {/* 保存の対象（基本・起動の条件）を包み、その末尾に確定の行を置く（#1786）。 */}
         <div className="min-w-0 space-y-6">
           <fieldset disabled={readOnly} className="min-w-0">
@@ -690,7 +690,7 @@ function AutomationEditor({
                     />
                   ) : null}
                 </CardHeader>
-                <CardContent className="space-y-4">
+                <CardContent>
                   {automation && lastView ? (
                     // 前回の Run の今の状態と、その Run の詳細への導線（#1812）。
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="automation-last">
@@ -787,7 +787,7 @@ function AutomationEditor({
               {/* 自動実行はスケジュールで起動する（#1799）。中身に合わせて見出しも「スケジュール」にする。 */}
               <Section title={t("automation.schedule")}>
                 <Card>
-                  <CardContent className="space-y-4 pt-5" data-testid="automation-schedule">
+                  <CardContent data-testid="automation-schedule">
                     {/* 頻度・時刻・タイムゾーンは短い値。値の幅で横に並べる（#1891）。 */}
                     <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
                       <SelectField<ScheduleFrequency>
@@ -896,7 +896,7 @@ function AutomationEditor({
         {automation ? (
           <Section title={t("automation.history")}>
             <Card className="min-w-0">
-              <CardContent className="pt-5">
+              <CardContent>
                 {runs.length === 0 ? (
                   <p className="text-sm text-fg-muted">{t("automation.history.empty")}</p>
                 ) : (

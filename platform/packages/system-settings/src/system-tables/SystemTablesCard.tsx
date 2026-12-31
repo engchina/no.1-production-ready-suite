@@ -578,7 +578,7 @@ export function SystemTablesCard({
 
   return (
     <Card id="system-tables" className="min-w-0 max-w-full scroll-mt-24 rounded-md" aria-busy={activityBusy}>
-      <CardHeader className="p-6 pb-0">
+      <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -618,7 +618,7 @@ export function SystemTablesCard({
         </div>
       </CardHeader>
 
-      <CardContent className="min-w-0 space-y-5 p-6">
+      <CardContent>
         {statusQuery.isPending ? (
           <TimedLoadingState
             label={text("settings.database.systemTables.loading")}
@@ -1090,8 +1090,7 @@ function SystemTablesDetails({
   return (
     <Disclosure
       summary={text("settings.database.systemTables.details.title", counts)}
-      summaryClassName="px-4 py-3 font-medium"
-      contentClassName="p-4"
+      summaryClassName="font-medium"
     >
         {/* 適用済みは件数だけにする（migration は増え続け、全件を並べても判断に使えない）。
             未適用・不一致は「作成・更新」で直す対象なので名前を出す（#658）。 */}

@@ -2,6 +2,7 @@ import { CircleAlert, type LucideIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
+import { STACK_CLASS, type SpaceStep } from "./stack";
 import { nearestScrollTop } from "./select-field";
 
 export interface TabItem {
@@ -265,6 +266,7 @@ export function TabPanel({
   value,
   idPrefix = "pr",
   className,
+  gap,
   keepMounted = false,
   children,
 }: {
@@ -272,6 +274,11 @@ export function TabPanel({
   value: string;
   idPrefix?: string;
   className?: string;
+  /**
+   * 中身の間隔（D-7515）。省略すると、ページのタブは `section`、カードの中のタブは `block`。
+   * 図のように中身が自分で間隔を持つタブは `none`（`space-y-0` を渡しても、カードの中の既定は消えない）。
+   */
+  gap?: SpaceStep | "none";
   keepMounted?: boolean;
   children?: ReactNode;
 }) {
@@ -283,7 +290,11 @@ export function TabPanel({
       id={`${idPrefix}-panel-${id}`}
       aria-labelledby={`${idPrefix}-tab-${id}`}
       tabIndex={0}
-      className={cn("min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring", className)}
+      className={cn(
+        "min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+        gap === undefined ? "space-y-6 [[data-card]_&]:space-y-4" : gap !== "none" && STACK_CLASS[gap],
+        className
+      )}
     >
       {children}
     </div>

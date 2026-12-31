@@ -89,7 +89,7 @@ export function PublicationChanges({ differences, findings, definitions }: {
     {!summary.first && summary.others.length > 0 && <Disclosure data-testid="ontology-publication-unchanged-issues"
       summary={t("markdownOntology.changes.ok")}
       meta={<span className="tnum text-xs text-fg-muted">{t("markdownOntology.occurrences", { count: summary.others.length })}</span>}
-      summaryClassName="px-4 py-3 font-medium" contentClassName="grid gap-3 p-4">
+      summaryClassName="font-medium">
       <ListScrollRegion size="card" label={listScrollLabel(t("markdownOntology.changes.ok"))}>
         <ul className="grid min-w-0 gap-3">{summary.others.map(row => <ChangeItem key={row.id} row={row} />)}</ul>
       </ListScrollRegion>

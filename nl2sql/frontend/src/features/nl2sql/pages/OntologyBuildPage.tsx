@@ -280,7 +280,7 @@ export function OntologyBuildPage() {
         subtitle={t("ontologyBuild.subtitle")}
         status={<SchemaRefreshHeaderStatus testId="ontology-build-schema-refresh-status" />}
       />
-      <PageBody className="grid min-w-0 gap-4">
+      <PageBody className="grid min-w-0">
         {pageError ? <Banner severity="danger">{pageError}</Banner> : null}
         {refreshing ? (
           <SchemaRefreshProcessing testId="ontology-build-schema-refresh-processing" />

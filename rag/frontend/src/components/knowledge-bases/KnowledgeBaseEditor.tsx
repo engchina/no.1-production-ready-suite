@@ -201,7 +201,7 @@ export function KnowledgeBaseEditor({
           testId: "editor-back",
         }}
       />
-      <PageBody className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1">
         {isArchived ? <Banner severity="warning">{t("knowledgeBases.archivedReadonly")}</Banner> : null}
         <Card>
           <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">

@@ -1033,7 +1033,7 @@ export function DataManagementPage() {
         ]}
         actionsTestId="data-management-actions"
       />
-      <PageBody className="grid gap-4">
+      <PageBody className="grid">
         <SchemaSyncNotice
           sync={schemaSync}
           scope="page"

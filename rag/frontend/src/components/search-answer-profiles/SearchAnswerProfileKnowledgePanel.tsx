@@ -33,7 +33,7 @@ export function SearchAnswerProfileKnowledgePanel({
           {t("searchAnswerProfiles.knowledge.description")}
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
         <Tabs
           idPrefix="search-answer-profile-knowledge"
           ariaLabel={t("searchAnswerProfiles.knowledge.title")}

@@ -496,7 +496,7 @@ export function ListDetailLayout({
     <div
       ref={rootRef}
       className={cn(
-        "grid min-w-0 items-start gap-4",
+        "grid min-w-0 items-start gap-6",
         split && !collapsed && "grid-cols-[var(--list-detail-list-width)_0.75rem_minmax(0,1fr)] gap-0",
         className
       )}
@@ -531,7 +531,7 @@ export function ListDetailLayout({
         onKeyDown={onListKeyDown}
       >
         {tableList ? (
-          <Card className="grid min-w-0 gap-3 p-5" data-list-detail-card="">{listContent}</Card>
+          <Card className="grid min-w-0 gap-4 p-5" data-list-detail-card="">{listContent}</Card>
         ) : listContent}
       </section>
       {split && !collapsed ? (
@@ -590,7 +590,7 @@ export function ListDetailLayout({
             <div className="ml-auto flex min-w-0 items-center gap-1">{detailToolbar}</div>
           </div>
         ) : null}
-        <div className="grid min-w-0 gap-4 p-4">{hasSelection ? detail : emptyDetail}</div>
+        <div className="grid min-w-0 gap-4 p-5">{hasSelection ? detail : emptyDetail}</div>
       </section>
     </div>
   );

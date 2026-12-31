@@ -1,10 +1,10 @@
 ---
 title: "部品ごとの決定: ボタン・入力欄・選択欄などの操作部品（README §4）"
-version: 1.2.1
+version: 1.3.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # 部品ごとの決定: ボタン・入力欄・選択欄などの操作部品（README §4）
@@ -321,8 +321,8 @@ import { Wrench } from "lucide-react";
 | クリック・Enter / Space は部品が状態を切り替える（ブラウザの切り替えを止める）。受控（`open` + `onOpenChange`）/ 非受控（`defaultOpen`）のどちらも使える。ページ内検索でブラウザが開いたときは `toggle` で状態に戻す | React の状態を正本にし、受控の `open` と DOM の `open` をずらさない（ブラウザに切り替えさせると、親が `onToggle` で状態を戻さない限り DOM だけが開閉する） |
 | **見出しの行全体が押せる**。`card` は高さ `--button-height-lg`（40px。タッチ端末は 44px）、左右 `--space-3`、hover で `--color-surface-hover`（状態色の面では文字色を 5% 重ねる） | 押せることを hover でも示す。当たり判定は Button と同じトークン |
 | フォーカスは outline（`card` は枠の内側 `-outline-offset-2`）。ring を使わない | §4「フォーカスの表示」。枠線と輪郭を重ねない |
-| `card` は開くと見出しと内容の間に区切り線（`border-t`）。内容の余白は `p-3`（`contentClassName` で上書き） | どこまでがこの領域の内容かを示す |
-| **内容の子どうしの間は既定で 0.75rem（`space-y-3`。14px ルートで 10.5px）**。`contentClassName` の `space-y-N` が tailwind-merge で置き換える（ラベルと値の 2 行は `space-y-1`）。内容を `grid` / `flex` にして `gap-N` で空けるときは `space-y-0` も渡す（#6265） | 間隔を呼び出し側に任せていたため、渡し忘れた所で並べたブロック（操作の行と入れ子の `Disclosure` など）が間隔 0 で接していた。Tailwind v4 の `space-y` は詳細度 0（`:where()`）の margin なので、子の `mt-*` などはそのまま効く。`gap` と margin は足し合わさるので、gap を使う所は既定を外す |
+| `card` は開くと見出しと内容の間に区切り線（`border-t`）。内容の余白は 0.75rem で、部品が持つ（#7515） | どこまでがこの領域の内容かを示す |
+| **内容の子どうしの間は 1rem で、部品が持つ**（#7515。#6265 で 0.75rem を既定にした）。間隔と余白のクラスを渡さない。詰めるときは中を `Stack` でまとめる。内容を `grid` にするときも `gap` は渡さない（`space-y` の margin と足し合わさる） | 間隔を呼び出し側に任せていたため、渡し忘れた所で並べたブロックが間隔 0 で接し、渡した所は値が画面ごとに違った（[D-7515](../../../docs/decisions/D-7515-spacing-owned-by-components.md)） |
 | 見出しに操作できる要素（ボタン・リンク）を置かない。`meta` は件数・バッジだけ | `<summary>` の中の操作は押し間違いと読み上げの混乱を招く（HTML の仕様でも対話的な内容は置けない） |
 
 - **`summary` は開閉で文言を変えない。** 見出しは開閉にかかわらず同じ固定の名詞（「文書構造グラフ」）にし、「〜を表示」/「〜を隠す」と切り替えません。開閉の状態は `DisclosureChevron` が示し、読み上げも `<details>` の展開 / 折りたたみが伝えます。現在値・補足は `description`、件数・状態のバッジは `meta` に置きます。adherence の lint が `Disclosure` の `summary={… ? … : …}` を検出します（#5480）。

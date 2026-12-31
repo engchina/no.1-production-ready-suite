@@ -428,7 +428,7 @@ export function AgentVersionsSection({ agent, readOnly }: { agent: AgentProfile;
       {rows.length === 0 ? (
         // 版の表（白い箱）が出る場所なので、0 件の案内も白い箱に入れる（#6248）。
         <Card>
-          <CardContent className="pt-5">
+          <CardContent>
             <EmptyState title={t("agent.version.empty")} />
           </CardContent>
         </Card>

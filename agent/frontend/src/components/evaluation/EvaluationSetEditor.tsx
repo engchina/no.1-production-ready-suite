@@ -413,7 +413,7 @@ export function EvaluationSetEditor({
           testId: "editor-back",
         }}
       />
-      <PageBody className="space-y-6">
+      <PageBody>
         <Card className="min-w-0">
           <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
             <CardTitle className="flex items-center gap-2">
@@ -429,7 +429,7 @@ export function EvaluationSetEditor({
               />
             ) : null}
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent>
             {/* 欄は値の種類の幅（名前 md・説明は全幅、FormGrid の 60rem まで。#1891）。 */}
             <FormGrid columns={1}>
               <TextField
@@ -532,7 +532,7 @@ export function EvaluationSetEditor({
           {draft.cases.length === 0 ? (
             // ケースの入力の箱が並ぶ場所なので、0 件の案内も白い箱に入れる（#6248）。
             <Card>
-              <CardContent className="pt-5">
+              <CardContent>
                 <EmptyState title={t("evaluation.set.noCases")} hint={t("evaluation.set.noCasesHint")} />
               </CardContent>
             </Card>
@@ -546,7 +546,7 @@ export function EvaluationSetEditor({
                 const number = index + 1;
                 return (
                   <Card key={item.key} data-testid={`evaluation-case-${number}`}>
-                    <CardContent className="space-y-3 pt-4">
+                    <CardContent>
                       <div className="flex flex-wrap items-end justify-between gap-3">
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-fg">{t("evaluation.set.caseNumber", { number })}</p>

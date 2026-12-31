@@ -310,7 +310,7 @@ export function FeedbackPage() {
         }
       />
       <PageBody>
-        <TabPanel idPrefix="feedback" id="signals" value={view} className="space-y-4">
+        <TabPanel idPrefix="feedback" id="signals" value={view}>
           <ListToolbar
             filters={
               <>
@@ -360,7 +360,7 @@ export function FeedbackPage() {
             ) : null}
           </QueryState>
         </TabPanel>
-        <TabPanel idPrefix="feedback" id="ratings" value={view} className="space-y-4">
+        <TabPanel idPrefix="feedback" id="ratings" value={view}>
           <ListToolbar
             filters={
               <>
@@ -435,14 +435,16 @@ function FeedbackSkeleton() {
   return (
     <div className="space-y-4">
       <Card>
-        <CardContent className="grid grid-cols-2 gap-4 pt-4 xl:grid-cols-4">
-          {Array.from({ length: 4 }, (_, index) => (
-            <Skeleton key={index} className="h-16" />
-          ))}
+        <CardContent>
+          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+            {Array.from({ length: 4 }, (_, index) => (
+              <Skeleton key={index} className="h-16" />
+            ))}
+          </div>
         </CardContent>
       </Card>
       <Card>
-        <CardContent className="pt-4">
+        <CardContent>
           <TableSkeleton columns={6} />
         </CardContent>
       </Card>
@@ -484,7 +486,7 @@ function FeedbackContent({
   if (summary.total === 0 && summary.admin_reviewed === 0 && !selectedId) {
     return (
       <Card>
-        <CardContent className="pt-4">
+        <CardContent>
           <EmptyState title={t("feedback.empty.title")} hint={t("feedback.empty.hint")} />
           <ReportSourceNote source={report.source} />
         </CardContent>
@@ -508,37 +510,39 @@ function FeedbackContent({
           <CardDescription>{t("feedback.summary.description")}</CardDescription>
           <ReportSourceNote source={report.source} />
         </CardHeader>
-        <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-          <div className="grid grid-cols-2 gap-x-5 gap-y-4 self-start sm:grid-cols-4 lg:grid-cols-2" data-testid="feedback-summary">
-            <MetricTile label={t("feedback.summary.total")} value={formatNumber(summary.total)} detail={countDelta(summary.total, previous.total)} />
-            <MetricTile
-              label={t("feedback.summary.helpfulRate")}
-              value={formatRate(summary.helpful_rate)}
-              detail={rateDelta(summary.helpful_rate, previous.helpful_rate)}
-            />
-            <MetricTile label={t("feedback.summary.helpful")} value={formatNumber(summary.helpful)} detail={countDelta(summary.helpful, previous.helpful)} />
-            <MetricTile
-              label={t("feedback.summary.notHelpful")}
-              value={formatNumber(summary.not_helpful)}
-              detail={countDelta(summary.not_helpful, previous.not_helpful)}
-            />
+        <CardContent>
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+            <div className="grid grid-cols-2 gap-x-5 gap-y-4 self-start sm:grid-cols-4 lg:grid-cols-2" data-testid="feedback-summary">
+              <MetricTile label={t("feedback.summary.total")} value={formatNumber(summary.total)} detail={countDelta(summary.total, previous.total)} />
+              <MetricTile
+                label={t("feedback.summary.helpfulRate")}
+                value={formatRate(summary.helpful_rate)}
+                detail={rateDelta(summary.helpful_rate, previous.helpful_rate)}
+              />
+              <MetricTile label={t("feedback.summary.helpful")} value={formatNumber(summary.helpful)} detail={countDelta(summary.helpful, previous.helpful)} />
+              <MetricTile
+                label={t("feedback.summary.notHelpful")}
+                value={formatNumber(summary.not_helpful)}
+                detail={countDelta(summary.not_helpful, previous.not_helpful)}
+              />
+            </div>
+            <ReasonCounts summary={summary} />
+            {Boolean(summary.unretried_unresolved || summary.regenerated_questions) && <p className="text-sm text-fg-muted lg:col-span-2">
+              {t("feedback.summary.retry", {pending:summary.unretried_unresolved ?? 0, retried:summary.regenerated_questions ?? 0, resolved:summary.resolved_after_retry ?? 0})}
+            </p>}
+            <p className="text-xs text-fg-muted lg:col-span-2" data-testid="feedback-admin-summary">
+              {t("feedback.summary.admin", {
+                count: formatNumber(summary.admin_reviewed),
+                notHelpful: formatNumber(summary.admin_not_helpful),
+              })}
+            </p>
           </div>
-          <ReasonCounts summary={summary} />
-          {Boolean(summary.unretried_unresolved || summary.regenerated_questions) && <p className="text-sm text-fg-muted lg:col-span-2">
-            {t("feedback.summary.retry", {pending:summary.unretried_unresolved ?? 0, retried:summary.regenerated_questions ?? 0, resolved:summary.resolved_after_retry ?? 0})}
-          </p>}
-          <p className="text-xs text-fg-muted lg:col-span-2" data-testid="feedback-admin-summary">
-            {t("feedback.summary.admin", {
-              count: formatNumber(summary.admin_reviewed),
-              notHelpful: formatNumber(summary.admin_not_helpful),
-            })}
-          </p>
         </CardContent>
       </Card>
 
       {report.total === 0 && !selectedId ? (
         <Card className="min-w-0">
-          <CardContent className="space-y-4 pt-4">
+          <CardContent>
             {listHeader}
             <EmptyState
               title={t("feedback.noMatch.title")}

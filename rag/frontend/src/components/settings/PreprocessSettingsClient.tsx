@@ -131,7 +131,7 @@ export function PreprocessSettingsClient() {
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-5">
+        <CardContent>
           <RadioOptionGroup<PreprocessProfileName>
             id="settings-preprocess-profile"
             legend={t("settings.preprocess.profile")}

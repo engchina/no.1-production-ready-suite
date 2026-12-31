@@ -483,7 +483,7 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
               {t("settings.oci.auth.cardTitle")}
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-5">
+          <CardContent>
             {configError ? (
               <Banner severity="warning">
                 {t("settings.oci.configError", configError)}
@@ -604,7 +604,7 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
               {t("settings.oci.storage.title")}
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-5">
+          <CardContent>
             <FormGrid>
               <NamespaceField
                 id="oci-object-storage-namespace"

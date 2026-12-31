@@ -369,7 +369,7 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
           },
         ]}
       />
-      <PageBody className="grid grid-cols-1 gap-3">
+      <PageBody className="grid grid-cols-1">
         <ListToolbar
           testId="question-templates-toolbar"
           search={

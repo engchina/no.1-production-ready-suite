@@ -15,7 +15,7 @@ export function PlaceholderPage({ title, subtitle }: { title: string; subtitle?:
       <PageHeader title={title} subtitle={subtitle} />
       <PageBody>
         <Card>
-          <CardContent className="pt-5">
+          <CardContent>
             <EmptyState title={t("common.empty.title")} hint={t("common.empty.hint")} />
           </CardContent>
         </Card>

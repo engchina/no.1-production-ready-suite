@@ -100,14 +100,16 @@ function UsageSkeleton() {
   return (
     <div className="space-y-4">
       <Card>
-        <CardContent className="grid grid-cols-2 gap-4 pt-4 xl:grid-cols-3">
-          {Array.from({ length: 6 }, (_, index) => (
-            <Skeleton key={index} className="h-16" />
-          ))}
+        <CardContent>
+          <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
+            {Array.from({ length: 6 }, (_, index) => (
+              <Skeleton key={index} className="h-16" />
+            ))}
+          </div>
         </CardContent>
       </Card>
       <Card>
-        <CardContent className="pt-4">
+        <CardContent>
           <TableSkeleton columns={6} />
         </CardContent>
       </Card>
@@ -138,7 +140,7 @@ function UsageContent({
           </CardDescription>
           <ReportSourceNote source={report.source} />
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent>
           {/* 統計のタイルはカードの幅を等分する（6 個なので 2 / 3 列。design-system README §4）。 */}
           <div className="grid grid-cols-2 gap-x-5 gap-y-4 xl:grid-cols-3" data-testid="usage-summary">
             <MetricTile label={t("usage.metric.totalTokens")} value={formatNumber(totals.total_tokens)} detail={deltaLabel(totals.total_tokens, previous.total_tokens)} />
@@ -160,7 +162,7 @@ function UsageContent({
         <CardHeader>
           <CardTitle>{t("usage.breakdown.title")}</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent>
           <Tabs
             idPrefix="usage"
             ariaLabel={t("usage.breakdown.title")}
@@ -213,7 +215,7 @@ function UsageContent({
                   )}
                 />
               </TabPanel>
-              <TabPanel idPrefix="usage" id="model" value={view} className="space-y-3">
+              <TabPanel idPrefix="usage" id="model" value={view}>
                 {models.length === 0 ? (
                   <EmptyState title={t("usage.model.empty.title")} hint={t("usage.model.empty.description")} />
                 ) : (

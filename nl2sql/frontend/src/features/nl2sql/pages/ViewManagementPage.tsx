@@ -693,7 +693,7 @@ export function ViewManagementPage() {
             : []
         }
       />
-      <PageBody className="grid gap-4">
+      <PageBody className="grid">
         <RetryPageNotice
           notice={
             message

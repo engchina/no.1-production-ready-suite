@@ -136,7 +136,6 @@ export function WorkSection({
       open={open}
       onOpenChange={onOpenChange}
       data-testid={dataTestId}
-      summaryClassName="px-4 py-3"
       contentClassName="rounded-b-md bg-surface"
     >
       {children}
@@ -525,9 +524,8 @@ export function DbAdminErrorNotice({
         </div>
         {error.examples.length > 0 ? <SqlRecoveryExamples examples={error.examples} /> : null}
         {hasDetail ? (
-          // 子に inline の要素（StatusBadge・リンク）があり、grid で 1 行ずつに並べる。間隔は gap に任せ、Disclosure の
-          // 既定の space-y と重ねない（#6265）。
-          <Disclosure summary={t("dbAdmin.result.error.detail")} contentClassName="grid gap-2 space-y-0">
+          // 子に inline の要素（StatusBadge・リンク）があり、grid で 1 行ずつに並べる。
+          <Disclosure summary={t("dbAdmin.result.error.detail")} contentClassName="grid">
               {error.code ? <StatusBadge variant="danger" label={error.code} /> : null}
               {requestId ? (
                 <p className="break-all text-xs text-fg-muted">
@@ -981,7 +979,7 @@ export function StatementRunnerCard({
           {header}
         </CardHeader>
       )}
-      <CardContent className={`grid gap-3 ${executeOnly ? "p-4" : ""}`}>
+      <CardContent className="grid">
         {content}
       </CardContent>
     </Card>

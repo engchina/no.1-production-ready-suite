@@ -362,7 +362,7 @@ export function RunSummary({
         </div>
         {actions ? <div className="min-w-0">{actions}</div> : null}
       </CardHeader>
-      <CardContent className="grid min-w-0 gap-4">
+      <CardContent className="grid min-w-0">
         {alert}
         <div className="min-w-0" data-run-question="">
           <p className="text-xs text-fg-muted">{labels.question}</p>
@@ -400,7 +400,7 @@ export interface RunDetailSectionProps {
 
 /** 3製品の処理経過の外枠。回答のカードとは上下に分け、配色と余白を共有する。 */
 export function RunProgressCard({className, ...props}: ComponentProps<typeof Card>) {
-  return <Card className={cn("grid min-w-0 gap-3 p-4", className)} data-run-progress-card="" {...props} />;
+  return <Card className={cn("grid min-w-0 gap-4 p-5", className)} data-run-progress-card="" {...props} />;
 }
 
 /** 詳細の 1 つの節（カード）。見出しの大きさと余白を 3 製品で同じにする。 */
@@ -428,9 +428,9 @@ export function RunDetailSection({
         open={open}
         onOpenChange={onOpenChange}
         className="bg-surface shadow-[var(--shadow-card)]"
-        // 1 列の grid（minmax(0, 1fr)）で長い内容が区画の幅を押し広げないようにする。間隔は gap に任せ、Disclosure の
-        // 既定の space-y と重ねない（#6265）。
-        contentClassName="grid min-w-0 grid-cols-1 gap-3 space-y-0 border-t border-border p-5"
+        // 1 列の grid（minmax(0, 1fr)）で長い内容が区画の幅を押し広げないようにする。
+        // 余白はカードと同じ 1.25rem にする（カードと並ぶ区画。#7515）。
+        contentClassName="grid min-w-0 grid-cols-1 border-t border-border p-5"
         data-run-detail-section=""
         data-testid={testId}
       >
@@ -451,7 +451,7 @@ export function RunDetailSection({
         </div>
         {actions ? <div className="min-w-0">{actions}</div> : null}
       </CardHeader>
-      <CardContent className="grid min-w-0 grid-cols-1 gap-3">{children}</CardContent>
+      <CardContent className="grid min-w-0 grid-cols-1">{children}</CardContent>
     </Card>
   );
 }
@@ -518,7 +518,7 @@ export function RunProcessDetails({
       defaultOpen={defaultOpen}
       summaryProps={{ "data-testid": summaryTestId }}
       summaryClassName="text-fg-muted"
-      contentClassName="grid min-w-0 grid-cols-1 gap-1"
+      contentClassName="grid min-w-0 grid-cols-1"
       className={className}
       data-run-process-details=""
       data-testid={testId}
@@ -1046,7 +1046,7 @@ export function RunTimelineSection({
           onOpenChange={setOpen}
           summaryClassName={failed ? "text-danger-fg [&>span:first-child]:text-danger-fg" : succeeded ? "text-success-fg [&>span:first-child]:text-success-fg" : undefined}
           summaryProps={{ "data-testid": testId ? `${testId}-summary` : undefined, "data-run-progress-summary": "", "data-run-status": status }}
-          contentClassName="grid min-w-0 grid-cols-1 gap-3 pt-2"
+          contentClassName="grid min-w-0 grid-cols-1"
           data-run-timeline-section=""
         >
           <RunTimeline
@@ -1193,7 +1193,7 @@ export function RunDetailLayout({ summary, answer, timeline, evidence, feedback,
   );
   return (
     <RunDetailActivityContext.Provider value={activity}>
-      <div className="grid min-w-0 content-start gap-4 [&>*]:min-w-0" data-run-detail="" data-testid={testId}>
+      <div className="grid min-w-0 content-start gap-6 [&>*]:min-w-0" data-run-detail="" data-testid={testId}>
         {summary}
         {timeline}
         {answer}
@@ -1208,7 +1208,7 @@ export function RunDetailLayout({ summary, answer, timeline, evidence, feedback,
 /** 詳細の読み込み中の形（概要のカード + 2 つの節）。`TimedLoadingState` の子に置く。 */
 export function RunDetailSkeleton({ testId }: { testId?: string }) {
   return (
-    <div className="grid min-w-0 gap-4" aria-hidden="true" data-testid={testId}>
+    <div className="grid min-w-0 gap-6" aria-hidden="true" data-testid={testId}>
       <div className="grid gap-4 rounded-lg border border-border bg-surface p-5">
         <div className="flex items-center gap-2">
           <Skeleton className="h-4 w-16" />
@@ -1225,7 +1225,7 @@ export function RunDetailSkeleton({ testId }: { testId?: string }) {
         </div>
       </div>
       {Array.from({ length: 2 }, (_, index) => (
-        <div key={index} className="grid gap-3 rounded-lg border border-border bg-surface p-5">
+        <div key={index} className="grid gap-4 rounded-lg border border-border bg-surface p-5">
           <Skeleton className="h-4 w-24" />
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-4 w-2/3" />

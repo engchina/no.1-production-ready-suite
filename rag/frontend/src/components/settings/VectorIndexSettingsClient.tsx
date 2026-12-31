@@ -131,7 +131,7 @@ export function VectorIndexSettingsClient() {
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-5">
+        <CardContent>
           <RadioOptionGroup<VectorIndexProfileName>
             id="settings-vector-index-profile"
             legend={t("settings.vectorIndex.profile")}

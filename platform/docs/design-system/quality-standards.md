@@ -1,6 +1,6 @@
 ---
 title: "UI の品質の基準と確かめ方の対応表"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-12-10
@@ -73,7 +73,7 @@ updated: 2026-12-31
 | 2.4.2 ページのタイトル（document の `<title>`） | [decisions-layout.md](./decisions-layout.md)「`PageHeader`（変更）」11（「画面の見出し - 製品の名前」。`useDocumentTitle`） | E（全画面の spec の `readDocumentTitle`）・U・X | — |
 | 2.4.6 見出しとラベル | [page-archetypes.md](../ux-contracts/page-archetypes.md) | X・R（h1 が 1 つ） | — |
 | 2.4.7 フォーカスの表示 | [README §9](./README.md)・[ui.md](../../../docs/agents/ui.md)「禁止事項」 | L（ring・`outline-none` の単独を止める）・M | — |
-| 2.4.11 フォーカスが隠れない（固定のヘッダー・下部の固定の行の下に隠れない） | [decisions-layout.md](./decisions-layout.md)「`PageHeader`（変更）」10（貼り付いた帯の高さだけ `scroll-padding`。`useStickyScrollPadding`） | E（`findObscuredFocus`。3 製品の spec）・U・M | — |
+| 2.4.11 フォーカスが隠れない（固定のヘッダー・下部の固定の行の下に隠れない） | [decisions-layout.md](./decisions-layout.md)「`PageHeader`（変更）」10（貼り付いた帯の高さだけ `scroll-padding`。`useStickyScrollPadding`） | E（`findObscuredFocus`。3 製品の spec。帯を除いた見える範囲より背の高い部品は、どう送っても上か下が隠れるので対象外）・U・M | — |
 | 2.5.1 ポインタのジェスチャ（2 本指のタップ・ピンチに 1 本のポインタの代わり） | [components-layout.md](./components-layout.md)「ドラッグの代わりの操作」（`GraphExplorer` のメニューのボタン。#6331） | U（`drag-alternatives.test.tsx`）・E（RAG の `knowledge-base-graph.spec.ts` の 375px のタップ）・M | — |
 | 2.5.3 名前に見えている文字を含む | [components-lists.md](./components-lists.md)（ListPicker。#6292） | X（`label-content-name-mismatch`）・R | — |
 | 2.5.7 ドラッグの代わりの操作（分割線・図のパン・図の範囲選択・ファイルの投入） | [components-layout.md](./components-layout.md)「ドラッグの代わりの操作」 | U（`drag-alternatives.test.tsx`）・E（RAG の `knowledge-base-graph.spec.ts`）・M | — |

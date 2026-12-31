@@ -237,7 +237,7 @@ function VisionPromptRules() {
   const stage = query.data?.stages.find((item) => item.id === "picture_description");
   if (!stage?.prompts.length) return null;
   return (
-    <Disclosure summary={t("settings.answerPrompts.fixedRules")} surface="sunken" contentClassName="space-y-3" data-testid="vision-prompt-parts">
+    <Disclosure summary={t("settings.answerPrompts.fixedRules")} surface="sunken" data-testid="vision-prompt-parts">
       <p className="text-sm text-fg-muted">{t("settings.answerPrompts.visionInstructions.description")}</p>
       <StagePromptParts stageId={stage.id} parts={stage.prompts} editorsShownAbove={["image_retrieval"]} />
     </Disclosure>

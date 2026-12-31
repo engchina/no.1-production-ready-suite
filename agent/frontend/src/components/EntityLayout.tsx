@@ -24,7 +24,7 @@ export const AGENT_LIST_DETAIL_STORAGE_PREFIX = "production-ready-agent.listDeta
 export function MissingEditorTarget({ id, onBack }: { id: string; onBack: () => void }) {
   return (
     <Card>
-      <CardContent className="pt-5">
+      <CardContent>
         <EmptyState
           title={t("editor.notFoundTitle")}
           hint={t("editor.notFoundHint", { id })}

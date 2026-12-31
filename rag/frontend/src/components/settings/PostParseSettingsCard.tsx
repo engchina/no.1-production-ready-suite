@@ -282,7 +282,7 @@ export function PostParseSettingsCard({ settings }: { settings: ParserAdapterSet
           </div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
         <ol className="space-y-3">
           {POST_PARSE_STEPS.map((step, index) => {
             const labelId = `${step.anchor}-label`;
