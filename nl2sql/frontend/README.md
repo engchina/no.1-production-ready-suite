@@ -1,6 +1,6 @@
 # フロントエンドのローカルフォント
 
-Noto Sans JP / Noto Sans SC / Noto Sans TC / Roboto / Google Sans Code は Fontsource パッケージ（各 5.3.x）として
+Noto Sans JP / Noto Sans SC / Noto Sans TC / Roboto / Google Sans Code は Fontsource パッケージとして
 `npm ci` 時にローカルの `node_modules/@fontsource/`（JP / SC / TC は可変書体の `node_modules/@fontsource-variable/`）へダウンロードする。
 `src/main.tsx` が Noto Sans JP の可変書体（`wght.css`）と Roboto・Google Sans Code の通常体の 400 / 500 / 600 / 700 を読み込み、Vite が CSS と
 フォント実体を `dist/assets/` に同梱する。Noto Sans SC / TC の `@font-face` は主の CSS に入れず、

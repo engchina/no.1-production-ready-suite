@@ -1083,5 +1083,17 @@
       ]
     ],
     "review": "テストの終わりに開いていないシートと、対象外にした表の理由"
+  },
+  {
+    "id": "UI-075",
+    "requirement": "下端まで伸びる表（`growToViewport`）の下に、ページ送り以外の内容（詳細・操作）が続かない。続く 1 行の操作には `data-list-trailing-row` があり、表がその高さを残す（同じ検査の `findListsPushingContent`。#7541）",
+    "status": "partial",
+    "checks": [
+      [
+        "platform/packages/ui/e2e/main-list-height-fixture.ts",
+        "findListsPushingContent"
+      ]
+    ],
+    "review": "テストの終わりに開いていない画面"
   }
 ]

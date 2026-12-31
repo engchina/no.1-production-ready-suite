@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { dbUser } from "./fixtures/auth";
 import { emptyUsageReport, expect, MOCK_NOW, test, type MockApi } from "./fixtures/mock-api";
-import { findShortMainLists, measureMainList } from "../../../platform/packages/ui/e2e/layout-checks";
+import { findListsPushingContent, findShortMainLists, measureMainList } from "../../../platform/packages/ui/e2e/layout-checks";
 
 // #7055: 主な一覧の表は、広い画面では画面の下端まで伸びてから中でスクロールする。行が少ない表は中身の高さ、
 // 狭い画面は 5 行のまま。データは合成。
@@ -163,6 +163,22 @@ test("共通の検査は、伸びない主な一覧だけを見つける", async
   expect(await findShortMainLists(page)).toEqual([]);
   // 終わりの共通の検査のため、書き換えた印を戻す。
   await scroller.evaluate((node) => node.setAttribute("data-table-height", "viewport"));
+});
+
+test("共通の検査は、伸びる一覧の下に続く内容を見つける（#7541）", async ({ page, mockApi }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "広い画面だけを見る");
+  seed(mockApi, 3);
+  await page.goto("/automations");
+  await expect(page.locator("[data-page-body] [data-table-height]")).toHaveAttribute("data-table-height", "viewport");
+  // ページ送りだけなら違反にしない。
+  expect(await findListsPushingContent(page)).toEqual([]);
+  await page.locator("[data-page-body]").evaluate((body) =>
+    body.append(Object.assign(document.createElement("button"), { textContent: "保存", id: "after-list" }))
+  );
+  expect(await findListsPushingContent(page)).toMatchObject([{ content: "保存" }]);
+  // 表が高さを残す行は、押し出されない。
+  await page.evaluate(() => document.getElementById("after-list")!.setAttribute("data-list-trailing-row", ""));
+  expect(await findListsPushingContent(page)).toEqual([]);
 });
 
 test("表の上に後から出た内容で押し下げられても、ページ送りは画面の中に残る", async ({ page, mockApi }, testInfo) => {
