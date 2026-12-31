@@ -5,4 +5,4 @@ import globals from "globals";
 import hooks from "eslint-plugin-react-hooks";
 import { migratedConfig } from "../../platform/docs/design-system/eslint.mjs";
 
-export default migratedConfig({ unicorn, tsconfigRootDir: import.meta.dirname, js, ts, globals, hooks });
+export default migratedConfig({ unicorn, tsconfigRootDir: import.meta.dirname, js, ts, globals, hooks, namedSpacing: true });

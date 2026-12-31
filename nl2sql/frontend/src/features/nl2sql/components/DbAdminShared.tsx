@@ -163,7 +163,7 @@ export function ManagementPanelShell({
       role="tabpanel"
       aria-labelledby={labelledBy}
       aria-label={ariaLabel}
-      className={`grid gap-4 rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)] ${className}`}
+      className={`grid gap-block rounded-md border border-border bg-surface p-card shadow-[var(--shadow-card)] ${className}`}
       data-testid="management-panel-shell"
     >
       {children}
@@ -186,18 +186,18 @@ export function ManagementPanelHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0">
+    <div className="flex flex-col gap-block sm:flex-row sm:items-start sm:justify-between">
+      <div className="min-w-0 space-y-text">
         {/* 見出しが折り返しても 1 行目の中心にそろえる（#2371）。 */}
-        <h2 id={headingId} className="flex items-start gap-2 text-base font-semibold text-fg">
+        <h2 id={headingId} className="flex items-start gap-action text-base font-semibold text-fg">
           <span className="pr-icon-line">
             <Icon size={20} aria-hidden="true" />
           </span>
           <span className="min-w-0">{title}</span>
         </h2>
-        {description && <p className="mt-1 text-sm text-fg-muted"><MessageText text={description} /></p>}
+        {description && <p className="text-sm text-fg-muted"><MessageText text={description} /></p>}
       </div>
-      {action && <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">{action}</div>}
+      {action && <div className="flex flex-col gap-action sm:flex-row sm:flex-wrap sm:justify-end">{action}</div>}
     </div>
   );
 }
@@ -496,26 +496,25 @@ export function DbAdminErrorNotice({
     <Banner
       severity="danger"
       title={t("dbAdmin.result.error.summary")}
-      className="mt-3"
       action={onReturnToList && error.code === "ORA-00955" ? (
         <Button type="button" variant="secondary" size="sm" onClick={onReturnToList}>
           {t("common.backToList")}
         </Button>
       ) : undefined}
     >
-      <div className="grid gap-3">
-        <div className="grid gap-1">
+      <div className="grid gap-block">
+        <div className="grid gap-text">
           <p className="break-words text-sm font-semibold text-fg">{error.summary}</p>
         </div>
-        <div className="grid gap-1">
+        <div className="grid gap-text">
           <p className="text-xs font-semibold text-danger-fg">{t("dbAdmin.result.error.cause")}</p>
           <p className="text-sm leading-6 text-fg/90">{error.cause}</p>
         </div>
-        <div className="grid gap-1">
+        <div className="grid gap-text">
           <p className="text-xs font-semibold text-danger-fg">{t("dbAdmin.result.error.nextAction")}</p>
-          <ul className="grid gap-1 text-sm leading-6 text-fg/90">
+          <ul className="grid gap-text text-sm leading-6 text-fg/90">
             {error.actions.map((action) => (
-              <li key={action} className="flex gap-2">
+              <li key={action} className="flex gap-action">
                 <span aria-hidden="true">-</span>
                 <span>{action}</span>
               </li>
@@ -547,11 +546,11 @@ export function DbAdminErrorNotice({
 
 function SqlRecoveryExamples({ examples }: { examples: { label: string; sql: string }[] }) {
   return (
-    <section className="grid min-w-0 gap-3" aria-label={t("dbAdmin.result.error.examples")}>
+    <section className="grid min-w-0 gap-block" aria-label={t("dbAdmin.result.error.examples")}>
       <p className="text-xs font-semibold text-danger-fg">{t("dbAdmin.result.error.examples")}</p>
       <p className="text-sm leading-6 text-fg/90"><MessageText text={t("dbAdmin.result.error.examples.hint")} /></p>
       {examples.map((example) => (
-        <div key={example.label} className="grid min-w-0 gap-2">
+        <div key={example.label} className="grid min-w-0 gap-action">
           <ContentActionBar ariaLabel={example.label} title={example.label}>
             <CopyButton
               size="sm"
@@ -598,7 +597,7 @@ export function dbAdminStatementFailure(
 function DbAdminStatementError({ statement, context }: { statement: DbAdminStatementResult; context: ErrorGuidanceContext }) {
   const error = parseDbAdminError(statement.error_message ?? "", undefined, statement.error_code ?? undefined, context);
   return (
-    <div className="mt-2 grid min-w-0 gap-3">
+    <div className="grid min-w-0 gap-block">
       <ProcessFailureNotice
         failure={dbAdminStatementFailure(statement, context)}
         labels={{ details: t("failure.details"), errorCode: t("failure.errorCode") }}
@@ -636,8 +635,8 @@ export function DbAdminExecutionResult({
   const summary = resultSummary(result);
   const showStatementDetails = !result.select_result;
   return (
-    <section className="grid gap-2 text-sm">
-      <div className="flex flex-wrap gap-2">
+    <section className="grid gap-action text-sm">
+      <div className="flex flex-wrap gap-action">
         <StatusBadge variant={summary.variant} label={summary.label} />
         <StatusBadge icon={false} variant="neutral" label={runtimeLabel(result.runtime)} />
         {result.committed && <StatusBadge variant="success" label={t("dbAdmin.result.summary.committed")} />}
@@ -653,14 +652,14 @@ export function DbAdminExecutionResult({
         <QueryResultTable results={result.select_result} rowLimit={rowLimit} csvFilePrefix="nl2sql-admin-sql-result" />
       )}
       {showStatementDetails ? (
-        <div className="grid min-w-0 gap-2">
+        <div className="grid min-w-0 gap-action">
         {/* 文の数（スクリプトでは数百）に上限が無いので、件数をツールバーに出し、高い行の一覧の高さで止める（#4636）。 */}
         <ListToolbar count={{ total: result.statements.length, labels: listCountLabels() }} testId="db-admin-statement-results-toolbar" />
-        <ListScrollRegion size="card" label={listScrollLabel(t("dbAdmin.result.statementsLabel"))} className="grid gap-2" testId="db-admin-statement-results">
+        <ListScrollRegion size="card" label={listScrollLabel(t("dbAdmin.result.statementsLabel"))} className="grid gap-action" testId="db-admin-statement-results">
           {result.statements.map((statement) => (
-            <div key={`${statement.index}-${statement.sql}`} className="rounded-md border border-border bg-surface p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap gap-2">
+            <div key={`${statement.index}-${statement.sql}`} className="space-y-action rounded-md border border-border bg-surface p-frame">
+              <div className="flex flex-wrap items-center justify-between gap-action">
+                <div className="flex flex-wrap gap-action">
                   <StatusBadge icon={false} variant="neutral" label={statement.statement_type} />
                   <StatusBadge variant={statusVariant(statement.status)} label={statusLabel(statement.status)} />
                   {statement.statement_type !== "SELECT" &&
@@ -675,7 +674,7 @@ export function DbAdminExecutionResult({
                 </div>
               </div>
               {hideStatementSql ? null : (
-                <code className="mt-2 block break-words text-xs text-fg">{statement.sql}</code>
+                <code className="block break-words text-xs text-fg">{statement.sql}</code>
               )}
               {statement.error_message && <DbAdminStatementError statement={statement} context={context} />}
             </div>
@@ -831,15 +830,15 @@ export function StatementRunnerCard({
   };
 
   const header = executeOnly ? (
-    <div className="min-w-0">
-      <h2 className="flex items-center gap-2 text-base font-semibold text-fg">
+    <div className="min-w-0 space-y-text">
+      <h2 className="flex items-center gap-action text-base font-semibold text-fg">
         <Code2 size={20} aria-hidden="true" />
         {title}
       </h2>
-      {description && <p className="mt-1 text-sm text-fg-muted"><MessageText text={description} /></p>}
+      {description && <p className="text-sm text-fg-muted"><MessageText text={description} /></p>}
     </div>
   ) : (
-    <CardTitle className="flex items-center gap-2">
+    <CardTitle className="flex items-center gap-action">
       <Code2 size={20} aria-hidden="true" />
       {title}
     </CardTitle>
@@ -903,7 +902,7 @@ export function StatementRunnerCard({
           monospace
           width="full"
         />
-        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="grid gap-action sm:grid-cols-[minmax(0,1fr)_auto]">
           <SqlFileInput
             resetSignal={sqlFileResetSignal}
             onLoad={(text) => {
@@ -930,10 +929,10 @@ export function StatementRunnerCard({
             <span>{t("nl2sql.action.clearSql")}</span>
           </Button>
         </div>
-        <div className="grid gap-3">
+        <div className="grid gap-block">
           {executeOnly ? (
-            <fieldset className="grid gap-3">
-              <legend className="mb-3 text-sm font-semibold text-fg">
+            <fieldset className="grid gap-block">
+              <legend className="pb-block text-sm font-semibold text-fg">
                 {confirmationTitle ?? t("dbAdmin.runner.confirmation")}
               </legend>
               {confirmationField}
@@ -969,7 +968,7 @@ export function StatementRunnerCard({
   );
 
   if (!framed) {
-    return <div className="grid gap-4">{!executeOnly && header}{content}</div>;
+    return <div className="grid gap-block">{!executeOnly && header}{content}</div>;
   }
 
   return (

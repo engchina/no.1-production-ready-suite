@@ -62,10 +62,10 @@ function joinSql(statements: string[]) {
 
 function SampleObjectSummary({ sampleInfo }: { sampleInfo: SampleDataInfo | null }) {
   return (
-    <section className="grid gap-2 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="grid gap-action text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-action">
         <p className="font-semibold text-fg">{t("dataTools.sample.objects")}</p>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-action">
           <span className="sr-only" data-testid="sample-data-object-count">
             {formatNumber(sampleInfo?.objects.length ?? 0)}
           </span>
@@ -80,7 +80,7 @@ function SampleObjectSummary({ sampleInfo }: { sampleInfo: SampleDataInfo | null
       </div>
       {/* オブジェクトの件数はツールバーの ListCount 1 か所（見出しのバッジにしない。#4636）。 */}
       <ListToolbar count={{ total: sampleInfo?.objects.length ?? 0, labels: listCountLabels() }} testId="sample-data-object-toolbar" />
-      <ul className="grid gap-1 sm:grid-cols-2" data-testid="sample-data-object-list">
+      <ul className="grid gap-action sm:grid-cols-2" data-testid="sample-data-object-list">
         {(sampleInfo?.objects ?? []).map((objectName) => {
           const ref = sampleInfo?.object_refs?.find((item) => item.name === objectName);
           const conflict = Boolean(sampleInfo?.conflicting_objects?.includes(objectName));
@@ -89,7 +89,7 @@ function SampleObjectSummary({ sampleInfo }: { sampleInfo: SampleDataInfo | null
           return (
             <li
               key={objectName}
-              className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface px-2 py-1"
+              className="flex min-w-0 flex-wrap items-center justify-between gap-action rounded-md border border-border bg-surface px-action py-text"
               data-testid="sample-data-object"
             >
               <DbObjectName
@@ -117,7 +117,7 @@ function SampleObjectSummary({ sampleInfo }: { sampleInfo: SampleDataInfo | null
 
 function SampleSqlPreview({ sql }: { sql: string }) {
   return (
-    <section className="grid gap-2">
+    <section className="grid gap-action">
       <p className="font-semibold text-fg">{t("dataTools.sample.sqlPreview")}</p>
       <CodeBlock language="sql" label={t("dataTools.sample.sqlPreview")}>{sql || "-"}</CodeBlock>
     </section>
@@ -360,7 +360,7 @@ export function SampleDataPage() {
         />
 
         {/* 種類の選択（1）と、その説明・クエリ例（2）を同じ行に置き、選択欄だけを左に残さない。 */}
-        <section className="grid min-w-0 gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:items-end lg:gap-x-6" aria-label={t("dataTools.sample.dataset.label")}>
+        <section className="grid min-w-0 gap-action lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:items-end lg:gap-x-section" aria-label={t("dataTools.sample.dataset.label")}>
           <SelectField<SampleDataset>
             id="sample-data-dataset"
             label={t("dataTools.sample.dataset.label")}
@@ -382,7 +382,7 @@ export function SampleDataPage() {
             width="md"
             className="min-w-0"
           />
-          <div className="grid min-w-0 gap-1 lg:min-h-11 lg:content-center">
+          <div className="grid min-w-0 gap-text lg:min-h-11 lg:content-center">
             <p id="sample-data-dataset-description" className="text-sm text-fg-muted"><MessageText text={t(`dataTools.sample.dataset.${dataset}.description`)} /></p>
             <p className="text-sm text-fg-muted"><MessageText text={t(`dataTools.sample.dataset.${dataset}.example`)} /></p>
           </div>
@@ -437,7 +437,7 @@ export function SampleDataPage() {
               activityIcon={loadButtonSpinning ? "none" : "spinner"}
             />
           ) : (
-            <section className="grid min-w-0 content-start gap-4" aria-labelledby="sample-data-action-heading">
+            <section className="grid min-w-0 content-start gap-block" aria-labelledby="sample-data-action-heading">
               <DbObjectPanelHeader
                 headingId="sample-data-action-heading"
                 icon={isDeleteAction ? Trash2 : FileSpreadsheet}
@@ -497,7 +497,7 @@ export function SampleDataPage() {
           )}
 
           {!sampleInitialLoading && (
-            <section className="grid min-w-0 content-start gap-4">
+            <section className="grid min-w-0 content-start gap-block">
               <DbObjectPanelHeader
                 icon={Database}
                 title={t("dataTools.sample.previewTitle")}

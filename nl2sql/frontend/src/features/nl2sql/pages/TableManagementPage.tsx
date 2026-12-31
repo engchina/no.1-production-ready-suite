@@ -107,11 +107,11 @@ function importModeLabel(mode: string) {
 function ImportResultPanel({ result }: { result: DbAdminImportTabularData }) {
   return (
     <section
-      className="grid gap-3 text-sm"
+      className="grid gap-block text-sm"
       aria-label={t(result.preview ? "tableMgmt.importWizard.previewResult" : "tableMgmt.importWizard.result")}
       data-testid="table-import-result-panel"
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-action">
         <DbObjectName
           object={{ owner: result.owner, name: result.table_name, qualified_name: result.qualified_name }}
           size="sm"
@@ -213,7 +213,7 @@ function ImportWizard({
     Boolean(result?.columns.every((column) => columnTypes[column.column_name] === column.data_type));
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-block">
       <DbObjectPanelHeader
         icon={Upload}
         title={t("dataTools.dbAdmin.importTitle")}
@@ -266,7 +266,7 @@ function ImportWizard({
         onClear={onFileClear}
       />
 
-      <div className="grid gap-3">
+      <div className="grid gap-block">
         <Button type="button" icon={Eye} onClick={onPreview} loading={loading}
           disabled={!table.trim() || !fileReady || (sheetRequired && !sheet.trim())}
           data-testid="table-import-preview-button">
@@ -289,10 +289,10 @@ function ImportWizard({
       </div>
 
       <fieldset
-        className="grid gap-3"
+        className="grid gap-block"
         data-testid="table-import-execution-fieldset"
       >
-        <legend className="mb-3 text-sm font-semibold text-fg">{t("tableMgmt.importWizard.executeTitle")}</legend>
+        <legend className="pb-block text-sm font-semibold text-fg">{t("tableMgmt.importWizard.executeTitle")}</legend>
         <ExecutionConfirmationField
           value={confirmation}
           disabled={loading}
@@ -302,7 +302,7 @@ function ImportWizard({
           expectedLabel="ADMIN_EXECUTE"
           helper={t("tableMgmt.importWizard.executeHint")}
           actions={
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-action">
               <Button
                 type="button"
                 variant="danger"

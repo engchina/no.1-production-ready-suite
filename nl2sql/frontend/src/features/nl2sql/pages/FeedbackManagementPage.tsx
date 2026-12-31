@@ -887,7 +887,7 @@ export function FeedbackManagementPage() {
           disabled={Boolean(loading) && !(loading === "app-feedback-load" && activeView === "appFeedback")}
           className="m-0 min-w-0 border-0 p-0"
         >
-          <div data-fieldset-body className="grid gap-4">
+          <div data-fieldset-body className="grid gap-section">
           {loadFailed && message ? (
             loadUpdatedAt > 0 ? (
               <DataLoadStaleNotice
@@ -985,14 +985,14 @@ export function FeedbackManagementPage() {
                 detailLabel={t("feedbackManagement.entries.selectedSql")}
                 storagePrefix={LIST_DETAIL_STORAGE_PREFIX}
                 listHeader={
-                  <div className="grid gap-4" data-testid="feedback-management-entries-workspace">
+                  <div className="grid gap-block" data-testid="feedback-management-entries-workspace">
                     {/* profile の選択（1）と実行環境の情報（2）を、広い画面では同じ行に置く。 */}
                     <section
-                      className="grid min-w-0 gap-3 2xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] 2xl:items-end 2xl:gap-x-6"
+                      className="grid min-w-0 gap-block 2xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] 2xl:items-end 2xl:gap-x-section"
                       aria-label={t("feedbackManagement.entries.context")}
                       data-testid="feedback-management-entries-toolbar"
                     >
-                      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                      <div className="flex min-w-0 flex-col gap-block sm:flex-row sm:flex-wrap sm:items-end">
                         {entriesProfileSelect}
                         <Button
                           type="button"
@@ -1012,7 +1012,7 @@ export function FeedbackManagementPage() {
                       </div>
 
                       <dl
-                        className="grid min-w-0 gap-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
+                        className="grid min-w-0 gap-action sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
                         aria-label={t("feedbackManagement.entries.runtimeInfo")}
                         data-testid="feedback-management-entries-runtime-info"
                       >
@@ -1048,8 +1048,8 @@ export function FeedbackManagementPage() {
                       </dl>
                     </section>
                     <FeedbackWarnings result={actionResultFor("entries")} warnings={feedback?.warnings ?? dbProfiles?.warnings ?? []} />
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="flex items-center gap-2 text-sm font-semibold text-fg">
+                    <div className="flex flex-wrap items-center justify-between gap-action">
+                      <h2 className="flex items-center gap-action text-sm font-semibold text-fg">
                         <MessageSquareText size={16} aria-hidden="true" />
                         {t("feedbackManagement.entries.listTitle")}
                       </h2>
@@ -1067,7 +1067,7 @@ export function FeedbackManagementPage() {
                     </div>
                   ) : feedback?.read_failed || (loadFailed && !feedback) ? (
                     // 読み取れなかった（理由はページの先頭）。「Select AI feedback はありません」と出さない（#4217）。
-                    <p className="p-3 text-sm text-fg-muted" data-testid="feedback-entries-load-failed">{t("common.list.loadUnavailable")}</p>
+                    <p className="p-frame text-sm text-fg-muted" data-testid="feedback-entries-load-failed">{t("common.list.loadUnavailable")}</p>
                   ) : (
                     <FeedbackEntriesList
                       entries={selectAiFeedbackItems}
@@ -1097,7 +1097,7 @@ export function FeedbackManagementPage() {
                     <FeedbackEntryDetailSkeleton />
                   ) : feedback?.read_failed || (loadFailed && !feedback) ? (
                     // 詳細の間は一覧の上の警告が隠れるので、読み取れなかったことと理由をここにも出す。
-                    <div className="grid gap-3" data-testid="feedback-entry-detail-load-failed">
+                    <div className="grid gap-block" data-testid="feedback-entry-detail-load-failed">
                       <FeedbackWarnings result={actionResultFor("entryDetail")} warnings={feedback?.warnings ?? []} />
                       <p className="text-sm text-fg-muted">{t("common.list.loadUnavailable")}</p>
                     </div>
@@ -1168,7 +1168,7 @@ export function FeedbackManagementPage() {
                   onChange={(value) => setMatchLimit(Math.round(clamp(value, 1, 5)))}
                 />
               </FormGrid>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-action">
                 <StatusBadge icon={false} variant="neutral" label={feedback?.runtime ?? dbProfiles?.runtime ?? "-"} />
                 {feedback?.index_name && <StatusBadge icon={false} variant="info" label={feedback.index_name} />}
                 {feedback?.table_name && (
@@ -1258,8 +1258,8 @@ export function FeedbackManagementPage() {
                 detailLabel={t("feedbackManagement.appFeedback.detailLabel")}
                 storagePrefix={LIST_DETAIL_STORAGE_PREFIX}
                 listHeader={
-                  <div className="grid gap-3" data-testid="feedback-history-pane">
-                    <h2 className="flex items-center gap-2 text-sm font-semibold text-fg">
+                  <div className="grid gap-block" data-testid="feedback-history-pane">
+                    <h2 className="flex items-center gap-action text-sm font-semibold text-fg">
                       <MessageSquareText size={16} aria-hidden="true" />
                       {t("feedbackManagement.appFeedback.historyList")}
                     </h2>
@@ -1343,7 +1343,7 @@ export function FeedbackManagementPage() {
                     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                       {initialLoading ? (
                         // 最初の読み込みは一覧の領域を一覧の形の Skeleton で覆う（文言と経過時間は作業領域の先頭）。
-                        <div className="p-3">
+                        <div className="p-frame">
                           <HistoryRowListSkeleton testId="app-feedback-list-skeleton" />
                         </div>
                       ) : appFeedbackItems.length > 0 ? (
@@ -1356,9 +1356,9 @@ export function FeedbackManagementPage() {
                           onSortChange={(sort) => applyAppFeedbackFilters({ sort })}
                         />
                       ) : loadFailed ? (
-                        <p className="p-3 text-sm text-fg-muted" data-testid="app-feedback-load-failed">{t("common.list.loadUnavailable")}</p>
+                        <p className="p-frame text-sm text-fg-muted" data-testid="app-feedback-load-failed">{t("common.list.loadUnavailable")}</p>
                       ) : (
-                        <div className="p-3">
+                        <div className="p-frame">
                           {appFeedbackFiltersActive ? (
                             <EmptyState
                               title={t("feedbackManagement.appFeedback.noMatchesTitle")}
@@ -1392,7 +1392,7 @@ export function FeedbackManagementPage() {
                 }
                 hasSelection={Boolean(selectedFeedbackId)}
                 detail={
-                  <section className="grid min-w-0 content-start gap-4" data-testid="app-feedback-editor-pane">
+                  <section className="grid min-w-0 content-start gap-block" data-testid="app-feedback-editor-pane">
                     <DbObjectPanelHeader
                       title={t("feedbackManagement.appFeedback.title")}
                       description={t("feedbackManagement.appFeedback.hint")}
@@ -1403,36 +1403,35 @@ export function FeedbackManagementPage() {
                       disabled={loading === "app-feedback-load"}
                       className="m-0 min-w-0 border-0 p-0"
                     >
-                      <div data-fieldset-body className="grid content-start gap-4">
+                      <div data-fieldset-body className="grid content-start gap-block">
                       {initialLoading ? (
                         <AppFeedbackEditorSkeleton />
                       ) : selectedAppFeedback ? (
                         <>
                       {/* 欄の並びは共通の FormGrid（1 列。最大 60rem。#1891）。確定の行（FormActionBar）はその外。 */}
                       <FormGrid columns={1}>
-                      <section className="rounded-md border border-border bg-surface p-3">
+                      <section className="space-y-text rounded-md border border-border bg-surface p-frame">
                         <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.history")}</p>
                         <QuestionText
                           value={selectedAppFeedback.question}
                           variant="detail"
                           maxLines={3}
                           expandable
-                          className="mt-1"
                           testId="app-feedback-selected-question"
                         />
                       </section>
-                      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-                        <div className="rounded-md border border-border bg-surface p-3">
+                      <div className="grid min-w-0 gap-block sm:grid-cols-2">
+                        <div className="space-y-text rounded-md border border-border bg-surface p-frame">
                           <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.profile")}</p>
-                          <p className="mt-1 break-words text-sm font-semibold text-fg">
+                          <p className="break-words text-sm font-semibold text-fg">
                             {profileRecordDisplayLabel(selectedAppFeedback)}
                           </p>
                         </div>
-                        <div className="rounded-md border border-border bg-surface p-3">
+                        <div className="space-y-text rounded-md border border-border bg-surface p-frame">
                           <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.createdAt")}</p>
-                          <p className="mt-1 text-sm font-semibold text-fg">{formatDateTime(selectedAppFeedback.feedback_updated_at || selectedAppFeedback.created_at)}</p>
+                          <p className="text-sm font-semibold text-fg">{formatDateTime(selectedAppFeedback.feedback_updated_at || selectedAppFeedback.created_at)}</p>
                           {/* 処理時間（一覧の行には出さない。#2283）。 */}
-                          <p className="mt-1 text-xs text-fg-muted" data-testid="app-feedback-selected-elapsed">
+                          <p className="text-xs text-fg-muted" data-testid="app-feedback-selected-elapsed">
                             {formatElapsed(selectedAppFeedback.elapsed_ms)}
                           </p>
                         </div>
@@ -1447,10 +1446,10 @@ export function FeedbackManagementPage() {
                         rows={5}
                         textareaClassName="min-w-0 max-w-full"
                       />
-                      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-                        <div className="rounded-md border border-border bg-surface p-3">
+                      <div className="grid min-w-0 gap-block sm:grid-cols-2">
+                        <div className="space-y-action rounded-md border border-border bg-surface p-frame">
                           <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.userRating")}</p>
-                          <div className="mt-2">
+                          <div className="flex flex-wrap gap-action">
                             <StatusBadge
                               variant={userFeedbackRatingVariant(selectedAppFeedback.feedback_rating)}
                               label={feedbackRatingLabel(selectedAppFeedback.feedback_rating)}
@@ -1464,9 +1463,9 @@ export function FeedbackManagementPage() {
                             ) : null}
                           </div>
                         </div>
-                        <div className="rounded-md border border-border bg-surface p-3">
+                        <div className="space-y-action rounded-md border border-border bg-surface p-frame">
                           <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.adminRatingStatus")}</p>
-                          <div className="mt-2">
+                          <div className="flex flex-wrap gap-action">
                             <StatusBadge
                               variant={selectedAppFeedback.admin_feedback_rating === "good" ? "success" : "neutral"}
                               label={feedbackRatingLabel(selectedAppFeedback.admin_feedback_rating)}
@@ -1499,8 +1498,8 @@ export function FeedbackManagementPage() {
                         // 「合っている / 違う」の短い選択（#1891 の幅の段）。
                         width="sm"
                       />
-                      <div className="grid min-w-0 gap-1 text-sm font-medium text-fg">
-                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                      <div className="grid min-w-0 gap-text text-sm font-medium text-fg">
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-action">
                           {/* 管理者評価が「違う」のときだけ必須（saveAppFeedback のガード）。 */}
                           <FieldLabel
                             htmlFor="app-feedback-admin-content"
@@ -1531,14 +1530,14 @@ export function FeedbackManagementPage() {
                           }}
                           required={adminFeedbackContentRequired}
                           rows={4}
-                          className={`min-h-28 w-full min-w-0 max-w-full rounded-md border bg-surface px-3 py-2 text-sm leading-6 focus:border-focus-ring ${
+                          className={`min-h-28 w-full min-w-0 max-w-full rounded-md border bg-surface px-frame py-action text-sm leading-6 focus:border-focus-ring ${
                         reviewErrors.adminContent ? "border-danger-fg" : "border-border-control"
                       }`}
                           placeholder={t("feedbackManagement.appFeedback.adminFeedbackPlaceholder")}
                         />
                         <FieldError id="app-feedback-admin-content-error" message={reviewErrors.adminContent} />
                       </div>
-                      <label className="flex min-h-11 min-w-0 items-center gap-3 rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-fg">
+                      <label className="flex min-h-11 min-w-0 items-center gap-action rounded-md border border-border bg-surface px-frame py-action text-sm font-medium text-fg">
                         <input
                           type="checkbox"
                           checked={registerSelectAiFeedback}
@@ -1546,7 +1545,7 @@ export function FeedbackManagementPage() {
                           aria-describedby="app-feedback-register-select-ai-hint"
                           className="h-4 w-4 shrink-0 accent-accent-emphasis"
                         />
-                        <span className="grid min-w-0 gap-0.5">
+                        <span className="grid min-w-0 gap-text">
                           <span>{t("feedbackManagement.appFeedback.registerSelectAi")}</span>
                           {/* 登録先を明示する（「Select AI feedback」タブの profile の選択とは関係しない。#968）。 */}
                           <span
@@ -1800,7 +1799,7 @@ function FeedbackEntryDetail({
 
   return (
     <section
-      className="grid min-w-0 content-start gap-4"
+      className="grid min-w-0 content-start gap-block"
       aria-labelledby="feedback-entry-detail-heading"
       data-testid="feedback-management-entry-detail"
     >
@@ -1822,15 +1821,15 @@ function FeedbackEntryDetail({
 
       {entry ? (
         <>
-          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <div className="grid min-w-0 gap-block sm:grid-cols-2">
             <CompactFact label={t("feedbackManagement.entries.sqlId")} value={entry.sql_id || "-"} />
             <CompactFact label={t("feedbackManagement.profile")} value={profileName || "-"} />
           </div>
-          <section className="rounded-md border border-border bg-surface p-3">
+          <section className="space-y-text rounded-md border border-border bg-surface p-frame">
             <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.entries.content")}</p>
-            <p className="mt-1 break-words text-sm leading-6 text-fg">{entry.content || "-"}</p>
+            <p className="break-words text-sm leading-6 text-fg">{entry.content || "-"}</p>
           </section>
-          <section className="grid min-w-0 gap-2">
+          <section className="grid min-w-0 gap-action">
             <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.entries.sqlText")}</p>
             <CodeBlock
               language="sql"
@@ -1843,7 +1842,7 @@ function FeedbackEntryDetail({
         </>
       ) : (
         <div
-          className="grid min-h-52 place-items-center rounded-md border border-border bg-surface p-4"
+          className="grid min-h-52 place-items-center rounded-md border border-border bg-surface p-frame"
           data-testid="feedback-management-entry-detail-empty"
         >
           <EmptyState
@@ -1860,14 +1859,14 @@ function FeedbackEntryDetail({
 function AppFeedbackEditorSkeleton() {
   return (
     <div
-      className="grid min-w-0 content-start gap-4"
+      className="grid min-w-0 content-start gap-block"
       aria-label={t("feedbackManagement.appFeedback.loading")}
       aria-busy="true"
       data-testid="app-feedback-editor-skeleton"
     >
       <Skeleton className="h-16" />
       <Skeleton className="h-20" />
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+      <div className="grid min-w-0 gap-block sm:grid-cols-2">
         <Skeleton className="h-16" />
         <Skeleton className="h-16" />
       </div>
@@ -1904,7 +1903,7 @@ function TechnicalRuntimeFact({
   objectName?: DbObjectNameSource;
 }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-baseline gap-x-1 rounded-md border border-border bg-surface px-2 py-1 text-xs leading-5">
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-text rounded-md border border-border bg-surface px-action py-text text-xs leading-5">
       <dt className="shrink-0 font-medium text-fg-muted">{label}:</dt>
       <dd className="min-w-0 break-all font-medium text-fg">
         {objectName ? <DbObjectName object={objectName} size="xs" /> : value}
@@ -1916,14 +1915,14 @@ function TechnicalRuntimeFact({
 function FeedbackEntryDetailSkeleton() {
   return (
     <section
-      className="grid min-w-0 content-start gap-4"
+      className="grid min-w-0 content-start gap-block"
       aria-label={t("feedbackManagement.entries.loading")}
       aria-busy="true"
       data-testid="feedback-management-entry-detail-skeleton"
     >
       <Skeleton className="h-6 w-52 max-w-full" />
       <Skeleton className="h-5 w-64 max-w-full" />
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-block sm:grid-cols-2">
         <Skeleton className="h-16" />
         <Skeleton className="h-16" />
       </div>
@@ -1976,7 +1975,7 @@ function FeedbackHistoryList({
           header: t("feedbackManagement.appFeedback.history"),
           sortable: true,
           rowHeader: true,
-          className: "py-2.5 align-top",
+          className: "align-top",
           headerClassName: "lg:w-[50%]",
           render: (item) => (
             <RowTitleButton
@@ -1984,7 +1983,7 @@ function FeedbackHistoryList({
               fullTitle={item.question}
               maxLines={2}
               subtitle={
-                <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 lg:hidden">
+                <span className="flex flex-wrap items-center gap-x-action gap-y-text lg:hidden">
                   <span className="font-sans tabular-nums text-fg">{ratedAt(item)}</span>
                   {badges(item)}
                 </span>
@@ -2006,7 +2005,7 @@ function FeedbackHistoryList({
           wideFrom: "lg",
           headerClassName: "lg:w-[32%]",
           className: "align-top",
-          render: (item) => <span className="flex flex-wrap gap-1">{badges(item)}</span>,
+          render: (item) => <span className="flex flex-wrap gap-text">{badges(item)}</span>,
         },
         {
           key: "rated_at",
@@ -2078,8 +2077,8 @@ function SliderNumberField({
   const id = useId();
   const numberDraft = useNumberDraft(value, min, max, onChange);
   return (
-    <fieldset className="grid gap-2 text-sm font-medium text-fg">
-      <legend className="mb-1">{label}</legend>
+    <fieldset className="grid gap-action text-sm font-medium text-fg">
+      <legend className="pb-text">{label}</legend>
       <input
         type="range"
         aria-label={`${label} slider`}
@@ -2109,10 +2108,10 @@ function SliderNumberField({
 
 function CompactFact({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="min-w-0 rounded-md border border-border bg-surface p-3">
+    <div className="min-w-0 space-y-text rounded-md border border-border bg-surface p-frame">
       <p className="text-xs font-medium text-fg-muted">{label}</p>
-      <p className="mt-1 break-words text-sm font-semibold text-fg">{value}</p>
-      {hint ? <p className="mt-1 text-xs leading-5 text-fg-muted"><MessageText text={hint} /></p> : null}
+      <p className="break-words text-sm font-semibold text-fg">{value}</p>
+      {hint ? <p className="text-xs leading-5 text-fg-muted"><MessageText text={hint} /></p> : null}
     </div>
   );
 }

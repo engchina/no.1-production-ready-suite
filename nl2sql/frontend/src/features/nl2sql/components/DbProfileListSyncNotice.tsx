@@ -130,7 +130,7 @@ export function DbProfileListSyncNotice({
         }
       >
         {body || showDetails || children ? (
-          <div className="min-w-0 space-y-2">
+          <div className="min-w-0 space-y-action">
             {body ? <p><MessageText text={body} /></p> : null}
             {showDetails ? <ApiErrorDetailList details={details} /> : null}
             {children}

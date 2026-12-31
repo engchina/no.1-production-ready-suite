@@ -93,7 +93,7 @@ updated: 2026-12-31
 | 基準 | 規則の正本 | 確かめ方 | 抜け |
 |---|---|---|---|
 | 共有の部品を使う（部品・トークンを製品で作らない） | [ARCHITECTURE.md](./ARCHITECTURE.md)・[ui.md](../../../docs/agents/ui.md) | L・A | — |
-| 間隔と余白（4 段と 3 種類。数値と外側の余白を書かない） | [D-7515](../../../docs/decisions/D-7515-spacing-owned-by-components.md)・[tokens.md](./tokens.md)・[components-layout.md](./components-layout.md)「間隔を持つ部品と Stack / Row」 | L（`design-system/spacing`）・U（`spacing.test.tsx`）・A（段と関係が合うか） | NL2SQL と RAG の画面は lint が未適用（#7515） |
+| 間隔と余白（4 段と 3 種類。数値と外側の余白を書かない） | [D-7515](../../../docs/decisions/D-7515-spacing-owned-by-components.md)・[tokens.md](./tokens.md)・[components-layout.md](./components-layout.md)「間隔を持つ部品と Stack / Row」 | L（`design-system/spacing`）・U（`spacing.test.tsx`）・A（段と関係が合うか） | RAG の画面と共通部品の内部は lint が未適用（#7515） |
 | コード・SQL・JSON の表示 | [components-layout.md](./components-layout.md)「CodeBlock」 | L（`<pre>` の手書き）・U | — |
 | ファイルの選択欄 | [D-7500](../../../docs/decisions/D-7500-one-upload-field.md)・[decisions-controls.md](./decisions-controls.md)「ファイルのドロップ領域」 | E（`findClippedFileDropzoneTexts`）・A | — |
 | プロファイル・業務 Agent を選ぶ欄 | [D-7501](../../../docs/decisions/D-7501-target-select-field.md) | U・A | — |

@@ -23,8 +23,8 @@ export function PublishedOntologyDiagnostics({ state }: { state: OntologyMarkdow
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  return <section className="grid min-w-0 gap-3" aria-label={label}>
-    <div className="flex flex-wrap items-center justify-between gap-2">
+  return <section className="grid min-w-0 gap-block" aria-label={label}>
+    <div className="flex flex-wrap items-center justify-between gap-action">
       <h3 className="text-sm font-semibold">{label}</h3>
       {available && <Button icon={Download} type="button" variant="secondary" size="sm" onClick={download}>{t("markdownOntology.exportDiagnostics")}</Button>}
     </div>

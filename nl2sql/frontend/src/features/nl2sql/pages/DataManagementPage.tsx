@@ -1423,7 +1423,7 @@ function PreviewObjectBadges({ object }: { object?: DbAdminObjectSummary }) {
   if (!object) return null;
   const kind: PreviewObjectKind = object.object_type === "view" ? "view" : "table";
   return (
-    <span className="flex flex-wrap items-center gap-2" data-testid="data-preview-header-badges">
+    <span className="flex flex-wrap items-center gap-action" data-testid="data-preview-header-badges">
       <StatusBadge icon={false} variant={kind === "view" ? "info" : "neutral"} label={previewObjectKindLabel(kind)} />
       <StatusBadge icon={false} variant="neutral" label={previewObjectRowCountLabel(object.row_count)} />
     </span>
@@ -1512,7 +1512,7 @@ function PreviewResultsPanel({
 
   return (
     <section
-      className="grid min-w-0 content-start gap-4"
+      className="grid min-w-0 content-start gap-block"
       aria-labelledby="data-preview-detail-heading"
       data-testid="data-preview-detail"
     >
@@ -1532,14 +1532,14 @@ function PreviewResultsPanel({
         }
       />
       {/* 取得件数上限は短い数値の幅（xs。#613）。操作ボタンはヘルパーテキストの下の行に置く。 */}
-      <div className="grid grid-cols-1 gap-3 border-t border-border pt-3" data-testid="data-preview-controls">
+      <div className="grid grid-cols-1 gap-block border-t border-border pt-block" data-testid="data-preview-controls">
         <RowLimitField
           value={rowLimitInput}
           onChange={onRowLimitChange}
           disabled={loading}
           error={rowLimitError}
         />
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        <div className="flex flex-col gap-action sm:flex-row sm:flex-wrap">
           <Button
             type="button"
             variant="primary"
@@ -1552,7 +1552,7 @@ function PreviewResultsPanel({
           </Button>
         </div>
       </div>
-      <section className="grid min-w-0 gap-2" aria-labelledby="data-preview-results-heading">
+      <section className="grid min-w-0 gap-action" aria-labelledby="data-preview-results-heading">
         <h3 id="data-preview-results-heading" className="text-sm font-semibold text-fg">
           {t("dataMgmt.preview.resultsTitle")}
         </h3>
@@ -1568,9 +1568,9 @@ function PreviewResultsPanel({
         ) : previewError ? (
           <ErrorState message={previewError} onRetry={onRetryPreview} />
         ) : preview ? (
-          <div className="grid min-w-0 gap-2">
+          <div className="grid min-w-0 gap-action">
             {exportError && <ErrorState message={exportError} onRetry={onDownload} />}
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-action">
               <StatusBadge icon={false} variant="neutral" label={runtimeLabel(preview.runtime)} />
               <span className="break-all font-mono text-xs text-fg-muted">{preview.sql}</span>
             </div>
@@ -1671,7 +1671,7 @@ function CsvUploadWorkspace({
   const hasTableFilter = Boolean(tableSearch.trim());
   return (
     <fieldset disabled={loading} className="min-w-0">
-      <div data-fieldset-body className="grid gap-4">
+      <div data-fieldset-body className="grid gap-block">
         <DbObjectPanelHeader
           icon={Upload}
           title={t("dataMgmt.csv.title")}
@@ -1692,7 +1692,7 @@ function CsvUploadWorkspace({
           <FieldLegend id="data-csv-table-heading" required>
             {t("dataMgmt.csv.table")}
           </FieldLegend>
-          <div data-fieldset-body className="grid gap-3">
+          <div data-fieldset-body className="grid gap-block">
             <DbObjectSelectionSummary label={t("objectSelector.selected")} value={table} />
             <DbObjectSelectorToolbar
               searchLabel={t("objectSelector.search")}
@@ -1790,10 +1790,10 @@ function CsvUploadWorkspace({
         </FormGrid>
 
         <fieldset
-          className="grid gap-3"
+          className="grid gap-block"
           data-testid="data-csv-execution-fieldset"
         >
-          <legend className="mb-3 text-sm font-semibold text-fg">{t("dataMgmt.csv.executeTitle")}</legend>
+          <legend className="pb-block text-sm font-semibold text-fg">{t("dataMgmt.csv.executeTitle")}</legend>
           <ExecutionConfirmationField
             value={confirmation}
             onChange={onConfirmationChange}
@@ -1847,8 +1847,8 @@ function CsvUploadWorkspace({
         </fieldset>
 
         {result && (
-          <section className="grid gap-3 text-sm" aria-label={t("dataMgmt.csv.result")}>
-            <div className="flex flex-wrap gap-2">
+          <section className="grid gap-block text-sm" aria-label={t("dataMgmt.csv.result")}>
+            <div className="flex flex-wrap gap-action">
               {/* 実行の状態・runtime・モードは API の内部値を出さず、文言で出す（#936）。 */}
               <StatusBadge
                 variant={result.executed ? "success" : "warning"}
@@ -1885,20 +1885,20 @@ function CsvUploadWorkspace({
               </p>
             )}
             {result.row_errors.length > 0 && (
-              <div className="grid gap-1">
+              <div className="grid gap-action">
                 <p className="font-semibold text-fg">{t("dataMgmt.csv.rowErrors")}</p>
                 {result.row_errors.map((error) => (
-                  <p key={error} data-surface-tint="danger" className="rounded-md border border-danger-border bg-danger-subtle px-3 py-2 text-danger-fg">
+                  <p key={error} data-surface-tint="danger" className="rounded-md border border-danger-border bg-danger-subtle px-frame py-action text-danger-fg">
                     {error}
                   </p>
                 ))}
               </div>
             )}
             {result.hint && (
-              <p data-surface-tint="accent" className="rounded-md border border-accent-emphasis bg-accent-subtle px-3 py-2 text-accent-fg"><MessageText text={result.hint} /></p>
+              <p data-surface-tint="accent" className="rounded-md border border-accent-emphasis bg-accent-subtle px-frame py-action text-accent-fg"><MessageText text={result.hint} /></p>
             )}
             {result.sample_rows.length > 0 && (
-              <div className="grid gap-1">
+              <div className="grid gap-text">
                 <p className="font-semibold text-fg">{t("dataMgmt.csv.preview")}</p>
                 <QueryResultTable
                   results={{
@@ -2059,7 +2059,7 @@ function SyntheticWorkspace({
   const visibleWarnings = selectAiDbProfiles?.warnings ?? [];
 
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-block">
       <DbObjectPanelHeader
         icon={Database}
         title={t("dataTools.synthetic.title")}
@@ -2075,7 +2075,7 @@ function SyntheticWorkspace({
       />
 
       <fieldset disabled={loading === "generate"} className="min-w-0" aria-labelledby="synthetic-target-heading">
-        <div data-fieldset-body className="grid grid-cols-[minmax(0,1fr)] gap-3">
+        <div data-fieldset-body className="grid grid-cols-[minmax(0,1fr)] gap-block">
           <DbObjectPanelHeader
             headingId="synthetic-target-heading"
             icon={Database}
@@ -2131,7 +2131,7 @@ function SyntheticWorkspace({
             />
           </FormGrid>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-action">
             <StatusBadge
               icon={false}
               variant={syntheticSelectedTables.length > 0 ? "info" : "neutral"}
@@ -2233,8 +2233,8 @@ function SyntheticWorkspace({
             />
           </FormGrid>
           <FormGrid>
-            <fieldset className="grid content-start gap-3">
-              <legend className="mb-3 text-sm font-semibold text-fg">{t("dataTools.syntheticData.options")}</legend>
+            <fieldset className="grid content-start gap-block">
+              <legend className="pb-block text-sm font-semibold text-fg">{t("dataTools.syntheticData.options")}</legend>
               <TextField
                 id="data-synthetic-sample-rows"
                 label={t("dataTools.syntheticData.sampleRows")}
@@ -2244,7 +2244,7 @@ function SyntheticWorkspace({
                 {...syntheticSampleRowsDraft}
                 width="xs"
               />
-              <label className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-fg">
+              <label className="flex min-h-11 items-center gap-action rounded-md border border-border bg-surface px-frame py-action text-sm font-medium text-fg">
                 <input
                   type="checkbox"
                   checked={syntheticUseComments}
@@ -2256,8 +2256,8 @@ function SyntheticWorkspace({
             </fieldset>
           </FormGrid>
 
-          <fieldset className="grid gap-3">
-            <legend className="mb-3 text-sm font-semibold text-fg">{t("dataTools.syntheticData.executeTitle")}</legend>
+          <fieldset className="grid gap-block">
+            <legend className="pb-block text-sm font-semibold text-fg">{t("dataTools.syntheticData.executeTitle")}</legend>
             {syntheticCredentialPrecondition}
             <ExecutionConfirmationField
               value={syntheticConfirmation}
@@ -2310,7 +2310,7 @@ function SyntheticWorkspace({
 
       {generationProgress}
 
-      <section className="grid min-w-0 content-start gap-3 border-t border-border pt-4" aria-labelledby="synthetic-results-heading">
+      <section className="grid min-w-0 content-start gap-block border-t border-border pt-block" aria-labelledby="synthetic-results-heading">
         <DbObjectPanelHeader
           headingId="synthetic-results-heading"
           icon={Eye}
@@ -2318,7 +2318,7 @@ function SyntheticWorkspace({
         />
 
         {/* 結果テーブル（表名なので md）と取得件数上限（xs）は FormGrid、ボタン行はその下の全幅（#1891）。 */}
-        <div className="border-t border-border pt-3">
+        <div className="border-t border-border pt-block">
         <FormGrid>
           <SearchableSelectField
             labels={searchableSelectLabels()}
@@ -2339,7 +2339,7 @@ function SyntheticWorkspace({
             error={syntheticResultLimitError}
           />
           <div
-            className="col-span-full flex flex-col gap-2 sm:flex-row sm:flex-wrap"
+            className="col-span-full flex flex-col gap-action sm:flex-row sm:flex-wrap"
             role="group"
             aria-label={t("dataTools.syntheticData.resultsActions")}
             data-testid="data-synthetic-results-actions"
@@ -2377,8 +2377,8 @@ function SyntheticWorkspace({
         ) : resultError ? (
           <ErrorState message={resultError} onRetry={onLoadSyntheticDataResults} />
         ) : syntheticDataResults ? (
-          <div className="grid min-w-0 gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="grid min-w-0 gap-action">
+            <div className="flex flex-wrap items-center gap-action">
               <DbObjectName value={syntheticDataResults.table_name} size="sm" />
               <StatusBadge icon={false} variant="neutral" label={syntheticDataResults.runtime} />
             </div>

@@ -490,7 +490,7 @@ function DeepSecTargetObjectPicker({
 }) {
   const options = objects.map(targetObjectOption);
   return (
-    <div className="grid min-w-0 gap-2" data-testid={`security-deepsec-object-picker-${index}`}>
+    <div className="grid min-w-0 gap-action" data-testid={`security-deepsec-object-picker-${index}`}>
       <SearchableSelectField
         id={`deepsec-entitlement-resource-${index}`}
         label={t("security.deepsec.entitlements.resource")}
@@ -605,23 +605,23 @@ function DeepSecPlanSteps({
     const versionLabel = `${plan?.version ?? "V001"}.${step.step_no}`;
     return (
       <Card key={step.step_no} data-testid={`security-deepsec-step-${step.step_no}`}>
-        <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0 flex-1">
+        <CardHeader className="gap-block sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1 space-y-text">
             <CardTitle
-              className="flex min-w-0 flex-wrap items-center gap-2"
+              className="flex min-w-0 flex-wrap items-center gap-action"
               aria-label={`${versionLabel} ${step.title}`}
             >
-              <span data-surface-tint="neutral" className="inline-flex shrink-0 items-center rounded-md border border-border bg-surface-hover px-2 py-0.5 font-sans text-xs font-semibold leading-5 tabular-nums text-fg-muted">
+              <span data-surface-tint="neutral" className="inline-flex shrink-0 items-center rounded-md border border-border bg-surface-hover px-action py-text font-sans text-xs font-semibold leading-5 tabular-nums text-fg-muted">
                 {versionLabel}
               </span>
               <span className="min-w-0 break-words">{step.title}</span>
             </CardTitle>
-            <p className="mt-1 text-sm leading-6 text-fg-muted"><MessageText text={step.description} /></p>
+            <p className="text-sm leading-6 text-fg-muted"><MessageText text={step.description} /></p>
           </div>
-          <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
+          <div className="flex shrink-0 flex-col items-start gap-action sm:items-end">
             <StatusBadge variant={statusBadge.variant} label={statusBadge.label} />
             {step.status === "APPLIED" && step.executed_at ? (
-              <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-fg-muted">
+              <span className="inline-flex flex-wrap items-center gap-x-action gap-y-text text-xs text-fg-muted">
                 <Clock3 size={14} className="shrink-0" aria-hidden />
                 <span>{t("security.deepsec.appliedAt")}</span>
                 <time
@@ -638,11 +638,11 @@ function DeepSecPlanSteps({
           {step.error_message ? <Banner severity="danger">{step.error_message}</Banner> : null}
           <Disclosure surface="sunken" summary={t("security.deepsec.sqlDetails")}>
               <p className="text-sm leading-6 text-fg-muted"><MessageText text={t("security.deepsec.sqlReadonly")} /></p>
-              <div className="space-y-1">
+              <div className="space-y-text">
                 <p className="text-xs font-medium text-fg-muted">{t("security.deepsec.checksum")}</p>
-                <code className="block break-all rounded-md bg-surface p-2 text-xs">{step.checksum}</code>
+                <code className="block break-all rounded-md bg-surface p-frame text-xs">{step.checksum}</code>
               </div>
-              <div className="space-y-3">
+              <div className="space-y-block">
                 {step.sql.map((sql, index) => (
                   <CodeBlock
                     key={`${step.step_no}-${index}`}
@@ -1691,7 +1691,7 @@ export function SecurityDeepSecPage() {
             fieldset でも、直下の要素（ページの案内）の出し入れがスタイルの再計算と重なると、Chromium が中の container query
             の入れ物（FormGrid）の中身を描かないことがある（DATA USER の欄が消える。#6339・#6083）。 */}
         <fieldset disabled={operationBusy} className="contents" aria-busy={operationBusy} data-testid="security-deepsec-controls">
-        <div data-fieldset-body className="grid min-w-0 gap-4">
+        <div data-fieldset-body className="grid min-w-0 gap-section">
         {/* ページの案内（状態の読み込みの失敗・無効・パスワード未設定）は 1 つの枠（messaging.md §3.4.3。#5192）。 */}
         <CombinedBanner
           testId="security-deepsec-page-notice"
@@ -1753,7 +1753,7 @@ export function SecurityDeepSecPage() {
               icon={KeyRound}
             />
             <form
-              className="grid gap-4"
+              className="grid gap-block"
               onSubmit={(event) => {
                 event.preventDefault();
                 void handleSaveConfig();
@@ -1761,13 +1761,13 @@ export function SecurityDeepSecPage() {
             >
               {/* フォームの本文は FormGrid（最大 60rem・置き場所 42rem 以上で 2 列。#1891）。 */}
               <FormGrid data-testid="security-deepsec-config-fields">
-                <dl className="rounded-md border border-border bg-surface-sunken p-3 text-sm">
+                <dl className="space-y-text rounded-md border border-border bg-surface-sunken p-frame text-sm">
                   <dt className="text-fg-muted">{t("security.deepsec.dataUser")}</dt>
-                  <dd className="mt-1 break-all font-mono">
+                  <dd className="break-all font-mono">
                     {status?.data_user ?? plan?.data_user ?? "DEEPSEC_DATA_USER"}
                   </dd>
                 </dl>
-                <div className="space-y-2">
+                <div className="space-y-action">
                   {/* 未保存のときは DeepSec の適用にパスワードの保存が必要（#531）。保存済みのバッジと、空欄で保存したときの
                       説明は共有の SecretField が出す（#6255）。保存済みの値の削除はこの画面では扱わない。 */}
                   <SecretField
@@ -1797,7 +1797,7 @@ export function SecurityDeepSecPage() {
                 </div>
               </FormGrid>
               <div
-                className="flex flex-wrap items-center gap-2 border-t border-border pt-4"
+                className="flex flex-wrap items-center gap-action border-t border-border pt-block"
                 data-testid="security-deepsec-config-actions"
               >
                 <Button
@@ -1845,7 +1845,7 @@ export function SecurityDeepSecPage() {
               icon={Settings2}
             />
             {plan && !plan.has_data_user_password ? (
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-block sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 flex-1">
                   <Banner severity="info">{t("security.deepsec.prerequisite.password")}</Banner>
                 </div>
@@ -1854,167 +1854,169 @@ export function SecurityDeepSecPage() {
                 </Button>
               </div>
             ) : null}
-            <section className="grid gap-4" aria-labelledby="security-deepsec-foundation-plan-title">
+            <section className="grid gap-block" aria-labelledby="security-deepsec-foundation-plan-title">
               <h3 id="security-deepsec-foundation-plan-title" className="text-base font-semibold">
                 {t("security.deepsec.plan")}
               </h3>
-              <DeepSecPlanSteps
-                plan={plan}
-                stepNumbers={[1, 2]}
-                loading={planLoading}
-                headerSpinning={headerRefresh.pending}
-                loadError={planLoadError}
-                onRetry={() => void loadPlan()}
-              />
-              {foundationApplyVisible ? (
-                <WorkSection
-                  title={t("security.deepsec.applySectionTitle")}
-                  description={t("security.deepsec.applySectionDescription")}
-                  open={foundationApplyPanelOpen}
-                  dataTestId="security-deepsec-foundation-apply-section"
-                  onOpenChange={(open) => {
-                    setFoundationApplyPanelOpen(open);
-                    if (!open) {
-                      setFoundationApplyConfirmation("");
-                      setFoundationApplyError("");
-                    }
-                  }}
-                >
-                  <div className="grid gap-3">
-                    {foundationApplyError ? <FormStatus tone="danger" message={foundationApplyError} /> : null}
-                    <ExecutionConfirmationField
-                      value={foundationApplyConfirmation}
-                      onChange={(value) => {
-                        setFoundationApplyConfirmation(value);
+              <div className="grid gap-section">
+                <DeepSecPlanSteps
+                  plan={plan}
+                  stepNumbers={[1, 2]}
+                  loading={planLoading}
+                  headerSpinning={headerRefresh.pending}
+                  loadError={planLoadError}
+                  onRetry={() => void loadPlan()}
+                />
+                {foundationApplyVisible ? (
+                  <WorkSection
+                    title={t("security.deepsec.applySectionTitle")}
+                    description={t("security.deepsec.applySectionDescription")}
+                    open={foundationApplyPanelOpen}
+                    dataTestId="security-deepsec-foundation-apply-section"
+                    onOpenChange={(open) => {
+                      setFoundationApplyPanelOpen(open);
+                      if (!open) {
+                        setFoundationApplyConfirmation("");
                         setFoundationApplyError("");
-                      }}
-                      confirmed={foundationApplyConfirmed}
-                      placeholder={ADMIN_EXECUTE_CONFIRMATION}
-                      expectedLabel={ADMIN_EXECUTE_CONFIRMATION}
-                      helper={t("security.deepsec.applyFoundationHelper", {
-                        phrase: ADMIN_EXECUTE_CONFIRMATION,
-                      })}
-                      disabled={foundationApplyBlocked || actionBlocked}
-                      actions={
-                        <>
-                          <Button
-                            type="button"
-                            size="lg"
-                            className="w-full sm:w-auto"
-                            loading={foundationApplying}
-                            disabled={
-                              !foundationApplyConfirmed ||
-                              foundationApplyBlocked ||
-                              actionBlocked
-                            }
-                            onClick={() => void handleApplyFoundation()} icon={Play}>
-                            {t("security.deepsec.applyFoundation")}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="lg"
-                            className="w-full sm:w-auto"
-                            disabled={foundationApplying}
-                            onClick={() => {
-                              setFoundationApplyPanelOpen(false);
-                              setFoundationApplyConfirmation("");
-                              setFoundationApplyError("");
-                            }}
-                          >
-                            {t("common.cancel")}
-                          </Button>
-                        </>
                       }
-                    />
-                    {foundationApplying ? (
-                      // 基盤の適用は DDL とポリシーの作成を順に実行し、数十秒かかる（messaging.md §3.7）。
-                      <ProcessingIndicator
-                        active
-                        label={t("security.deepsec.progress.applyingFoundation")}
-                        operationKey="security-deepsec-apply-foundation"
-                        placement="action"
-                        activityIcon="none"
-                        testId="security-deepsec-apply-foundation-processing"
+                    }}
+                  >
+                    <div className="grid gap-block">
+                      {foundationApplyError ? <FormStatus tone="danger" message={foundationApplyError} /> : null}
+                      <ExecutionConfirmationField
+                        value={foundationApplyConfirmation}
+                        onChange={(value) => {
+                          setFoundationApplyConfirmation(value);
+                          setFoundationApplyError("");
+                        }}
+                        confirmed={foundationApplyConfirmed}
+                        placeholder={ADMIN_EXECUTE_CONFIRMATION}
+                        expectedLabel={ADMIN_EXECUTE_CONFIRMATION}
+                        helper={t("security.deepsec.applyFoundationHelper", {
+                          phrase: ADMIN_EXECUTE_CONFIRMATION,
+                        })}
+                        disabled={foundationApplyBlocked || actionBlocked}
+                        actions={
+                          <>
+                            <Button
+                              type="button"
+                              size="lg"
+                              className="w-full sm:w-auto"
+                              loading={foundationApplying}
+                              disabled={
+                                !foundationApplyConfirmed ||
+                                foundationApplyBlocked ||
+                                actionBlocked
+                              }
+                              onClick={() => void handleApplyFoundation()} icon={Play}>
+                              {t("security.deepsec.applyFoundation")}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="lg"
+                              className="w-full sm:w-auto"
+                              disabled={foundationApplying}
+                              onClick={() => {
+                                setFoundationApplyPanelOpen(false);
+                                setFoundationApplyConfirmation("");
+                                setFoundationApplyError("");
+                              }}
+                            >
+                              {t("common.cancel")}
+                            </Button>
+                          </>
+                        }
                       />
-                    ) : null}
-                  </div>
-                </WorkSection>
-              ) : null}
-              {mayApply && resetAvailable ? (
-                <WorkSection
-                  title={t("security.deepsec.resetSectionTitle")}
-                  description={t("security.deepsec.resetSectionDescription")}
-                  tone="danger"
-                  open={resetPanelOpen}
-                  dataTestId="security-deepsec-reset-section"
-                  onOpenChange={(open) => {
-                    setResetPanelOpen(open);
-                    if (open) setVerifyError(null);
-                    if (!open) {
-                      setResetConfirmation("");
-                      setResetError("");
-                    }
-                  }}
-                >
-                  <div className="grid gap-3">
-                    <Banner severity="danger">{t("security.deepsec.resetWarning")}</Banner>
-                    {resetError ? <FormStatus tone="danger" message={resetError} /> : null}
-                    <ExecutionConfirmationField
-                      value={resetConfirmation}
-                      onChange={(value) => {
-                        setResetConfirmation(value);
+                      {foundationApplying ? (
+                        // 基盤の適用は DDL とポリシーの作成を順に実行し、数十秒かかる（messaging.md §3.7）。
+                        <ProcessingIndicator
+                          active
+                          label={t("security.deepsec.progress.applyingFoundation")}
+                          operationKey="security-deepsec-apply-foundation"
+                          placement="action"
+                          activityIcon="none"
+                          testId="security-deepsec-apply-foundation-processing"
+                        />
+                      ) : null}
+                    </div>
+                  </WorkSection>
+                ) : null}
+                {mayApply && resetAvailable ? (
+                  <WorkSection
+                    title={t("security.deepsec.resetSectionTitle")}
+                    description={t("security.deepsec.resetSectionDescription")}
+                    tone="danger"
+                    open={resetPanelOpen}
+                    dataTestId="security-deepsec-reset-section"
+                    onOpenChange={(open) => {
+                      setResetPanelOpen(open);
+                      if (open) setVerifyError(null);
+                      if (!open) {
+                        setResetConfirmation("");
                         setResetError("");
-                      }}
-                      confirmed={resetConfirmed}
-                      placeholder={ADMIN_EXECUTE_CONFIRMATION}
-                      expectedLabel={ADMIN_EXECUTE_CONFIRMATION}
-                      helper={t("security.deepsec.resetHelper", {
-                        phrase: ADMIN_EXECUTE_CONFIRMATION,
-                      })}
-                      disabled={resetting}
-                      actions={
-                        <>
-                          <Button
-                            type="button"
-                            variant="danger"
-                            size="lg"
-                            className="w-full sm:w-auto"
-                            loading={resetting}
-                            disabled={!resetConfirmed || actionBlocked}
-                            onClick={() => void handleReset()} icon={Trash2}>
-                            {t("security.deepsec.reset")}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="lg"
-                            className="w-full sm:w-auto"
-                            disabled={resetting}
-                            onClick={() => {
-                              setResetPanelOpen(false);
-                              setResetConfirmation("");
-                              setResetError("");
-                            }}
-                          >
-                            {t("common.cancel")}
-                          </Button>
-                        </>
                       }
-                    />
-                    {resetting ? (
-                      <ProcessingIndicator
-                        active
-                        label={t("security.deepsec.progress.resetting")}
-                        operationKey="security-deepsec-reset"
-                        placement="action"
-                        activityIcon="none"
-                        testId="security-deepsec-reset-processing"
+                    }}
+                  >
+                    <div className="grid gap-block">
+                      <Banner severity="danger">{t("security.deepsec.resetWarning")}</Banner>
+                      {resetError ? <FormStatus tone="danger" message={resetError} /> : null}
+                      <ExecutionConfirmationField
+                        value={resetConfirmation}
+                        onChange={(value) => {
+                          setResetConfirmation(value);
+                          setResetError("");
+                        }}
+                        confirmed={resetConfirmed}
+                        placeholder={ADMIN_EXECUTE_CONFIRMATION}
+                        expectedLabel={ADMIN_EXECUTE_CONFIRMATION}
+                        helper={t("security.deepsec.resetHelper", {
+                          phrase: ADMIN_EXECUTE_CONFIRMATION,
+                        })}
+                        disabled={resetting}
+                        actions={
+                          <>
+                            <Button
+                              type="button"
+                              variant="danger"
+                              size="lg"
+                              className="w-full sm:w-auto"
+                              loading={resetting}
+                              disabled={!resetConfirmed || actionBlocked}
+                              onClick={() => void handleReset()} icon={Trash2}>
+                              {t("security.deepsec.reset")}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="lg"
+                              className="w-full sm:w-auto"
+                              disabled={resetting}
+                              onClick={() => {
+                                setResetPanelOpen(false);
+                                setResetConfirmation("");
+                                setResetError("");
+                              }}
+                            >
+                              {t("common.cancel")}
+                            </Button>
+                          </>
+                        }
                       />
-                    ) : null}
-                  </div>
-                </WorkSection>
-              ) : null}
+                      {resetting ? (
+                        <ProcessingIndicator
+                          active
+                          label={t("security.deepsec.progress.resetting")}
+                          operationKey="security-deepsec-reset"
+                          placement="action"
+                          activityIcon="none"
+                          testId="security-deepsec-reset-processing"
+                        />
+                      ) : null}
+                    </div>
+                  </WorkSection>
+                ) : null}
+              </div>
             </section>
           </ManagementPanelShell>
         ) : null}
@@ -2030,7 +2032,7 @@ export function SecurityDeepSecPage() {
               icon={ShieldCheck}
             />
             {plan && !foundationReady ? (
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-block sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 flex-1">
                   <Banner severity="info">{t("security.deepsec.prerequisite.foundation")}</Banner>
                 </div>
@@ -2040,770 +2042,774 @@ export function SecurityDeepSecPage() {
               </div>
             ) : null}
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex min-w-0 items-center gap-2">
-                  <Database size={20} aria-hidden />
-                  <span className="min-w-0 break-words">{t("security.deepsec.entitlements.title")}</span>
-                </CardTitle>
-                <p className="text-sm leading-6 text-fg-muted">{t("security.deepsec.entitlements.hint")}</p>
-              </CardHeader>
-              <CardContent>
-                {/* データの権限のカードの案内は 1 つの枠（messaging.md §3.4.3。#5192）。 */}
-                <CombinedBanner
-                  items={[
-                    entitlementLoadError ? { id: "load-error", severity: "danger", children: entitlementLoadError } : null,
-                    !entitlementLoading && selectedRoleMissing
-                      ? { id: "selection-missing", severity: "warning", children: t("security.deepsec.entitlements.selectionMissing") }
-                      : null,
-                    draftVersionChanged
-                      ? {
-                          id: "version-changed",
-                          severity: "warning",
-                          children: t("security.deepsec.entitlements.versionChanged"),
-                          action: (
-                            <Button type="button" variant="secondary" size="sm" disabled={actionBlocked} onClick={() => void restartEntitlementDraft()}>
-                              {t("security.deepsec.entitlements.restartDraft")}
-                            </Button>
-                          ),
-                        }
-                      : null,
-                  ]}
-                />
-                <div className="grid gap-4 xl:grid-cols-[minmax(15rem,22rem)_minmax(0,1fr)]">
-                  <section className="grid min-w-0 content-start gap-3" aria-labelledby="deepsec-entitlement-role-list-title">
-                    <h3 id="deepsec-entitlement-role-list-title" className="text-sm font-semibold">
-                      {t("security.deepsec.entitlements.roles")}
-                    </h3>
-                    {/* 一覧のツールバー: 検索欄と件数（ListCount 1 か所。絞り込み中は「N 件（全 M 件）」。#1891）。
-                        狭い列（22rem まで）なので、部品が検索欄を全幅にして件数を下に積む。 */}
-                    <ListToolbar
-                      testId="security-deepsec-entitlement-toolbar"
-                      search={
-                        // ツールバーの中では欄の上にラベルを置かない（読み上げ名だけ。#1933）。
-                        <DbManagementSearchField
-                          label={t("security.common.search")}
-                          placeholder={t("security.deepsec.entitlements.searchPlaceholder")}
-                          value={entitlementSearch}
-                          testId="security-deepsec-entitlement-search"
-                          onChange={setEntitlementSearch}
-                        />
-                      }
-                      count={
-                        entitlementLoading && entitlementRoles.length === 0
-                          ? undefined
-                          : {
-                              total: entitlementRoles.length,
-                              matched: entitlementSearch.trim() ? filteredEntitlementRoles.length : undefined,
-                              labels: listCountLabels(),
-                            }
-                      }
-                    />
-                    {entitlementLoading && entitlementRoles.length === 0 ? (
-                      // まだロールの一覧が無い最初の読み込みは、ロールの行の形の Skeleton で一覧の寸法を予約する（#4649）。
-                      <TimedLoadingState
-                        label={t("security.deepsec.entitlements.loading")}
-                        operationKey="security-deepsec-entitlements"
-                        placement="panel"
-                        testId="security-deepsec-entitlements-loading"
-                        activityIcon={headerRefresh.pending ? "none" : "spinner"}
-                      >
-                        <ListSkeleton
-                          rows={{ base: 3, md: 5 }}
-                          rowClassName="h-[4.5rem]"
-                          className="gap-1.5"
-                          testId="security-deepsec-entitlement-roles-skeleton"
-                        />
-                      </TimedLoadingState>
-                    ) : entitlementLoading ? (
-                      // 読み直しは前のロールの一覧を出したまま示す。
-                      <ProcessingIndicator
-                        active
-                        label={t("security.deepsec.entitlements.loading")}
-                        operationKey="security-deepsec-entitlements"
-                        placement="panel"
-                        testId="security-deepsec-entitlements-loading"
-                        // ヘッダーの「最新情報を取得」が回っていない読込（操作の後の読み直しなど）はここが出す（#819）。
-                        activityIcon={headerRefresh.pending ? "none" : "spinner"}
-                      />
-                    ) : null}
-                    <div
-                      className={`grid gap-1.5 ${INFORMATION_LIST_SCROLL_CLASS}`}
-                      data-testid="security-deepsec-entitlement-roles"
-                    >
-                      {!entitlementLoading && filteredEntitlementRoles.length === 0 ? (
-                        <p className="rounded-md border border-dashed border-border p-3 text-sm text-fg-muted">
-                          {entitlementSearch ? t("security.deepsec.entitlements.noResults") : t("security.common.empty")}
-                        </p>
-                      ) : null}
-                      {filteredEntitlementRoles.map((role) => {
-                        const selected = role.role_id === visibleSelectedEntitlementRoleId;
-                        const statusBadge = entitlementRoleStatus(role);
-                        return (
-                          <button
-                            key={role.role_id}
-                            data-surface-tint={selected ? "accent" : undefined}
-                            type="button"
-                            className={cn(
-                              "min-w-0 rounded-md border border-border bg-surface p-2.5 text-left transition hover:border-accent-emphasis",
-                              selected && "border-accent-emphasis bg-accent-subtle"
-                            )}
-                            aria-pressed={selected}
-                            data-testid={`security-deepsec-entitlement-role-${role.role_id}`}
-                            onClick={() => void selectEntitlementRole(role.role_id)}
-                          >
-                            <span className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                              <span className="min-w-0">
-                                {/* ロール名だけを出す（コード・ID は出さない。#1682） */}
-                                <span className="block break-words text-sm font-medium">{roleDisplayName(role)}</span>
-                              </span>
-                              <StatusBadge variant={statusBadge.variant} label={statusBadge.label} />
-                            </span>
-                            <span className="mt-1.5 block text-xs text-fg-muted">
-                              {t("security.deepsec.entitlements.count", { count: role.data_entitlements.length })}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
-
-                  <section className="min-w-0 rounded-md border border-border bg-surface p-4" aria-labelledby="deepsec-entitlement-editor-title">
-                    {!selectedEntitlementRole ? (
-                      <div className="py-10 text-center">
-                        <h3 id="deepsec-entitlement-editor-title" className="text-sm font-semibold">
-                          {t("security.deepsec.entitlements.noSelectionTitle")}
-                        </h3>
-                        <p className="mt-1 text-sm text-fg-muted">{t("security.deepsec.entitlements.noSelectionHint")}</p>
-                      </div>
-                    ) : (
-                      <div
-                        className="grid min-w-0 gap-3"
-                        data-testid="security-deepsec-entitlement-form"
-                        data-selected-entitlement-rule={selectedEntitlementDraft?.client_key}
-                      >
-                        <div className="grid min-w-0 gap-3 border-b border-border pb-3">
-                          <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                            <div className="min-w-0">
-                              <h3 id="deepsec-entitlement-editor-title" className="break-words text-base font-semibold">
-                                {roleDisplayName(selectedEntitlementRole)}
-                              </h3>
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              <StatusBadge
-                                variant={entitlementRoleStatus(selectedEntitlementRole).variant}
-                                label={entitlementRoleStatus(selectedEntitlementRole).label}
-                              />
-                              <StatusBadge
-                                icon={false}
-                                variant="info"
-                                label={t("security.deepsec.entitlements.count", {
-                                  count: entitlementDraftRows.length,
-                                })}
-                              />
-                            </div>
-                          </div>
-                          {/* ロールの案内（組み込み・アーカイブ・未保存のプレビュー）は 1 つの枠（messaging.md §3.4.3。#5192）。 */}
-                          <CombinedBanner
-                            items={[
-                              selectedEntitlementRole.is_built_in
-                                ? { id: "built-in", severity: "info", children: t("security.deepsec.entitlements.readOnlyBuiltIn") }
-                                : null,
-                              selectedEntitlementRole.archived
-                                ? { id: "archived", severity: "info", children: t("security.deepsec.entitlements.readOnlyArchived") }
-                                : null,
-                              entitlementDraftChanged
-                                ? { id: "unsaved-preview", severity: "info", children: t("security.deepsec.entitlements.unsavedPreview") }
-                                : null,
-                            ]}
+            <div className="grid gap-section">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex min-w-0 items-center gap-action">
+                    <Database size={20} aria-hidden />
+                    <span className="min-w-0 break-words">{t("security.deepsec.entitlements.title")}</span>
+                  </CardTitle>
+                  <p className="text-sm leading-6 text-fg-muted">{t("security.deepsec.entitlements.hint")}</p>
+                </CardHeader>
+                <CardContent>
+                  {/* データの権限のカードの案内は 1 つの枠（messaging.md §3.4.3。#5192）。 */}
+                  <CombinedBanner
+                    items={[
+                      entitlementLoadError ? { id: "load-error", severity: "danger", children: entitlementLoadError } : null,
+                      !entitlementLoading && selectedRoleMissing
+                        ? { id: "selection-missing", severity: "warning", children: t("security.deepsec.entitlements.selectionMissing") }
+                        : null,
+                      draftVersionChanged
+                        ? {
+                            id: "version-changed",
+                            severity: "warning",
+                            children: t("security.deepsec.entitlements.versionChanged"),
+                            action: (
+                              <Button type="button" variant="secondary" size="sm" disabled={actionBlocked} onClick={() => void restartEntitlementDraft()}>
+                                {t("security.deepsec.entitlements.restartDraft")}
+                              </Button>
+                            ),
+                          }
+                        : null,
+                    ]}
+                  />
+                  <div className="grid gap-section xl:grid-cols-[minmax(15rem,22rem)_minmax(0,1fr)]">
+                    <section className="grid min-w-0 content-start gap-block" aria-labelledby="deepsec-entitlement-role-list-title">
+                      <h3 id="deepsec-entitlement-role-list-title" className="text-sm font-semibold">
+                        {t("security.deepsec.entitlements.roles")}
+                      </h3>
+                      {/* 一覧のツールバー: 検索欄と件数（ListCount 1 か所。絞り込み中は「N 件（全 M 件）」。#1891）。
+                          狭い列（22rem まで）なので、部品が検索欄を全幅にして件数を下に積む。 */}
+                      <ListToolbar
+                        testId="security-deepsec-entitlement-toolbar"
+                        search={
+                          // ツールバーの中では欄の上にラベルを置かない（読み上げ名だけ。#1933）。
+                          <DbManagementSearchField
+                            label={t("security.common.search")}
+                            placeholder={t("security.deepsec.entitlements.searchPlaceholder")}
+                            value={entitlementSearch}
+                            testId="security-deepsec-entitlement-search"
+                            onChange={setEntitlementSearch}
                           />
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h4 className="text-sm font-semibold">{t("security.deepsec.entitlements.rows")}</h4>
-                            <div className="flex flex-wrap gap-2">
-                              {selectedEntitlementDraft ? (
+                        }
+                        count={
+                          entitlementLoading && entitlementRoles.length === 0
+                            ? undefined
+                            : {
+                                total: entitlementRoles.length,
+                                matched: entitlementSearch.trim() ? filteredEntitlementRoles.length : undefined,
+                                labels: listCountLabels(),
+                              }
+                        }
+                      />
+                      {entitlementLoading && entitlementRoles.length === 0 ? (
+                        // まだロールの一覧が無い最初の読み込みは、ロールの行の形の Skeleton で一覧の寸法を予約する（#4649）。
+                        <TimedLoadingState
+                          label={t("security.deepsec.entitlements.loading")}
+                          operationKey="security-deepsec-entitlements"
+                          placement="panel"
+                          testId="security-deepsec-entitlements-loading"
+                          activityIcon={headerRefresh.pending ? "none" : "spinner"}
+                        >
+                          <ListSkeleton
+                            rows={{ base: 3, md: 5 }}
+                            rowClassName="h-[4.5rem]"
+                            className="gap-action"
+                            testId="security-deepsec-entitlement-roles-skeleton"
+                          />
+                        </TimedLoadingState>
+                      ) : entitlementLoading ? (
+                        // 読み直しは前のロールの一覧を出したまま示す。
+                        <ProcessingIndicator
+                          active
+                          label={t("security.deepsec.entitlements.loading")}
+                          operationKey="security-deepsec-entitlements"
+                          placement="panel"
+                          testId="security-deepsec-entitlements-loading"
+                          // ヘッダーの「最新情報を取得」が回っていない読込（操作の後の読み直しなど）はここが出す（#819）。
+                          activityIcon={headerRefresh.pending ? "none" : "spinner"}
+                        />
+                      ) : null}
+                      <div
+                        className={`grid gap-action ${INFORMATION_LIST_SCROLL_CLASS}`}
+                        data-testid="security-deepsec-entitlement-roles"
+                      >
+                        {!entitlementLoading && filteredEntitlementRoles.length === 0 ? (
+                          <p className="rounded-md border border-dashed border-border p-frame text-sm text-fg-muted">
+                            {entitlementSearch ? t("security.deepsec.entitlements.noResults") : t("security.common.empty")}
+                          </p>
+                        ) : null}
+                        {filteredEntitlementRoles.map((role) => {
+                          const selected = role.role_id === visibleSelectedEntitlementRoleId;
+                          const statusBadge = entitlementRoleStatus(role);
+                          return (
+                            <button
+                              key={role.role_id}
+                              data-surface-tint={selected ? "accent" : undefined}
+                              type="button"
+                              className={cn(
+                                "min-w-0 space-y-action rounded-md border border-border bg-surface px-frame py-action text-left transition hover:border-accent-emphasis",
+                                selected && "border-accent-emphasis bg-accent-subtle"
+                              )}
+                              aria-pressed={selected}
+                              data-testid={`security-deepsec-entitlement-role-${role.role_id}`}
+                              onClick={() => void selectEntitlementRole(role.role_id)}
+                            >
+                              <span className="flex min-w-0 flex-wrap items-start justify-between gap-action">
+                                <span className="min-w-0">
+                                  {/* ロール名だけを出す（コード・ID は出さない。#1682） */}
+                                  <span className="block break-words text-sm font-medium">{roleDisplayName(role)}</span>
+                                </span>
+                                <StatusBadge variant={statusBadge.variant} label={statusBadge.label} />
+                              </span>
+                              <span className="block text-xs text-fg-muted">
+                                {t("security.deepsec.entitlements.count", { count: role.data_entitlements.length })}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+
+                    <section className="min-w-0 rounded-md border border-border bg-surface p-frame" aria-labelledby="deepsec-entitlement-editor-title">
+                      {!selectedEntitlementRole ? (
+                        <div className="space-y-text py-section text-center">
+                          <h3 id="deepsec-entitlement-editor-title" className="text-sm font-semibold">
+                            {t("security.deepsec.entitlements.noSelectionTitle")}
+                          </h3>
+                          <p className="text-sm text-fg-muted">{t("security.deepsec.entitlements.noSelectionHint")}</p>
+                        </div>
+                      ) : (
+                        <div
+                          className="grid min-w-0 gap-block"
+                          data-testid="security-deepsec-entitlement-form"
+                          data-selected-entitlement-rule={selectedEntitlementDraft?.client_key}
+                        >
+                          <div className="grid min-w-0 gap-block border-b border-border pb-block">
+                            <div className="flex flex-col gap-block lg:flex-row lg:items-start lg:justify-between">
+                              <div className="min-w-0">
+                                <h3 id="deepsec-entitlement-editor-title" className="break-words text-base font-semibold">
+                                  {roleDisplayName(selectedEntitlementRole)}
+                                </h3>
+                              </div>
+                              <div className="flex flex-wrap gap-action">
+                                <StatusBadge
+                                  variant={entitlementRoleStatus(selectedEntitlementRole).variant}
+                                  label={entitlementRoleStatus(selectedEntitlementRole).label}
+                                />
+                                <StatusBadge
+                                  icon={false}
+                                  variant="info"
+                                  label={t("security.deepsec.entitlements.count", {
+                                    count: entitlementDraftRows.length,
+                                  })}
+                                />
+                              </div>
+                            </div>
+                            {/* ロールの案内（組み込み・アーカイブ・未保存のプレビュー）は 1 つの枠（messaging.md §3.4.3。#5192）。 */}
+                            <CombinedBanner
+                              items={[
+                                selectedEntitlementRole.is_built_in
+                                  ? { id: "built-in", severity: "info", children: t("security.deepsec.entitlements.readOnlyBuiltIn") }
+                                  : null,
+                                selectedEntitlementRole.archived
+                                  ? { id: "archived", severity: "info", children: t("security.deepsec.entitlements.readOnlyArchived") }
+                                  : null,
+                                entitlementDraftChanged
+                                  ? { id: "unsaved-preview", severity: "info", children: t("security.deepsec.entitlements.unsavedPreview") }
+                                  : null,
+                              ]}
+                            />
+                            <div className="flex flex-wrap items-center justify-between gap-action">
+                              <h4 className="text-sm font-semibold">{t("security.deepsec.entitlements.rows")}</h4>
+                              <div className="flex flex-wrap gap-action">
+                                {selectedEntitlementDraft ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    aria-label={t("security.deepsec.entitlements.remove")}
+                                    onClick={() => removeEntitlement(selectedEntitlementDraftIndex)}
+                                    disabled={entitlementReadOnly || selectedEntitlementDraftIndex < 0} icon={Trash2}>
+                                    {t("security.deepsec.entitlements.removeButtonLabel")}
+                                  </Button>
+                                ) : null}
                                 <Button
                                   type="button"
                                   size="sm"
-                                  variant="ghost"
-                                  aria-label={t("security.deepsec.entitlements.remove")}
-                                  onClick={() => removeEntitlement(selectedEntitlementDraftIndex)}
-                                  disabled={entitlementReadOnly || selectedEntitlementDraftIndex < 0} icon={Trash2}>
-                                  {t("security.deepsec.entitlements.removeButtonLabel")}
+                                  variant="secondary"
+                                  onClick={addEntitlement}
+                                  disabled={entitlementReadOnly} icon={Plus}>
+                                  {t("security.deepsec.entitlements.add")}
                                 </Button>
-                              ) : null}
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                onClick={addEntitlement}
-                                disabled={entitlementReadOnly} icon={Plus}>
-                                {t("security.deepsec.entitlements.add")}
-                              </Button>
+                              </div>
                             </div>
                           </div>
-                        </div>
-                        <div
-                          className="h-[36rem] min-h-0 md:h-[32rem]"
-                          data-testid="security-deepsec-entitlement-workspace-frame"
-                        >
-                          {entitlementDraftRows.length === 0 ? (
-                            <div
-                              className="grid h-full content-center rounded-md border border-dashed border-border p-4 text-center"
-                              data-testid="security-deepsec-entitlement-rules-empty"
-                            >
-                              <h4 className="text-sm font-semibold">
-                                {t("security.deepsec.entitlements.emptyRulesTitle")}
-                              </h4>
-                              <p className="mt-1 text-sm text-fg-muted">
-                                {t("security.deepsec.entitlements.emptyRulesHint")}
-                              </p>
-                            </div>
-                          ) : (
-                            <div
-                              className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden 2xl:grid-cols-[minmax(12rem,18rem)_minmax(0,1fr)] 2xl:grid-rows-1"
-                              data-testid="security-deepsec-entitlement-workspace"
-                            >
-                            {/* 一覧 + 編集の 2 列の枠（高さは枠が決める）の一覧の列。2xl 未満は編集の上に積むので一覧の高さを
-                                小さく止める（page-archetypes.md の例外「一覧 + 詳細の一覧の列」。#4636）。 */}
-                            {/* eslint-disable-next-line design-system/list-height -- 枠の高さの中の一覧の列（一覧 + 詳細の例外） */}
-                            <div
-                              className="grid max-h-36 min-h-0 content-start gap-2 overflow-y-auto pr-1 2xl:max-h-none"
-                              aria-label={t("security.deepsec.entitlements.ruleList")}
-                              data-testid="security-deepsec-entitlement-rules-list"
-                            >
-                              {entitlementDraftRows.map((entitlement, index) => {
-                                const targetKey = entitlementTargetKey(entitlement);
-                                const detail = targetDetails[targetKey];
-                                const statusBadge = entitlementApplyStatus(entitlement);
-                                const ruleTitle =
-                                  targetKey || t("security.deepsec.entitlements.ruleTitle");
-                                const selected = entitlement.client_key === visibleSelectedEntitlementDraftKey;
-                                return (
-                                  <button
-                                    key={entitlement.client_key}
-                                    data-surface-tint={selected ? "accent" : undefined}
-                                    type="button"
-                                    className={cn(
-                                      "min-w-0 rounded-md border border-border bg-surface p-3 text-left transition hover:border-accent-emphasis",
-                                      selected && "border-accent-emphasis bg-accent-subtle"
-                                    )}
-                                    aria-pressed={selected}
-                                    data-testid={`security-deepsec-entitlement-rule-tab-${index}`}
-                                    onClick={() => {
-                                      setSelectedEntitlementDraftKey(entitlement.client_key);
-                                      setEntitlementFormError("");
-                                    }}
-                                  >
-                                    <span className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                                      <span className="min-w-0">
-                                        {targetKey ? (
-                                          <DbObjectName value={targetKey} size="sm" interactive inAccessibleName className="block" />
-                                        ) : (
-                                          <span className="block break-all text-sm font-semibold">{ruleTitle}</span>
-                                        )}
-                                        <span className="mt-1 block break-all font-mono text-xs text-fg-muted">
-                                          {entitlement.data_grant_name ||
-                                            t("security.deepsec.entitlements.notGenerated")}
-                                        </span>
-                                      </span>
-                                      <StatusBadge variant={statusBadge.variant} label={statusBadge.label} />
-                                    </span>
-                                    <span className="mt-2 flex min-w-0 flex-wrap gap-2 text-xs text-fg-muted">
-                                      <span>{entitlementColumnsSummary(entitlement, detail)}</span>
-                                      <span aria-hidden="true">/</span>
-                                      <span>{entitlementScopeSummary(entitlement)}</span>
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            <div
-                              className="min-h-0 overflow-y-auto pr-1"
-                              ref={entitlementEditorScrollRef}
-                              data-testid={
-                                selectedEntitlementDraft
-                                  ? `security-deepsec-entitlement-rule-${selectedEntitlementDraftIndex}`
-                                  : "security-deepsec-entitlement-editor-empty"
-                              }
-                            >
-                              {selectedEntitlementDraft ? (
-                                (() => {
-                                  const entitlement = selectedEntitlementDraft;
-                                  const index = selectedEntitlementDraftIndex;
+                          <div
+                            className="h-[36rem] min-h-0 md:h-[32rem]"
+                            data-testid="security-deepsec-entitlement-workspace-frame"
+                          >
+                            {entitlementDraftRows.length === 0 ? (
+                              <div
+                                className="grid h-full content-center gap-text rounded-md border border-dashed border-border p-frame text-center"
+                                data-testid="security-deepsec-entitlement-rules-empty"
+                              >
+                                <h4 className="text-sm font-semibold">
+                                  {t("security.deepsec.entitlements.emptyRulesTitle")}
+                                </h4>
+                                <p className="text-sm text-fg-muted">
+                                  {t("security.deepsec.entitlements.emptyRulesHint")}
+                                </p>
+                              </div>
+                            ) : (
+                              <div
+                                className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-block overflow-hidden 2xl:grid-cols-[minmax(12rem,18rem)_minmax(0,1fr)] 2xl:grid-rows-1"
+                                data-testid="security-deepsec-entitlement-workspace"
+                              >
+                              {/* 一覧 + 編集の 2 列の枠（高さは枠が決める）の一覧の列。2xl 未満は編集の上に積むので一覧の高さを
+                                  小さく止める（page-archetypes.md の例外「一覧 + 詳細の一覧の列」。#4636）。 */}
+                              {/* eslint-disable-next-line design-system/list-height -- 枠の高さの中の一覧の列（一覧 + 詳細の例外） */}
+                              <div
+                                className="grid max-h-36 min-h-0 content-start gap-action overflow-y-auto pr-text 2xl:max-h-none"
+                                aria-label={t("security.deepsec.entitlements.ruleList")}
+                                data-testid="security-deepsec-entitlement-rules-list"
+                              >
+                                {entitlementDraftRows.map((entitlement, index) => {
                                   const targetKey = entitlementTargetKey(entitlement);
                                   const detail = targetDetails[targetKey];
-                                  const loadingDetail = Boolean(targetDetailLoading[targetKey]);
-                                  const detailError = targetDetailErrors[targetKey] ?? "";
-                                  const selectedColumns = new Set(
-                                    (entitlement.column_names ?? []).map(normalizeDbIdentifierToken)
-                                  );
-                                  const availableColumnNames =
-                                    detail?.columns.map((column) => normalizeDbIdentifierToken(column.column_name)) ?? [];
-                                  const selectedAvailableColumnCount = availableColumnNames.filter(
-                                    (columnName) => selectedColumns.has(columnName)
-                                  ).length;
                                   const statusBadge = entitlementApplyStatus(entitlement);
-                                  const supportedScopeColumns =
-                                    detail?.columns.filter(isSupportedScopeColumn) ?? [];
                                   const ruleTitle =
                                     targetKey || t("security.deepsec.entitlements.ruleTitle");
-                                return (
-                                  <section
-                                    className="min-w-0 rounded-md border border-border bg-surface"
-                                  >
-                                    <div className="flex min-h-12 items-start justify-between gap-3 border-b border-border px-3 py-3">
-                                      <div className="min-w-0">
-                                        <p
-                                          className="break-all text-sm font-semibold"
-                                          data-testid={`security-deepsec-entitlement-editor-title-${index}`}
-                                        >
-                                          {targetKey ? <DbObjectName value={targetKey} size="sm" /> : ruleTitle}
-                                        </p>
-                                        <p className="mt-1 break-all font-mono text-xs text-fg-muted">
-                                          {entitlement.data_grant_name ||
-                                            t("security.deepsec.entitlements.notGenerated")}
-                                        </p>
-                                        <p className="mt-1 text-xs text-fg-muted">
-                                          {entitlementColumnsSummary(entitlement, detail)}
-                                          {" / "}
-                                          {entitlementScopeSummary(entitlement)}
-                                        </p>
-                                      </div>
-                                      <div className="flex shrink-0 items-center gap-2">
+                                  const selected = entitlement.client_key === visibleSelectedEntitlementDraftKey;
+                                  return (
+                                    <button
+                                      key={entitlement.client_key}
+                                      data-surface-tint={selected ? "accent" : undefined}
+                                      type="button"
+                                      className={cn(
+                                        "min-w-0 space-y-action rounded-md border border-border bg-surface p-frame text-left transition hover:border-accent-emphasis",
+                                        selected && "border-accent-emphasis bg-accent-subtle"
+                                      )}
+                                      aria-pressed={selected}
+                                      data-testid={`security-deepsec-entitlement-rule-tab-${index}`}
+                                      onClick={() => {
+                                        setSelectedEntitlementDraftKey(entitlement.client_key);
+                                        setEntitlementFormError("");
+                                      }}
+                                    >
+                                      <span className="flex min-w-0 flex-wrap items-start justify-between gap-action">
+                                        <span className="min-w-0 space-y-text">
+                                          {targetKey ? (
+                                            <DbObjectName value={targetKey} size="sm" interactive inAccessibleName className="block" />
+                                          ) : (
+                                            <span className="block break-all text-sm font-semibold">{ruleTitle}</span>
+                                          )}
+                                          <span className="block break-all font-mono text-xs text-fg-muted">
+                                            {entitlement.data_grant_name ||
+                                              t("security.deepsec.entitlements.notGenerated")}
+                                          </span>
+                                        </span>
                                         <StatusBadge variant={statusBadge.variant} label={statusBadge.label} />
-                                      </div>
-                                    </div>
-                                    <div className="grid gap-3 p-3">
-                                      {entitlement.apply_error_message ? (
-                                        <FormStatus tone="danger" message={entitlement.apply_error_message} />
-                                      ) : null}
-                                      <DeepSecTargetObjectPicker
-                                        index={index}
-                                        value={targetKey}
-                                        selectedObject={targetObjectMap.get(targetKey) ?? null}
-                                        objects={visibleTargetObjects}
-                                        total={targetObjectTotal}
-                                        hasMore={Boolean(targetObjectNextCursor)}
-                                        loading={targetObjectsLoading}
-                                        loadingMore={targetObjectsLoadingMore}
-                                        error={targetObjectLoadError}
-                                        disabled={entitlementReadOnly}
-                                        onSearchChange={setTargetObjectSearch}
-                                        onSelect={(value) => updateEntitlementTarget(index, value)}
-                                        onLoadMore={() =>
-                                          void loadTargetObjects({
-                                            cursor: targetObjectNextCursor,
-                                            append: true,
-                                          })
-                                        }
-                                        onRetry={() =>
-                                          void loadTargetObjects(
-                                            targetObjectNextCursor && targetObjects.length > 0
-                                              ? { cursor: targetObjectNextCursor, append: true }
-                                              : {}
-                                          )
-                                        }
-                                      />
-                                      <fieldset className="grid gap-2">
-                                        <FieldLegend className="text-xs font-medium" required>
-                                          {t("security.deepsec.entitlements.columns")}
-                                        </FieldLegend>
-                                        <div className="mt-1 flex min-w-0 justify-start">
-                                          <BulkSelectionActions
-                                            selectLabel={t("common.selection.selectAll")}
-                                            clearLabel={t("common.selection.clearAll")}
-                                            selectDisabled={
-                                              entitlementReadOnly || actionBlocked ||
-                                              loadingDetail ||
-                                              Boolean(detailError) ||
-                                              availableColumnNames.length === 0 ||
-                                              selectedAvailableColumnCount === availableColumnNames.length
-                                            }
-                                            clearDisabled={
-                                              entitlementReadOnly || actionBlocked ||
-                                              loadingDetail ||
-                                              Boolean(detailError) ||
-                                              availableColumnNames.length === 0 ||
-                                              selectedAvailableColumnCount === 0
-                                            }
-                                            dataTestId={`security-deepsec-entitlement-column-selection-actions-${index}`}
-                                            onSelectAll={() =>
-                                              setEntitlementColumnsPreservingScroll(
-                                                index,
-                                                availableColumnNames
-                                              )
-                                            }
-                                            onClearAll={() =>
-                                              setEntitlementColumnsPreservingScroll(index, [])
-                                            }
-                                          />
-                                        </div>
-                                        {loadingDetail ? (
-                                          // 文字だけにせず、経過時間と列の候補の形の Skeleton を出す（#265）。
-                                          <TimedLoadingState
-                                            label={t("security.deepsec.entitlements.columnsLoading")}
-                                            testId={`security-deepsec-columns-loading-${index}`}
+                                      </span>
+                                      <span className="flex min-w-0 flex-wrap gap-action text-xs text-fg-muted">
+                                        <span>{entitlementColumnsSummary(entitlement, detail)}</span>
+                                        <span aria-hidden="true">/</span>
+                                        <span>{entitlementScopeSummary(entitlement)}</span>
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <div
+                                className="min-h-0 overflow-y-auto pr-text"
+                                ref={entitlementEditorScrollRef}
+                                data-testid={
+                                  selectedEntitlementDraft
+                                    ? `security-deepsec-entitlement-rule-${selectedEntitlementDraftIndex}`
+                                    : "security-deepsec-entitlement-editor-empty"
+                                }
+                              >
+                                {selectedEntitlementDraft ? (
+                                  (() => {
+                                    const entitlement = selectedEntitlementDraft;
+                                    const index = selectedEntitlementDraftIndex;
+                                    const targetKey = entitlementTargetKey(entitlement);
+                                    const detail = targetDetails[targetKey];
+                                    const loadingDetail = Boolean(targetDetailLoading[targetKey]);
+                                    const detailError = targetDetailErrors[targetKey] ?? "";
+                                    const selectedColumns = new Set(
+                                      (entitlement.column_names ?? []).map(normalizeDbIdentifierToken)
+                                    );
+                                    const availableColumnNames =
+                                      detail?.columns.map((column) => normalizeDbIdentifierToken(column.column_name)) ?? [];
+                                    const selectedAvailableColumnCount = availableColumnNames.filter(
+                                      (columnName) => selectedColumns.has(columnName)
+                                    ).length;
+                                    const statusBadge = entitlementApplyStatus(entitlement);
+                                    const supportedScopeColumns =
+                                      detail?.columns.filter(isSupportedScopeColumn) ?? [];
+                                    const ruleTitle =
+                                      targetKey || t("security.deepsec.entitlements.ruleTitle");
+                                  return (
+                                    <section
+                                      className="min-w-0 rounded-md border border-border bg-surface"
+                                    >
+                                      <div className="flex min-h-12 items-start justify-between gap-block border-b border-border p-frame">
+                                        <div className="min-w-0 space-y-text">
+                                          <p
+                                            className="break-all text-sm font-semibold"
+                                            data-testid={`security-deepsec-entitlement-editor-title-${index}`}
                                           >
-                                            <ListSkeleton rows={3} rowClassName="h-8" />
-                                          </TimedLoadingState>
-                                        ) : detailError ? (
-                                          // 許可列の候補を読み取れなかった。候補の位置に、欄ごとの文と再試行を出す（#4817）。
-                                          <DataLoadFailure
-                                            error={detailError}
-                                            fallback={t("security.deepsec.entitlements.columnsLoadError")}
-                                            onRetry={() => {
-                                              const object = targetObjectMap.get(targetKey);
-                                              if (object) void loadTargetDetail(object);
-                                            }}
-                                            layout="field"
-                                            testId={`security-deepsec-entitlement-columns-load-failed-${index}`}
-                                          />
-                                        ) : detail?.columns.length ? (
-                                          <div
-                                            className={`mt-1 grid gap-2 rounded-md border border-border bg-surface p-2 sm:grid-cols-2 xl:grid-cols-3 ${INFORMATION_LIST_SCROLL_CLASS}`}
-                                            data-entitlement-scroll-container
-                                            data-testid={`security-deepsec-entitlement-columns-grid-${index}`}
-                                          >
-                                            {detail.columns.map((column) => (
-                                              <label
-                                                key={column.column_name}
-                                                className="flex min-h-11 min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-surface-hover"
-                                              >
-                                                <input
-                                                  type="checkbox"
-                                                  className="mt-1 h-4 w-4 shrink-0 accent-accent-emphasis"
-                                                  disabled={entitlementReadOnly}
-                                                  checked={selectedColumns.has(
-                                                    normalizeDbIdentifierToken(column.column_name)
-                                                  )}
-                                                  onChange={(event) =>
-                                                    toggleEntitlementColumn(
-                                                      index,
-                                                      column.column_name,
-                                                      event.target.checked
-                                                    )
-                                                  }
-                                                />
-                                                <span className="min-w-0">
-                                                  <span className="block break-all font-mono text-xs">
-                                                    {column.column_name}
-                                                  </span>
-                                                  <span className="block text-xs text-fg-muted">
-                                                    {column.data_type}
-                                                  </span>
-                                                </span>
-                                              </label>
-                                            ))}
-                                          </div>
-                                        ) : (
-                                          <p className="rounded-md border border-dashed border-border p-3 text-sm text-fg-muted">
-                                            {t("security.deepsec.entitlements.selectObjectForColumns")}
+                                            {targetKey ? <DbObjectName value={targetKey} size="sm" /> : ruleTitle}
                                           </p>
-                                        )}
-                                      </fieldset>
-                                    <SelectField
-                                      id={`deepsec-entitlement-scope-mode-${index}`}
-                                      label={t("security.deepsec.entitlements.scopeMode")}
-                                      required
-                                      width="sm"
-                                      className="min-w-0"
-                                      disabled={entitlementReadOnly}
-                                      value={entitlement.scope_mode === "EXPRESSION" ? "FILTERS" : entitlement.scope_mode ?? "ALL"}
-                                      options={[
-                                        { value: "ALL", label: t("security.deepsec.entitlements.scopeAll") },
-                                        { value: "FILTERS", label: t("security.deepsec.entitlements.scopeFilters") },
-                                      ]}
-                                      onValueChange={(nextMode) => {
-                                          patchEntitlement(index, {
-                                            scope_mode: nextMode === "ALL" ? "ALL" : "EXPRESSION",
-                                            ...(entitlement.scope_mode === "EXPRESSION" && nextMode === "ALL" ? { scope_expression_version: 1 } : {}),
-                                            scope_expression: nextMode === "ALL" ? null : { version: 1, root: { kind: "group", operator: "AND", children: [{ kind: "condition", filter: blankScopeFilter(supportedScopeColumns) }] } },
-                                            scope_code: nextMode === "ALL" ? "*" : nextMode === "FILTERS" ? "FILTERS" : "",
-                                            scope_column: "",
-                                            scope_filters: [],
-                                          });
-                                        }}
-                                    />
-                                    {["FILTERS", "EXPRESSION"].includes(entitlement.scope_mode ?? "") ? (
-                                      <ScopeExpressionEditor
-                                        expression={entitlementExpression(entitlement)}
-                                        columns={supportedScopeColumns}
-                                        owner={entitlement.target_owner ?? ""}
-                                        objectName={entitlement.target_object ?? ""}
+                                          <p className="break-all font-mono text-xs text-fg-muted">
+                                            {entitlement.data_grant_name ||
+                                              t("security.deepsec.entitlements.notGenerated")}
+                                          </p>
+                                          <p className="text-xs text-fg-muted">
+                                            {entitlementColumnsSummary(entitlement, detail)}
+                                            {" / "}
+                                            {entitlementScopeSummary(entitlement)}
+                                          </p>
+                                        </div>
+                                        <div className="flex shrink-0 items-center gap-action">
+                                          <StatusBadge variant={statusBadge.variant} label={statusBadge.label} />
+                                        </div>
+                                      </div>
+                                      <div className="grid gap-block p-frame">
+                                        {entitlement.apply_error_message ? (
+                                          <FormStatus tone="danger" message={entitlement.apply_error_message} />
+                                        ) : null}
+                                        <DeepSecTargetObjectPicker
+                                          index={index}
+                                          value={targetKey}
+                                          selectedObject={targetObjectMap.get(targetKey) ?? null}
+                                          objects={visibleTargetObjects}
+                                          total={targetObjectTotal}
+                                          hasMore={Boolean(targetObjectNextCursor)}
+                                          loading={targetObjectsLoading}
+                                          loadingMore={targetObjectsLoadingMore}
+                                          error={targetObjectLoadError}
+                                          disabled={entitlementReadOnly}
+                                          onSearchChange={setTargetObjectSearch}
+                                          onSelect={(value) => updateEntitlementTarget(index, value)}
+                                          onLoadMore={() =>
+                                            void loadTargetObjects({
+                                              cursor: targetObjectNextCursor,
+                                              append: true,
+                                            })
+                                          }
+                                          onRetry={() =>
+                                            void loadTargetObjects(
+                                              targetObjectNextCursor && targetObjects.length > 0
+                                                ? { cursor: targetObjectNextCursor, append: true }
+                                                : {}
+                                            )
+                                          }
+                                        />
+                                        <fieldset className="grid gap-action">
+                                          <FieldLegend className="text-xs font-medium" required>
+                                            {t("security.deepsec.entitlements.columns")}
+                                          </FieldLegend>
+                                          <div className="flex min-w-0 justify-start pt-text">
+                                            <BulkSelectionActions
+                                              selectLabel={t("common.selection.selectAll")}
+                                              clearLabel={t("common.selection.clearAll")}
+                                              selectDisabled={
+                                                entitlementReadOnly || actionBlocked ||
+                                                loadingDetail ||
+                                                Boolean(detailError) ||
+                                                availableColumnNames.length === 0 ||
+                                                selectedAvailableColumnCount === availableColumnNames.length
+                                              }
+                                              clearDisabled={
+                                                entitlementReadOnly || actionBlocked ||
+                                                loadingDetail ||
+                                                Boolean(detailError) ||
+                                                availableColumnNames.length === 0 ||
+                                                selectedAvailableColumnCount === 0
+                                              }
+                                              dataTestId={`security-deepsec-entitlement-column-selection-actions-${index}`}
+                                              onSelectAll={() =>
+                                                setEntitlementColumnsPreservingScroll(
+                                                  index,
+                                                  availableColumnNames
+                                                )
+                                              }
+                                              onClearAll={() =>
+                                                setEntitlementColumnsPreservingScroll(index, [])
+                                              }
+                                            />
+                                          </div>
+                                          {loadingDetail ? (
+                                            // 文字だけにせず、経過時間と列の候補の形の Skeleton を出す（#265）。
+                                            <TimedLoadingState
+                                              label={t("security.deepsec.entitlements.columnsLoading")}
+                                              testId={`security-deepsec-columns-loading-${index}`}
+                                            >
+                                              <ListSkeleton rows={3} rowClassName="h-8" />
+                                            </TimedLoadingState>
+                                          ) : detailError ? (
+                                            // 許可列の候補を読み取れなかった。候補の位置に、欄ごとの文と再試行を出す（#4817）。
+                                            <DataLoadFailure
+                                              error={detailError}
+                                              fallback={t("security.deepsec.entitlements.columnsLoadError")}
+                                              onRetry={() => {
+                                                const object = targetObjectMap.get(targetKey);
+                                                if (object) void loadTargetDetail(object);
+                                              }}
+                                              layout="field"
+                                              testId={`security-deepsec-entitlement-columns-load-failed-${index}`}
+                                            />
+                                          ) : detail?.columns.length ? (
+                                            <div
+                                              className={`grid gap-action rounded-md border border-border bg-surface p-frame sm:grid-cols-2 xl:grid-cols-3 ${INFORMATION_LIST_SCROLL_CLASS}`}
+                                              data-entitlement-scroll-container
+                                              data-testid={`security-deepsec-entitlement-columns-grid-${index}`}
+                                            >
+                                              {detail.columns.map((column) => (
+                                                <label
+                                                  key={column.column_name}
+                                                  className="flex min-h-11 min-w-0 items-start gap-action rounded-md px-action py-action text-sm hover:bg-surface-hover"
+                                                >
+                                                  <span className="pr-icon-line">
+                                                    <input
+                                                      type="checkbox"
+                                                      className="h-4 w-4 shrink-0 accent-accent-emphasis"
+                                                      disabled={entitlementReadOnly}
+                                                      checked={selectedColumns.has(
+                                                        normalizeDbIdentifierToken(column.column_name)
+                                                      )}
+                                                      onChange={(event) =>
+                                                        toggleEntitlementColumn(
+                                                          index,
+                                                          column.column_name,
+                                                          event.target.checked
+                                                        )
+                                                      }
+                                                    />
+                                                  </span>
+                                                  <span className="min-w-0">
+                                                    <span className="block break-all font-mono text-xs">
+                                                      {column.column_name}
+                                                    </span>
+                                                    <span className="block text-xs text-fg-muted">
+                                                      {column.data_type}
+                                                    </span>
+                                                  </span>
+                                                </label>
+                                              ))}
+                                            </div>
+                                          ) : (
+                                            <p className="rounded-md border border-dashed border-border p-frame text-sm text-fg-muted">
+                                              {t("security.deepsec.entitlements.selectObjectForColumns")}
+                                            </p>
+                                          )}
+                                        </fieldset>
+                                      <SelectField
+                                        id={`deepsec-entitlement-scope-mode-${index}`}
+                                        label={t("security.deepsec.entitlements.scopeMode")}
+                                        required
+                                        width="sm"
+                                        className="min-w-0"
                                         disabled={entitlementReadOnly}
-                                        index={index}
-                                        onChange={(scope_expression) => patchEntitlement(index, { scope_mode: "EXPRESSION", scope_expression, scope_filters: [], scope_column: "", scope_code: "EXPRESSION" })}
+                                        value={entitlement.scope_mode === "EXPRESSION" ? "FILTERS" : entitlement.scope_mode ?? "ALL"}
+                                        options={[
+                                          { value: "ALL", label: t("security.deepsec.entitlements.scopeAll") },
+                                          { value: "FILTERS", label: t("security.deepsec.entitlements.scopeFilters") },
+                                        ]}
+                                        onValueChange={(nextMode) => {
+                                            patchEntitlement(index, {
+                                              scope_mode: nextMode === "ALL" ? "ALL" : "EXPRESSION",
+                                              ...(entitlement.scope_mode === "EXPRESSION" && nextMode === "ALL" ? { scope_expression_version: 1 } : {}),
+                                              scope_expression: nextMode === "ALL" ? null : { version: 1, root: { kind: "group", operator: "AND", children: [{ kind: "condition", filter: blankScopeFilter(supportedScopeColumns) }] } },
+                                              scope_code: nextMode === "ALL" ? "*" : nextMode === "FILTERS" ? "FILTERS" : "",
+                                              scope_column: "",
+                                              scope_filters: [],
+                                            });
+                                          }}
                                       />
+                                      {["FILTERS", "EXPRESSION"].includes(entitlement.scope_mode ?? "") ? (
+                                        <ScopeExpressionEditor
+                                          expression={entitlementExpression(entitlement)}
+                                          columns={supportedScopeColumns}
+                                          owner={entitlement.target_owner ?? ""}
+                                          objectName={entitlement.target_object ?? ""}
+                                          disabled={entitlementReadOnly}
+                                          index={index}
+                                          onChange={(scope_expression) => patchEntitlement(index, { scope_mode: "EXPRESSION", scope_expression, scope_filters: [], scope_column: "", scope_code: "EXPRESSION" })}
+                                        />
+                                      ) : null}
+                                    </div>
+                                    </section>
+                                  );
+                                  })()
+                                ) : (
+                                  <div className="grid content-center rounded-md border border-dashed border-border p-frame text-center">
+                                    <p className="text-sm text-fg-muted">
+                                      {t("security.deepsec.entitlements.noSelectionHint")}
+                                    </p>
+                                  </div>
+                                )}
+                              </div>
+                              </div>
+                            )}
+                          </div>
+                          <div
+                            className="grid min-h-0 min-w-0 gap-block border-t border-border bg-surface pt-block"
+                            data-testid="security-deepsec-entitlement-action-region"
+                          >
+                            {entitlementFormError ? <FormStatus tone="danger" message={entitlementFormError} /> : null}
+                            <Disclosure
+                              open={entitlementSqlPreviewOpen}
+                              onOpenChange={setEntitlementSqlPreviewOpen}
+                              surface="sunken"
+                              summary={t("security.deepsec.entitlements.sqlPreview")}
+                              // 長い SQL は枠の中でスクロールし、見出しは上端に留める。
+                              className="max-h-[min(28rem,45dvh)] overflow-y-auto overscroll-contain"
+                              summaryClassName="sticky top-0 z-10 bg-surface-sunken"
+                              data-testid="security-deepsec-sql-preview"
+                            >
+                                <div
+                                  className="grid min-w-0 gap-action"
+                                  data-testid="security-deepsec-sql-preview-toolbar"
+                                >
+                                  <p className="min-w-0 text-sm leading-6 text-fg-muted">
+                                    {t("security.deepsec.entitlements.sqlReadonly")}
+                                  </p>
+                                  <div className="flex min-w-0 justify-end">
+                                    <Button
+                                      type="button"
+                                      variant="secondary"
+                                      size="sm"
+                                      className="w-full min-w-0 justify-center lg:w-auto"
+                                      loading={entitlementPreviewing}
+                                      disabled={
+                                        entitlementReadOnly || actionBlocked || Boolean(validateEntitlements()) ||
+                                        entitlementPreviewing ||
+                                        entitlementApplying ||
+                                        (normalizedEntitlementDraftRows.length === 0 &&
+                                          savedEntitlementRows.length === 0)
+                                      }
+                                      data-testid="security-deepsec-sql-preview-generate"
+                                      onClick={() => void handlePreviewEntitlements()} icon={RefreshCw}>
+                                      {t("security.deepsec.entitlements.generatePreview")}
+                                    </Button>
+                                  </div>
+                                </div>
+                                {entitlementPreview ? (
+                                  <div className="grid min-w-0 gap-block">
+                                    <p className="text-sm leading-6 text-fg-muted" role="status">
+                                      {t("security.deepsec.entitlements.sqlScopeSummary", {
+                                        role: selectedEntitlementRole.display_name,
+                                        grantCount: selectedRolePreviewRows.length,
+                                        cleanupCount: selectedRoleCleanupSql.length,
+                                        sqlCount: selectedRolePreviewSqlCount,
+                                      })}
+                                    </p>
+                                    <div className="space-y-text">
+                                      <p className="text-xs font-medium text-fg-muted">
+                                        {t("security.deepsec.checksum")}
+                                      </p>
+                                      <code className="block break-all rounded-md bg-surface p-frame text-xs">
+                                        {entitlementPreview.checksum}
+                                      </code>
+                                    </div>
+                                    {selectedRoleCleanupSql.length ? (
+                                      <section className="grid min-w-0 gap-action" aria-labelledby="deepsec-cleanup-sql-title">
+                                        <h5 id="deepsec-cleanup-sql-title" className="text-sm font-semibold text-danger-fg">
+                                          {t("security.deepsec.entitlements.sqlCleanupTitle")}
+                                        </h5>
+                                        {selectedRoleCleanupSql.map((sql, index) => (
+                                          <CodeBlock
+                                            key={`${selectedEntitlementRole.role_id}-cleanup-${index}`}
+                                            language="sql"
+                                            label={t("security.deepsec.entitlements.sqlCleanupAria", {
+                                              index: index + 1,
+                                            })}
+                                          >
+                                            {sql}
+                                          </CodeBlock>
+                                        ))}
+                                      </section>
+                                    ) : null}
+                                    {selectedRolePreviewRows.length ? (
+                                      <section className="grid min-w-0 gap-block" aria-labelledby="deepsec-apply-sql-title">
+                                        <h5 id="deepsec-apply-sql-title" className="text-sm font-semibold">
+                                          {t("security.deepsec.entitlements.sqlApplyTitle")}
+                                        </h5>
+                                        {selectedRolePreviewRows.map((item) => {
+                                          const target = entitlementTargetKey(item);
+                                          const dataGrant =
+                                            item.data_grant_name ||
+                                            t("security.deepsec.entitlements.notGenerated");
+                                          return (
+                                            <article
+                                              key={item.entitlement_id ?? `${target}-${dataGrant}`}
+                                              className="grid min-w-0 gap-action rounded-md border border-border p-frame"
+                                            >
+                                              <h6 className="min-w-0 break-words text-xs font-semibold">
+                                                {t("security.deepsec.entitlements.sqlGrantHeading", {
+                                                  target,
+                                                  dataGrant,
+                                                })}
+                                              </h6>
+                                              {(item.sql ?? []).map((sql, index) => (
+                                                <CodeBlock
+                                                  key={`${item.entitlement_id ?? dataGrant}-sql-${index}`}
+                                                  language="sql"
+                                                  label={t("security.deepsec.entitlements.sqlGrantAria", {
+                                                    target,
+                                                    index: index + 1,
+                                                  })}
+                                                >
+                                                  {sql}
+                                                </CodeBlock>
+                                              ))}
+                                            </article>
+                                          );
+                                        })}
+                                      </section>
+                                    ) : null}
+                                    {selectedRolePreviewSqlCount === 0 ? (
+                                      <p className="rounded-md border border-dashed border-border p-frame text-sm text-fg-muted">
+                                        {t("security.deepsec.entitlements.sqlNoChanges")}
+                                      </p>
                                     ) : null}
                                   </div>
-                                  </section>
-                                );
-                                })()
-                              ) : (
-                                <div className="grid content-center rounded-md border border-dashed border-border p-4 text-center">
-                                  <p className="text-sm text-fg-muted">
-                                    {t("security.deepsec.entitlements.noSelectionHint")}
+                                ) : (
+                                  <p className="rounded-md border border-dashed border-border p-frame text-sm text-fg-muted">
+                                    {t("security.deepsec.entitlements.sqlEmpty")}
                                   </p>
-                                </div>
-                              )}
-                            </div>
-                            </div>
-                          )}
-                        </div>
-                        <div
-                          className="grid min-h-0 min-w-0 gap-3 border-t border-border bg-surface pt-3"
-                          data-testid="security-deepsec-entitlement-action-region"
-                        >
-                          {entitlementFormError ? <FormStatus tone="danger" message={entitlementFormError} /> : null}
-                          <Disclosure
-                            open={entitlementSqlPreviewOpen}
-                            onOpenChange={setEntitlementSqlPreviewOpen}
-                            surface="sunken"
-                            summary={t("security.deepsec.entitlements.sqlPreview")}
-                            // 長い SQL は枠の中でスクロールし、見出しは上端に留める。
-                            className="max-h-[min(28rem,45dvh)] overflow-y-auto overscroll-contain"
-                            summaryClassName="sticky top-0 z-10 bg-surface-sunken"
-                            data-testid="security-deepsec-sql-preview"
-                          >
-                              <div
-                                className="grid min-w-0 gap-2"
-                                data-testid="security-deepsec-sql-preview-toolbar"
-                              >
-                                <p className="min-w-0 text-sm leading-6 text-fg-muted">
-                                  {t("security.deepsec.entitlements.sqlReadonly")}
-                                </p>
-                                <div className="flex min-w-0 justify-end">
-                                  <Button
-                                    type="button"
-                                    variant="secondary"
-                                    size="sm"
-                                    className="w-full min-w-0 justify-center lg:w-auto"
-                                    loading={entitlementPreviewing}
-                                    disabled={
-                                      entitlementReadOnly || actionBlocked || Boolean(validateEntitlements()) ||
-                                      entitlementPreviewing ||
-                                      entitlementApplying ||
-                                      (normalizedEntitlementDraftRows.length === 0 &&
-                                        savedEntitlementRows.length === 0)
-                                    }
-                                    data-testid="security-deepsec-sql-preview-generate"
-                                    onClick={() => void handlePreviewEntitlements()} icon={RefreshCw}>
-                                    {t("security.deepsec.entitlements.generatePreview")}
-                                  </Button>
-                                </div>
-                              </div>
-                              {entitlementPreview ? (
-                                <div className="grid min-w-0 gap-4">
-                                  <p className="text-sm leading-6 text-fg-muted" role="status">
-                                    {t("security.deepsec.entitlements.sqlScopeSummary", {
-                                      role: selectedEntitlementRole.display_name,
-                                      grantCount: selectedRolePreviewRows.length,
-                                      cleanupCount: selectedRoleCleanupSql.length,
-                                      sqlCount: selectedRolePreviewSqlCount,
-                                    })}
-                                  </p>
-                                  <div className="space-y-1">
-                                    <p className="text-xs font-medium text-fg-muted">
-                                      {t("security.deepsec.checksum")}
-                                    </p>
-                                    <code className="block break-all rounded-md bg-surface p-2 text-xs">
-                                      {entitlementPreview.checksum}
-                                    </code>
-                                  </div>
-                                  {selectedRoleCleanupSql.length ? (
-                                    <section className="grid min-w-0 gap-2" aria-labelledby="deepsec-cleanup-sql-title">
-                                      <h5 id="deepsec-cleanup-sql-title" className="text-sm font-semibold text-danger-fg">
-                                        {t("security.deepsec.entitlements.sqlCleanupTitle")}
-                                      </h5>
-                                      {selectedRoleCleanupSql.map((sql, index) => (
-                                        <CodeBlock
-                                          key={`${selectedEntitlementRole.role_id}-cleanup-${index}`}
-                                          language="sql"
-                                          label={t("security.deepsec.entitlements.sqlCleanupAria", {
-                                            index: index + 1,
-                                          })}
-                                        >
-                                          {sql}
-                                        </CodeBlock>
-                                      ))}
-                                    </section>
-                                  ) : null}
-                                  {selectedRolePreviewRows.length ? (
-                                    <section className="grid min-w-0 gap-3" aria-labelledby="deepsec-apply-sql-title">
-                                      <h5 id="deepsec-apply-sql-title" className="text-sm font-semibold">
-                                        {t("security.deepsec.entitlements.sqlApplyTitle")}
-                                      </h5>
-                                      {selectedRolePreviewRows.map((item) => {
-                                        const target = entitlementTargetKey(item);
-                                        const dataGrant =
-                                          item.data_grant_name ||
-                                          t("security.deepsec.entitlements.notGenerated");
-                                        return (
-                                          <article
-                                            key={item.entitlement_id ?? `${target}-${dataGrant}`}
-                                            className="grid min-w-0 gap-2 rounded-md border border-border p-3"
-                                          >
-                                            <h6 className="min-w-0 break-words text-xs font-semibold">
-                                              {t("security.deepsec.entitlements.sqlGrantHeading", {
-                                                target,
-                                                dataGrant,
-                                              })}
-                                            </h6>
-                                            {(item.sql ?? []).map((sql, index) => (
-                                              <CodeBlock
-                                                key={`${item.entitlement_id ?? dataGrant}-sql-${index}`}
-                                                language="sql"
-                                                label={t("security.deepsec.entitlements.sqlGrantAria", {
-                                                  target,
-                                                  index: index + 1,
-                                                })}
-                                              >
-                                                {sql}
-                                              </CodeBlock>
-                                            ))}
-                                          </article>
-                                        );
-                                      })}
-                                    </section>
-                                  ) : null}
-                                  {selectedRolePreviewSqlCount === 0 ? (
-                                    <p className="rounded-md border border-dashed border-border p-3 text-sm text-fg-muted">
-                                      {t("security.deepsec.entitlements.sqlNoChanges")}
-                                    </p>
-                                  ) : null}
-                                </div>
-                              ) : (
-                                <p className="rounded-md border border-dashed border-border p-3 text-sm text-fg-muted">
-                                  {t("security.deepsec.entitlements.sqlEmpty")}
-                                </p>
-                              )}
-                            </Disclosure>
-                          <ExecutionConfirmationField
-                            value={entitlementApplyConfirmation}
-                            onChange={(value) => {
-                              setEntitlementApplyConfirmation(value);
-                              setEntitlementFormError("");
-                            }}
-                            confirmed={entitlementApplyConfirmed}
-                            placeholder={ADMIN_EXECUTE_CONFIRMATION}
-                            expectedLabel={ADMIN_EXECUTE_CONFIRMATION}
-                            helper={t("security.deepsec.entitlements.applyHelper", {
-                              phrase: ADMIN_EXECUTE_CONFIRMATION,
-                            })}
-                            disabled={
-                              entitlementReadOnly || actionBlocked ||
-                              entitlementPreviewing ||
-                              entitlementApplying ||
-                              !status?.configured
-                            }
-                            actions={
-                              <Button
-                                type="button"
-                                variant="danger"
-                                size="lg"
-                                className="w-full sm:w-auto"
-                                loading={entitlementApplying}
-                                disabled={
-                                  entitlementReadOnly || actionBlocked ||
-                                  entitlementPreviewing ||
-                                  entitlementApplying ||
-                                  !status?.configured ||
-                                  !entitlementApplyConfirmed || Boolean(validateEntitlements())
-                                }
-                                onClick={() => void handleApplyEntitlements()} icon={ShieldCheck}>
-                                {t("security.deepsec.entitlements.apply")}
-                              </Button>
-                            }
-                          />
-                          {entitlementApplying ? (
-                            <ProcessingIndicator
-                              active
-                              label={t("security.deepsec.progress.applyingEntitlements")}
-                              operationKey="security-deepsec-apply-entitlements"
-                              placement="action"
-                              activityIcon="none"
-                              testId="security-deepsec-apply-entitlements-processing"
+                                )}
+                              </Disclosure>
+                            <ExecutionConfirmationField
+                              value={entitlementApplyConfirmation}
+                              onChange={(value) => {
+                                setEntitlementApplyConfirmation(value);
+                                setEntitlementFormError("");
+                              }}
+                              confirmed={entitlementApplyConfirmed}
+                              placeholder={ADMIN_EXECUTE_CONFIRMATION}
+                              expectedLabel={ADMIN_EXECUTE_CONFIRMATION}
+                              helper={t("security.deepsec.entitlements.applyHelper", {
+                                phrase: ADMIN_EXECUTE_CONFIRMATION,
+                              })}
+                              disabled={
+                                entitlementReadOnly || actionBlocked ||
+                                entitlementPreviewing ||
+                                entitlementApplying ||
+                                !status?.configured
+                              }
+                              actions={
+                                <Button
+                                  type="button"
+                                  variant="danger"
+                                  size="lg"
+                                  className="w-full sm:w-auto"
+                                  loading={entitlementApplying}
+                                  disabled={
+                                    entitlementReadOnly || actionBlocked ||
+                                    entitlementPreviewing ||
+                                    entitlementApplying ||
+                                    !status?.configured ||
+                                    !entitlementApplyConfirmed || Boolean(validateEntitlements())
+                                  }
+                                  onClick={() => void handleApplyEntitlements()} icon={ShieldCheck}>
+                                  {t("security.deepsec.entitlements.apply")}
+                                </Button>
+                              }
                             />
-                          ) : null}
-                        </div>
-                      </div>
-                    )}
-                  </section>
-                </div>
-              </CardContent>
-            </Card>
-
-            {mayVerify ? (
-              <Card data-testid="security-deepsec-verification-card">
-                <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0">
-                    <CardTitle>{t("security.deepsec.result")}</CardTitle>
-                  </div>
-                  <div className="flex shrink-0 flex-col gap-2 sm:items-end">
-                    {verification ? (
-                      <StatusBadge
-                        variant={verification.passed ? "success" : "warning"}
-                        label={verification.passed ? t("security.deepsec.complete") : t("security.deepsec.failed")}
-                      />
-                    ) : null}
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      className="w-full sm:w-auto"
-                      loading={verifying}
-                      disabled={!status?.configured || actionBlocked}
-                      data-testid="security-deepsec-verify-action"
-                      onClick={() => void handleVerify()} icon={ShieldCheck}>
-                      {t("security.deepsec.verify")}
-                    </Button>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <OperationErrorBanner
-                    error={verifyError}
-                    operation={t("security.deepsec.verifyError")}
-                    testId="security-deepsec-verify-error"
-                  />
-                  {verifying ? (
-                    <ProcessingIndicator
-                      active
-                      label={t("security.deepsec.progress.verifying")}
-                      operationKey="security-deepsec-verify"
-                      placement="result"
-                      activityIcon="none"
-                      testId="security-deepsec-verify-processing"
-                    />
-                  ) : null}
-                  {verification ? (
-                    <div
-                      role="region"
-                      aria-label={t("security.deepsec.resultListAriaLabel")}
-                      tabIndex={0}
-                      className={`grid gap-2 ${INFORMATION_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
-                      data-testid="security-deepsec-verification-results"
-                    >
-                      {verification.checks.map((check) => (
-                        <div
-                          key={check.key}
-                          className="flex min-h-[4.25rem] items-start gap-2 rounded-md border border-border p-3 text-sm"
-                        >
-                          <CheckCircle2 size={16} className={check.passed ? "text-success-fg" : "text-warning-fg"} aria-hidden />
-                          <div className="min-w-0">
-                            <p className="font-mono text-xs font-medium">{check.key}</p>
-                            <p className="mt-1 break-words text-fg-muted">{check.detail}</p>
+                            {entitlementApplying ? (
+                              <ProcessingIndicator
+                                active
+                                label={t("security.deepsec.progress.applyingEntitlements")}
+                                operationKey="security-deepsec-apply-entitlements"
+                                placement="action"
+                                activityIcon="none"
+                                testId="security-deepsec-apply-entitlements-processing"
+                              />
+                            ) : null}
                           </div>
                         </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="rounded-md border border-dashed border-border p-3 text-sm leading-6 text-fg-muted">
-                      {t("security.deepsec.resultPending")}
-                    </p>
-                  )}
+                      )}
+                    </section>
+                  </div>
                 </CardContent>
               </Card>
-            ) : null}
+
+              {mayVerify ? (
+                <Card data-testid="security-deepsec-verification-card">
+                  <CardHeader className="flex flex-col gap-block sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <CardTitle>{t("security.deepsec.result")}</CardTitle>
+                    </div>
+                    <div className="flex shrink-0 flex-col gap-action sm:items-end">
+                      {verification ? (
+                        <StatusBadge
+                          variant={verification.passed ? "success" : "warning"}
+                          label={verification.passed ? t("security.deepsec.complete") : t("security.deepsec.failed")}
+                        />
+                      ) : null}
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="w-full sm:w-auto"
+                        loading={verifying}
+                        disabled={!status?.configured || actionBlocked}
+                        data-testid="security-deepsec-verify-action"
+                        onClick={() => void handleVerify()} icon={ShieldCheck}>
+                        {t("security.deepsec.verify")}
+                      </Button>
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <OperationErrorBanner
+                      error={verifyError}
+                      operation={t("security.deepsec.verifyError")}
+                      testId="security-deepsec-verify-error"
+                    />
+                    {verifying ? (
+                      <ProcessingIndicator
+                        active
+                        label={t("security.deepsec.progress.verifying")}
+                        operationKey="security-deepsec-verify"
+                        placement="result"
+                        activityIcon="none"
+                        testId="security-deepsec-verify-processing"
+                      />
+                    ) : null}
+                    {verification ? (
+                      <div
+                        role="region"
+                        aria-label={t("security.deepsec.resultListAriaLabel")}
+                        tabIndex={0}
+                        className={`grid gap-action ${INFORMATION_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
+                        data-testid="security-deepsec-verification-results"
+                      >
+                        {verification.checks.map((check) => (
+                          <div
+                            key={check.key}
+                            className="flex min-h-[4.25rem] items-start gap-action rounded-md border border-border p-frame text-sm"
+                          >
+                            <CheckCircle2 size={16} className={check.passed ? "text-success-fg" : "text-warning-fg"} aria-hidden />
+                            <div className="min-w-0 space-y-text">
+                              <p className="font-mono text-xs font-medium">{check.key}</p>
+                              <p className="break-words text-fg-muted">{check.detail}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="rounded-md border border-dashed border-border p-frame text-sm leading-6 text-fg-muted">
+                        {t("security.deepsec.resultPending")}
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+              ) : null}
+            </div>
           </ManagementPanelShell>
         ) : null}
         </div>
