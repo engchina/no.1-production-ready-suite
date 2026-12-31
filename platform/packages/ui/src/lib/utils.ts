@@ -10,11 +10,19 @@ import { extendTailwindMerge } from "tailwind-merge";
  * 作ってあるので、その規則を保つ（既定のままだと、文字サイズを渡した入力欄・実行の経過の行の高さが変わる）。
  * 行の高さを指定するときは、文字サイズの後ろに書く（`cn("text-xs", "leading-5")`）。
  */
+// 間隔と余白の名前（D-7515）。theme.spacing には足さない（`inline-block` が幅の指定と同じ組になり、`flex` 等で置き換えられなくなる）。
+const STEPS = ["text", "action", "block", "section"];
+const PADDINGS = [...STEPS, "frame", "card"];
+const named = (groups: string[], values: string[]) => Object.fromEntries(groups.map((group) => [group, [{ [group]: values }]]));
+
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
       radius: ["control"],
-      spacing: ["text", "action", "block", "section", "frame", "card"],
+    },
+    classGroups: {
+      ...named(["gap", "gap-x", "gap-y", "space-x", "space-y"], STEPS),
+      ...named(["p", "px", "py", "ps", "pe", "pt", "pr", "pb", "pl"], PADDINGS),
     },
     conflictingClassGroups: {
       "font-size": ["leading"],

@@ -1,8 +1,10 @@
 // D-7515: 間隔と余白は部品が決める。
+import { readFileSync } from "node:fs";
+
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { Card, CardContent, CardHeader, PageBody, Row, Stack, TabPanel } from "../src";
+import { Card, CardContent, CardHeader, PageBody, Row, Stack, TabPanel, cn } from "../src";
 
 const classOf = (html: string) => /class="([^"]*)"/.exec(html)?.[1]?.replaceAll("&amp;", "&").split(" ") ?? [];
 
@@ -41,5 +43,21 @@ describe("部品が持つ間隔と余白（D-7515）", () => {
     const of = (gap: "none" | "block") => classOf(renderToStaticMarkup(<TabPanel id="a" value="a" gap={gap} />)).filter((name) => name.includes("space-y"));
     expect(of("none")).toEqual([]);
     expect(of("block")).toEqual(["space-y-block"]);
+  });
+});
+
+describe("間隔と余白の名前のクラス（D-7515）", () => {
+  it("後ろのクラスが前の数値と名前を置き換え、display のクラスとは混ざらない", () => {
+    expect(cn("gap-2 p-3", "gap-block p-card")).toBe("gap-block p-card");
+    expect(cn("space-y-section px-frame", "space-y-1 p-0")).toBe("space-y-1 p-0");
+    expect(cn("flex", "inline-block")).toBe("inline-block");
+    expect(cn("inline-block", "flex")).toBe("flex");
+  });
+
+  // --spacing-block があると、Tailwind は inline-block を「幅 1rem」とも読む（文字が 1 文字ずつ折り返す）。
+  it("名前は間隔と余白だけに効く名前空間に置く", () => {
+    const tokens = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
+    expect(tokens).not.toMatch(/--spacing-[a-z]/);
+    expect(tokens).toMatch(/--gap-block:[^;]+;[\s\S]*--space-block:[^;]+;[\s\S]*--padding-block:/);
   });
 });

@@ -90,7 +90,7 @@ TIER 3   packages/ui の部品         hover / focus / disabled の状態のみ�
 
 余白は、カード 1.25rem・カードの中の枠 0.75rem・一覧の行と小さい項目 0.75rem × 0.5rem。
 
-段と余白は Tailwind のクラスの名前にもある（`tokens.css` の `--spacing-*`）。`gap-action`・`gap-x-section`・`space-y-block` のように書き、余白は `p-card`・`p-frame`・`px-frame py-action` と書く。
+段と余白は Tailwind のクラスの名前にもある（`tokens.css` の `--gap-*`・`--space-*`・`--padding-*`。`--spacing-*` に置くと `inline-block` が幅の指定と重なる）。`gap-action`・`gap-x-section`・`space-y-block` のように書き、余白は `p-card`・`p-frame`・`px-frame py-action` と書く。
 
 ### 新しいスケール
 

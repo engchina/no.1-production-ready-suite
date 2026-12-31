@@ -107,13 +107,22 @@
 
   /* 操作部品（入力欄・SelectField・Button）の角丸（rounded-control、radius.css。#384）。 */
   --radius-control: var(--radius-control);
-  /* 間隔の 4 段（gap-action・space-y-block など）と、枠・カードの余白（p-frame・p-card）。画面側は数値でなくこの名前で書く（D-7515）。 */
-  --spacing-text: var(--space-1);
-  --spacing-action: var(--gap-action);
-  --spacing-block: var(--space-4);
-  --spacing-section: var(--gap-stack);
-  --spacing-frame: var(--space-3);
-  --spacing-card: var(--space-5);
+  /* 間隔の 4 段（gap-action・space-y-block など）と、枠・カードの余白（p-frame・p-card）。画面側は数値でなくこの名前で書く（D-7515）。
+     --spacing-* には置かない。幅や高さのクラスも同じ名前を読み、`inline-block` が「幅 1rem」になる。 */
+  --gap-text: var(--space-1);
+  --gap-action: var(--space-2);
+  --gap-block: var(--space-4);
+  --gap-section: var(--space-6);
+  --space-text: var(--space-1);
+  --space-action: var(--space-2);
+  --space-block: var(--space-4);
+  --space-section: var(--space-6);
+  --padding-text: var(--space-1);
+  --padding-action: var(--space-2);
+  --padding-block: var(--space-4);
+  --padding-section: var(--space-6);
+  --padding-frame: var(--space-3);
+  --padding-card: var(--space-5);
 
   /* 文字サイズは px（ルート非依存）。14px ルートのままだと rem の text-sm が 12.25px になるため、
      Tailwind の --text-* を typography.css の px トークンに向ける。余白（rem）は動かさない。 */
