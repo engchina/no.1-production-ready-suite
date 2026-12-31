@@ -21,7 +21,7 @@ updated: 2026-12-30
 
 > **packages/ui の変更（#1891。advanced pagination）。** 最初の参照実装（前へ・「N / M ページ」・次へ。保管した）は、次の形に置き換えた。
 > 既存の props の `summary` / `prevLabel` / `nextLabel` / `pageIndicator`（翻訳済みの文字列）は**削除**し、文言は `labels`
-> （`Partial<PaginationLabels>`。製品は `paginationLabels()`）と `range` だけで渡す。
+> （`Partial<PaginationLabels>`。製品は渡さず既定を使う。#7513）と `range` だけで渡す。
 >
 > ```text
 > [1–100 / 123 件] [表示件数 100 件▾]            [«] [‹ 前へ] [ 1 ] / 2 ページ [次へ ›] [»]
@@ -49,7 +49,7 @@ updated: 2026-12-30
 > - 読み上げ: `nav`（`aria-label`）。今のページ（「2 / 5 ページ」）と範囲の外の理由は、1 つの `role="status"` で読む。
 > - 置き場所の幅（container query）が 28rem 未満では最初へ・最後へを隠す（375px・会話の履歴のパネル）。
 > - 20rem 未満（`ListDetailLayout` の一覧の列の下端）では前へ・次への文字を `sr-only` にしてアイコンだけで出す（#2282）。
-> - 1 ページ以下はページ送りを出さない。表示件数の選択があり、件数が最も少ない段より多いときだけ範囲と選択を出す
+> - 1 件以上なら 1 ページでも出し、0 件では出さない（#7513）。表示件数の選択は件数が最も少ない段より多いときだけ出す
 >   （`shouldShowPageSize`）。件数そのものは `ListToolbar` の `count`（`ListCount`）が出す。
 > - `PAGE_SIZE_OPTIONS` は 10 / 25 / 50 / 100（以前は 10 / 50 / 100）。既定の表示件数 `DEFAULT_PAGE_SIZE` は 100（#7208）。`PageSizeSelect` の既定のラベルは「表示件数」、
 >   幅は `xs`（以前は「1 ページの件数」・`sm`）。

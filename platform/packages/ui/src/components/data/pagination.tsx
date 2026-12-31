@@ -345,7 +345,7 @@ export interface PaginationProps {
   page: number;
   totalPages: number;
   onPageChange: (page: number) => void;
-  /** 文言（部分だけでもよい。省略は `DEFAULT_PAGINATION_LABELS`）。製品は `paginationLabels()` を渡す。 */
+  /** 文言（部分だけでもよい。省略は `DEFAULT_PAGINATION_LABELS`）。製品の画面は渡さない（#7513）。 */
   labels?: Partial<PaginationLabels>;
   /** 件数の範囲（`usePagination` / `offsetPagination` / `cursorPagination` の `range`）。左に「1–100 / 123 件」を出す。 */
   range?: PaginationRange;
@@ -357,8 +357,10 @@ export interface PaginationProps {
   onPageSizeChange?: (size: number) => void;
   /** 送り方（既定 `advanced`）。 */
   mode?: PaginationMode;
-  /** 1 ページでも範囲とページ番号を出す（結果シートなど）。通常の一覧では省略する。 */
-  showSinglePage?: boolean;
+  /** 1 ページに収まるときは送りを出さない（会話の履歴・図の詳細などの狭い一覧だけ。#7513）。 */
+  hideSinglePage?: boolean;
+  /** 0 件でも出す（プロファイルの知識の一覧だけ。#3719）。 */
+  showWhenEmpty?: boolean;
   /** 取得中など、ページを移らせない間（前のページを出したまま）。 */
   disabled?: boolean;
   /** nav の aria-label（任意）。省略時は labels.ariaLabel。 */
@@ -397,8 +399,8 @@ export function shouldShowPageSize({
  * - 置き場所の幅（container query）が 28rem 未満（375px の画面・会話の履歴のパネル）では、最初へ・最後へを隠し、
  *   範囲と「前へ・入力・次へ」を 2 行に折り返す。タッチ端末では操作部品が 44px になる（トークン）。
  * - `nav` のランドマーク（aria-label）。今のページは `role="status"` で読み上げる（「2 / 13 ページ」）。
- * - 1 ページに収まるときはページ送りを出さない（件数は `ListToolbar` の `ListCount` が出す）。表示件数の選択が
- *   あるときだけ、範囲と選択を出す。
+ * - 1 件以上なら 1 ページでも出し（移る先の無いボタンは無効）、0 件では出さない（#7513）。表示件数の選択は、件数が最も
+ *   少ない段より多いときだけ。
  */
 export function Pagination({
   page,
@@ -411,7 +413,8 @@ export function Pagination({
   onPageSizeChange,
   mode = "advanced",
   disabled = false,
-  showSinglePage = false,
+  hideSinglePage = false,
+  showWhenEmpty = false,
   ariaLabel,
   testId,
   className,
@@ -419,7 +422,8 @@ export function Pagination({
   const labels = resolveLabels(labelOverrides);
   const pages = Math.max(1, Math.floor(totalPages));
   const current = Math.min(Math.max(1, Math.floor(page)), pages);
-  const showPager = pages > 1 || showSinglePage;
+  // 1 件以上なら 1 ページでも出す（一覧ごとに出たり消えたりさせない。#7513）。0 件は「ありません」の案内だけ。
+  const showPager = pages > 1 || showWhenEmpty || (!hideSinglePage && range?.total !== 0);
   const showPageSize = shouldShowPageSize({
     totalPages: pages,
     total: range?.total,
@@ -697,8 +701,8 @@ export interface OffsetPaginationProps {
   /** 表示件数の選択肢（10 / 25 / 50 / 100。既定 100）。 */
   pageSizeOptions?: readonly number[];
   labels?: Partial<PaginationLabels>;
-  /** 単一ページでもページ番号と移動操作を表示する。 */
-  showSinglePage?: boolean;
+  /** 1 ページに収まるときは送りを出さない（狭い一覧だけ。`Pagination` と同じ）。 */
+  hideSinglePage?: boolean;
   disabled?: boolean;
   ariaLabel?: string;
   testId?: string;
@@ -708,7 +712,7 @@ export interface OffsetPaginationProps {
 /**
  * サーバー側（offset / limit / total）でページングする一覧の直下に置く Pagination（#794 / #1266。Agent の
  * `ServerPagination` と RAG の `outOfRangeOffset` を共通にした）。
- * 1 ページしかないときは出さない（表示件数の選択があるときは範囲と選択だけ）。表示中のページが範囲外（削除・期間の変更・
+ * 1 件以上なら 1 ページでも出し、0 件では出さない（#7513）。表示中のページが範囲外（削除・期間の変更・
  * 保存していたページが無くなった）になって 0 件で返ったら、最後のページへ寄せる（`onPageChange` を呼ぶ）。
  */
 export function OffsetPagination({
@@ -720,7 +724,7 @@ export function OffsetPagination({
   onPageSizeChange,
   pageSizeOptions,
   labels,
-  showSinglePage,
+  hideSinglePage,
   disabled,
   ariaLabel,
   testId,
@@ -746,7 +750,7 @@ export function OffsetPagination({
       pageSizeOptions={pageSizeOptions}
       onPageSizeChange={onPageSizeChange}
       labels={labels}
-      showSinglePage={showSinglePage}
+      hideSinglePage={hideSinglePage}
       disabled={disabled}
       ariaLabel={ariaLabel}
       testId={testId}

@@ -105,7 +105,8 @@ test.describe("スキルの並び", { tag: "@responsive" }, () => {
     await expect.poll(() => listedSkillIds(page)).toEqual(expected.slice(100));
     await page.getByRole("searchbox").fill("絞込タグ");
     await expect.poll(() => listedSkillIds(page)).toEqual(["number-2", "number-10"]);
-    await expect(pager).toHaveCount(0);
+    // 1 ページに収まってもページ送りは残る（D-7513）。
+    await expect(pager).toContainText("1–2 / 2 件");
     await page.getByRole("searchbox").fill("");
     await expect.poll(() => listedSkillIds(page)).toEqual(expected.slice(0, 100));
     expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(0);

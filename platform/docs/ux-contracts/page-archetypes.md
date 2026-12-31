@@ -106,8 +106,10 @@ xl 以上（2 ペイン）                                          xl 未満（
 ```ts
 usePagination<T>(items: T[], pageSize?: number, options?)
   => { page, setPage, totalPages, pageItems, range: { start, end, total } }
-<Pagination page totalPages onPageChange range labels={paginationLabels()}
-  pageSize? pageSizeOptions? onPageSizeChange? mode? disabled? ariaLabel? testId? />
+<Pagination page totalPages onPageChange range pageSize? pageSizeOptions? onPageSizeChange?
+  mode? disabled? hideSinglePage? showWhenEmpty? ariaLabel? testId? />
+<PagedDataTable rows … />                        // 手元に全件を持つ表とページ送り
+<ServerPagedDataTable page onPageChange onPageSizeChange stale? … />  // サーバーの 1 ページの表とページ送り（#7513）
 ```
 
 ```text
@@ -115,18 +117,18 @@ usePagination<T>(items: T[], pageSize?: number, options?)
 ```
 
 - 送りのボタン（最初へ・前へ・次へ・最後へ）は枠なし（`ghost`）。枠を持つのは入力（ページ番号の入力欄・表示件数の選択）だけで、カーソル型の「N / M ページ」も枠を持たない（#6150）。
-- 文言は `labels`（製品の `paginationLabels()`。i18n の `pager.*`）と `range` から部品が作る。数値は `formatPaginationNumber`（桁区切り）、範囲の区切りは en dash、等幅数字（`tnum`）。翻訳済みの文字列を props で個別に渡さない（#1891 で削除）。
+- 文言は部品の既定（`DEFAULT_PAGINATION_LABELS`）と `range` から部品が作る。製品は写しを持たない（#7513）。数値は `formatPaginationNumber`（桁区切り）、範囲の区切りは en dash、等幅数字（`tnum`）。翻訳済みの文字列を props で個別に渡さない（#1891 で削除）。
 - 既定の `pageSize` は `DEFAULT_PAGE_SIZE`（100。#7208）。画面ごとの `PAGE_SIZE` を作らない。表示件数を選べる一覧は `onPageSizeChange`（10 / 25 / 50 / 100）を渡し、件数を変えたら 1 ページ目へ戻す。ページ番号と件数は作業状態（URL / sessionStorage）に残す（[workspace-state.md](./workspace-state.md)）。
 - ページ番号の入力: 数値で、Enter か欄を離れたときに移る。範囲の外・数でない値は直前のページに戻し、理由を入力欄の下に出す（入力を黙って捨てない）。Escape は入力を戻す。IME の変換を確定する Enter では移らない。
 - 375px・狭いパネル（置き場所が 28rem 未満）では「範囲」と「前へ・入力・次へ」を 2 行に折り返し、最初へ・最後へを畳む。置き場所が 20rem 未満（一覧 + 詳細の一覧の列の下端）では、前へ・次へもアイコンだけにする（名前は「前へ」「次へ」のまま。#2282）。タッチ端末では操作部品が 44px（トークン）。
 - `nav` のランドマークと `aria-label`（一覧ごとに `ariaLabel` で名前を付ける。例「文書一覧のページ」）。今のページ（「2 / 13 ページ」）と範囲の外の理由は 1 つの `role="status"` で読む。最初へ・最後へはアイコンだけのボタンで、名前と Tooltip は「最初のページ」「最後のページ」。
-- 1 ページ以下はページ送りを出さない（件数は `ListToolbar` の `ListCount` が出す）。表示件数の選択があるときは、件数が最も少ない段より多ければ範囲と選択だけを出す。
+- 1 件以上なら 1 ページでも出し（移る先の無いボタンは無効）、0 件では出さない（[D-7513](../../../docs/decisions/D-7513-shared-list-pager.md)）。この規則は部品だけが持ち、画面で件数を見て出し分けない。表示件数の選択は、件数が最も少ない段より多いときだけ出す。
 - カーソル型（`CursorPagination`）は隣のページにしか移れないので「前へ・N / M ページ（総数が無ければ N ページ目）・次へ」。任意のページへ移る必要がある一覧は、サーバーを offset 型（`OffsetPagination`）にする。
 - e2e は共通の helper（`platform/packages/ui/e2e/layout-checks.ts` の `jumpToPage`）で「入力して移る」を確かめる。
 
 ### 一覧の件数（`ListCount`。#1891）
 
-- 一覧の件数は `ListToolbar` の `count`（`ListCount`）で、ツールバーの右（一覧への操作の左）に 1 か所だけ出す。絞り込みなし「全 N 件」、絞り込み中「N 件（全 M 件）」（M は絞り込む前の全件、N は一致した全件。今のページの件数ではない）。1 ページに収まっても出す。
+- 一覧の件数は `ListToolbar` の `count`（`ListCount`）で、ツールバーの右（一覧への操作の左）に 1 か所だけ出す。絞り込みなし「全 N 件」、絞り込み中「N 件（全 M 件）」（M は絞り込む前の全件、N は一致した全件。今のページの件数ではない）。1 ページに収まっても出す。フィードバックの一覧だけは、間に集計を挟むので、一覧の見出しと同じ行の右端に `ListCount` を置く（D-7513。シートの「N 件を表示」には `matchedCount` を渡す）。
 - カードの見出しのバッジ・`Section` の副題に同じ件数を出さない（二重にしない）。今のページの範囲「1–100 / 123 件」はページ送りの左が出す。
 - 件数が変わったら `role="status"` で読む。`SearchField` の `resultCountLabel` と同じ件数を二重に読ませない（どちらかにする。`ListCount` の `live={false}`）。
 
@@ -146,7 +148,7 @@ usePagination<T>(items: T[], pageSize?: number, options?)
 - **会話・実行の詳細の流れの中で増えるブロック**（回答の中の文のカード、実行の成果物・承認、処理の経過の段 `RunTimeline`）は、入れ子のスクロール領域にせず、`useCollapsedList` + `CollapsedListToggle` で `COLLAPSED_LIST_LIMIT`（10 件。回答の本文の節と同じ）を超えた分を畳む。先頭を残して「すべて表示（全 N 件）」を後ろに置き、実行中の経過は末尾（最新）を残して「前の N 件を表示」を前に置く。実行中・応答待ち・失敗の段は畳んでも出す（#4636）。
 - lint（adherence の `design-system/list-height`。ESLint の製品は同じセレクタを `no-restricted-syntax` に足す）が、高さの指定の無い `DataTable`（`visibleRows` / `growToViewport` / `scrollWithinParent` / `className` の `INFORMATION_*_SCROLL_CLASS` / 中身を渡す `{...props}` のどれも無いもの）と、`.map()` の行を直接持つ要素の手書きの `max-h-*` を止める。下の例外に当たるもの（一覧 + 詳細の一覧の列・固定の高さの例外）とコード・差分の表示は、理由のコメントを付けて局所的に外す（#4636）。
 - **狭い画面（md 未満。375px）の一覧の表は横にスクロールさせない（#6297）。** 主な列（名前など。`rowHeader`）・状態・行の操作は列のまま出し、ほかの列は `DataTable` の列の `narrow: "summary"` で主な列の下の補足に畳む（数・日時は `summaryLabel` で見出しつき）。表の最小の幅（`min-w-[…]`）は `md:` 以上だけに効かせる。横スクロールを残すのは列を見比べる表（結果の表・プレビュー・比較）だけで、`horizontalScroll` を渡す。手書きの `hidden md:table-cell` は使わない（正本は design-system の decisions-lists-chat.md「一覧の表の狭い画面の見せ方」）。
-- ページングは一覧の直下の共通 `Pagination`（既定 100 件/ページ。advanced の形。上の「Pagination」）。1 ページしかないときはページ送りを出さない（件数は `ListCount`）。
+- ページングは一覧の直下の共通 `Pagination`（既定 100 件/ページ。advanced の形。上の「Pagination」）。1 件以上なら 1 ページでも出す（D-7513）。
   - クライアント側で全件を持つ一覧: `usePagination` / `PagedDataTable`。
   - offset / limit / total の API: `OffsetPagination`（`offsetPagination` / `offsetForPage` を包み、今のページが空で返ったら最後のページへ寄せる。RAG の文書・ナレッジベース・検索・回答プロファイル・チャットの会話一覧、Agent のフィードバック・評価のジョブ・ツール実行の記録・実行履歴・承認、NL2SQL の実行履歴・アプリのフィードバック・質問の学習の候補・品質評価のケース別結果と過去の評価・チャットの会話一覧。#1266・#1897・#1891）。並べ替えのある一覧は、並べ替えもサーバーが全件で行う（ページの中だけで並べ替えない。NL2SQL の実行履歴の `sort` / `direction`）。日本語の文字列（質問など）は日本語の辞書順で並べる（Oracle は `NLSSORT(..., 'NLS_SORT=JAPANESE_M')`。同じ値は ID で順を決め、ページをまたいで抜け・重なりを作らない。#1777）。絞り込みのある一覧の API は、絞り込む前の全件（NL2SQL は `unfiltered_total`）も返し、`ListCount` の「N 件（全 M 件）」に使う（#1891）。
   - カーソル（`next_cursor`）だけを返す API（件数を数えるのが重い）で「前へ / 次へ」だけを送る一覧: `useCursorPages`（前へ戻るカーソルの履歴）+ `CursorPagination`（総数が無ければ「N ページ目」）。総数を返せる一覧は offset 型にして、ページ番号を入れて移れるようにする（#1891。NL2SQL の実行履歴などはカーソル型（#1266 / #1764）から移した）。
@@ -169,10 +171,11 @@ usePagination<T>(items: T[], pageSize?: number, options?)
 | **長い文章を持つ一覧**（RAG の品質評価の入力・ケース別結果、NL2SQL の用語・同義語と共通ルールの一覧。#4636） | `PagedDataTable viewport="bounded"` で共通の 17.5 / 35rem を上限にする。ページングは基準どおり | 長い根拠・期待する回答の要点・定義（セルの上限 15rem）で 1 行が高くなるため、実測の 5 / 10 行では高さを制限できない（10 行で 1 画面を超える） |
 | **LLM 判定の結果明細**（NL2SQL の品質評価のケース別結果の表） | 表の高さは `visibleRows` ではなく固定（30.5rem）。ページングは基準どおり（既定 100 件/ページ） | 1 行に期待 SQL・生成 SQL のブロック（最大 8rem）が並ぶ。10 行ぶんの実測では 1 画面を超える |
 | **階層のある分類の一覧**（RAG の「文書の分類」。大分類 → 中分類 → 小分類。#2131・#2141・#7065） | `DataTable` にせず、段ごとの列（`ColumnBrowser`）で出す。ページングを持たない。高さは「主な一覧の表の高さ」と同じく `growToViewport` で画面の下端まで。検索も列のまま絞り込む（結果の表に替えない）。行の操作は `RowActionMenu`（名前を変更・上へ / 下へ移動・削除。検索中は移動を出さない）、追加と名前の変更は列の中の入力でその場で保存する | 3 段の親子と同じ親の中の並び順そのものが内容で、表の行に平らにすると親子と並び順が読めない。分類の数は管理者が作る数十件の規模で、ページで分けると親と子が別のページに分かれる。列と検索の決まりは design-system の decisions-lists-chat.md「`ColumnBrowser`」 |
-| **検索・回答プロファイルの知識の 3 一覧**（RAG の登録済みQ&A・用語と同義語・業務ガイド。#3719） | 0 件・1 ページでもページ送りを出す（`PagedDataTable` の `showSinglePagePagination`。範囲とページ番号を出し、移る先の無い前後の操作は無効）。表示件数の選択と複数ページの操作は基準どおり | 利用者の要望（#3719）。プロファイルごとに少数から始まり登録で増える一覧で、空・少数のうちからページングできる一覧であることを示す。理由と画面の確認は `rag/docs/frontend-page-archetypes-spec.md`「プロファイルの知識のページング」（#4560 でこの表に移した） |
+| **検索・回答プロファイルの知識の 3 一覧**（RAG の登録済みQ&A・用語と同義語・業務ガイド。#3719） | 0 件でもページ送りを出す（`PagedDataTable` の `showPaginationWhenEmpty`。範囲とページ番号を出し、移る先の無い前後の操作は無効）。表示件数の選択と複数ページの操作は基準どおり | 利用者の要望（#3719）。プロファイルごとに少数から始まり登録で増える一覧で、空・少数のうちからページングできる一覧であることを示す。理由と画面の確認は `rag/docs/frontend-page-archetypes-spec.md`「プロファイルの知識のページング」（#4560 でこの表に移した） |
 | **上限のある編集のフォームの繰り返し**（Agent の評価セットの編集の評価ケース（最大 50・1 ページ 25）、platform のモデル設定の登録モデル（最大 20）。#4636） | 一覧の高さで止めない（入力欄・ボタンがページと一緒にスクロールする）。評価ケースのページングと件数（`ListToolbar`）は基準どおり | 入力の途中で入れ子のスクロールに入ると、入力欄とエラー・保存の操作が見えなくなる。件数の上限がフォームの側で決まっていて、ページが際限なく伸びない。上限の無い繰り返し（NL2SQL の取り込みの列の型・RAG の見出しの規則）は `ListScrollRegion size="card"` で止める |
 | **SideSheet が一覧だけを持つ**（Agent の「スキルの更新があります」、RAG の抽出・章節の修正の履歴の差分。#4636） | 一覧に高さを付けない（SideSheet の本文がスクロールする）。ページングは基準どおり | SideSheet の本文そのものが画面の高さのスクロール領域で、中にもう 1 つ入れるとスクロールが二重になる |
 | **会話の履歴のサイドバー**（チャットの `ChatHistoryList`。#4636） | 高さはサイドバーの列の残り（`flex-1 overflow-y-auto`）。件数は `ListToolbar` ではなく、ページ送りの範囲（「1–100 / 123 件」）だけ | 狭い列の中にツールバーを置かず、会話を開く・新しい会話を始める操作を優先する。一覧の上に置くのは検索欄 1 つだけ（#7301）。ページングは基準どおり（`OffsetPagination`、100 件） |
+| **狭い置き場所の一覧**（会話の履歴のサイドバー、添付ファイルのプレビュー、図の詳細の関係と原文。#7513） | ページ送りは 2 ページ以上のときだけ出す（`hideSinglePage`。`CursorPagination` は既定でそうなる） | 数行の一覧の下に、使えない操作の行を足すと、本文の場所が減る |
 
 ### データの結果の型（`ResultTable`。#1178）
 

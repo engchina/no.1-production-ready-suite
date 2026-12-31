@@ -7,7 +7,7 @@ import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ApiErrorState } from "@/components/StateViews";
 import { api, type IngestionJobPhase, type LanguagePackReleaseComparison } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { listCountLabels, paginationLabels } from "@/lib/pagination-labels";
+import { listCountLabels } from "@/lib/pagination-labels";
 import { useSelection } from "@/lib/useSelection";
 import { LanguagePackComparison } from "@/components/settings/LanguagePackHistoryCard";
 import { phaseLabelKey } from "./DocumentWorkspace.logic";
@@ -75,7 +75,7 @@ export function LanguagePackBulkReprocess({ disabled, expectedReleaseId, loadDoc
           { key: "document", header: t("fileList.col.fileName"), rowHeader: true, render: row => row.file_name },
           { key: "recipe", header: t("settings.language.release.recipe"), render: row => `${t("documents.recipes.name", { slot: row.slot_no })} / r${row.config_revision}` },
         ]} />
-        <Pagination page={paging.page} totalPages={paging.totalPages} onPageChange={paging.setPage} range={paging.range} pageSize={size} onPageSizeChange={setSize} pageSizeOptions={[10,25,50,100]} labels={paginationLabels()} />
+        <Pagination page={paging.page} totalPages={paging.totalPages} onPageChange={paging.setPage} range={paging.range} pageSize={size} onPageSizeChange={setSize} pageSizeOptions={[10,25,50,100]} />
         <div><Button variant="secondary" disabled={selection.count === 0 || execute.isPending} onClick={() => setReviewedKey(reviewKey)}>{t("settings.language.release.reviewSelected")}</Button></div>
         {reviewedKey === reviewKey && comparisons.isPending && selection.count > 0 ? <TimedLoadingState label={t("settings.language.history.loading")} operationKey="language-bulk-diff"><Skeleton className="h-20 w-full" /></TimedLoadingState> : null}
         {reviewedKey === reviewKey && comparisons.isError ? <ApiErrorState error={comparisons.error} fallback={t("settings.language.history.loadError")} onRetry={() => void comparisons.refetch()} /> : null}

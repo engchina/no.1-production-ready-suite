@@ -47,7 +47,8 @@ test("業務 Agent は全件を名前の自然順・同名は ID 順にしてか
   await page.locator("#agent-search").fill("10_検証");
   await expect.poll(rowIds).toEqual(["agent-row-number-10"]);
   await expect(page.getByTestId("agent-list-toolbar")).toContainText("1 件（全 115 件）");
-  await expect(pager).toHaveCount(0);
+  // 1 件でもページ送りは残る（D-7513）。
+  await expect(pager).toContainText("1–1 / 1 件");
   await page.locator("#agent-search").fill("");
   await expect.poll(rowIds).toEqual(expected.slice(0, 100));
   await expectNoHorizontalOverflow(page);
@@ -158,9 +159,9 @@ for (const viewport of VIEWPORTS) {
       await search.fill("経理 Agent 1");
       await expect(toolbar).toContainText("24 件（全 109 件）");
       await expect(table.getByRole("link", { name: /経理 Agent 10 / })).toBeVisible();
-      // 1 ページ目へ戻り、1 ページに収まるのでページ送りは出さない（24 件は最も少ない表示件数の段の 10 件より多いので、範囲と表示件数は出す）。
+      // 1 ページ目へ戻り、1 ページに収まるので送りのボタンは押せない（D-7513）。
       await expect(pagination).toContainText("1–24 / 24 件");
-      await expect(pagination.getByRole("button", { name: "次へ" })).toHaveCount(0);
+      await expect(pagination.getByRole("button", { name: "次へ" })).toBeDisabled();
 
       // 再読込しても検索語が残る（作業状態）。
       await page.reload();

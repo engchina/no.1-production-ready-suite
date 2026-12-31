@@ -569,7 +569,6 @@ export function ResultTable({
                 scrollTestId={testIdOf("all-scroll")}
                 testId={testIdOf("all-table")}
                 paginationPosition="bottom"
-                showSinglePagePagination
                 paginationTestId={testIdOf("all-pagination")}
               />
             </>

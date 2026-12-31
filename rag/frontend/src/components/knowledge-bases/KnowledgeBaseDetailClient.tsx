@@ -40,7 +40,6 @@ import {
 import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { isPageSize, listCountProps } from "@/lib/list-paging";
-import { paginationLabels } from "@/lib/pagination-labels";
 import {
   AssignDocumentsPartialError,
   useAssignDocumentsToKnowledgeBase,
@@ -375,7 +374,6 @@ function KnowledgeBaseDocuments({
             count={page?.items.length ?? 0}
             onPageChange={(_page, nextOffset) => setOffset(nextOffset)}
             onPageSizeChange={setLimit}
-            labels={paginationLabels()}
             ariaLabel={t("knowledgeBases.documents.paginationLabel")}
             testId="knowledge-base-documents-pagination"
           />

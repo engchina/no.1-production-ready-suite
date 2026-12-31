@@ -483,7 +483,7 @@ export function ListDetailLayout({
       {/* 溝（scrollbar-gutter）は取らない: 行の表（DataTable）は自分のスクロール領域に溝を持つので、ここでも取ると
           表の右に 2 本分の空白が残る（#2282）。 */}
       <div className={tableList ? "min-w-0" : "flex min-h-0 shrink flex-col overflow-y-auto"} data-list-detail-body="">{list}</div>
-      {/* 中身が何も描かない（1 ページの Pagination など）ときは、列の下の帯を出さない（empty:hidden。#2283）。 */}
+      {/* 中身が何も描かない（0 件の Pagination など）ときは、列の下の帯を出さない（empty:hidden。#2283）。 */}
       {listFooter ? (
         <div className={tableList ? "empty:hidden" : "shrink-0 border-t border-border px-3 py-2 empty:hidden"} data-list-detail-footer="">
           {listFooter}

@@ -1501,9 +1501,9 @@ test("検索・回答プロファイルの一覧は最後のページの行を�
 
   await expect(page.locator("tbody tr")).toHaveCount(100);
   await expect(page.getByText("検索・回答プロファイルがありません")).toHaveCount(0);
-  // 1 ページだけになったのでページ送りは出さない（100 件は最も少ない表示件数の段の 10 件より多いので、範囲と表示件数は出す）。
+  // 1 ページだけになってもページ送りは残り、移る先が無いので押せない（D-7513）。
   await expect(pagination).toContainText("1–100 / 100 件");
-  await expect(pagination.getByRole("button", { name: "次へ" })).toHaveCount(0);
+  await expect(pagination.getByRole("button", { name: "次へ" })).toBeDisabled();
 });
 
 // #1786 / #2715: 確定の行はフォームの末尾のふつうの行（言語資源の画面と同じ）。画面の下端に貼り付けず、内容と一緒に

@@ -368,7 +368,8 @@ test("フィードバック履歴は 101 件以上で 100 件ずつのページ�
   // 絞り込みを変えたら先頭のページへ戻り、件数は「N 件（全 M 件）」。
   await pane.getByRole("searchbox", { name: "履歴検索" }).fill("101:");
   await expect(rows).toHaveCount(1);
-  await expect(pagination).toHaveCount(0);
+  // 1 件でもページ送りは残る（D-7513）。
+  await expect(pagination).toContainText("1–1 / 1 件");
   await expect(pane.getByTestId("app-feedback-list-count")).toHaveText("1 件（全 102 件）");
   expect(state.feedbackRequests.at(-1)?.searchParams.get("offset")).toBe("0");
   expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);

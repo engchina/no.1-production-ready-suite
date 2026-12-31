@@ -258,6 +258,7 @@ function AttachmentTable({
           setOffset(0);
         }}
         pageSizeOptions={PAGE_SIZE_OPTIONS}
+        hideSinglePage
       />
     </div>
   );

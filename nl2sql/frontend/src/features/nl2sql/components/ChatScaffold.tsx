@@ -32,7 +32,6 @@ import {
 
 import { apiDownload, isTransportError } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { paginationLabels } from "@/lib/pagination-labels";
 
 import { CHAT_PROGRESS_LABELS } from "../chatProgress";
 import type { ChatHistoryOffsetPage } from "../types";
@@ -177,7 +176,6 @@ export function Nl2SqlChatHistoryList<T extends Nl2SqlConversationItem>({
               total: page.total,
               count: items.length,
               onPageChange: (_page, nextOffset) => onOffsetChange(nextOffset),
-              labels: paginationLabels(),
               ariaLabel: t("chat.historyPagination.label"),
             }
           : undefined
