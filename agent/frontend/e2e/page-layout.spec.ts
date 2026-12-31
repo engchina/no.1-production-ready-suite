@@ -129,3 +129,28 @@ test.describe("フォーカスが固定の帯に隠れない", () => {
     });
   }
 });
+
+test("フォーカスの検査は、見える範囲より背の高い部品だけを外し、収まる部品は見つける（#7515）", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "検査そのものを確かめる");
+  await page.setViewportSize({ width: 800, height: 600 });
+  const elements = async () => (await findObscuredFocus(page, { steps: 3 })).map((item) => item.element);
+  // 見える範囲は、見出しの 100px を除いた 500px。
+  await page.setContent(`
+    <style>body { margin: 0 }</style>
+    <main id="pr-main" style="height:600px;overflow-y:auto">
+      <header style="position:sticky;top:0;z-index:1;height:100px;background:#fff">固定の見出し</header>
+      <div style="height:900px"></div>
+      <div id="fits" tabindex="0" style="height:480px">収まる部品</div>
+      <div id="tall" tabindex="0" style="height:900px">背の高い部品</div>
+      <button id="last">最後</button>
+    </main>`);
+  const found = await elements();
+  expect(found.some((element) => element.startsWith("div#fits"))).toBe(true);
+  expect(found.some((element) => element.startsWith("div#tall"))).toBe(false);
+
+  // 画面を覆う固定の帯の下に隠れた小さい部品は、今までどおり見つける。
+  await page.setContent(`
+    <main id="pr-main"><button id="covered">隠れたボタン</button></main>
+    <div style="position:fixed;inset:0;z-index:1;background:#fff"></div>`);
+  expect((await elements()).some((element) => element.startsWith("button#covered"))).toBe(true);
+});
