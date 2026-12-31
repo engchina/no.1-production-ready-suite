@@ -2552,6 +2552,8 @@ class SelectAiProfilesImportRequest(AdminExecutionConfirmation):
 class SelectAiFeedbackEntry(BaseModel):
     """Oracle Select AI feedback vector table row."""
 
+    # 表に主キーが無いので、行の ROWID を ID にする（画面が URL で行を選ぶ。D-7570）。
+    entry_id: str = ""
     content: str = ""
     sql_id: str = ""
     sql_text: str = ""

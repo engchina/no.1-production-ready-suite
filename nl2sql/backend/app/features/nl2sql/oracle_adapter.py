@@ -2936,7 +2936,7 @@ class OracleNl2SqlAdapter:
             "SELECT CONTENT, "
             "JSON_VALUE(ATTRIBUTES, '$.sql_id' RETURNING VARCHAR2(128)) AS SQL_ID, "
             "JSON_VALUE(ATTRIBUTES, '$.sql_text' RETURNING CLOB) AS SQL_TEXT, "
-            f"ATTRIBUTES FROM {quoted_table} "  # nosec B608
+            f"ATTRIBUTES, ROWIDTOCHAR(ROWID) AS ENTRY_ID FROM {quoted_table} "  # nosec B608
             "ORDER BY ROWID " + offset_fetch_clause()
         )
         count_query = f"SELECT COUNT(*) FROM {quoted_table}"  # nosec B608
@@ -2974,6 +2974,7 @@ class OracleNl2SqlAdapter:
                 attributes = {"raw": attributes_text}
             items.append(
                 {
+                    "entry_id": _coerce_text(row[4] if len(row) > 4 else ""),
                     "content": _coerce_text(row[0] if len(row) > 0 else ""),
                     "sql_id": _coerce_text(row[1] if len(row) > 1 else ""),
                     "sql_text": _coerce_text(row[2] if len(row) > 2 else ""),

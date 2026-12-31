@@ -20,7 +20,6 @@ import { measuredVisibleRowsHeight } from "./_helpers/data-table";
 import { mockDatabaseGateReady, systemAdminMe } from "./_helpers/database-gate";
 import {
   expectSplitPaneReservedTrack,
-  expectSplitPaneStacked,
 } from "./_helpers/fixed-split-pane";
 import { dropFiles } from "./_helpers/file-dropzone";
 import { expectLargeActionButton } from "./_helpers/action-button";
@@ -1972,6 +1971,7 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
         const ordinal = String(index + 1).padStart(3, "0");
         const sqlId = `sql-${ordinal}`;
         return {
+          entry_id: `ROW-${index + 1}`,
           content: index === 0 ? "select ai showsql 請求金額を確認したい" : `select ai feedback 長い確認内容 ${index + 1}`,
           sql_id: sqlId,
           sql_text: index === 0 ? "SELECT TOTAL_AMOUNT FROM INVOICES" : `SELECT COL_${index + 1} FROM FEEDBACK_SOURCE`,
@@ -9681,9 +9681,8 @@ test("feedback management profile switch shows the entries skeleton instead of t
   await expect(entriesScrollRegion.locator("tbody tr").first()).toBeVisible();
 
   await chooseSelectFieldOption(profileSelect, SECOND_PROFILE);
-  // 前の profile のエントリを出したままにせず、一覧と詳細を Skeleton にして経過時間を 1 か所だけ出す。
+  // 前の profile のエントリを出したままにせず、一覧を Skeleton にして経過時間を 1 か所だけ出す。
   await expect(page.getByTestId("feedback-management-entries-list-skeleton")).toBeVisible();
-  await expect(page.getByTestId("feedback-management-entry-detail-skeleton")).toBeVisible();
   await expect(page.getByTestId("feedback-management-entries-processing")).toContainText(
     "Select AI feedback を読み込んでいます"
   );
@@ -9744,11 +9743,10 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   // 130 件はサーバー側のページングで 100 件ずつ取る（既定 100 件。#1891）。
   await expect(entriesScrollRegion.locator("tbody tr")).toHaveCount(100);
   await expect(page.getByTestId("feedback-management-entries-pagination")).toContainText("1–100 / 130 件");
-  await expectInformationTableRowLimit(
-    entriesScrollRegion,
-    "tbody tr",
-    expectedInformationRows(testInfo)
-  );
+  // 広い画面では 10 行より下まで伸びる（feedback-management.spec.ts「下端まで伸びる」で見る）。
+  if (testInfo.project.name === "mobile-375") {
+    await expectInformationTableRowLimit(entriesScrollRegion, "tbody tr", expectedInformationRows(testInfo));
+  }
   // 共有 PageHeader の utility 操作は secondary / md(36px、タッチ端末 44px)。
   // ヘッダーは「最新情報を取得」、エントリの操作の行は「エントリの最新情報を取得」で、名前で区別できる（#1868）。
   await expect(page.getByRole("button", { name: "最新情報を取得", exact: true })).toHaveCount(1);
@@ -9763,11 +9761,9 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   const selectedEntryButton = page.getByRole("button", {
     name: "select ai showsql 請求金額を確認したい の feedback を選択",
   });
-  await selectedEntryButton.click();
-  await expect(selectedEntryButton.locator("xpath=ancestor::tr")).toHaveAttribute("aria-current", "true");
-  // 共有 RowTitleButton（#421）: 題名のボタンも「現在の項目」、長い質問は 3 行で切り詰める。
-  await expect(selectedEntryButton).toHaveAttribute("aria-current", "true");
+  // 共有 RowTitleButton（#421）: 長い質問は 3 行で切り詰める。
   await expect(selectedEntryButton.locator("span").first()).toHaveCSS("-webkit-line-clamp", "3");
+  await selectedEntryButton.click();
   const selectedEntryDetail = page.getByTestId("feedback-management-entry-detail");
   await expect(selectedEntryDetail).toContainText("select ai showsql 請求金額を確認したい");
   await expect(page.getByTestId("feedback-management-entry-sql")).toContainText(
@@ -10045,11 +10041,8 @@ test("feedback missing-table warning hides the Oracle physical table name", asyn
   await expect(warning).toBeVisible();
   await expect(warning).not.toContainText(physicalTableName);
   await expect(page.getByText(physicalTableName, { exact: false })).toHaveCount(0);
-  await expect(page.getByTestId("feedback-management-entry-detail-empty")).toBeVisible();
-  await expect(page.getByTestId("feedback-management-entry-sql")).toHaveCount(0);
-  await expect(page.getByTestId("feedback-management-entry-detail").locator(".bg-code")).toHaveCount(0);
   await expectNoHorizontalScroll(page);
-  // 一覧と詳細が横に並び、一覧の幅が表の最小の幅より狭くなる幅でも、空の表示は中央に出す（#7185）。
+  // 空の表示は中央に出す（#7185）。
   if (page.viewportSize()!.width >= 1280) {
     await page.setViewportSize({ width: 1440, height: 900 });
     expect(await findOffCenterEmptyStates(page)).toEqual([]);
@@ -10073,18 +10066,17 @@ test("Select AI feedback reserves the master-detail workspace during initial loa
   const workspace = page.getByTestId("feedback-management-entries-workspace");
   await expect(workspace).toBeVisible();
   await expect(workspace.getByTestId("feedback-management-entries-toolbar")).toBeVisible();
-  // 文言と経過時間は分割の上に全幅で 1 か所だけ出し、一覧と詳細の両方を形の Skeleton で覆う（#4649）。
-  const loadingState = workspace.getByTestId("feedback-management-entries-loading");
+  // 文言と経過時間は一覧の上に全幅で 1 か所だけ出し、一覧を形の Skeleton で覆う（#4649）。
+  const loadingState = page.getByTestId("feedback-management-entries-loading");
   await expect(loadingState).toBeVisible();
   await expect(loadingState).toHaveAttribute("aria-busy", "true");
   await expect(loadingState).toContainText("Select AI feedback を読み込んでいます");
   await expect(loadingState).toHaveAttribute("data-processing-placement", "workspace");
-  await expect(workspace.getByTestId("feedback-management-entries-list-skeleton")).toBeVisible();
+  await expect(page.getByTestId("feedback-management-entries-list-skeleton")).toBeVisible();
   await expect(loadingState.getByTestId("feedback-management-entries-list-skeleton")).toHaveCount(0);
-  await expect(workspace.getByTestId("feedback-management-entry-detail-skeleton")).toBeVisible();
-  await expect(workspace.getByRole("timer")).toHaveCount(1);
+  await expect(page.locator("#feedback-management-panel-entries").getByRole("timer")).toHaveCount(1);
   await expect(workspace.getByTestId("feedback-management-entry-count")).toHaveCount(0);
-  await expect(workspace.getByTestId("feedback-management-entries-processing")).toHaveCount(0);
+  await expect(page.getByTestId("feedback-management-entries-processing")).toHaveCount(0);
   expect(await findLoadingStandardViolations(page, { expectCount: 1 })).toEqual([]);
   await expectNoHorizontalScroll(page);
   await page.screenshot({ path: testInfo.outputPath("feedback-entries-initial-loading.png") });
@@ -10094,39 +10086,15 @@ test("Select AI feedback reserves the master-detail workspace during initial loa
   await expect(workspace.getByTestId("feedback-management-entry-count")).toBeVisible();
 });
 
-test("Select AI feedback stacks its workspace and keeps controls usable at 375px", { tag: "@responsive" }, async ({ page }, testInfo) => {
-  await page.setViewportSize(
-    testInfo.project.name === "desktop"
-      ? { width: 2048, height: 1000 }
-      : { width: 375, height: 900 }
-  );
+test("Select AI feedback の操作の行は 375px でも入れ物に収まる", { tag: "@responsive" }, async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 });
   await mockNl2SqlApi(page);
   await page.goto("/feedback-management?tab=entries");
 
-  const workspace = page.getByTestId("feedback-management-entries-workspace");
   const toolbar = page.getByTestId("feedback-management-entries-toolbar");
   const refresh = toolbar.getByRole("button", { name: "エントリの最新情報を取得" });
-  const pane = page.getByTestId("fixed-split-pane-feedback-management-entries-split");
-
-  if (testInfo.project.name === "desktop") {
-    const divider = page.getByTestId("fixed-split-pane-feedback-management-entries-split-divider");
-    await expect(pane).toHaveAttribute("data-split-layout", "split");
-    await expect(divider).toBeVisible();
-    await expect(divider).toHaveAttribute("role", "separator");
-    await divider.press("Home");
-    await expect(pane).toHaveAttribute("data-split-ratio", "equal");
-    const equalFraction = Number(await pane.getAttribute("data-split-left-fraction"));
-    await divider.press("ArrowRight");
-    await expect
-      .poll(async () => Number(await pane.getAttribute("data-split-left-fraction")))
-      .toBeGreaterThan(equalFraction);
-    await page.setViewportSize({ width: 375, height: 900 });
-  }
-
-  await expectSplitPaneStacked(pane);
   await expect(refresh).toHaveCSS("height", `${await expectedControlHeight(page)}px`);
-  await expectHorizontallyContained(toolbar, workspace);
-  await expect(page.getByTestId("feedback-management-entry-detail")).toBeVisible();
+  await expectHorizontallyContained(toolbar, page.getByTestId("feedback-management-entries-workspace"));
   await expectNoHorizontalScroll(page);
 });
 
@@ -10248,8 +10216,6 @@ test("feedback management keeps utility actions usable in empty and load error s
   // 読み取れなかったので 0 件とは言わない（#4217）。
   await expect(page.getByTestId("feedback-entries-load-failed")).toBeVisible();
   await expect(page.getByText("Select AI feedback はありません")).toHaveCount(0);
-  await expect(page.getByTestId("feedback-management-entry-detail-empty")).toBeVisible();
-  await expect(page.getByTestId("feedback-management-entry-sql")).toHaveCount(0);
   // 失敗の通知は「再試行」、ヘッダーは「最新情報を取得」で、名前で区別できる（#1868）。
   await expect(page.getByRole("alert").getByRole("button", { name: "再試行" })).toBeVisible();
   // 共有 PageHeader の utility 操作は secondary / md(36px、タッチ端末 44px)。
@@ -10358,8 +10324,7 @@ test("shared split panes reserve their divider track across NL2SQL management pa
     // データの管理のデータの表示も ListDetailLayout に移した（#2315。data-management-list-detail.spec.ts）。
     { path: "/sample-data", splitIds: ["sample-data-import"] },
     { path: "/sql-to-question", splitIds: ["sql-to-question-input"] },
-    { path: "/feedback-management?tab=entries", splitIds: ["feedback-management-entries-split"] },
-    // フィードバック履歴（アプリ内フィードバック）は ListDetailLayout に移した（#2283）。
+    // フィードバック管理の 2 つの一覧は ListDetailLayout に移した（#2283・#7570）。
   ];
 
   for (const scenario of scenarios) {

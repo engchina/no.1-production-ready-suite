@@ -444,7 +444,7 @@ Carbon・Material は「表への操作が主で、検索は操作の 1 つ」�
 
 ### `ListDetailLayout`（B 型の一覧 + 詳細。#2281）
 
-3 製品のフィードバック（RAG のフィードバック、Agent の「利用者の評価」と「確かめるべき実行」、NL2SQL のフィードバック履歴）は、長い質問・回答・根拠やシグナルを読み、ユーザー管理・ロール管理と同じ形にそろえるため、すべての幅で全幅の一覧から全幅の詳細へ切り替える B 型の例外とする（#3635・#3743・#5071）。desktop の表は質問・評価（またはシグナル）・日時の列にし、狭い画面は質問の下に補足をまとめる。主一覧は `listVariant="table"` を指定し、`Section` の見出し、`ListToolbar` の件数、標準の高さの `DataTable` と直下のページ送りを同じ共有カード内にまとめる（#3749・#5043）。共通 `ListDetailLayout` の `layout="single"` と `useUrlSelection(singlePane: true)` を組み合わせ、一覧の検索・条件・ページと、戻る時の行へのフォーカスを保つ。
+3 製品のフィードバック（RAG のフィードバック、Agent の「利用者の評価」と「確かめるべき実行」、NL2SQL の「アプリ内フィードバック」と「Select AI feedback」）は、長い質問・回答・根拠やシグナルを読み、ユーザー管理・ロール管理と同じ形にそろえるため、すべての幅で全幅の一覧から全幅の詳細へ切り替える B 型の例外とする（#3635・#3743・#5071・#7570）。desktop の表は質問・評価（またはシグナル）・日時の列にし、狭い画面は質問の下に補足をまとめる。主一覧は `listVariant="table"` を指定し、`Section` の見出し、`ListToolbar` の件数、標準の高さの `DataTable` と直下のページ送りを同じ共有カード内にまとめる（#3749・#5043）。共通 `ListDetailLayout` の `layout="single"` と `useUrlSelection(singlePane: true)` を組み合わせ、一覧の検索・条件・ページと、戻る時の行へのフォーカスを保つ。
 
 規則は §1 B。部品の props は design-system README §4「`ListDetailLayout`」と components-reference.md。
 

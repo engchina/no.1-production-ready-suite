@@ -180,6 +180,7 @@ export function useWorkspaceUrlSelection(
     searchParams: active ? searchParams : frozenParams,
     setSearchParams: active ? setSearchParams : NO_SEARCH_PARAMS_UPDATE,
     singlePane: !split,
+    active,
   });
   const wasActive = useRef(false);
   useEffect(() => {
