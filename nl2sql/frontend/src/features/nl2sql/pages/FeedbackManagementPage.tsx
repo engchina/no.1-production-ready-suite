@@ -1098,7 +1098,7 @@ export function FeedbackManagementPage() {
                   ) : feedback?.read_failed || (loadFailed && !feedback) ? (
                     // 詳細の間は一覧の上の警告が隠れるので、読み取れなかったことと理由をここにも出す。
                     <div className="grid gap-3" data-testid="feedback-entry-detail-load-failed">
-                      <FeedbackWarnings warnings={feedback?.warnings ?? []} />
+                      <FeedbackWarnings result={actionResultFor("entryDetail")} warnings={feedback?.warnings ?? []} />
                       <p className="text-sm text-fg-muted">{t("common.list.loadUnavailable")}</p>
                     </div>
                   ) : (

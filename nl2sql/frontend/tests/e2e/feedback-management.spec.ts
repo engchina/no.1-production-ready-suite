@@ -881,3 +881,27 @@ test("Select AI feedback を読み取れなければ、詳細でも「一覧に�
   await expect(failed).toContainText("合成の失敗: 表を読めません。");
   await expect(page.getByText("選んだフィードバックは今の一覧にありません")).toHaveCount(0);
 });
+
+test("Select AI feedback の削除に失敗し、続く取り直しも読めないときは、両方の理由を出す（D-7570）", async ({ page }) => {
+  await mockFeedbackApi(page, { selectAiEntryCount: 3 });
+  let failed = false;
+  await page.route("**/api/nl2sql/select-ai/feedback/delete", (route) => {
+    failed = true;
+    return envelope(route, { runtime: "oracle", executed: false, status: "error", warnings: ["合成の失敗: 削除できません。"] });
+  });
+  await page.route("**/api/nl2sql/select-ai/feedback?**", (route) =>
+    failed
+      ? envelope(route, {
+          runtime: "oracle", profile_name: "NL2SQL_HR_PROFILE", index_name: "", table_name: "", items: [], total: 0,
+          limit: 100, offset: 0, has_next: false, unfiltered_total: 0, read_failed: true, warnings: ["合成の失敗: 表を読めません。"],
+        })
+      : route.fallback()
+  );
+  await page.goto("/feedback-management?tab=entries&entry=NL2SQL_HR_PROFILE%3AROW-2");
+  await page.getByTestId("feedback-selected-sql-actions").getByRole("button", { name: "その他の操作" }).click();
+  await page.getByRole("menuitem", { name: "選択したフィードバックを削除" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "選択したフィードバックを削除" }).click();
+  const detail = page.getByTestId("feedback-entry-detail-load-failed");
+  await expect(detail).toContainText("合成の失敗: 削除できません。");
+  await expect(detail).toContainText("合成の失敗: 表を読めません。");
+});
