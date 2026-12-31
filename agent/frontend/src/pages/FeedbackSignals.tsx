@@ -382,6 +382,7 @@ function SignalList({
       scrollAriaLabel={listScrollLabel(t("feedback.signals.list.label"))}
       stickyHeader
       visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+      growToViewport
       tableClassName="w-full table-fixed"
     />
   );

@@ -346,6 +346,7 @@ export function MyApiKeysPanel({
                 keys={allKeys}
                 t={t}
                 showOwner={false}
+                growToViewport
                 onRevoke={(key) => void confirmRevoke(key)}
                 empty={<EmptyState title={t("apiKeys.list.empty")} hint={t("apiKeys.list.emptyHint")} />}
                 pagingKey="myApiKeys"

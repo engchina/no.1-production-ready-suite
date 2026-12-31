@@ -25,6 +25,8 @@ for (const viewport of [
     await page.goto("/settings/preprocess");
 
     await expect(page.getByRole("heading", { name: "ファイル準備方式" })).toBeVisible();
+    // 箱はカードに無い値だけを出す（#7523）。
+    await expect(page.locator("main dl dt")).toHaveText(["前処理サービス", "処理後ファイルの保存先"]);
     // 読み上げの名前は選択肢の名前だけで、説明は説明として結ぶ（#5343）。
     await expect(page.getByRole("radio", { name: "変換なし", exact: true })).toHaveAccessibleDescription(/原本をそのまま解析/);
     // text_normalize は廃止(in-process 正規化撤去)。radio として出ないことを確認する。

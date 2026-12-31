@@ -392,6 +392,8 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
                 selectedRowKey={selected.length === 1 ? selected[0] : null} isRowSelected={(item) => selected.includes(item.id)}
                 rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
                 stickyHeader visibleRows={fill ? undefined : INFORMATION_TABLE_VISIBLE_ROWS} tableClassName="w-full"
+                // ナレッジベースの詳細（find）では、後ろに別の区画が続くので伸ばさない。
+                growToViewport={!fill && !find}
                 columns={[
                   { key: "name", header: t("wiki.graph.name"), rowHeader: true, render: (item) => <RowTitleButton title={item.name}
                     subtitle={<span className="md:hidden">{[item.kind, item.kb].join(" · ")}</span>}
