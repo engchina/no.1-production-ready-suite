@@ -20,6 +20,7 @@ import {
   type DataTableColumn,
   type DataTableVisibleRows,
   toast,
+  useMediaQuery,
   StatusBadge,
   Tabs,
   ContentActionBar,
@@ -1227,10 +1228,14 @@ export function DbObjectDetailActionRow({
   pager?: ReactNode;
   testId?: string;
 }) {
+  const wide = useMediaQuery("(min-width: 40rem)", true);
+  const pagerBox = pager ? <div className="ml-auto shrink-0">{pager}</div> : null;
   return (
-    <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-start" data-testid={testId}>
+    // 見た目の順と DOM の順をそろえるため、CSS で並べ替えずに置く場所を変える。
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start" data-testid={testId}>
+      {wide ? null : pagerBox}
       {actions ? <div className="flex min-w-0 flex-wrap items-center justify-end gap-3 sm:flex-1">{actions}</div> : null}
-      {pager ? <div className="ml-auto shrink-0">{pager}</div> : null}
+      {wide ? pagerBox : null}
     </div>
   );
 }

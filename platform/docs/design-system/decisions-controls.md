@@ -55,7 +55,7 @@ import { Ellipsis, RefreshCw, Upload } from "lucide-react";
 | 場面 | アイコン |
 |---|---|
 | ページ / 工程の primary | **必ず付ける**（一番速く見つける対象なので目印になる） |
-| secondary・utility で定番のグリフがある | 付ける（最新情報を取得 `RefreshCw` / CSV 出力 `Download` / 削除 `Trash2` / 編集 `Pencil`） |
+| secondary・utility で定番のグリフがある | 付ける（最新情報を取得 `RefreshCw` / CSV をダウンロード `Download` / 削除 `Trash2` / 編集 `Pencil`） |
 | ダイアログのアクション行 | **付けない**（tone アイコンと競合しノイズになる） |
 | 表の行・密なツールバー | `iconOnly` + `aria-label`（場所が無い） |
 | ページ送り | 方向に合わせる（前へ = 先頭に `ChevronLeft`、次へ = `trailingIcon` に `ChevronRight`） |

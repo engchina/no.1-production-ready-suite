@@ -288,6 +288,13 @@ test.describe("テーブルの管理の全幅の一覧 → 全幅の詳細（Lis
     await expect(page.getByTestId("db-object-header-badges")).toContainText("50 行");
     const pager = page.getByTestId("table-management-detail-pager");
     const loadedBox = await pager.boundingBox();
+    // 見た目の順（幅で変わる）と DOM の順をそろえる（#7529）。
+    const actionsBox = await page.getByTestId("table-management-detail-actions").boundingBox();
+    const pagerFirst = await pager.evaluate((element) => {
+      const actions = document.querySelector('[data-testid="table-management-detail-actions"]')!;
+      return Boolean(element.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    expect(pagerFirst).toBe(actionsBox!.y >= loadedBox!.y + loadedBox!.height);
 
     await page.getByTestId("table-management-detail-pager-next").click();
     await expect(page).toHaveURL(/\?table=APP\.TABLE_06$/);
