@@ -199,7 +199,16 @@ export function useWorkspaceUrlSelection(
     }
     if (urlValue !== remembered) setRemembered(urlValue);
   }, [active, param, remembered, setRemembered, setSearchParams, urlValue]);
-  return { ...selection, split };
+  const { removed: closeRemoved } = selection;
+  // 隠れている間は URL を変えないので、削除した対象を覚えたままにしない（戻ったときに開き直さない。#7531）。
+  const removed = useCallback(
+    (id: string) => {
+      setRemembered((current) => (current === id ? "" : current));
+      closeRemoved(id);
+    },
+    [closeRemoved, setRemembered]
+  );
+  return { ...selection, removed, split };
 }
 
 /** Profile の推薦を明示適用するときだけ、そのクエリを移動先の草稿へ引き継ぐ。 */

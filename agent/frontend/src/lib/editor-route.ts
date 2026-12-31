@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 
+import { useRemovedTarget } from "@production-ready/ui";
+
 import { appPath } from "./base-path";
 
 /**
@@ -22,6 +24,8 @@ export interface EditorRoute {
   openNew: () => void;
   openItem: (id: string, options?: { replace?: boolean }) => void;
   backToList: (options?: { replace?: boolean }) => void;
+  /** 対象を削除した。応答が届いたときにその対象を開いていれば、履歴を置き換えて一覧へ戻る。 */
+  removed: (id: string) => void;
   /**
    * その対象のエディタの URL（#583）。一覧の題名のリンク（`RowTitleButton` の `href`）に渡し、
    * Ctrl / ⌘ + クリック・中クリックで新しいタブに開けるようにする。他の検索パラメータは残す。
@@ -66,6 +70,8 @@ export function useEditorRoute(): EditorRoute {
     [setSearchParams]
   );
 
+  const { removed } = useRemovedTarget(target.kind === "edit" ? target.id : null, () => setTarget(null, true));
+
   useEffect(() => {
     // AppShell の本文（<main>）が scroll container。対象の切替はページの切替と同じく先頭から見せる。
     document.querySelector("main")?.scrollTo({ top: 0 });
@@ -77,8 +83,9 @@ export function useEditorRoute(): EditorRoute {
       openNew: () => setTarget(NEW_TARGET),
       openItem: (id: string, options?: { replace?: boolean }) => setTarget(id, options?.replace),
       backToList: (options?: { replace?: boolean }) => setTarget(null, options?.replace),
+      removed,
       itemHref: (id: string) => editorItemHref(pathname, searchParams.toString(), id),
     }),
-    [pathname, searchParams, setTarget, target]
+    [pathname, removed, searchParams, setTarget, target]
   );
 }

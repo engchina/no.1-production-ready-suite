@@ -138,12 +138,8 @@ export function SkillsPage() {
       tone: "danger",
     });
     if (!ok) return;
-    deleteMutation.mutate(skill.id, {
-      // エディタから削除したら、消えた対象へ戻れないよう履歴を置き換えて一覧へ戻る。
-      onSuccess: () => {
-        if (editor.target.kind === "edit") editor.backToList({ replace: true });
-      },
-    });
+    // エディタから削除したら、消えた対象へ戻れないよう履歴を置き換えて一覧へ戻る。
+    deleteMutation.mutate(skill.id, { onSuccess: () => editor.removed(skill.id) });
   }
 
   // Agent Skills 形式でダウンロードする（#1874。外部の Agent に入れる。組み込みは skills/ と同じ内容）。

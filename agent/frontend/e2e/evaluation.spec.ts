@@ -1119,6 +1119,92 @@ test("D-7494: 選んだ評価を URL の ?job= に入れ、URL から開き、�
   await expect(page.getByTestId("evaluation-summary")).toContainText("67%");
 });
 
+/** 送った要求の応答を、戻り値を呼ぶまで止める（待つ間の画面の移動を確かめる）。 */
+async function holdResponse(page: Page, method: string, path: string) {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**${path}`, async (route) => {
+    if (route.request().method() === method) await held;
+    return route.fallback();
+  });
+  return release;
+}
+
+async function confirmDeleteJob(page: Page, id: string) {
+  await page.getByTestId(`evaluation-row-actions-${id}`).click();
+  await page.getByRole("menuitem", { name: "削除" }).click();
+  const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+  await dialog.getByRole("button", { name: "削除", exact: true }).click();
+}
+
+test("D-7494: 始まる前に別の画面へ移っても引き戻さず、戻ると始めた評価を出す（#7499）", async ({ page, mockApi }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "選択の持ち方は幅で変わらない");
+  seedSet(mockApi);
+  const release = await holdResponse(page, "POST", "/api/evaluations");
+  await page.goto("/evaluation?id=evset-seeded");
+  const started = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/evaluations"));
+  await page.getByTestId("evaluation-set-actions").getByRole("button", { name: "評価を開始" }).click();
+  await started;
+  const sidebar = await openSidebarNav(page);
+  await expandSidebarSections(sidebar);
+  await sidebar.locator('a[href="/runs"]').click();
+  await expect(page.getByRole("heading", { level: 1, name: "実行履歴" })).toBeVisible();
+  release();
+  await expect(page.getByText("評価を開始しました")).toBeVisible();
+  await expect(page).toHaveURL(/\/runs$/);
+  await sidebar.locator('a[href="/evaluation"]').click();
+  await expect(page.getByTestId("evaluation-progress")).toBeVisible();
+  await expect(page).toHaveURL(/\/evaluation$/);
+});
+
+test("D-7494: 削除の応答を待つ間に開いた評価は閉じず、別の画面へ移っても引き戻さない（#7499）", async ({ page, mockApi }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "選択の持ち方は幅で変わらない");
+  seedFinishedJobs(mockApi);
+  let release = await holdResponse(page, "DELETE", "/api/evaluations/eval-latest");
+  await page.goto("/evaluation?job=eval-latest");
+  await confirmDeleteJob(page, "eval-latest");
+  await openJob(page, "eval-previous");
+  release();
+  await expect(page.getByTestId("evaluation-job-row-eval-latest")).toHaveCount(0);
+  await expect(page).toHaveURL(/\?job=eval-previous$/);
+  await expect(page.getByTestId("evaluation-summary")).toContainText("0%");
+
+  release = await holdResponse(page, "DELETE", "/api/evaluations/eval-previous");
+  await confirmDeleteJob(page, "eval-previous");
+  const sidebar = await openSidebarNav(page);
+  await expandSidebarSections(sidebar);
+  await sidebar.locator('a[href="/runs"]').click();
+  await expect(page.getByRole("heading", { level: 1, name: "実行履歴" })).toBeVisible();
+  const deleted = page.waitForResponse((response) => response.request().method() === "DELETE");
+  release();
+  await deleted;
+  await expect(page.getByText("評価を削除しました").last()).toBeVisible();
+  await expect(page).toHaveURL(/\/runs$/);
+});
+
+test("D-7494: 遅い端末で開いた直後に削除しても、URL から外し、消えた評価を取りに行かない（#7531）", async ({ page, mockApi }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "選択の持ち方は幅で変わらない");
+  test.slow();
+  seedFinishedJobs(mockApi);
+  await page.goto("/evaluation");
+  await expect(page.getByTestId("evaluation-job-row-eval-latest")).toBeVisible();
+  // URL の変化より画面の描画が遅れる状態を作る。
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 8 });
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/evaluations/eval-latest")) sent.push(request.method());
+  });
+  await openJob(page, "eval-latest");
+  await confirmDeleteJob(page, "eval-latest");
+  await expect(page.getByTestId("evaluation-job-row-eval-latest")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/evaluation$/);
+  await expect(page.getByTestId("evaluation-progress")).toHaveCount(0);
+  expect(sent.slice(sent.indexOf("DELETE") + 1)).toEqual([]);
+});
+
 test("D-7494: 表示中の評価を削除すると何も選ばない状態に戻り、全部消すと空の案内は 1 つだけになる", async ({ page, mockApi }, testInfo) => {
   seedFinishedJobs(mockApi);
   await page.goto("/evaluation");
