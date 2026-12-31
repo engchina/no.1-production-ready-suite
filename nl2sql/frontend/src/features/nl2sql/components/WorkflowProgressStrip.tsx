@@ -188,7 +188,7 @@ export function WorkflowProgressStrip({
           collapsed ? "" : "border-b border-border"
         }`}
       >
-        <div className="flex min-w-0 items-start gap-block">
+        <div className="flex min-w-0 items-start gap-action">
           {/* 見出しと説明の 2 行のまとまりの横の印の箱（文字の 1 行目にそろえる規則の例外。#2371）。 */}
           <span
             data-surface-tint={surfaceTintFor(toneIconClass(tone))}
