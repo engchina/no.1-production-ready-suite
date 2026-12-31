@@ -9,6 +9,7 @@ import type { Page, TestInfo } from "@playwright/test";
 
 import { expect, MOCK_NOW, test, type MockApi } from "./fixtures/mock-api";
 import { expandSidebarSections, openSidebarNav } from "./fixtures/nav";
+import { mockRag } from "./fixtures/rag-api";
 import { expectMainActionsClearOfToast } from "./fixtures/toast-placement";
 
 /**
@@ -35,7 +36,7 @@ const KNOWN_EXCEPTIONS: Record<string, readonly string[]> = {};
 interface Screen {
   path: string;
   /** 画面を開く前に mock の状態を足す。 */
-  setup?: (mockApi: MockApi) => void;
+  setup?: (mockApi: MockApi, page: Page) => unknown;
   /** 読み込んだ後の確認・操作（淡い面が出ていることなど）。 */
   act?: (page: Page) => Promise<void>;
 }
@@ -43,6 +44,11 @@ interface Screen {
 /** サイドナビの全項目（nav-config.ts の並び）。 */
 const SCREENS: Screen[] = [
   { path: "/chat" },
+  // RAG の画面（Agent の中で開く。#7518）。
+  { path: "/search", setup: seedRag },
+  { path: "/wiki-search", setup: seedRag },
+  { path: "/graph-search", setup: seedRag },
+  { path: "/personal-documents", setup: seedRag },
   { path: "/question-templates" },
   { path: "/runs" },
   { path: "/agents" },
@@ -83,6 +89,10 @@ const NON_NAV_SCREENS: Screen[] = [
   // 自動実行の詳細（一覧の行から開く。戻る操作・基本情報の「今すぐ実行」・業務 Agent と頻度の選択欄を持つ）。
   { path: "/automations?id=auto-a11y", setup: seedAutomation },
 ];
+
+function seedRag(_mockApi: MockApi, page: Page) {
+  return mockRag(page);
+}
 
 /** 前回の実行のある自動実行（詳細の基本情報に前回の状態と「今すぐ実行」が出る）。 */
 function seedAutomation(mockApi: MockApi) {
@@ -241,7 +251,7 @@ async function expectNoSeriousViolations(page: Page, testInfo: TestInfo, path: s
 /** 画面を開き、読み込んだ後の状態にする。 */
 async function openScreen(page: Page, mockApi: MockApi, screen: Screen, theme: Theme) {
   await useTheme(page, theme);
-  screen.setup?.(mockApi);
+  await screen.setup?.(mockApi, page);
   await page.goto(screen.path);
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible({ timeout: 20_000 });
   if (theme === "dark") await expect(page.locator("html")).toHaveClass(/\bdark\b/);
@@ -340,7 +350,7 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
         .evaluateAll((links) =>
           links
             .map((link) => new URL((link as HTMLAnchorElement).href))
-            // RAG と NL2SQL の画面（別の origin。#7351）は、それぞれの製品の同じテストが確かめる。
+            // NL2SQL の画面（別の origin。#7351）は、NL2SQL の同じテストが確かめる。
             .filter((url) => url.origin === window.location.origin)
             .map((url) => url.pathname)
         );
