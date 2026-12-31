@@ -18,12 +18,13 @@ import {
   StatusBadge,
   TableSkeleton,
   TimedLoadingState,
+  DISPLAY_DATE_TIME,
+  formatDisplayDateTime,
 } from "@production-ready/ui";
 import { History, Trash2 } from "lucide-react";
 
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import type { EvaluationJobSummary } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { listSortParams } from "@/lib/list-paging";
 import { listCountLabels, paginationLabels } from "@/lib/pagination-labels";
@@ -153,7 +154,7 @@ export function EvaluationHistory({
                     rowHeader: true,
                     render: (job) => (
                       <RowTitleButton
-                        title={formatDateTime(job.created_at)}
+                        title={formatDisplayDateTime(job.created_at, DISPLAY_DATE_TIME)}
                         // 375px では列を畳み、プロファイル・モデル・状態・判定を日時の下にまとめる。
                         subtitle={
                           <span className="lg:hidden">
@@ -167,7 +168,7 @@ export function EvaluationHistory({
                         href={evaluationJobHref(job.job_id)}
                         current={job.job_id === selectedJobId}
                         aria-label={t("evaluation.history.open", {
-                          time: formatDateTime(job.created_at),
+                          time: formatDisplayDateTime(job.created_at, DISPLAY_DATE_TIME),
                         })}
                         onClick={() => onSelect(job.job_id)}
                       />
@@ -260,7 +261,7 @@ export function EvaluationHistory({
                     render: (job) =>
                       job.can_manage ? (
                         <RowActionMenu
-                          ariaLabel={t("common.objectActions.aria", { name: formatDateTime(job.created_at) })}
+                          ariaLabel={t("common.objectActions.aria", { name: formatDisplayDateTime(job.created_at, DISPLAY_DATE_TIME) })}
                           testId={`evaluation-history-actions-${job.job_id}`}
                           loading={deletingJobId === job.job_id}
                           actions={[

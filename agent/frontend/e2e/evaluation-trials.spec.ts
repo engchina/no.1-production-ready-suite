@@ -147,7 +147,7 @@ for (const viewport of VIEWPORTS) {
   test(`反復した評価の Pass^k・安定性・欠測・区間と、対応比較の不確実性を出す (${viewport.name})`, async ({ page, mockApi }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     seed(mockApi);
-    await page.goto("/evaluation");
+    await page.goto("/evaluation?job=eval-trials");
 
     const summary = page.getByTestId("evaluation-summary");
     await expect(summary).toContainText("80%");

@@ -18,6 +18,8 @@ import {
   TimedLoadingState,
   type DataTableColumn,
   type StatusVariant,
+  DISPLAY_DATE_TIME,
+  formatDisplayDateTime,
 } from "@production-ready/ui";
 
 import { listTotal } from "@/components/ListFilters";
@@ -31,7 +33,7 @@ import {
   type EvaluationComparisonRow,
   type EvaluationJobItem,
 } from "@/lib/api";
-import { formatDateTime, isString, useWorkspaceState } from "@production-ready/system-settings/agent-chat";
+import { isString, useWorkspaceState } from "@production-ready/system-settings/agent-chat";
 import { t, type I18nKey } from "@/lib/i18n";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 
@@ -40,7 +42,7 @@ const COMPARE_OPTIONS_LIMIT = 100;
 
 function jobLabel(item: EvaluationJobItem): string {
   return t("evaluation.compare.option", {
-    started: formatDateTime(item.created_at),
+    started: formatDisplayDateTime(item.created_at, DISPLAY_DATE_TIME),
     set: item.set_name || "—",
     agent: item.agent_name || item.agent_id,
     version: evaluatedVersionLabel(item.agent_version),

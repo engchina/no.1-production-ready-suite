@@ -52,6 +52,8 @@ import {
   adjacentListItems,
   dataLoadView,
   MetricTile,
+  DISPLAY_DATE_TIME,
+  formatDisplayDateTime,
 } from "@production-ready/ui";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
@@ -59,7 +61,6 @@ import {
   agentPaginationLabels,
   AnswerBody,
   downloadBlob,
-  formatDateTime,
   formatNumber,
   isNullableString,
   isString,
@@ -130,7 +131,7 @@ export function EvaluationPage() {
   const queryClient = useQueryClient();
   const editor = useEditorRoute();
   const [agentId, setAgentId] = useWorkspaceState("evaluation", "agentId", "", isString);
-  // 同じタブで続けて見る評価。最新の評価を見ている間は null（次に開いたときも最新の評価を出す）。
+  // 同じタブで見ていた評価。別の画面から戻ったときに出す。
   const [storedJobId, setStoredJobId] = useWorkspaceState<"evaluation", string | null>("evaluation", "jobId", null, isNullableString);
   // 業務 Agent の画面の「品質評価で比べる」（`?agent=<id>`。#1867）。その業務 Agent を選び、URL からは外す。
   const [searchParams, setSearchParams] = useSearchParams();
@@ -150,8 +151,8 @@ export function EvaluationPage() {
     );
   }, [linkedAgentId, setAgentId, setStoredJobId, setSearchParams]);
 
-  // 表示する評価の正本は URL の `job`（共有・再読込・新しいタブで同じ評価を開ける。D-7494）。URL に無ければ、
-  // 同じタブで見ていた評価か最新の評価を開き、開けた評価を URL に入れる（履歴には積まない）。
+  // 表示する評価の正本は URL の `job`（共有・再読込・新しいタブで同じ評価を開ける。D-7494）。URL に無ければ
+  // 同じタブで見ていた評価を出し、それも無ければ何も選ばない（3 製品で同じ）。
   const urlJobId = searchParams.get("job");
   const changeJob = useCallback(
     (id: string | null, options?: { replace?: boolean }) => {
@@ -169,12 +170,10 @@ export function EvaluationPage() {
     [setSearchParams]
   );
   const showJob = useCallback(
-    (id: string, isLatest: boolean) => {
-      if (linkedAgentId) return;
-      setStoredJobId(isLatest ? null : id);
-      if (urlJobId === null) changeJob(id, { replace: true });
+    (id: string) => {
+      if (!linkedAgentId) setStoredJobId(id);
     },
-    [changeJob, linkedAgentId, setStoredJobId, urlJobId]
+    [linkedAgentId, setStoredJobId]
   );
   const forgetJob = useCallback(() => {
     setStoredJobId(null);
@@ -373,9 +372,9 @@ function EvaluationOverview({
   storedJobId: string | null;
   /** 利用者が選んだ評価を開く（履歴に積む）。 */
   onJobOpen: (jobId: string) => void;
-  /** 評価を表示できた。最新の評価か（最新なら次も最新を開く）。 */
-  onJobShown: (jobId: string, isLatest: boolean) => void;
-  /** 表示中の評価を外す（最新の評価に戻る）。 */
+  /** 評価を表示できた（別の画面から戻ったときに出す）。 */
+  onJobShown: (jobId: string) => void;
+  /** 表示中の評価を外す（何も選ばない状態に戻る）。 */
   onJobForget: () => void;
   onCreate: () => void;
   onOpen: (set: EvaluationSetItem) => void;
@@ -395,11 +394,11 @@ function EvaluationOverview({
   });
   // URL の値が ID の形でなければ問い合わせない。
   const invalidJobId = urlJobId !== null && !JOB_ID_PATTERN.test(urlJobId);
-  const selectedJobId = urlJobId ?? storedJobId;
+  const shownJobId = invalidJobId ? null : (urlJobId ?? storedJobId);
   // 過去の評価のページと表示件数（作業状態。#1891）。
   const jobsPaging = usePersistedServerPaging("evaluationJobs");
   const jobsSort = usePersistedServerSort("evaluationJobs", JOB_SORT_COLUMNS, JOB_DEFAULT_SORT, () => jobsPaging.setPage(1));
-  // 最新の評価（既定の並びの 1 ページ目）。表示する評価の既定と、実行中の評価の有無に使う。
+  // 最新の評価（既定の並びの 1 ページ目）。実行中の評価の有無に使う。
   // 一覧が既定の並びの 1 ページ目のときは同じ query key なので 1 回だけ取得する。
   const latest = useQuery({
     queryKey: ["evaluations", 1],
@@ -408,8 +407,7 @@ function EvaluationOverview({
     // 表示中の評価は `job` が取り直す（#965）。
     refetchInterval: (query) => {
       const items = query.state.data?.items ?? [];
-      const shown = selectedJobId ?? items[0]?.id;
-      return items.some((item) => ACTIVE.has(item.status) && item.id !== shown) ? POLL_INTERVAL_MS : false;
+      return items.some((item) => ACTIVE.has(item.status) && item.id !== shownJobId) ? POLL_INTERVAL_MS : false;
     },
   });
   const jobs = useQuery({
@@ -422,9 +420,6 @@ function EvaluationOverview({
     // ページを送っている間・並べ替えている間は今のページを出したまま取り直す。
     placeholderData: keepPreviousData,
   });
-  // 表示する評価は、選んだ評価か、無ければ最新の評価。
-  const latestJobId = latest.data?.items[0]?.id ?? null;
-  const shownJobId = invalidJobId ? null : (selectedJobId ?? latestJobId);
   const job = useQuery({
     queryKey: ["evaluation", shownJobId],
     queryFn: () => agentApi.getEvaluation(shownJobId ?? ""),
@@ -434,13 +429,13 @@ function EvaluationOverview({
     refetchInterval: (query) => (query.state.data && ACTIVE.has(query.state.data.status) ? POLL_INTERVAL_MS : false),
   });
   // URL の評価が無い・見えない（404）ときは案内を出し、黙って別の評価に替えない。
-  const jobNotFound =
-    urlJobId !== null && (invalidJobId || (job.error instanceof ApiError && job.error.status === 404));
+  const jobGone = job.error instanceof ApiError && job.error.status === 404;
+  const jobNotFound = urlJobId !== null && (invalidJobId || jobGone);
   const loadedJobId = job.data && !job.isPlaceholderData && !job.isError ? job.data.id : null;
   useEffect(() => {
-    // 同じタブで見ていた評価が開けなければ、最新の評価に戻す。
-    if (urlJobId === null && storedJobId && job.isError) onJobForget();
-  }, [urlJobId, storedJobId, job.isError, onJobForget]);
+    // 同じタブで見ていた評価が消えていれば、何も選ばない状態に戻す。
+    if (urlJobId === null && jobGone) onJobForget();
+  }, [urlJobId, jobGone, onJobForget]);
   // シートのケースと「前へ / 次へ」の前後（評価の結果の並び。結果の表の並びと同じ）。
   const [resultSort, setResultSort] = usePersistedSort("evaluationResults");
   const caseResults = sortTableRows(job.data?.results ?? [], RESULT_SORT_COLUMNS, resultSort);
@@ -464,7 +459,8 @@ function EvaluationOverview({
     }
     wasLatestActive.current = latestActive;
   }, [latestActive, queryClient]);
-  const running = latestActive || (job.data ? ACTIVE.has(job.data.status) : false);
+  // 表示を外した評価・消えた評価の、手元に残る前のデータは数えない。
+  const running = latestActive || (shownJobId && !jobGone && job.data ? ACTIVE.has(job.data.status) : false);
 
   const cancel = useMutation({
     mutationFn: (id: string) => agentApi.cancelEvaluation(id),
@@ -479,7 +475,7 @@ function EvaluationOverview({
   const removeJob = useMutation({
     mutationFn: (id: string) => agentApi.deleteEvaluation(id),
     onSuccess: (_data, id) => {
-      // 消した評価を最新の評価として開き直さないよう、取り直しの前に一覧から外す。
+      // 取り直しの前に一覧から外す。
       queryClient.setQueryData<EvaluationJobsPage>(["evaluations", 1], (page) =>
         page ? { ...page, items: page.items.filter((item) => item.id !== id), total: Math.max(0, page.total - 1) } : page
       );
@@ -492,9 +488,9 @@ function EvaluationOverview({
   // 削除した評価は、URL から外れるまでの間に覚え直さない。
   const removedJobId = removeJob.isError ? null : removeJob.variables;
   useEffect(() => {
-    if (!loadedJobId || loadedJobId !== shownJobId || loadedJobId === removedJobId || !latestJobId) return;
-    onJobShown(loadedJobId, loadedJobId === latestJobId);
-  }, [loadedJobId, shownJobId, removedJobId, latestJobId, onJobShown]);
+    if (!loadedJobId || loadedJobId !== shownJobId || loadedJobId === removedJobId) return;
+    onJobShown(loadedJobId);
+  }, [loadedJobId, shownJobId, removedJobId, onJobShown]);
   // 業種テンプレートの評価ケースで評価セットを作る（評価セットの無い、テンプレートから作った業務 Agent。#810）。
   const fromTemplate = useMutation({
     mutationFn: (id: string) => agentApi.createEvaluationSetFromTemplate(id),
@@ -528,7 +524,7 @@ function EvaluationOverview({
       title: t("evaluation.jobs.deleteTitle"),
       description: t("evaluation.jobs.deleteDescription", {
         agent: item.set_name || item.agent_name || item.agent_id,
-        started: formatDateTime(item.created_at),
+        started: formatDisplayDateTime(item.created_at, DISPLAY_DATE_TIME),
       }),
       confirmLabel: t("evaluation.jobs.delete"),
       tone: "danger",
@@ -754,6 +750,13 @@ function EvaluationOverview({
             retrying={job.isFetching}
             testId="evaluation-load-failed"
           />
+        ) : jobs.data && jobs.data.total > 0 ? (
+          // 評価を選ぶまでの案内（1 件も無ければ過去の評価の案内だけ。D-7494）。
+          <Card>
+            <CardContent className="pt-5">
+              <EmptyState title={t("evaluation.result.empty")} hint={t("evaluation.result.emptyHint")} />
+            </CardContent>
+          </Card>
         ) : null}
 
         {/* 比べる評価の候補は過去の評価と同じ時に読み込む。経過時間は過去の評価のカードの 1 か所だけにする（#4649）。 */}
@@ -857,7 +860,7 @@ function SetsTable({
       narrow: "summary",
       summaryLabel: true,
       className: "whitespace-nowrap text-xs tabular-nums text-fg-muted",
-      render: (item) => formatDateTime(item.updated_at),
+      render: (item) => formatDisplayDateTime(item.updated_at, DISPLAY_DATE_TIME),
     },
     {
       key: "actions",
@@ -973,7 +976,7 @@ function JobView({
             testId="evaluation-progress-timing"
           />
           <p className="text-xs text-fg-muted">
-            {t("evaluation.progress.startedAt", { time: formatDateTime(job.created_at) })}
+            {t("evaluation.progress.startedAt", { time: formatDisplayDateTime(job.created_at, DISPLAY_DATE_TIME) })}
           </p>
           {job.status === "failed" ? (
             // 1 文目に何が起きたかと対処、サーバーのエラーの本文は「詳細」に畳む（失敗なので開いて出す。messaging.md §10.3）。
@@ -1026,7 +1029,7 @@ function JobView({
             {job.previous_summary
               ? t("evaluation.summary.comparedWithPrevious", {
                   version: evaluatedVersionLabel(job.previous_agent_version),
-                  started: job.previous_created_at ? formatDateTime(job.previous_created_at) : "—",
+                  started: job.previous_created_at ? formatDisplayDateTime(job.previous_created_at, DISPLAY_DATE_TIME) : "—",
                 })
               : t("evaluation.summary.noPrevious")}
           </p>
@@ -1743,10 +1746,10 @@ function JobsTable({
       className: "whitespace-nowrap",
       render: (item) => (
         <RowTitleButton
-          title={formatDateTime(item.created_at)}
+          title={formatDisplayDateTime(item.created_at, DISPLAY_DATE_TIME)}
           href={appPath(`${pathname}?${new URLSearchParams({ job: item.id }).toString()}`)}
           current={item.id === shownJobId}
-          aria-label={t("evaluation.jobs.open", { time: formatDateTime(item.created_at) })}
+          aria-label={t("evaluation.jobs.open", { time: formatDisplayDateTime(item.created_at, DISPLAY_DATE_TIME) })}
           onClick={() => onShow(item)}
         />
       ),
@@ -1814,7 +1817,7 @@ function JobsTable({
               onSelect: () => onDelete(item),
             },
           ]}
-          ariaLabel={t("common.entityActions", { name: formatDateTime(item.created_at) })}
+          ariaLabel={t("common.entityActions", { name: formatDisplayDateTime(item.created_at, DISPLAY_DATE_TIME) })}
           testId={`evaluation-row-actions-${item.id}`}
         />
       ),

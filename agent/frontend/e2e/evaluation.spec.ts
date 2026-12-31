@@ -2,6 +2,7 @@ import { failDatabaseReads } from "./fixtures/read-failure";
 import type { Page } from "@playwright/test";
 
 import { dbUser } from "./fixtures/auth";
+import { expandSidebarSections, openSidebarNav } from "./fixtures/nav";
 import { MOCK_NOW, evaluationSummary, expect, test, type MockApi } from "./fixtures/mock-api";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
 
@@ -222,7 +223,7 @@ for (const viewport of VIEWPORTS) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await useTheme(page, theme);
       seedFinishedJobs(mockApi);
-      await page.goto("/evaluation");
+      await page.goto("/evaluation?job=eval-latest");
 
       const summary = page.getByTestId("evaluation-summary");
       await expect(summary).toContainText("67%");
@@ -268,7 +269,7 @@ for (const viewport of VIEWPORTS) {
 test("ケースの詳細の「次へ」で端のケースに着いて押したボタンが無効になっても、Escape でシートを閉じられる (#6078)", async ({ page, mockApi }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   seedFinishedJobs(mockApi);
-  await page.goto("/evaluation");
+  await page.goto("/evaluation?job=eval-latest");
   const results = page.getByRole("table", { name: "ケース別結果" });
   const row = results.getByRole("button", { name: /今月の売上の合計はいくらですか？/ });
   await row.click();
@@ -316,7 +317,7 @@ for (const viewport of VIEWPORTS) {
       error: "判定のモデルの応答が、2 回送っても出力の上限で止まりました。回答の誤りではなく、判定できなかったケースです。",
     };
     latest.summary = evaluationSummary(results);
-    await page.goto("/evaluation");
+    await page.goto("/evaluation?job=eval-latest");
 
     const summary = page.getByTestId("evaluation-summary");
     // 判定できなかったケースは合格率の分母から除く（正しい 1 件 / 判定した 2 件）。
@@ -479,7 +480,7 @@ for (const viewport of VIEWPORTS) {
     for (let index = 0; index < 102; index += 1) {
       mockApi.state.evaluations.push({ ...latest, id: `eval-old-${index}`, previous_job_id: null, previous_summary: null });
     }
-    await page.goto("/evaluation");
+    await page.goto("/evaluation?job=eval-latest");
 
     const pager = page.getByTestId("evaluation-jobs-pagination");
     await expect(pager).toContainText("1–100 / 104 件");
@@ -487,7 +488,7 @@ for (const viewport of VIEWPORTS) {
     await expect(pager).toContainText("101–104 / 104 件");
     const request = mockApi.lastRequest("GET", "/api/evaluations");
     expect([request?.searchParams.get("offset"), request?.searchParams.get("limit")]).toEqual(["100", "100"]);
-    // 表示している評価は最新の評価のまま（2 ページ目を見ても変わらない）。
+    // 表示している評価はそのまま（2 ページ目を見ても変わらない）。
     await expect(page.getByTestId("evaluation-summary")).toContainText("67%");
     await expectNoPageHorizontalOverflow(page);
   });
@@ -523,7 +524,7 @@ test("Excel から評価ケースを取り込み（確認して置き換え）�
 
 test("終わった評価は結果の Excel をダウンロードでき、失敗したら知らせる。実行中は出さない (#4221)", { tag: "@responsive" }, async ({ page, mockApi }) => {
   seedFinishedJobs(mockApi);
-  await page.goto("/evaluation");
+  await page.goto("/evaluation?job=eval-latest");
   const button = page.getByRole("button", { name: "結果 Excel をダウンロード" });
   const downloading = page.waitForEvent("download");
   await button.click();
@@ -612,7 +613,7 @@ test("読み込み中は経過時間を出す", async ({ page, mockApi }) => {
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     await route.fallback();
   });
-  await page.goto("/evaluation");
+  await page.goto("/evaluation?job=eval-latest");
   await expect(page.getByTestId("evaluation-loading")).toContainText("評価の結果を読み込んでいます");
   await expect(page.getByTestId("evaluation-summary")).toBeVisible();
 });
@@ -845,7 +846,7 @@ test("承認による未実行を合格率と分け、停止の期待を保存�
     error: "承認が必要なツールを実行していないため、回答の合否は判定しません。" }];
   job.results = results;
   job.summary = { ...evaluationSummary(results), total: 1, completed: 1, correct: 0, incorrect: 0, errors: 1, judged_cases: 0, approval_blocked: 1, pass_rate: null, average_score: null };
-  await page.goto("/evaluation");
+  await page.goto("/evaluation?job=eval-latest");
   await expect(page.getByText("承認で評価できなかった", { exact: true })).toBeVisible();
   await expect(page.getByText("1 件を合格率の分母から除外", { exact: true })).toBeVisible();
   await expect(page.getByText("承認で未実行（合格率から除く）", { exact: true })).toBeVisible();
@@ -868,7 +869,7 @@ test("実行条件の変更で無効になった評価を合格と表示しな�
   const results = [{ ...(job.results as EvaluationResultFixture[])[0], status: "definition_changed", judgement: null, tool_selection_correct: null, error: job.error }];
   job.results = results;
   job.summary = { ...evaluationSummary(results), total: 1, completed: 1, correct: 0, incorrect: 0, errors: 1, unjudged: 1, judged_cases: 0, pass_rate: null, average_score: null };
-  await page.goto("/evaluation");
+  await page.goto("/evaluation?job=eval-latest");
   await expect(page.getByText("実行条件の変更で無効", { exact: true })).toBeVisible();
   await expect(page.getByTestId("evaluation-summary")).not.toContainText("100%");
   await expect(page.getByText("うち判定できなかった 1 件（合格率から除く）", { exact: true })).toBeVisible();
@@ -957,7 +958,7 @@ for (const viewport of VIEWPORTS) {
       case_id: item.id, question: item.question, trials: 3, judged: 3, passed: 3, missing: 0, rate: 1, pass_at_k: true, pass_hat_k: true, stability: "stable_pass",
     }));
     previous.created_by_user_uuid = "deleted-user";
-    await page.goto("/evaluation");
+    await page.goto("/evaluation?job=eval-latest");
     await expect(page.getByTestId("evaluation-summary")).toBeVisible();
 
     // D-7494: 評価セット → 過去の評価 → 実行状況 → 評価結果 →（安定性）→ ケース別結果 → 比較。
@@ -988,7 +989,7 @@ for (const viewport of VIEWPORTS) {
     seedFinishedJobs(mockApi);
     mockApi.state.evaluationPollsUntilDone = 1_000;
     Object.assign(mockApi.state.evaluations[0], { status: "queued", finished_at: null, started_at: null });
-    await page.goto("/evaluation");
+    await page.goto("/evaluation?job=eval-latest");
     const progress = page.getByTestId("evaluation-progress");
     const row = page.getByTestId("evaluation-job-row-eval-latest");
     await expect(progress.locator("[data-status-variant]")).toHaveText("待機中");
@@ -1025,21 +1026,55 @@ for (const viewport of VIEWPORTS) {
   });
 }
 
+/** サイドナビで別の画面へ移り、品質評価へ戻る（375px ではナビがドロワー。閉じたセクションは開いてから選ぶ）。 */
+async function leaveAndReturn(page: Page) {
+  for (const path of ["/runs", "/evaluation"]) {
+    const sidebar = await openSidebarNav(page);
+    await expandSidebarSections(sidebar);
+    await sidebar.locator(`a[href="${path}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+  }
+}
+
+test("D-7494: 初めて開いたときは何も選ばず、別の画面から戻ると同じタブで見ていた評価を出し、消えていれば外す", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+  seedFinishedJobs(mockApi);
+  await page.goto("/evaluation");
+  const empty = page.getByText("まだ評価結果がありません。");
+  await expect(empty).toBeVisible();
+  await expect(page).toHaveURL(/\/evaluation$/);
+  await expect(page.getByTestId("evaluation-progress")).toHaveCount(0);
+  await expect(page.locator("main").getByRole("heading", { level: 2 })).toHaveText(["評価セット", "過去の評価", "評価を比べる"]);
+  // 日時は年から出す。
+  await expect(page.getByTestId("evaluation-job-row-eval-latest").getByRole("link")).toHaveText(/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/);
+  await expectNoPageHorizontalOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath("evaluation-unselected.png"), fullPage: true });
+
+  await openJob(page, "eval-previous");
+  await expect(page.getByTestId("evaluation-summary")).toContainText("0%");
+  await leaveAndReturn(page);
+  await expect(page.getByTestId("evaluation-summary")).toContainText("0%");
+  await expect(page.getByTestId("evaluation-job-row-eval-previous").getByRole("link")).toHaveAttribute("aria-current", "true");
+
+  await openJob(page, "eval-latest");
+  await expect(page.getByTestId("evaluation-summary")).toContainText("67%");
+  mockApi.state.evaluations.splice(0, 1);
+  await leaveAndReturn(page);
+  await expect(empty).toBeVisible();
+  await expect(page.getByTestId("evaluation-not-found")).toHaveCount(0);
+  await expect(page.getByTestId("evaluation-summary")).toHaveCount(0);
+});
+
 test("D-7494: 選んだ評価を URL の ?job= に入れ、URL から開き、無い評価は案内を出す", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
   seedFinishedJobs(mockApi);
-  await page.goto("/chat");
   await page.goto("/evaluation");
-  // ?job= が無ければ最新の評価を開き、履歴を増やさずに URL へ入れる。
-  await expect(page).toHaveURL(/\/evaluation\?job=eval-latest$/);
+  await openJob(page, "eval-latest");
   await expect(page.getByTestId("evaluation-summary")).toContainText("67%");
   await openJob(page, "eval-previous");
   await expect(page.getByTestId("evaluation-summary")).toContainText("0%");
-  await expect(page.getByRole("link", { name: /の評価の結果を開く/, exact: false }).nth(1)).toHaveAttribute("aria-current", "true");
+  await expect(page.getByTestId("evaluation-job-row-eval-previous").getByRole("link")).toHaveAttribute("aria-current", "true");
   await page.goBack();
   await expect(page).toHaveURL(/job=eval-latest$/);
   await expect(page.getByTestId("evaluation-summary")).toContainText("67%");
-  await page.goBack();
-  await expect(page).toHaveURL(/\/chat/);
 
   await page.goto("/evaluation?job=eval-previous");
   await expect(page.getByTestId("evaluation-summary")).toContainText("0%");
@@ -1057,18 +1092,19 @@ test("D-7494: 選んだ評価を URL の ?job= に入れ、URL から開き、�
   await expect(page.getByTestId("evaluation-summary")).toContainText("67%");
 });
 
-test("D-7494: 表示中の評価を削除すると最新の評価に戻り、全部消すと空の案内は 1 つだけになる", async ({ page, mockApi }, testInfo) => {
+test("D-7494: 表示中の評価を削除すると何も選ばない状態に戻り、全部消すと空の案内は 1 つだけになる", async ({ page, mockApi }, testInfo) => {
   seedFinishedJobs(mockApi);
   await page.goto("/evaluation");
   const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
   for (const id of ["eval-latest", "eval-previous"]) {
-    await expect(page).toHaveURL(new RegExp(`job=${id}$`));
+    await openJob(page, id);
     await page.getByTestId(`evaluation-row-actions-${id}`).click();
     await page.getByRole("menuitem", { name: "削除" }).click();
     await dialog.getByRole("button", { name: "削除", exact: true }).click();
     await expect(page.getByTestId(`evaluation-job-row-${id}`)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/evaluation$/);
+    await expect(page.getByTestId("evaluation-progress")).toHaveCount(0);
   }
-  await expect(page).toHaveURL(/\/evaluation$/);
   await expect(page.getByText("閲覧できる評価はまだありません。")).toBeVisible();
   await expect(page.getByTestId("evaluation-not-found")).toHaveCount(0);
   await expect(page.getByTestId("evaluation-progress")).toHaveCount(0);

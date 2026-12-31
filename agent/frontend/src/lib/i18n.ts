@@ -480,6 +480,8 @@ const agentJa = {
   "evaluation.summary.ofTotal": "{total} 件中",
   "evaluation.summary.unjudgedIncluded": "うち判定できなかった {count} 件（合格率から除く）",
   "evaluation.summary.failed": "評価を続けられませんでした",
+  "evaluation.result.empty": "まだ評価結果がありません。",
+  "evaluation.result.emptyHint": "評価を実行するか、過去の評価を選んでください。",
   "evaluation.results.title": "ケース別結果",
   "evaluation.results.label": "ケース別結果",
   "evaluation.results.download": "結果 Excel をダウンロード",

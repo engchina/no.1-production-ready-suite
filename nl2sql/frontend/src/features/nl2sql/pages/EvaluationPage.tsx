@@ -37,8 +37,9 @@ import {
   CombinedBanner,
   type DataTableColumn,
   type DataTableSort,
+  DISPLAY_DATE_TIME,
 } from "@production-ready/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CircleStop,
@@ -127,7 +128,10 @@ export function EvaluationPage() {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const [searchParams, setSearchParams] = useSearchParams();
-  const currentJobId = searchParams.get("job") ?? "";
+  // 表示する評価は URL の `job`、無ければ同じタブで見ていた評価（3 製品で同じ。D-7494）。
+  const [storedJobId, setStoredJobId] = useWorkspaceState("jobId", "");
+  const urlJobId = searchParams.get("job");
+  const currentJobId = urlJobId ?? storedJobId;
   // ダウンロードの失敗は押したボタンの直下に出す（template = テンプレート、results = 結果。messaging.md §10.1、#724）。
   const [downloadError, setDownloadError] = useState<{ origin: "template" | "results"; message: string } | null>(null);
   const [profileId, setProfileId] = useState("");
@@ -191,7 +195,15 @@ export function EvaluationPage() {
     refetchInterval: (query) =>
       qualityEvaluationQueryPollingInterval(query.state.data?.status, query.state.error),
   });
-  const currentJob = currentJobQuery.data ?? null;
+  // 見つからない評価（削除された・見えなくなった）は、手元に残る前の結果も出さない。
+  const jobGone = currentJobQuery.error instanceof ApiError && currentJobQuery.error.status === 404;
+  const currentJob = jobGone ? null : (currentJobQuery.data ?? null);
+  const loadedJobId = currentJob?.job_id ?? "";
+  // 同じタブで見ていた評価が消えていれば、何も選ばない状態に戻す（URL で開いた評価は案内を出す）。
+  const storedJobGone = urlJobId === null && jobGone;
+  useEffect(() => {
+    if (storedJobGone) setStoredJobId("");
+  }, [storedJobGone, setStoredJobId]);
   const recentJobs = recentJobsQuery.data?.items ?? [];
   const recentJobsTotal = recentJobsQuery.data?.total ?? 0;
   const finishedJob = currentJob && TERMINAL_STATUSES.has(currentJob.status) ? currentJob : null;
@@ -233,6 +245,23 @@ export function EvaluationPage() {
     }
   }, [currentJobStatus, currentJobId, queryClient]);
 
+  // いま表示している評価と URL（画面を離れたら null）。開始・削除の応答が届いたときに見て、待つ間に開いた評価は
+  // 閉じず、別の画面へ移っていたら URL を変えない（引き戻さない）。
+  const shown = useRef<{ jobId: string; searchParams: URLSearchParams } | null>(null);
+  useLayoutEffect(() => {
+    shown.current = { jobId: currentJobId, searchParams };
+    return () => {
+      shown.current = null;
+    };
+  }, [currentJobId, searchParams]);
+  const showJobInUrl = (jobId: string | null) => {
+    if (!shown.current) return;
+    const next = new URLSearchParams(shown.current.searchParams);
+    if (jobId) next.set("job", jobId);
+    else next.delete("job");
+    setSearchParams(next, { replace: true });
+  };
+
   const startMutation = useMutation({
     mutationFn: async () => {
       if (!file) throw new Error(t("qualityEvaluation.file.required"));
@@ -249,9 +278,8 @@ export function EvaluationPage() {
       setStartError("");
       queryClient.setQueryData(["quality-evaluations", "job", job.job_id], job);
       void queryClient.invalidateQueries({ queryKey: ["quality-evaluations", "jobs"] });
-      const next = new URLSearchParams(searchParams);
-      next.set("job", job.job_id);
-      setSearchParams(next, { replace: true });
+      setStoredJobId(job.job_id);
+      showJobInUrl(job.job_id);
       toast.success(t("qualityEvaluation.notice.started"));
     },
     onError: (cause) => {
@@ -271,15 +299,19 @@ export function EvaluationPage() {
       queryClient.removeQueries({
         queryKey: ["quality-evaluations", "results", deleted.job_id],
       });
-      if (deleted.job_id === currentJobId) {
-        const next = new URLSearchParams(searchParams);
-        next.delete("job");
-        setSearchParams(next, { replace: true });
+      if (deleted.job_id === (shown.current?.jobId ?? currentJobId)) {
+        setStoredJobId("");
+        showJobInUrl(null);
         resultPages.reset();
       }
       toast.success(t("qualityEvaluation.notice.deleted"));
     },
   });
+  // 開けた評価を、別の画面から戻ったときのために覚える。削除した評価は、URL から外れるまでの間に覚え直さない。
+  const removedJobId = deleteJobMutation.isError ? undefined : deleteJobMutation.variables?.job_id;
+  useEffect(() => {
+    if (urlJobId && loadedJobId === urlJobId && urlJobId !== removedJobId) setStoredJobId(urlJobId);
+  }, [urlJobId, loadedJobId, removedJobId, setStoredJobId]);
   const cancelJobMutation = useMutation({
     mutationFn: (job: QualityEvaluationJobSummary) =>
       apiPost<QualityEvaluationJobSummary>(
@@ -1485,7 +1517,7 @@ function formatPercent(value: number | null | undefined) {
 }
 
 function formatDate(value: string) {
-  return formatDisplayDateTime(value, { dateStyle: "medium", timeStyle: "short" }, value);
+  return formatDisplayDateTime(value, DISPLAY_DATE_TIME, value);
 }
 
 function validationMessage(

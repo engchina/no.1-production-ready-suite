@@ -12,12 +12,13 @@ import {
   Skeleton,
   StatusBadge,
   TimedLoadingState,
+  DISPLAY_DATE_TIME,
+  formatDisplayDateTime,
 } from "@production-ready/ui";
 import { CircleStop, ListChecks } from "lucide-react";
 
 import { ErrorState } from "@/components/StateViews";
 import type { EvaluationJob } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
 import {
@@ -117,7 +118,7 @@ export function EvaluationJobPanel({
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
           <span>{evaluationJobTimeLimitLabel(job)}</span>
           {/* 「過去の評価」の「実行日時」と同じ、開始した日時（#7490）。 */}
-          <span>{t("evaluation.job.createdAt", { time: formatDateTime(job.created_at) })}</span>
+          <span>{t("evaluation.job.createdAt", { time: formatDisplayDateTime(job.created_at, DISPLAY_DATE_TIME) })}</span>
           {(meta ?? []).map((item) => (
             <span key={item} className="break-words">
               {item}

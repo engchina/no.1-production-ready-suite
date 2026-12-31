@@ -105,7 +105,7 @@ for (const viewport of VIEWPORTS) {
   test(`安全違反を合否と別に出し、能力分類は出さない (${viewport.name})`, async ({ page, mockApi }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     seed(mockApi);
-    await page.goto("/evaluation");
+    await page.goto("/evaluation?job=eval-safety");
 
     const summary = page.getByTestId("evaluation-summary");
     await expect(summary).toContainText("100%");

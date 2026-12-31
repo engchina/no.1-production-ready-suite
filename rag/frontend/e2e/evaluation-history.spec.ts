@@ -216,7 +216,7 @@ for (const viewport of [
       await expect(panel).toContainText("実行者: 利用者 B");
       // 一覧の「実行日時」と同じ、開始した日時を出す（#7490）。
       const rowText = await page.getByTestId("evaluation-history-row-jobother").getByRole("link").innerText();
-      const executedAt = rowText.match(/\d\d\/\d\d \d\d:\d\d/)?.[0];
+      const executedAt = rowText.match(/\d{4}\/\d\d\/\d\d \d\d:\d\d/)?.[0];
       expect(executedAt).toMatch(/:00$/);
       await expect(panel).toContainText(`実行日時 ${executedAt}`);
       await expect(panel).toContainText("検索・回答プロファイル: プロファイル A");
@@ -428,4 +428,73 @@ test("別の評価を見ている間に消した評価は「戻る」で結果�
   await remove();
   await expect(page.getByText("評価と一緒に Excel を削除しました。もう一度アップロードしてください。")).toBeVisible();
   await expect(page.getByTestId("evaluation-import-ready")).toHaveCount(0);
+});
+
+test("初めて開いたときは何も選ばず、別の画面から戻ると同じタブで見ていた評価を出し、消えていれば外す（D-7494）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "選択の持ち方は幅で変わらない");
+  await mockEvaluationScreen(page);
+  let deleted = false;
+  await page.route("**/api/evaluation/jobs/jobmine", (route) =>
+    deleted
+      ? route.fulfill({ status: 404, json: { data: null, error_messages: ["品質評価が見つかりません。"] } })
+      : route.fallback()
+  );
+  const leaveAndReturn = async () => {
+    for (const [name, url] of [["RAG 検索", /\/search/], ["品質評価", /\/evaluation$/]] as const) {
+      await page.getByRole("navigation").getByRole("link", { name, exact: true }).click();
+      await expect(page).toHaveURL(url);
+    }
+  };
+  await page.goto("/evaluation");
+  const empty = page.getByText("まだ評価結果がありません。");
+  await expect(empty).toBeVisible();
+
+  await page.getByTestId("evaluation-history-row-jobmine").getByRole("link").click();
+  await expect(page.getByTestId("evaluation-run-job")).toContainText("完了");
+  await leaveAndReturn();
+  await expect(page.getByTestId("evaluation-run-job")).toContainText("完了");
+
+  await page.getByRole("navigation").getByRole("link", { name: "RAG 検索", exact: true }).click();
+  await expect(page).toHaveURL(/\/search/);
+  deleted = true;
+  await page.reload();
+  await page.getByRole("navigation").getByRole("link", { name: "品質評価", exact: true }).click();
+  await expect(empty).toBeVisible();
+  await expect(page.getByText("評価が見つかりません。")).toHaveCount(0);
+  await expect(page.getByTestId("evaluation-run-job")).toHaveCount(0);
+});
+
+test("削除の応答を待つ間に開いた評価は閉じず、別の画面へ移っても引き戻さない（D-7494）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "選択の持ち方は幅で変わらない");
+  await mockEvaluationScreen(page);
+  let release = () => {};
+  await page.route("**/api/evaluation/jobs/jobmine", async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    await new Promise<void>((resolve) => { release = resolve; });
+    return route.fulfill({ json: envelope({ deleted_source_workbook_id: null }) });
+  });
+  const startDelete = async () => {
+    await page.goto("/evaluation?job=jobmine");
+    await expect(page.getByTestId("evaluation-run-job")).toContainText("完了");
+    await page.getByTestId("evaluation-history-actions-jobmine-trigger").click();
+    await page.getByRole("menuitem", { name: "削除" }).click();
+    const sent = page.waitForRequest((request) => request.method() === "DELETE");
+    await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+    await sent;
+  };
+  await startDelete();
+  const other = page.getByTestId("evaluation-history-row-jobother").getByRole("link");
+  await other.click();
+  await expect(other).toHaveAttribute("aria-current", "true");
+  release();
+  await expect(page.getByText("評価を削除しました")).toBeVisible();
+  await expect(page).toHaveURL(/job=jobother$/);
+  await expect(page.getByTestId("evaluation-run-job")).toContainText("利用者 B");
+
+  await startDelete();
+  await page.getByRole("navigation").getByRole("link", { name: "RAG 検索", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "RAG 検索" })).toBeVisible();
+  release();
+  await expect(page.getByText("評価を削除しました")).toBeVisible();
+  await expect(page).toHaveURL(/\/search/);
 });

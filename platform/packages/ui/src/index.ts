@@ -33,6 +33,7 @@ export { normalizeBasePath, routerBasename, stripBasePath, withBasePath } from "
 export { compareNames, sortByName, type NameSortDirection } from "./lib/name-collation";
 export {
   DEFAULT_DISPLAY_TIME_ZONE,
+  DISPLAY_DATE_TIME,
   DISPLAY_DATE_TIME_SECONDS,
   DISPLAY_TIME_SECONDS,
   displayDateTimeFormat,

@@ -63,10 +63,13 @@ test("一覧の表は 375px で主な列と行の操作を横スクロールな�
   await expect(agents.getByRole("columnheader", { name: "スキル数" })).toBeVisible({ visible: !narrow });
   await expect(page.getByTestId("agent-row-actions-default-trigger")).toBeInViewport();
 
-  for (const path of ["/skills", "/settings/mcp-connections", "/settings/tool-policy", "/usage", "/evaluation"]) {
+  for (const path of ["/skills", "/settings/mcp-connections", "/settings/tool-policy", "/usage"]) {
     await page.goto(path);
     await expectNarrowTables(page, narrow, path);
   }
+  await page.goto("/evaluation?job=eval-1");
+  await expect(page.getByRole("table", { name: "ケース別結果" })).toBeVisible();
+  await expectNarrowTables(page, narrow, "/evaluation");
 
   mockApi.setCurrentUser(dbUser({ permissions: ["menu.security_api_keys"] }));
   await page.goto("/settings/security/api-keys");

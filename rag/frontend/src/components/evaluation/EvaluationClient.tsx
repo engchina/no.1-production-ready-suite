@@ -24,6 +24,8 @@ import {
   PAGE_SIZE_OPTIONS,
   INFORMATION_TABLE_VISIBLE_ROWS,
   type ChatModelSelection,
+  DISPLAY_DATE_TIME,
+  formatDisplayDateTime,
 } from "@production-ready/ui";
 import {
   CheckCircle2,
@@ -33,7 +35,7 @@ import {
   Settings2,
   XCircle,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -59,7 +61,6 @@ import {
   type EvaluationMetrics,
 } from "@/lib/api";
 import { saveDownloadedFile } from "@/lib/download";
-import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { isNullableString, useWorkspaceState } from "@/lib/workspace-state";
 import {
@@ -278,6 +279,11 @@ export function EvaluationClient() {
     setFileName(null);
     setUploadError(t("evaluation.import.workbookDeleted"));
   };
+  // 削除の応答を待つ間に Excel・プロファイルを変えていたら、今の条件で判定する。
+  const releaseWorkbookRef = useRef(releaseWorkbook);
+  useLayoutEffect(() => {
+    releaseWorkbookRef.current = releaseWorkbook;
+  });
 
   const changeProfile = (id: string) => {
     importSequence.current += 1;
@@ -481,7 +487,7 @@ export function EvaluationClient() {
         <EvaluationHistory
           selectedJobId={runJob.jobId || null}
           onSelect={openJob}
-          onDelete={(job) => void runJob.remove(job, releaseWorkbook)}
+          onDelete={(job) => void runJob.remove(job, (workbookId) => releaseWorkbookRef.current(workbookId))}
           deletingJobId={runJob.deletingJobId}
           noSelection={!runJob.invalid && !runJob.jobId && !runMutation.isPending}
         />
@@ -579,13 +585,6 @@ function useEvaluationJobState(
   );
   const invalid = urlJobId !== null && (urlJobId === "" || !isEvaluationJobId(urlJobId));
   const jobId = invalid ? "" : (urlJobId ?? storedJobId);
-  // URL で開いた評価も、同じタブで戻ったときの続きにする（正本は URL とサーバー）。
-  // 削除した評価は、URL から外れるまでの間に書き戻さない（D-7494）。
-  const deletedJobIds = useRef(new Set<string>());
-  useEffect(() => {
-    if (urlJobId && deletedJobIds.current.has(urlJobId)) return;
-    if (!invalid && urlJobId && urlJobId !== storedJobId) setStoredJobId(urlJobId);
-  }, [invalid, urlJobId, storedJobId, setStoredJobId]);
   const query = useEvaluationJob(jobId || null);
   const cancelMutation = useCancelEvaluationJob();
   const deleteMutation = useDeleteEvaluationJob();
@@ -594,6 +593,19 @@ function useEvaluationJobState(
   // 見つからない評価（削除された・見えなくなった）は、手元に残る前の結果も出さない（D-7494）。
   const gone = query.error instanceof ApiError && query.error.status === 404;
   const job = gone ? null : (query.data ?? null);
+  // URL で開いた評価も、同じタブで戻ったときの続きにする（正本は URL とサーバー）。覚えるのは開けた評価だけで、
+  // 削除した評価は、URL から外れるまでの間に書き戻さない（D-7494）。
+  const deletedJobIds = useRef(new Set<string>());
+  const loadedJobId = job?.job_id ?? null;
+  useEffect(() => {
+    if (!urlJobId || loadedJobId !== urlJobId || deletedJobIds.current.has(urlJobId)) return;
+    if (urlJobId !== storedJobId) setStoredJobId(urlJobId);
+  }, [urlJobId, loadedJobId, storedJobId, setStoredJobId]);
+  // 同じタブで見ていた評価が消えていれば、何も選ばない状態に戻す（URL で開いた評価は「見つからない」を出す）。
+  const storedJobGone = urlJobId === null && gone;
+  useEffect(() => {
+    if (storedJobGone) setStoredJobId("");
+  }, [storedJobGone, setStoredJobId]);
   const observed = useRef<{ jobId: string; status: EvaluationJobStatus } | null>(null);
 
   useEffect(() => {
@@ -625,29 +637,40 @@ function useEvaluationJobState(
     });
   };
 
+  // いま表示している評価（画面を離れたら null）。削除の応答が届いたときに見る。
+  const shown = useRef<{ jobId: string; urlJobId: string | null } | null>(null);
+  useLayoutEffect(() => {
+    shown.current = { jobId, urlJobId };
+    return () => {
+      shown.current = null;
+    };
+  }, [jobId, urlJobId]);
+
   const remove: EvaluationJobState["remove"] = async (target, onWorkbookDeleted) => {
     const confirmed = await confirm({
       title: t("evaluation.history.deleteConfirm.title"),
       description: t("evaluation.history.deleteConfirm.description", {
-        time: formatDateTime(target.created_at),
+        time: formatDisplayDateTime(target.created_at, DISPLAY_DATE_TIME),
       }),
       confirmLabel: t("evaluation.history.delete"),
       tone: "danger",
     });
     if (!confirmed) return;
-    deleteMutation.mutate(target.job_id, {
-      onSuccess: (deletion) => {
-        toast.success(t("evaluation.toast.deleted"));
-        deletedJobIds.current.add(target.job_id);
-        if (deletion.deleted_source_workbook_id) onWorkbookDeleted(deletion.deleted_source_workbook_id);
-        if (target.job_id !== jobId) return;
-        // 表示中の評価を消したら、空の状態に戻す（消えた ID を「見つからない」と出さない）。
-        setStoredJobId("");
-        if (urlJobId) closeJob();
-      },
-      onError: (error) =>
-        toast.error(error instanceof ApiError ? error.message : t("evaluation.error.delete")),
-    });
+    try {
+      const deletion = await deleteMutation.mutateAsync(target.job_id);
+      toast.success(t("evaluation.toast.deleted"));
+      deletedJobIds.current.add(target.job_id);
+      // 応答を待つ間に開いた評価は閉じない。別の画面へ移っていたら URL も変えない。
+      const current = shown.current;
+      if (!current) return;
+      if (deletion.deleted_source_workbook_id) onWorkbookDeleted(deletion.deleted_source_workbook_id);
+      if (target.job_id !== current.jobId) return;
+      // 表示中の評価を消したら、空の状態に戻す（消えた ID を「見つからない」と出さない）。
+      setStoredJobId("");
+      if (current.urlJobId) closeJob();
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : t("evaluation.error.delete"));
+    }
   };
 
   return {

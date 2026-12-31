@@ -596,6 +596,102 @@ test("過去の評価の日時を選ぶと URL に残り、実行状況と結果
   expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
 });
 
+test("初めて開いたときは何も選ばず、別の画面から戻ると同じタブで見ていた評価を出し、消えていれば外す (D-7494)", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "選択の持ち方は幅で変わらない");
+  await mockQualityApi(page, { fixedStatus: "completed", recentJobs: repeatedJobs(2) });
+  let deleted = false;
+  await page.route(`**${basePath}/job-001`, (route) =>
+    deleted
+      ? route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "指定された品質評価が見つかりません。" }) })
+      : route.fallback()
+  );
+  const go = async (name: string, url: RegExp) => {
+    await page.getByRole("navigation").getByRole("link", { name, exact: true }).click();
+    await expect(page).toHaveURL(url);
+  };
+  await page.goto("/evaluation");
+  const empty = page.getByText("まだ評価結果がありません。");
+  await expect(empty).toBeVisible();
+  const open = page.getByTestId("quality-evaluation-recent-job-job-001").getByRole("link", { name: /の評価の結果を開く/ });
+  // 日時は年から出す。
+  await expect(open).toContainText(/\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}/);
+  await open.click();
+  await expect(section(page, "評価結果")).toBeVisible();
+
+  await go("実行履歴", /\/history/);
+  await go("品質評価", /\/evaluation$/);
+  await expect(section(page, "評価結果")).toBeVisible();
+  await expect(open).toHaveAttribute("aria-current", "true");
+
+  await go("実行履歴", /\/history/);
+  deleted = true;
+  await go("品質評価", /\/evaluation$/);
+  await expect(empty).toBeVisible();
+  await expect(section(page, "実行状況")).toHaveCount(0);
+  await expect(section(page, "評価結果")).toHaveCount(0);
+
+  // URL で開いた、消えた評価は、手元に残る前の結果を出さない。
+  await page.goBack();
+  await page.goBack();
+  await page.goBack();
+  await page.goBack();
+  await expect(page).toHaveURL(/\?job=job-001$/);
+  await expect(page.getByText("品質評価データを読み込めませんでした。")).toBeVisible();
+  await expect(section(page, "評価結果")).toHaveCount(0);
+});
+
+test("始まる前に別の画面へ移っても引き戻さず、戻ると始めた評価を出す (D-7494)", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "選択の持ち方は幅で変わらない");
+  await mockQualityApi(page, { fixedStatus: "completed" });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(`**${basePath}`, async (route) => {
+    if (route.request().method() === "POST") await held;
+    return route.fallback();
+  });
+  await page.goto("/evaluation");
+  await page.getByTestId("quality-evaluation-file").locator('input[type="file"]').setInputFiles({
+    name: "synthetic.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: Buffer.from("synthetic"),
+  });
+  const started = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith(basePath));
+  await page.getByRole("button", { name: "評価を開始" }).click();
+  await started;
+  await page.getByRole("navigation").getByRole("link", { name: "実行履歴", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "実行履歴" })).toBeVisible();
+  release();
+  await expect(page.getByText("評価を開始しました")).toBeVisible();
+  await expect(page).toHaveURL(/\/history/);
+  await page.getByRole("navigation").getByRole("link", { name: "品質評価", exact: true }).click();
+  await expect(section(page, "実行状況")).toBeVisible();
+  await expect(page).toHaveURL(/\/evaluation$/);
+});
+
+test("削除の応答を待つ間に開いた評価は閉じない (D-7494)", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "選択の持ち方は幅で変わらない");
+  const state = await mockQualityApi(page, { fixedStatus: "completed", recentJobs: repeatedJobs(2) });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(`**${basePath}/job-001`, async (route) => {
+    if (route.request().method() === "DELETE") await held;
+    return route.fallback();
+  });
+  await page.route(`**${basePath}/job-002`, (route) => envelope(route, job("completed", { job_id: "job-002" })));
+  await page.goto("/evaluation?job=job-001");
+  await expect(section(page, "評価結果")).toBeVisible();
+  await (await openJobActions(page, "job-001")).getByRole("menuitem", { name: "削除" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+  const other = page.getByTestId("quality-evaluation-recent-job-job-002").getByRole("link", { name: /の評価の結果を開く/ });
+  await other.click();
+  await expect(other).toHaveAttribute("aria-current", "true");
+  release();
+  await expect.poll(() => state.deletedJobIds()).toEqual(["job-001"]);
+  await expect(page.getByText("評価を削除しました。")).toBeVisible();
+  await expect(page).toHaveURL(/\?job=job-002$/);
+  await expect(section(page, "評価結果")).toBeVisible();
+});
+
 test("「評価を開始」はカードの末尾に左寄せ、「中止」は実行状況の見出しの右に普通の大きさで出す (D-7494)", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const running = job("running");
   await mockQualityApi(page, { currentJob: running, recentJobs: [running] });

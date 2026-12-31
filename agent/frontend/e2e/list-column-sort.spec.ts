@@ -180,7 +180,7 @@ function seedEvaluations(mockApi: MockApi) {
 test("品質評価は結果を並べ替えた順に「次へ」で進み、過去の評価は並べ替えを API に送る", async ({ page, mockApi }, testInfo) => {
   test.skip(page.viewportSize()!.width < 768, "スコアと合格率の見出しは広い画面だけに出る");
   seedEvaluations(mockApi);
-  await page.goto("/evaluation");
+  await page.goto("/evaluation?job=eval-1");
   const results = page.getByRole("table", { name: "ケース別結果" });
   await expect(results).toBeVisible();
   const questions = results.getByRole("button", { name: /合成の質問/ });
