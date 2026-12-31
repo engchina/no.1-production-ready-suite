@@ -23,33 +23,32 @@ export function LogicalStepsList({
 
   const ListTag = ordered ? "ol" : "ul";
   return (
-    <ListTag className="grid gap-2" aria-label={listAriaLabel} data-testid="nl2sql-logical-steps-list">
+    <ListTag className="grid gap-action" aria-label={listAriaLabel} data-testid="nl2sql-logical-steps-list">
       {items.map((step, index) => (
         <li
           // 同一文の手順が並ぶことがあるため index を key に含める。
           key={`${index}-${step.business}-${step.technical}`}
-          className="flex min-w-0 items-start gap-2 rounded-md border border-border bg-surface px-3 py-2"
+          className="flex min-w-0 items-start gap-action rounded-md border border-border bg-surface px-frame py-action"
           data-step-kind={step.kind || undefined}
         >
           {ordered && (
-            <span
+            <span className="pr-icon-line text-sm leading-6" aria-hidden="true"><span
               data-surface-tint="neutral"
-              className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-hover text-xs font-medium text-fg-muted"
-              aria-hidden="true"
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-hover text-xs font-medium text-fg-muted"
             >
               {index + 1}
-            </span>
+            </span></span>
           )}
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 gap-text">
             <span className="min-w-0 text-sm leading-6 text-fg [overflow-wrap:anywhere]">
               {step.business}
             </span>
             {step.technical && (
-              <span className="flex min-w-0 items-start gap-1.5 text-xs leading-5 text-fg-muted">
+              <span className="flex min-w-0 items-start gap-action text-xs leading-5 text-fg-muted">
                 <span className="sr-only">{t("nl2sql.logicalSteps.technicalSrLabel")}</span>
                 <span
                   data-surface-tint="neutral"
-                  className="mt-0.5 shrink-0 rounded-sm bg-surface-hover px-1.5 font-medium"
+                  className="shrink-0 rounded-sm bg-surface-hover px-action font-medium"
                   aria-hidden="true"
                 >
                   {t("nl2sql.logicalSteps.technicalLabel")}

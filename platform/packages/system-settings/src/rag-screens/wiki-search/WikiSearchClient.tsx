@@ -208,9 +208,9 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
   const showResults = Boolean(scope.id && limits && (!manual || state.submitted));
   const scopeName = manual ? profiles.data?.items.find((item) => item.id === profileId)?.name : kbName;
   const inputs = (
-    <div className="space-y-3">
+    <div className="space-y-block">
       {manual && !screen.full && (
-        <div className="flex flex-wrap items-start gap-2">
+        <div className="flex flex-wrap items-start gap-action">
           {/* ナレッジベースの範囲はプロファイルを狭める条件なので、プロファイルの欄のすぐ右に置く（#6132）。 */}
           <div className="min-w-0 flex-1 basis-60 sm:max-w-[var(--searchable-field-max-width)]">
             {profiles.isPending ? (
@@ -254,7 +254,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
           {profileId ? <CategoryFilterButton idPrefix="wiki" filters={categories.filters} onChange={categories.set} /> : null}
         </div>
       )}
-      <div className={screen.full ? undefined : "border-t border-border pt-3"}>
+      <div className={screen.full ? undefined : "border-t border-border pt-block"}>
       <FieldActionRow
         footer={required.questionError}
         actions={
@@ -298,8 +298,9 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
   if (manual && profiles.isSuccess && profiles.data.items.length === 0) {
     return <SearchAnswerProfileRequired />;
   }
+  // 結果を出した後は 1 つの検索の続きなので、入力・経過・結果の間を詰め、ページ送りを画面に収める（D-7515・#7144）。
   return (
-    <section {...screen.attributes} aria-label={t("nav.wikiSearch")} className={manual && !showResults && !screen.full ? "space-y-6" : "space-y-3"}>
+    <section {...screen.attributes} aria-label={t("nav.wikiSearch")} className={manual && !showResults && !screen.full ? "space-y-section" : "space-y-action"}>
       {screen.full && (
         <div className="pr-graph-screen-bar">
           <strong className="truncate">{scopeName}</strong>
@@ -334,7 +335,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
           </CardContent>
         </Card>
       ) : showResults && limits ? (
-        <div ref={resultsRef} className="wiki-screen-results scroll-mt-24 space-y-3">
+        <div ref={resultsRef} className="wiki-screen-results scroll-mt-24 space-y-action">
           {/* 処理の経過は、RAG 検索と同じく結果の上の同じ場所に、実行中も終わった後も出す（#6247）。 */}
           {(!screen.full || showQuestion || processRunning) && processView}
           <WikiExplorer

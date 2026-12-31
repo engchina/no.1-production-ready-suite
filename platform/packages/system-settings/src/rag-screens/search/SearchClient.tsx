@@ -485,12 +485,12 @@ export function SearchClient() {
         title: t("search.guideConditions.title"),
         testId: "search-guide-conditions",
         children: (
-          <>
+          <div className="space-y-text">
             <p><MessageText text={t("search.guideConditions.body")} /></p>
-            <ul className="mt-1 list-disc pl-5">
+            <ul className="list-disc pl-5">
               {searchGuide.unknown.map((item) => <li key={item.id}>{item.label}</li>)}
             </ul>
-          </>
+          </div>
         ),
       }
     : null;
@@ -594,7 +594,7 @@ export function SearchClient() {
       diagnostics={phase === "done" ? meta?.diagnostics?.answer : null}
       cursor={
         isStreaming ? (
-          <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-accent-emphasis align-middle" />
+          <span className="inline-block h-4 w-1.5 animate-pulse bg-accent-emphasis align-middle" />
         ) : null
       }
     />
@@ -604,7 +604,7 @@ export function SearchClient() {
     <div>
       <PageHeader title={t("nav.search")} subtitle={t("search.initial")} />
       <PageBody>
-        <section className="space-y-6">
+        <section className="space-y-section">
           {searchAnswerProfilesQuery.isLoading ? (
             <Card>
               <CardContent>
@@ -630,8 +630,8 @@ export function SearchClient() {
           {/* 検索条件。プロファイル・詳細条件・入力欄の上の設定・質問の入力欄を 1 カードへ収める（#1778・#7469）。 */}
           <Card>
             <CardContent>
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+              <div className="space-y-action">
+                <div className="flex flex-wrap items-start gap-x-block gap-y-action">
                   <div className="min-w-0 flex-1 basis-60">
                     <SearchAnswerProfileSelect
                       id={SEARCH_ANSWER_PROFILE_SCOPE_INPUT_ID}
@@ -675,9 +675,9 @@ export function SearchClient() {
                 onOpenChange={setAdvancedOpen}
               >
                 {advancedOpen ? (
-                <fieldset id="search-advanced-conditions" className="space-y-4">
+                <fieldset id="search-advanced-conditions" className="space-y-block">
                   <legend className="sr-only">{t("search.filters.title")}</legend>
-                  <div data-fieldset-body className="space-y-4">
+                  <div data-fieldset-body className="space-y-block">
                     <Disclosure
                       data-testid="search-classification"
                       summaryProps={{ "data-testid": "search-classification-toggle" }}
@@ -693,7 +693,7 @@ export function SearchClient() {
                       contentClassName="p-0"
                     >
                       {classificationVisible ? (
-                        <div id="search-classification-filters" className="space-y-3 p-3">
+                        <div id="search-classification-filters" className="space-y-block p-frame">
                           <p className="text-xs leading-relaxed text-fg-muted">
                             {t("search.filters.classificationHelper")}
                           </p>
@@ -735,7 +735,7 @@ export function SearchClient() {
                       contentClassName="p-0"
                     >
                       {extractionOpen ? (
-                        <div id="search-extraction-field-filters" className="space-y-3 p-3">
+                        <div id="search-extraction-field-filters" className="space-y-block p-frame">
                           <p className="text-xs leading-relaxed text-fg-muted">
                             <MessageText text={t("search.filters.fields.helper")} />
                           </p>
@@ -785,9 +785,9 @@ export function SearchClient() {
                   375px では下に全幅。#613）。検索と停止は同じボタンで、実行中は同じ位置で「停止」になる。
                   Enter で検索、Shift+Enter で改行（IME の変換を確定する Enter では検索しない。#459）。
                   実行中の Enter は submit が無視し、停止しない。 */}
-              <div className="space-y-2 border-t border-border pt-3">
+              <div className="space-y-action border-t border-border pt-block">
                 {/* 入力欄の上の設定の行。並びと「回答するモデル」はチャットと同じ（#7469）。 */}
-                <div className="flex flex-wrap items-start gap-x-4 gap-y-2" data-testid="search-options">
+                <div className="flex flex-wrap items-start gap-x-block gap-y-action" data-testid="search-options">
                   <ExpandedSwitch id="search-expanded" checked={expanded} onChange={setExpanded} disabled={isStreaming} />
                   <SearchOptionSwitch
                     id="search-generate-answer"
@@ -885,7 +885,7 @@ export function SearchClient() {
                   <CardContent>
                     {answerModel ? (
                       <h3
-                        className="min-w-0 border-b border-border pb-2 text-sm font-semibold text-fg [overflow-wrap:anywhere]"
+                        className="min-w-0 border-b border-border pb-action text-sm font-semibold text-fg [overflow-wrap:anywhere]"
                         title={answerModel}
                         data-testid="search-answer-model-heading"
                       >
@@ -895,8 +895,8 @@ export function SearchClient() {
                     {conditionChips}
                     {/* 資料を選んで検索し直した結果には、検索の範囲の印を出す（#6053）。 */}
                     {lastRequest?.scope ? (
-                      <p className="flex items-start gap-1 text-xs text-fg-muted" data-testid="search-file-scope">
-                        <FileSearch size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                      <p className="flex items-start gap-text text-xs text-fg-muted" data-testid="search-file-scope">
+                        <span className="pr-icon-line"><FileSearch size={14} aria-hidden="true" /></span>
                         <span>
                           {fileScopeLabel(t, {
                             method: lastRequest.scope.method,
@@ -938,7 +938,7 @@ export function SearchClient() {
                         <AnswerCitations
                           citations={citations}
                           idPrefix="search"
-                          className="border-t border-border pt-1"
+                          className="border-t border-border pt-text"
                         />
                       }
                       feedback={
@@ -971,7 +971,7 @@ export function SearchClient() {
                 </>
               ) : (
                 // 実行の前（類似問の提示の間を含む）: 検索の条件だけ。
-                <div className="space-y-3 empty:hidden">
+                <div className="space-y-block empty:hidden">
                   {conditionChips}
                   {answer ? <Banner severity="warning">{answer}</Banner> : null}
                   {phase === "cancelled" ? <p className="text-sm text-fg-muted"><MessageText text={t("search.cancelledHint")} /></p> : null}
@@ -989,8 +989,8 @@ export function SearchClient() {
                 </Card>
               ) : citations.length > 0 && !answerMode ? (
                 // 回答を作らない検索は、検索結果が主な結果なので回答の枠の外に一覧で出す。
-                <section>
-                  <h2 className="mb-3 text-sm font-semibold text-fg">
+                <section className="space-y-block">
+                  <h2 className="text-sm font-semibold text-fg">
                     {`${t("search.results")}（${citations.length}）`}
                   </h2>
                   <CitationList
@@ -1036,9 +1036,9 @@ function ActiveFilterChips({ filters }: { filters: Record<string, string> }) {
   const chips = activeFilterChips(filters);
   if (!chips.length) return null;
   return (
-    <div aria-label={t("search.filters.applied")} className="mb-3 space-y-1.5">
+    <div aria-label={t("search.filters.applied")} className="space-y-action">
       <p className="text-xs font-medium text-fg-muted">{t("search.filters.applied")}</p>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-action">
         {chips.map((chip) => (
           <InfoChip key={chip.key} size="sm" className="font-medium text-fg">
             {chip.label}

@@ -87,39 +87,39 @@ export function ExecutionActivityPanel({
       aria-atomic="true"
       aria-busy={active ? "true" : undefined}
       aria-labelledby={titleId}
-      className="grid min-w-0 gap-3 rounded-md border border-border bg-surface-sunken px-3 py-3 text-sm shadow-[var(--shadow-card)]"
+      className="grid min-w-0 gap-block rounded-md border border-border bg-surface-sunken px-frame py-frame text-sm shadow-[var(--shadow-card)]"
       data-testid={testId}
       data-execution-activity-status={status}
     >
-      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-start gap-2">
+      <div className="flex min-w-0 flex-col gap-action sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 items-start gap-action">
           <span
             data-surface-tint={surfaceTintFor(statusClass)}
-            className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border ${statusClass}`}
+            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border ${statusClass}`}
             aria-hidden="true"
             // 見出しと説明の 2 行のまとまりの横の印の箱（文字の 1 行目にそろえる規則の例外。#2371）。
             data-icon-align-skip=""
           >
             <ActivityIcon status={status} />
           </span>
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-text">
             <h3 id={titleId} className="text-sm font-semibold text-fg">
               {t(historical ? "workspace.previousResult" : "executionActivity.title")}
             </h3>
-            <p className="mt-0.5 break-words text-sm text-fg">{label}</p>
-            {!active && finishedAt ? <p className="mt-1 text-xs text-fg-muted">{t("workspace.executedAt", { date: formatDateTime(new Date(finishedAt).toISOString()) })}</p> : null}
-            {inputChanged && !active ? <p className="mt-1 text-sm text-fg-muted"><MessageText text={t("workspace.inputChanged")} /></p> : null}
+            <p className="break-words text-sm text-fg">{label}</p>
+            {!active && finishedAt ? <p className="text-xs text-fg-muted">{t("workspace.executedAt", { date: formatDateTime(new Date(finishedAt).toISOString()) })}</p> : null}
+            {inputChanged && !active ? <p className="text-sm text-fg-muted"><MessageText text={t("workspace.inputChanged")} /></p> : null}
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+        <div className="flex shrink-0 flex-wrap items-center gap-action sm:justify-end">
           <span
             data-surface-tint={surfaceTintFor(statusClass)}
-            className={`inline-flex min-h-7 items-center rounded-md border px-2 py-1 text-xs font-semibold ${statusClass}`}
+            className={`inline-flex min-h-7 items-center rounded-md border px-action py-text text-xs font-semibold ${statusClass}`}
           >
             {t(statusLabelKey[status])}
           </span>
           <span
-            className="inline-flex min-h-7 items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-fg-muted"
+            className="inline-flex min-h-7 items-center gap-action whitespace-nowrap rounded-md border border-border bg-surface px-action py-text text-xs font-medium text-fg-muted"
             role="timer"
             aria-live="off"
             aria-label={`${timerLabel} ${timing.elapsedClock}`}

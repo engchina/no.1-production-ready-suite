@@ -13,7 +13,7 @@ export function PersonalDocumentsSwitch({ checked, onChange, disabled }: {
 }) {
   const id = useId();
   return (
-    <div className="flex min-h-9 shrink-0 items-center gap-2.5" data-testid="chat-personal-documents-switch-control">
+    <div className="flex min-h-9 shrink-0 items-center gap-action" data-testid="chat-personal-documents-switch-control">
       <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} aria-labelledby={`${id}-label`} data-testid="chat-personal-documents-switch" />
       <label htmlFor={id} id={`${id}-label`} className="cursor-pointer text-sm font-medium text-fg">
         {t("personalDocuments.switch")}
@@ -33,7 +33,7 @@ export function SelectedFiles({ selection, onChange, disabled, onEmpty }: {
   const { files } = selection;
   if (!files.length) return null;
   return (
-    <div className="grid min-w-0 flex-1 gap-1" data-testid="chat-selected-files">
+    <div className="grid min-w-0 flex-1 gap-text" data-testid="chat-selected-files">
       <SelectedSources
         items={files.map((file) => ({ id: file.id, name: file.name || t("fileScope.unnamed") }))}
         label={t("fileScope.chatLabel")}

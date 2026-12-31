@@ -201,7 +201,7 @@ export const OntologyConceptExplorer = forwardRef<GraphExplorerHandle, Props>(fu
           return [...new Set(found.map(groupKind))].map((kind) => ({ id: kind, label: ontologyRelationshipKindLabel(kind, kind) }));
         }}
         toolbar={
-          <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden" aria-live="polite">
+          <div className="flex min-w-0 flex-wrap items-center gap-action empty:hidden" aria-live="polite">
             {full ? (
               <p className="text-sm text-fg-muted" data-testid="ontology-graph-full"><MessageText text={t("nl2sql.ontology.graphFull", { max: limits.max.toLocaleString("ja-JP"), count: remaining.toLocaleString("ja-JP") })} /></p>
             ) : remaining > 0 ? (

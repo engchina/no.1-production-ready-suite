@@ -234,7 +234,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
         run.answer_generated && succeeded ? (
           <RunDetailSection title={t("history.result.answer")} testId="run-history-answer">
             {run.answer_available && run.answer ? (
-              <div className="space-y-3">
+              <div className="space-y-block">
                 <AnswerText
                   text={run.answer}
                   citations={canPreview ? run.citations : []}
@@ -434,7 +434,7 @@ function WikiHitsSection({ run, withheld }: { run: RunDetail; withheld: number }
     <RunDetailSection title={t("history.result.wikiHits")} testId="run-history-wiki-hits">
       {rows.length || withheld ? (
         <>
-          <EvidenceWithheldNote count={withheld} labels={EVIDENCE_LABELS} className="mb-2" />
+          <EvidenceWithheldNote count={withheld} labels={EVIDENCE_LABELS} />
           <ListToolbar count={listCountProps({ matchedTotal: rows.length, filtered: false })} testId="run-history-wiki-hits-toolbar" />
           <DataTable
             visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
@@ -494,7 +494,7 @@ function RunFeedbackSection({ feedback, canOpen }: { feedback: RunFeedback[]; ca
           variant="ghost"
           trailingIcon={ExternalLink}
           // 320px（拡大した画面を含む）は評価の印と並べて入らないので、ボタンの名前を「フィードバック／を開く」で折り返す（#7317）。
-          className="max-[359px]:h-auto max-[359px]:py-1.5 max-[359px]:text-left max-[359px]:[&>span]:min-w-[7em]! max-[359px]:[&>span]:whitespace-normal!"
+          className="max-[359px]:h-auto max-[359px]:py-action max-[359px]:text-left max-[359px]:[&>span]:min-w-[7em]! max-[359px]:[&>span]:whitespace-normal!"
           testId={`run-history-feedback-open-${item.feedback_id}`}
         >
           {t("history.feedback.open")}

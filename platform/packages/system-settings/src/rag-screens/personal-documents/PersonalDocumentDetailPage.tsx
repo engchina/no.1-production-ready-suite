@@ -40,7 +40,7 @@ export function PersonalDocumentDetailPage({ documentId }: { documentId: string 
         title={doc.file_name}
         status={<StatusBadge status={doc.status} />}
         meta={
-          <span className="tnum flex flex-wrap gap-x-3 gap-y-1">
+          <span className="tnum flex flex-wrap gap-x-block gap-y-text">
             <span>{formatBytes(doc.file_size_bytes)}</span>
             <span>{t("documents.detail.meta.uploaded", { date: formatDateTime(doc.uploaded_at) })}</span>
             {doc.owner_deleted ? <span>{t("personalDocuments.owner.deleted")}</span> : null}

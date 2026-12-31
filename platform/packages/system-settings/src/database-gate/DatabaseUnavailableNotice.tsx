@@ -492,7 +492,7 @@ function DatabaseUnavailableGate({
         adbState || code ? (
           <>
             {adbState ? (
-              <div className="flex justify-center pb-1" data-testid="database-gate-adb-state">
+              <div className="flex justify-center pb-text" data-testid="database-gate-adb-state">
                 <StatusBadge
                   variant={ADB_LIFECYCLE_VARIANT[adbLifecycleGroup(adbState)]}
                   label={formatMessage(m["dbGate.adbState"], { state: adbLifecycleLabel(adbState) })}

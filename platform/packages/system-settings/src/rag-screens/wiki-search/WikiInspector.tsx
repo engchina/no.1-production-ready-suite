@@ -36,14 +36,14 @@ export function RelationInspector({ scope, edge, edges, nodes, onPick }: { scope
   return (
     <>
     <GraphInspectorHeader kind={t("wiki.graph.relation")} title={group.map(edgeName).join("・")} />
-    <div className="pr-graph-inspector-body grid content-start gap-3" data-testid="wiki-edge-detail">
-      <dl className="grid min-w-0 gap-2 text-sm">
-        {edge.scope && <div className="grid gap-1"><dt className="text-fg-muted">{t("wiki.graph.scope")}</dt><dd>{t(`wiki.graph.scope.${edge.scope}`)}</dd></div>}
-        {group.map((item) => item.count !== undefined && <div key={item.id} className="grid gap-1"><dt className="text-fg-muted">{edgeName(item)}</dt><dd>{t("wiki.graph.linkCount", { count: item.count })}</dd></div>)}
+    <div className="pr-graph-inspector-body grid content-start gap-block" data-testid="wiki-edge-detail">
+      <dl className="grid min-w-0 gap-action text-sm">
+        {edge.scope && <div className="grid gap-text"><dt className="text-fg-muted">{t("wiki.graph.scope")}</dt><dd>{t(`wiki.graph.scope.${edge.scope}`)}</dd></div>}
+        {group.map((item) => item.count !== undefined && <div key={item.id} className="grid gap-text"><dt className="text-fg-muted">{edgeName(item)}</dt><dd>{t("wiki.graph.linkCount", { count: item.count })}</dd></div>)}
         {ends.map(([label, id]) => {
           const node = nodes.get(id);
           return node ? (
-            <div key={label} className="grid min-w-0 gap-1">
+            <div key={label} className="grid min-w-0 gap-text">
               <dt className="text-fg-muted">{label}</dt>
               {/* 長い名前（見出しとファイル名）は切らずに、詳細の幅で折り返す（#6054）。 */}
               <dd className="min-w-0"><Button variant="secondary" size="sm" wrap onClick={() => onPick(node)}>{wikiNodeTitle(node)}</Button></dd>
@@ -52,13 +52,13 @@ export function RelationInspector({ scope, edge, edges, nodes, onPick }: { scope
         })}
       </dl>
       {relation && source?.kind === "unit" && (
-        <div className="grid min-w-0 gap-2">
+        <div className="grid min-w-0 gap-action">
           <h4 className="text-sm font-semibold">{t("wiki.graph.relationSource")}</h4>
           {original.isPending ? <Skeleton className="h-8" /> : original.isError ? (
             <ApiErrorState error={original.error} fallback={t("wiki.graph.sourceError")} onRetry={() => void original.refetch()} />
           ) : original.data.chunks.length ? (
             <ListScrollRegion label={t("wiki.graph.relationSource")}>
-              <ul className="grid gap-2 text-sm">
+              <ul className="grid gap-action text-sm">
                 {original.data.chunks.map((chunk) => <li key={chunk.chunk_id} className="min-w-0">
                   <p className="text-xs text-fg-muted">{sourceLocation(chunk, original.data.label)}</p>
                   <ExcerptContent text={chunk.text} />
@@ -185,8 +185,8 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
     const name = target ? (row.unit ? target.label : [target.label, row.target_section].filter(Boolean).join(" · "))
       : [row.target_name, row.target_section].filter(Boolean).join(" · ");
     return (
-      <li key={[row.direction, row.relation, row.unit?.id ?? row.document?.document_id ?? row.target_name, index].join(":")} className="relative flex min-w-0 items-start gap-2 py-1">
-        <span className="inline-flex min-h-[var(--control-height-sm)] shrink-0 items-center gap-1 text-xs text-fg-muted">
+      <li key={[row.direction, row.relation, row.unit?.id ?? row.document?.document_id ?? row.target_name, index].join(":")} className="relative flex min-w-0 items-start gap-action py-text">
+        <span className="inline-flex min-h-[var(--control-height-sm)] shrink-0 items-center gap-text text-xs text-fg-muted">
           {row.direction === "outgoing" ? <ArrowRight size={14} aria-hidden /> : <ArrowLeft size={14} aria-hidden />}
           <span className="sr-only">{t(row.direction === "outgoing" ? "wiki.search.outgoing" : "wiki.search.incoming")}</span>
           <WikiRelationLabel relation={row.relation} />
@@ -195,11 +195,11 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
           {target ? (
             <Button variant="ghost" size="sm" wrap className="w-full justify-start" onClick={() => select(target)}>{name}</Button>
           ) : (
-            <p className="px-2 py-1 text-sm">{name} · {outside}</p>
+            <p className="px-action py-text text-sm">{name} · {outside}</p>
           )}
           {/* 文書名は、見ている原文と別の文書のときだけ出す（#7144）。 */}
           {row.unit && row.unit.document_id !== node.document_id && row.unit.document_name !== target?.label && (
-            <p title={row.unit.document_name} className="truncate px-2 text-xs text-fg-muted">{row.unit.document_name}</p>
+            <p title={row.unit.document_name} className="truncate px-action text-xs text-fg-muted">{row.unit.document_name}</p>
           )}
         </div>
       </li>
@@ -213,14 +213,14 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
         { id: "guide", label: t("wiki.search.guide") },
       ]
     : [{ id: "children", label: t("wiki.search.children") }];
-  const loading = (rows: number) => <div className="grid gap-2" aria-hidden>{Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>;
+  const loading = (rows: number) => <div className="grid gap-action" aria-hidden>{Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>;
   return (
     <>
       <Tabs items={detailTabs} idPrefix={idPrefix} value={tab} onChange={setTab} ariaLabel={t("wiki.search.detail")} className="pr-graph-inspector-tabs" />
-      <div className="pr-graph-inspector-body relative space-y-3">
+      <div className="pr-graph-inspector-body relative space-y-block">
         {outsideGraph && (
-          <p role="status" data-testid="wiki-outside-graph-notice" className="flex items-start gap-1.5 text-xs leading-relaxed text-fg-muted">
-            <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
+          <p role="status" data-testid="wiki-outside-graph-notice" className="flex items-start gap-action text-xs leading-relaxed text-fg-muted">
+            <span className="pr-icon-line"><Info size={14} aria-hidden /></span>
             <span><MessageText text={outsideGraph} /></span>
           </p>
         )}
@@ -229,14 +229,14 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
             {original.isPending ? loading(3) : original.isError ? (
               <ApiErrorState error={original.error} fallback={t("wiki.graph.sourceError")} onRetry={() => void original.refetch()} />
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-block">
                 {original.data.chunks.slice(0, more ? undefined : 1).map((chunk) => (
-                  <div key={chunk.chunk_id}>
-                    <p className="mb-1.5 flex items-start gap-1 text-xs text-fg-muted">
-                      <BookOpen size={14} className="mt-0.5 shrink-0" aria-hidden />
+                  <div key={chunk.chunk_id} className="space-y-action">
+                    <p className="flex items-start gap-text text-xs text-fg-muted">
+                      <span className="pr-icon-line"><BookOpen size={14} aria-hidden /></span>
                       <span className="min-w-0">{[...new Set([original.data.document_name, sourceLocation(chunk, original.data.label)])].join(" · ")}</span>
                     </p>
-                    <div className="wiki-source-prose rounded-md border-l-2 border-accent-fg bg-surface-sunken p-3 text-sm">
+                    <div className="wiki-source-prose rounded-md border-l-2 border-accent-fg bg-surface-sunken p-frame text-sm">
                       <ExcerptContent text={chunk.text} className="leading-relaxed" />
                     </div>
                   </div>
@@ -253,9 +253,9 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
             {relations.isPending ? loading(4) : relations.isError ? (
               <ApiErrorState error={relations.error} fallback={t("wiki.graph.error")} onRetry={() => void relations.refetch()} />
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-action">
                 {groups.size > 1 && (
-                  <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("wiki.search.directRelations")}>
+                  <div className="flex flex-wrap items-center gap-action" role="group" aria-label={t("wiki.search.directRelations")}>
                     {[...groups.values()].map((group) => {
                       const active = filter?.relation === group.relation && filter.direction === group.direction;
                       return (
@@ -286,7 +286,7 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
             {children.isPending ? loading(4) : children.isError ? (
               <ApiErrorState error={children.error} fallback={t("wiki.graph.error")} onRetry={() => void children.refetch()} />
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-action">
                 {children.data.items.length === 0 && <p className="text-sm text-fg-muted">{t("wiki.graph.noRelations")}</p>}
                 {children.data.items.length > 0 && (
                   <ListScrollRegion label={t("wiki.search.childrenList")} testId="wiki-children-list">
@@ -296,7 +296,7 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
                         const title = item.kind === "section" ? item.label : item.label || position || t("wiki.search.unitNumber", { number: offset + index + 1 });
                         return (
                           <li key={item.id}>
-                            <button type="button" className="grid w-full gap-0.5 px-3 py-2 text-left hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring" onClick={() => select(treeNode(item))}>
+                            <button type="button" className="grid w-full gap-text px-frame py-action text-left hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring" onClick={() => select(treeNode(item))}>
                               <span className="truncate text-sm">{title}</span>
                               {item.excerpt && <span className="line-clamp-2 whitespace-normal text-xs text-fg-muted">{item.excerpt}</span>}
                             </button>
@@ -316,14 +316,14 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
         {unit && (
           <TabPanel gap="none" id="guide" value={tab} idPrefix={idPrefix}>
             {original.data && (
-              <div className="wiki-source-prose space-y-3">
+              <div className="wiki-source-prose space-y-block">
                 <Banner severity="info">{t("wiki.graph.generatedNotice")}</Banner>
                 <p className="text-sm leading-relaxed">{original.data.context}</p>
                 {([["wiki.graph.possibleQuestions", original.data.possible_questions], ["wiki.graph.unresolved", original.data.unresolved]] as const).map(([key, list]) =>
                   list.length > 0 && (
-                    <section key={key} className="space-y-1">
+                    <section key={key} className="space-y-text">
                       <h4 className="text-sm font-semibold">{t(key)}</h4>
-                      <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed">{list.map((s) => <li key={s}>{s}</li>)}</ul>
+                      <ul className="list-disc space-y-text pl-5 text-sm leading-relaxed">{list.map((s) => <li key={s}>{s}</li>)}</ul>
                     </section>
                   ))}
               </div>

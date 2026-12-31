@@ -17,7 +17,7 @@ function OptionCheckbox({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex min-h-11 items-start gap-3 rounded-md border border-border bg-surface p-3 text-fg">
+    <label className="flex min-h-11 items-start gap-action rounded-md border border-border bg-surface p-frame text-fg">
       {/* チェックボックスとアイコンは文字の 1 行目の中心にそろえる（#2371）。 */}
       <span className="pr-icon-line">
         <input
@@ -28,7 +28,7 @@ function OptionCheckbox({
           className="h-4 w-4 shrink-0 rounded-sm border-border text-accent-fg disabled:cursor-not-allowed disabled:opacity-60"
         />
       </span>
-      <span className="flex min-w-0 items-start gap-2">
+      <span className="flex min-w-0 items-start gap-action">
         <span className="pr-icon-line text-fg-muted">
           <Icon size={16} aria-hidden="true" />
         </span>
@@ -85,7 +85,7 @@ export function Nl2SqlExecutionOptionsPanel({
         onClick={() => onOpenChange(!open)}
         disabled={disabled}
       >
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 items-center gap-action">
           <Sparkles size={16} className="shrink-0 text-fg" aria-hidden="true" />
           <span
             id="nl2sql-execution-options-heading"
@@ -94,7 +94,7 @@ export function Nl2SqlExecutionOptionsPanel({
             {t("nl2sql.executionOptions.title")}
           </span>
           {hasChangedOptions ? (
-            <span data-surface-tint="accent" className="shrink-0 rounded-full bg-accent-subtle px-2 py-0.5 text-xs font-medium text-accent-fg">
+            <span data-surface-tint="accent" className="shrink-0 rounded-full bg-accent-subtle px-action py-text text-xs font-medium text-accent-fg">
               {t("nl2sql.selectAiOverrides.activeBadge")}
             </span>
           ) : null}
@@ -107,9 +107,9 @@ export function Nl2SqlExecutionOptionsPanel({
       <div
         id="nl2sql-execution-options-body"
         hidden={!open}
-        className={open ? "grid gap-3 border-t border-border p-3" : "hidden"}
+        className={open ? "grid gap-block border-t border-border p-frame" : "hidden"}
       >
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-block md:grid-cols-2">
           <OptionCheckbox
             checked={rewriteUseGlossary}
             disabled={disabled}

@@ -77,14 +77,14 @@ export function AnswerChart({ chart, testId }: { chart: ChartData; testId?: stri
   };
   return (
     // figcaption は figure の直下に置く（HTML の決まり）ので、見出しの行とグラフを 1 つの折り返す並びにする。
-    <figure className="flex min-w-0 flex-wrap items-center gap-2" data-testid={testId}>
+    <figure className="flex min-w-0 flex-wrap items-center gap-action" data-testid={testId}>
       <figcaption ref={captionRef} className="min-w-0 flex-1 basis-48 text-xs text-fg-muted">
         {series.length === 1 ? (
           t("chat.chart.caption", { series: series[0].name, category: chart.category })
         ) : (
-          <ul className="flex flex-wrap gap-x-4 gap-y-1">
+          <ul className="flex flex-wrap gap-x-block gap-y-text">
             {series.map((item, index) => (
-              <li key={index} className="flex min-w-0 items-center gap-1.5">
+              <li key={index} className="flex min-w-0 items-center gap-action">
                 <svg width={24} height={12} aria-hidden="true" className="shrink-0">
                   {kind === "line" ? (
                     <LineMark index={index} path="M0 6H24" at={[[12, 6]]} />
@@ -347,7 +347,7 @@ function Pie({ chart, label }: { chart: ChartData; label: string }) {
   };
   const starts = values.map((_value, index) => values.slice(0, index).reduce((sum, value) => sum + value, 0) / total);
   return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+    <div className="flex flex-wrap items-center gap-x-section gap-y-action">
       <svg role="img" aria-label={label} width={PIE_SIZE} height={PIE_SIZE} className="shrink-0 text-xs">
         {values.map((value, index) => {
           const share = value / total;
@@ -382,9 +382,9 @@ function Pie({ chart, label }: { chart: ChartData; label: string }) {
           );
         })}
       </svg>
-      <ol className="min-w-0 space-y-1 text-xs text-fg">
+      <ol className="min-w-0 space-y-text text-xs text-fg">
         {chart.categories.map((name, index) => (
-          <li key={index} className="flex min-w-0 items-center gap-1.5">
+          <li key={index} className="flex min-w-0 items-center gap-action">
             <svg width={12} height={12} aria-hidden="true" className="shrink-0">
               <rect width={12} height={12} fill={COLORS[index]} />
             </svg>

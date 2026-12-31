@@ -119,7 +119,6 @@ export function ChatAttachmentSettingsPage({
       {query.isError ? (
         <Banner
           severity="warning"
-          className="mb-5"
           action={
             <Button
               type="button"
@@ -151,7 +150,7 @@ export function ChatAttachmentSettingsPage({
       >
         <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
+              <CardTitle className="flex items-center gap-action">
                 <Paperclip size={16} className="text-accent-fg" aria-hidden />
                 {m.settingsTitle}
               </CardTitle>
@@ -161,9 +160,9 @@ export function ChatAttachmentSettingsPage({
               {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
                   フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
               <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
-                <div data-fieldset-body className="space-y-5">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0 space-y-1">
+                <div data-fieldset-body className="space-y-block">
+              <div className="flex items-start justify-between gap-block">
+                <div className="min-w-0 space-y-text">
                   <p id={enabledLabelId} className="text-sm font-medium text-fg">
                     {m.enabledLabel}
                   </p>
@@ -183,14 +182,14 @@ export function ChatAttachmentSettingsPage({
                   data-testid="chat-attachments-enabled"
                 />
               </div>
-              <section className="space-y-2" aria-labelledby="chat-attachments-limits-title">
-                <div className="space-y-1">
+              <section className="space-y-action" aria-labelledby="chat-attachments-limits-title">
+                <div className="space-y-text">
                   <h3 id="chat-attachments-limits-title" className="text-sm font-semibold text-fg">
                     {m.limitsTitle}
                   </h3>
                   <p className="text-xs text-fg-muted">{m.limitsDescription}</p>
                 </div>
-                <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)] [&_dd]:min-w-0 [&_dd]:[overflow-wrap:anywhere]" data-testid="chat-attachments-limits">
+                <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-section gap-y-action text-sm sm:grid-cols-[auto_minmax(0,1fr)] [&_dd]:min-w-0 [&_dd]:[overflow-wrap:anywhere]" data-testid="chat-attachments-limits">
                   {limits.map((item) => (
                     <div key={item.label} className="contents">
                       <dt className="text-fg-muted">{item.label}</dt>

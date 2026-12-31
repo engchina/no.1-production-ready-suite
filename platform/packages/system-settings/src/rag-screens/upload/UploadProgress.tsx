@@ -36,7 +36,7 @@ export function UploadSendingState({
       })
     : "";
   return (
-    <div className="grid min-w-0 gap-2" data-testid="upload-sending">
+    <div className="grid min-w-0 gap-action" data-testid="upload-sending">
       <ProcessingIndicator
         active
         placement="action"
@@ -44,7 +44,7 @@ export function UploadSendingState({
         testId="upload-processing"
       />
       {hasBytes ? (
-        <div className="grid min-w-0 gap-1.5" data-testid="upload-progress">
+        <div className="grid min-w-0 gap-action" data-testid="upload-progress">
           <div
             data-surface-tint="neutral"
             className="h-2 overflow-hidden rounded-full bg-surface-hover"
@@ -92,7 +92,7 @@ const FILE_STATE_LABEL_KEYS = {
 function UploadFileProgressList({ items }: { items: UploadFileProgress[] }) {
   return (
     <ul
-      className="bounded-scroll-area mt-1 divide-y divide-border overflow-y-auto rounded-md border border-border bg-surface"
+      className="bounded-scroll-area divide-y divide-border overflow-y-auto rounded-md border border-border bg-surface"
       aria-label={t("upload.progress.files")}
       data-testid="upload-file-progress"
     >
@@ -100,14 +100,14 @@ function UploadFileProgressList({ items }: { items: UploadFileProgress[] }) {
         // 同じ名前のファイルを選べるため、送る順の位置を key に含める。
         <li
           key={`${index}-${item.name}`}
-          className="flex min-w-0 items-start gap-2 px-3 py-2"
+          className="flex min-w-0 items-start gap-action px-frame py-action"
           data-state={item.state}
           data-testid="upload-file-progress-item"
         >
-          <span className="mt-0.5 flex shrink-0">
+          <span className="pr-icon-line text-sm">
             <FileSendStateIcon state={item.state} />
           </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-text sm:flex-row sm:items-center sm:justify-between sm:gap-block">
             <span className="truncate text-sm text-fg" title={item.name}>
               {item.name}
             </span>

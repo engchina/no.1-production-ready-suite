@@ -107,7 +107,7 @@ export function OracleCredentialCard({
     m(ORACLE_CREDENTIAL_MISSING_FIELDS[field] ?? "missingUnknown"),
   );
   const summary = data ? (
-    <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
+    <dl className="grid min-w-0 gap-block sm:grid-cols-2">
       <CredentialSummary label={m("name")} value={data.credential_name} />
       <CredentialSummary label={m("schema")} value={data.schema_name || "-"} />
     </dl>
@@ -121,9 +121,9 @@ export function OracleCredentialCard({
       data-testid={`${id}-card`}
     >
       <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-5">
+        <div className="flex flex-wrap items-start justify-between gap-block border-b border-border pb-block">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-action">
               <KeyRound size={20} aria-hidden />
               <CardTitle className="text-base">{label}</CardTitle>
             </div>
@@ -145,7 +145,7 @@ export function OracleCredentialCard({
             placement="panel"
             testId={`${id}-loading`}
           >
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-block sm:grid-cols-2">
               <Skeleton className="h-20 w-full rounded-md" />
               <Skeleton className="h-20 w-full rounded-md" />
             </div>
@@ -165,7 +165,7 @@ export function OracleCredentialCard({
 
             {/* そろっているときは何も出さない。鍵の形式しか見ておらず、接続できるかは分からない（#7447）。 */}
             {data.oci_auth_ready ? null : (
-              <div className="space-y-3">
+              <div className="space-y-block">
                 <FormStatus
                   tone="warning"
                   message={m("ociMissing", missingLabels.join("、") || m("missingUnknown"))}
@@ -230,9 +230,9 @@ export function OracleCredentialCard({
 
 function CredentialSummary({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-0 rounded-md border border-border bg-surface p-3">
+    <div className="min-w-0 rounded-md border border-border bg-surface p-frame space-y-text">
       <dt className="text-xs font-medium text-fg-muted">{label}</dt>
-      <dd className="mt-1 break-all font-mono text-sm font-semibold text-fg">{value}</dd>
+      <dd className="break-all font-mono text-sm font-semibold text-fg">{value}</dd>
     </div>
   );
 }

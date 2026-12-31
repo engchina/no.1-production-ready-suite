@@ -245,7 +245,6 @@ export function UploadStorageSettingsPage({
       {query.isError ? (
         <Banner
           severity="warning"
-          className="mb-5"
           action={
             <Button
               type="button"
@@ -263,7 +262,7 @@ export function UploadStorageSettingsPage({
         </Banner>
       ) : null}
       <form
-        className="space-y-5"
+        className="space-y-block"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
@@ -271,7 +270,7 @@ export function UploadStorageSettingsPage({
       >
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2">
+                <CardTitle className="flex items-center gap-action">
                   {form.backend === "oci" ? (
                     <Cloud size={16} className="text-accent-fg" aria-hidden />
                   ) : (
@@ -284,7 +283,7 @@ export function UploadStorageSettingsPage({
                 {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
                     フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
                 <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
-                  <div data-fieldset-body className="space-y-5">
+                  <div data-fieldset-body className="space-y-block">
                 <RadioOptionGroup<UploadStorageBackend>
                   id="upload-storage"
                   name="upload-storage-backend"
@@ -314,7 +313,7 @@ export function UploadStorageSettingsPage({
                     />
                   </FormGrid>
                 ) : (
-                  <div className="space-y-4">
+                  <div className="space-y-block">
                     {/* リージョン・ネームスペース・バケットは短い値なので、値の長さの段（sm / md）にする（#1891）。 */}
                     <FormGrid>
                       <SelectField
@@ -543,16 +542,16 @@ function UploadStorageCheckResultPanel({
       <ol
         aria-label={m.testStagesLabel}
         data-testid="settings-upload-storage-check-stages"
-        className="min-w-0 space-y-2"
+        className="min-w-0 space-y-action"
       >
         {result.stages.map((stage) => (
           <li
             key={stage.key}
             data-stage={stage.key}
             data-stage-status={stage.status}
-            className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:gap-3"
+            className="flex min-w-0 flex-col gap-text sm:flex-row sm:items-start sm:gap-block"
           >
-            <span className="flex shrink-0 items-center gap-2 sm:w-52">
+            <span className="flex shrink-0 items-center gap-action sm:w-52">
               <StatusBadge
                 variant={CHECK_STAGE_STATUS_VARIANT[stage.status]}
                 label={checkStatusLabel(stage.status, m)}

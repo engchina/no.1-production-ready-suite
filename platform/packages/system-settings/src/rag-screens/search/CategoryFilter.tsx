@@ -89,12 +89,12 @@ export function CategoryFilterButton({ idPrefix, filters, onChange, disabled }: 
     </Button>
     <SideSheet open={open} onClose={() => setOpen(false)} title={t("search.filters.classificationGroup")} closeLabel={t("categoryFilter.close")}
       side="right" id={sheetId} data-testid={`${idPrefix}-category-sheet`}
-      footer={<div className="flex flex-wrap items-center gap-2">
+      footer={<div className="flex flex-wrap items-center gap-action">
         <Button size="md" onClick={() => setOpen(false)}>{t("categoryFilter.done")}</Button>
         <Button size="md" variant="ghost" icon={X} disabled={!text} onClick={() => onChange(NO_CATEGORY_FILTERS)}>{t("fileScope.clear")}</Button>
       </div>}>
       {/* 閉じている間もシートは描かれるので、候補は開いてから読む。 */}
-      {open ? <div className="grid gap-4">
+      {open ? <div className="grid gap-block">
         <p className="text-xs leading-relaxed text-fg-muted">{t("categoryFilter.helper")}</p>
         <CategoryFilterFields idPrefix={idPrefix} filters={filters} onChange={onChange} />
       </div> : null}

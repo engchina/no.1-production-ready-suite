@@ -13,9 +13,9 @@ export function SearchOptionSwitch({ id, label, help, helpLabel, checked, onChan
   disabled?: boolean;
 }) {
   return (
-    <div className="flex min-h-9 shrink-0 items-center gap-2.5" data-testid={`${id}-control`}>
+    <div className="flex min-h-9 shrink-0 items-center gap-action" data-testid={`${id}-control`}>
       <Switch id={`${id}-switch`} checked={checked} onCheckedChange={onChange} disabled={disabled} aria-labelledby={`${id}-label`} aria-describedby={`${id}-help`} data-testid={id} />
-      <span className="inline-flex items-center gap-0.5">
+      <span className="inline-flex items-center gap-text">
         <label htmlFor={`${id}-switch`} id={`${id}-label`} className="cursor-pointer text-sm font-medium text-fg">
           {label}
         </label>

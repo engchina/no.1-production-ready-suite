@@ -18,24 +18,24 @@ export function BatchUploadFailureList({
       severity={allFailed ? "danger" : "warning"}
       title={t(allFailed ? "upload.batch.allFailedTitle" : "upload.batch.failedTitle")}
     >
-      <ul className="bounded-scroll-area space-y-2 pr-1 text-sm">
+      <ul className="bounded-scroll-area space-y-action pr-text text-sm">
         {failedItems.map((item, index) => (
           // 同じ名前・同じ理由で失敗したファイルが並んでも key が重ならないよう、位置を含める。
-          <li key={`${index}-${item.file_name}`} className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <li key={`${index}-${item.file_name}`} className="min-w-0 space-y-text">
+            <div className="flex flex-wrap items-center gap-x-action gap-y-text">
               <span className="font-medium">{item.file_name}</span>
               <span>{item.message}</span>
             </div>
             {item.source_profile ? (
-              <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs">
-                <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-fg-muted">
+              <div className="flex flex-wrap gap-action text-xs">
+                <span className="rounded-full border border-border bg-surface px-action py-text text-fg-muted">
                   {t(sourceModalityKey(item.source_profile.modality))}
                 </span>
-                <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-fg-muted">
+                <span className="rounded-full border border-border bg-surface px-action py-text text-fg-muted">
                   {t("sourceProfile.parser")}:{" "}
                   {t(parserProfileKey(item.source_profile.parser_profile))}
                 </span>
-                <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-fg-muted">
+                <span className="rounded-full border border-border bg-surface px-action py-text text-fg-muted">
                   {t("sourceProfile.previewKind")}:{" "}
                   {t(sourcePreviewKey(item.source_profile.preview_kind))}
                 </span>
@@ -43,7 +43,7 @@ export function BatchUploadFailureList({
                   <span
                     key={warning}
                     data-surface-tint="warning"
-                    className="rounded-full border border-warning-border bg-warning-subtle px-2 py-0.5 text-warning-fg"
+                    className="rounded-full border border-warning-border bg-warning-subtle px-action py-text text-warning-fg"
                   >
                     <MessageText text={t(sourceWarningKey(warning))} />
                   </span>
@@ -55,7 +55,6 @@ export function BatchUploadFailureList({
               variant="plain"
               size="sm"
               summary={t("upload.batch.failedDetails")}
-              className="mt-1"
             >
               <p className="tnum text-xs text-fg-muted">
                 {t("upload.batch.failedStatusCode", { status: item.status_code })}

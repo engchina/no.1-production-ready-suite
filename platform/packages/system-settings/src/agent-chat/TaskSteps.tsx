@@ -26,7 +26,7 @@ export function TaskSteps({ run, active }: { run: Pick<RunState, "status" | "ste
         variant="plain"
         size="md"
         summary={
-          <span className="inline-flex min-w-0 items-start gap-1.5 leading-5">
+          <span className="inline-flex min-w-0 items-start gap-action leading-5">
             <span className="pr-icon-line">
               <ListOrdered size={TEXT_ICON_SIZE.xs} className="shrink-0" aria-hidden="true" />
             </span>
@@ -38,7 +38,7 @@ export function TaskSteps({ run, active }: { run: Pick<RunState, "status" | "ste
         summaryProps={{ "data-testid": "task-steps-summary" }}
         summaryClassName="text-fg-muted"
       >
-        <ol className="min-w-0 list-decimal space-y-1.5 pl-5 text-xs leading-5 text-fg" aria-label={t("chat.taskSteps.label")}>
+        <ol className="min-w-0 list-decimal space-y-action pl-5 text-xs leading-5 text-fg" aria-label={t("chat.taskSteps.label")}>
           {steps.map((step, index) => (
             <li key={index} className="pr-break-anywhere">{step}</li>
           ))}

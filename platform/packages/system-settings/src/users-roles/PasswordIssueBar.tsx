@@ -172,10 +172,10 @@ export function PasswordIssueBar({
         <div
           ref={barRef}
           tabIndex={-1}
-          className="flex flex-wrap items-center justify-between gap-2"
+          className="flex flex-wrap items-center justify-between gap-action"
           data-testid="password-issue-bar"
         >
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-action">
             <span className="text-sm font-medium text-fg" role="status">
               {t("security.passwordIssue.selected", { count: auditCount(targets.length) })}
             </span>
@@ -192,7 +192,7 @@ export function PasswordIssueBar({
               </Button>
             ) : null}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-action">
             <Button
               size="sm"
               icon={KeyRound}
@@ -248,8 +248,8 @@ export function PasswordIssueBar({
       {issue.issuedCount > 0 && !progress ? (
         <Card data-testid="password-issue-result">
           {/* 結果のダウンロードは、3 製品の評価の結果と同じく見出しの右（buttons.md §5.2）。 */}
-          <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
-            <div className="grid min-w-0 gap-1" role="status">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-block">
+            <div className="grid min-w-0 gap-text" role="status">
               <CardTitle>{t("security.passwordIssue.ready", { count: auditCount(issue.issuedCount) })}</CardTitle>
               <CardDescription>{t("security.passwordIssue.readyHint")}</CardDescription>
             </div>

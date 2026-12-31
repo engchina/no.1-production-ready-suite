@@ -91,7 +91,7 @@ export function ApiKeysAdminPage({ api, messages }: ApiKeysAdminPageProps) {
             ) : allKeys.length === 0 ? (
               <EmptyState title={t("apiKeys.list.emptyAll")} hint={t("apiKeys.list.emptyAllHint")} />
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-block">
                 <ListToolbar
                   search={
                     <SearchField

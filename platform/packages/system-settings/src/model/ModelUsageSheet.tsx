@@ -248,7 +248,7 @@ export function ModelUsageSheet({
       initialFocus="dialog"
       data-testid="model-usage-sheet"
     >
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 text-sm">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-block text-sm">
         <p className="text-fg-muted">
           <MessageText
             text={
@@ -265,8 +265,8 @@ export function ModelUsageSheet({
           ) : (
             <>
               {batch.length > 0 ? (
-                <section aria-labelledby="model-usage-batch-title" className="grid grid-cols-[minmax(0,1fr)] gap-2">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <section aria-labelledby="model-usage-batch-title" className="grid grid-cols-[minmax(0,1fr)] gap-action">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-block gap-y-text">
                     <h3 id="model-usage-batch-title" className="text-sm font-semibold text-fg">
                       {t("settings.model.usage.batchTitle")}
                     </h3>
@@ -276,7 +276,7 @@ export function ModelUsageSheet({
                       </p>
                     ) : null}
                   </div>
-                  <div className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-md border border-border bg-surface-sunken p-3">
+                  <div className="grid grid-cols-[minmax(0,1fr)] gap-block rounded-md border border-border bg-surface-sunken p-frame">
                     <PagedDataTable
                       rows={batch}
                       columns={batchColumns}
@@ -309,7 +309,7 @@ export function ModelUsageSheet({
                       <div
                         role="group"
                         aria-label={t("settings.model.usage.actions")}
-                        className="flex min-w-0 flex-wrap items-end gap-2"
+                        className="flex min-w-0 flex-wrap items-end gap-action"
                       >
                         <SearchableSelectField
                           id="model-usage-successor"
@@ -355,7 +355,7 @@ export function ModelUsageSheet({
                 </section>
               ) : null}
               {manual.length > 0 ? (
-                <section aria-labelledby="model-usage-manual-title" className="grid grid-cols-[minmax(0,1fr)] gap-2">
+                <section aria-labelledby="model-usage-manual-title" className="grid grid-cols-[minmax(0,1fr)] gap-action">
                   <h3 id="model-usage-manual-title" className="text-sm font-semibold text-fg">
                     {t("settings.model.usage.manualTitle")}
                   </h3>
@@ -414,7 +414,7 @@ function UsageState({ row, reason }: { row: UsageRow; reason: string }) {
     return <StatusBadge variant="success" label={t("settings.model.usage.switched")} />;
   }
   return (
-    <div className="space-y-1">
+    <div className="space-y-text">
       {result ? <StatusBadge variant="danger" label={t("settings.model.usage.failed")} /> : null}
       {reason ? (
         <p className="text-xs text-fg-muted">
@@ -422,7 +422,7 @@ function UsageState({ row, reason }: { row: UsageRow; reason: string }) {
         </p>
       ) : null}
       {row.registered ? null : (
-        <div className="space-y-1">
+        <div className="space-y-text">
           <StatusBadge variant="danger" label={t("settings.model.usage.unregistered")} />
           <p className="text-xs text-fg-muted">
             <IdentifierText value={row.model_id} />

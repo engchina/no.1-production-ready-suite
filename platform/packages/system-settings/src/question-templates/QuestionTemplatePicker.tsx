@@ -183,7 +183,7 @@ export function QuestionTemplatePicker({
           </ButtonLink>
         }
       >
-        <div className="grid gap-3">
+        <div className="grid gap-block">
           <SearchField
             ref={searchRef}
             id={`${sheetId}-search`}
@@ -196,16 +196,16 @@ export function QuestionTemplatePicker({
             resultCountLabel={m.count.replace("{count}", String(total))}
           />
           {choices.length > 0 ? (
-            <ul className="grid gap-2" aria-label={m.list}>
+            <ul className="grid gap-action" aria-label={m.list}>
               {choices.map((choice) => (
                 <li key={choice.id}>
                   <button
                     type="button"
-                    className="grid w-full gap-1 rounded-md border border-border bg-surface px-3 py-2 text-left hover:bg-surface-hover"
+                    className="grid w-full gap-text rounded-md border border-border bg-surface px-frame py-action text-left hover:bg-surface-hover"
                     data-testid={`question-template-choice-${choice.id}`}
                     onClick={() => void choose(choice.body)}
                   >
-                    <span className="flex items-start justify-between gap-2">
+                    <span className="flex items-start justify-between gap-action">
                       <span className="min-w-0 break-words text-sm font-medium text-fg">{choice.name}</span>
                       <StatusBadge variant="neutral" icon={false} label={choice.kind} />
                     </span>

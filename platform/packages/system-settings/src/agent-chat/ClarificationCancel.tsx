@@ -28,7 +28,7 @@ export function ClarificationCancelActions({
     <div
       role="group"
       aria-label={t("chat.clarificationCancel.group")}
-      className="flex flex-wrap items-center gap-2"
+      className="flex flex-wrap items-center gap-action"
       data-testid={testId}
     >
       {kinds.map((kind) => (
@@ -52,9 +52,9 @@ export function ClarificationCancelActions({
 export function ClarificationCancelNote({ kinds, testId }: { kinds: ClarificationKind[]; testId: string }) {
   if (kinds.length === 0) return null;
   return (
-    <ul className="space-y-1" data-testid={testId}>
+    <ul className="space-y-text" data-testid={testId}>
       {kinds.map((kind) => (
-        <li key={kind} className="flex items-center gap-1.5 text-sm text-fg-muted">
+        <li key={kind} className="flex items-center gap-action text-sm text-fg-muted">
           <SearchX size={14} className="shrink-0" aria-hidden="true" />
           <span className="min-w-0 break-words"><MessageText text={t(`chat.clarificationCancel.note.${kind}`)} /></span>
         </li>

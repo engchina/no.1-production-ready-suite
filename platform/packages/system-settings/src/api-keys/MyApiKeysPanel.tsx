@@ -56,7 +56,7 @@ const AGENT_SCOPE_MODES = ["all", "selected"] as const;
 type AgentScopeMode = (typeof AGENT_SCOPE_MODES)[number];
 // 製品の選択肢のチップ（checkbox をラベルで包む）。
 export const CHOICE_CLASS =
-  "flex cursor-pointer items-center gap-2 rounded-md border border-border-control bg-surface px-3 py-2 text-sm text-fg has-[:checked]:border-accent-emphasis has-[:checked]:bg-accent-subtle";
+  "flex cursor-pointer items-center gap-action rounded-md border border-border-control bg-surface px-frame py-action text-sm text-fg has-[:checked]:border-accent-emphasis has-[:checked]:bg-accent-subtle";
 
 export interface MyApiKeysPanelProps {
   api: MyApiKeysApi;
@@ -202,7 +202,7 @@ export function MyApiKeysPanel({
             />
           </FormGrid>
           <Fieldset legend={t("apiKeys.create.products")} required error={productsError}>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-action">
               {API_KEY_PRODUCT_DISPLAY_ORDER.map((item) => (
                 <label key={item} data-surface-tint="accent" className={CHOICE_CLASS}>
                   {/* 製品の複数選択。選択肢が 3 つだけなので、ネイティブの checkbox をラベルで包む。 */}
@@ -236,7 +236,7 @@ export function MyApiKeysPanel({
               />
             </div>
           ) : agentSelected && agentScopeOptions !== undefined ? (
-            <div className="grid gap-3">
+            <div className="grid gap-block">
               <RadioOptionGroup<AgentScopeMode>
                 id="api-key-agent-scope"
                 legend={t("apiKeys.create.agentScope")}
@@ -339,7 +339,7 @@ export function MyApiKeysPanel({
           ) : allKeys.length === 0 ? (
             <EmptyState title={t("apiKeys.list.empty")} hint={t("apiKeys.list.emptyHint")} />
           ) : (
-            <div className="grid min-w-0 gap-2">
+            <div className="grid min-w-0 gap-action">
               {/* 件数はツールバーの右の 1 か所（「全 N 件」。#1891）。 */}
               <ListToolbar count={{ total: allKeys.length }} testId="my-api-key-list-toolbar" />
               <ApiKeysTable
@@ -382,7 +382,7 @@ function McpEndpointsCard({
         <CardDescription>{t("apiKeys.endpoint.description")}</CardDescription>
       </CardHeader>
       <CardContent>
-        <dl className="grid gap-4">
+        <dl className="grid gap-block">
           {rows.map((row) => {
             const productLabel = t(`apiKeys.product.${row.product}`);
             // この画面の URL と公開の URL が同じなら 1 行（#1870）。
@@ -394,16 +394,16 @@ function McpEndpointsCard({
                     ...(row.publicUrl ? [{ kind: "public" as const, url: row.publicUrl }] : []),
                   ];
             return (
-              <div key={row.product} className="grid min-w-0 gap-2" data-testid={`api-keys-endpoint-${row.product}`}>
+              <div key={row.product} className="grid min-w-0 gap-action" data-testid={`api-keys-endpoint-${row.product}`}>
                 <dt className="text-sm font-medium text-fg">{productLabel}</dt>
                 {lines.map((line) => {
                   const kindLabel = t(`apiKeys.endpoint.${line.kind}`);
                   return (
-                    <dd key={line.kind} className="grid min-w-0 gap-1">
+                    <dd key={line.kind} className="grid min-w-0 gap-text">
                       <span className="text-xs text-fg-muted">{kindLabel}</span>
-                      <span className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="flex min-w-0 flex-wrap items-center gap-action">
                         <code
-                          className="min-w-0 break-all rounded-md border border-border bg-surface-sunken px-3 py-2 font-mono text-sm text-fg"
+                          className="min-w-0 break-all rounded-md border border-border bg-surface-sunken px-frame py-action font-mono text-sm text-fg"
                           data-testid={`api-keys-endpoint-${row.product}-${line.kind}`}
                         >
                           {line.url}
@@ -429,11 +429,11 @@ function McpEndpointsCard({
           </p>
         ) : null}
         <Disclosure summary={t("apiKeys.endpoint.example")} surface="sunken">
-          <div className="grid min-w-0 gap-2">
+          <div className="grid min-w-0 gap-action">
             <CodeBlock surface="sunken" language="shell" label={t("apiKeys.endpoint.example")} testId="api-keys-example">
               {example}
             </CodeBlock>
-            <div className="grid min-w-0 gap-1 break-words text-xs leading-5 text-fg-muted" data-testid="api-keys-example-note">
+            <div className="grid min-w-0 gap-text break-words text-xs leading-5 text-fg-muted" data-testid="api-keys-example-note">
               <p><MessageText text={t("apiKeys.endpoint.exampleNote")} /></p>
               <p><MessageText text={t("apiKeys.endpoint.exampleTimeoutNote")} /></p>
               {mcpRegistrationCaUrl(rows) ? <p data-testid="api-keys-example-ca-note"><MessageText text={t("apiKeys.endpoint.exampleCaNote")} /></p> : null}

@@ -231,12 +231,12 @@ export function AnswerText({
     if (!section) return null;
     const personal = citations.some((item) => item.document_id === section.documentId && item.metadata.personal === true);
     return (
-      <span className="mt-0.5 flex">
+      <span className="flex pt-text">
         <button
           type="button"
           onClick={() => sectionSource.open({ ...section, personal })}
           aria-label={t("search.answerText.openUnreadSectionLabel", { section: section.label })}
-          className="inline-flex items-center gap-1 text-xs font-medium text-accent-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          className="inline-flex items-center gap-text text-xs font-medium text-accent-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
         >
           <FileText size={14} aria-hidden />
           {t("search.answerText.openUnreadSection")}

@@ -16,7 +16,7 @@ export function downloadBlob(blob: Blob, fileName: string) {
 /** 詳細の中で補助として見る JSON（共有の CodeBlock。#7509）。 */
 export function JsonPreview({ value, label }: { value: unknown; label: string }) {
   return (
-    <div className="mt-2 min-w-0">
+    <div className="min-w-0">
       <CodeBlock surface="sunken" language="json" label={label}>
         {JSON.stringify(value, null, 2) ?? ""}
       </CodeBlock>
@@ -37,14 +37,14 @@ export function ToolCallArguments({ call }: { call: ToolCall }) {
   if (typeof command !== "string") return <JsonPreview value={value ?? {}} label={t("approval.arguments")} />;
   const files = sandboxFileNames(call);
   return (
-    <div className="min-w-0 space-y-1">
-      <div className="mt-2 min-w-0">
+    <div className="min-w-0 space-y-text">
+      <div className="min-w-0">
         <CodeBlock surface="sunken" language="shell" label={t("approval.command")}>
           {command}
         </CodeBlock>
       </div>
       {/* 枠の中で切れて見える長いコマンドも、続きがあると分かるように行数を出す。 */}
-      <p className="flex flex-wrap gap-x-4 text-xs text-fg-muted">
+      <p className="flex flex-wrap gap-x-block text-xs text-fg-muted">
         <span>{t("approval.commandLines", { lines: command.trimEnd().split("\n").length })}</span>
         {typeof value?.timeout_seconds === "number" ? (
           <span>{t("approval.commandTimeout", { seconds: value.timeout_seconds })}</span>
@@ -61,7 +61,7 @@ export function ToolCallArguments({ call }: { call: ToolCall }) {
 function CommandFiles({ label, names }: { label: string; names: string[] }) {
   if (!names.length) return null;
   return (
-    <div className="pt-1 text-xs">
+    <div className="pt-text text-xs">
       <p className="text-fg-muted">{label}</p>
       <ul className="list-disc pl-5" aria-label={label}>
         {names.map((name, index) => (

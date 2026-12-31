@@ -185,8 +185,8 @@ export function QuestionTemplateEditor({
           <Banner severity="info">{saved.kind === "shared" ? m.readOnlyShared : m.readOnlyOthers}</Banner>
         ) : null}
         <Card data-testid="question-template-editor">
-          <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-            <CardTitle id="question-template-form-heading" className="flex items-center gap-2">
+          <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+            <CardTitle id="question-template-form-heading" className="flex items-center gap-action">
               <TextQuote size={20} aria-hidden="true" />
               {m.section}
             </CardTitle>
@@ -199,7 +199,7 @@ export function QuestionTemplateEditor({
             ) : null}
           </CardHeader>
           <CardContent>
-            <form className="grid gap-6" onSubmit={submit} aria-labelledby="question-template-form-heading" noValidate>
+            <form className="grid gap-block" onSubmit={submit} aria-labelledby="question-template-form-heading" noValidate>
               {!saved && canManageShared ? (
                 <RadioOptionGroup<QuestionTemplateKind>
                   id="question-template-kind"
@@ -238,7 +238,7 @@ export function QuestionTemplateEditor({
                 />
                 <div ref={productsRef} className="col-span-full">
                   <Fieldset legend={m.products} required={!readOnly} error={errors.products}>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-action">
                       {QUESTION_TEMPLATE_PRODUCTS.map((product) => (
                         <label key={product} data-surface-tint="accent" className={CHOICE_CLASS}>
                           <input

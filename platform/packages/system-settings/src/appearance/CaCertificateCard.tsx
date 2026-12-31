@@ -94,23 +94,23 @@ export function CaCertificateCard({ messages: m, url = CA_CERTIFICATE_PATH, prob
             <Skeleton className="h-9 w-56 max-w-full" />
           </TimedLoadingState>
         ) : state === "available" ? (
-          <div className="grid gap-3">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="grid gap-block">
+            <div className="flex flex-wrap items-center gap-x-block gap-y-action">
               <ButtonLink to={url} icon={Download} size="md" testId="appearance-ca-certificate-download">
                 {m.caCertificateDownload}
               </ButtonLink>
               <p className="text-sm text-fg-muted">{m.caCertificateFileHint}</p>
             </div>
             <Disclosure summary={m.caCertificateStepsSummary} data-testid="appearance-ca-certificate-steps">
-              <dl className="grid gap-3 text-sm">
+              <dl className="grid gap-block text-sm">
                 {steps.map((step) => (
-                  <div key={step.label} className="grid gap-1">
+                  <div key={step.label} className="grid gap-text">
                     <dt className="font-medium text-fg">{step.label}</dt>
                     <dd className="text-fg-muted"><MessageText text={step.text} /></dd>
                   </div>
                 ))}
               </dl>
-              <p className="mt-3 text-sm text-fg-muted"><MessageText text={m.caCertificateStepsAfter} /></p>
+              <p className="text-sm text-fg-muted"><MessageText text={m.caCertificateStepsAfter} /></p>
             </Disclosure>
           </div>
         ) : (

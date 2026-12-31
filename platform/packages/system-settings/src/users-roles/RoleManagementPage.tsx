@@ -674,8 +674,8 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
             <Banner severity="info">{t("security.roles.builtInReadonly")}</Banner>
           ) : null}
           <Card data-testid="security-roles-editor">
-            <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-              <CardTitle id="security-roles-form-heading" className="flex items-center gap-2">
+            <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+              <CardTitle id="security-roles-form-heading" className="flex items-center gap-action">
                 <ShieldCheck size={20} aria-hidden="true" />
                 {t("security.roles.section.basic")}
               </CardTitle>
@@ -690,10 +690,10 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
             </CardHeader>
             <CardContent>
               {/* 対象への操作（見出しの右の ObjectActionBar）の失敗は、その見出しの直下に出す（#6215）。 */}
-              <SecurityActionErrorBanner error={actionError} testId="security-roles-action-error" className="mb-5" />
+              <SecurityActionErrorBanner error={actionError} testId="security-roles-action-error" />
               <form
                 ref={formRef}
-                className="grid gap-6"
+                className="grid gap-block"
                 onSubmit={handleSubmit}
                 aria-labelledby="security-roles-form-heading"
                 noValidate
@@ -830,7 +830,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
         {initialLoadFailed ? (
           <ErrorState message={loadError} onRetry={() => void load()} />
         ) : (
-          <section className="grid min-w-0 gap-3" aria-label={t("security.roles.list")} data-testid="security-roles-list">
+          <section className="grid min-w-0 gap-block" aria-label={t("security.roles.list")} data-testid="security-roles-list">
             {/* 件数はツールバーの右の ListCount 1 か所（#1891）。件数の読み上げは検索欄の resultCountLabel が行う。 */}
             <ListToolbar
               testId="security-roles-toolbar"
@@ -859,7 +859,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
                 testId="security-roles-loading"
               />
             ) : null}
-            <div className="grid gap-2">
+            <div className="grid gap-action">
               <DataTable
                 loading={initialLoading}
                 rows={roleList.pageItems}
@@ -923,7 +923,7 @@ export function RoleListStatusBadge({ role }: { role: SecurityRole }) {
 /** エディタの見出しのロールの状態（種類と、アーカイブ済みなら権限が無効なこと）。 */
 export function RoleStatusBadges({ role }: { role: SecurityRole }) {
   return (
-    <div className="flex flex-wrap gap-1">
+    <div className="flex flex-wrap gap-text">
       <StatusBadge
         icon={false}
         variant={role.is_built_in ? "info" : "neutral"}
@@ -949,7 +949,7 @@ function RolePermissionSummaryRow<R extends SecurityRole>({
 }) {
   return (
     <div
-      className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col gap-block border-t border-border pt-block sm:flex-row sm:items-center sm:justify-between"
       data-testid="security-roles-permission-summary"
     >
       <p className="text-sm text-fg">

@@ -123,7 +123,8 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
   // 全画面の間に対象が失効したら、選ぶ欄と理由を全画面の中に出す。
   const setup = !screen.full || !workspace;
   const submit = () => { if (required.check()) search.current?.submit(); };
-  return <section {...screen.attributes} aria-label={t("nav.graphSearch")} className={`min-w-0 ${guide && face === "start" && !screen.full ? "space-y-6" : "space-y-3"}`}>
+  // 結果を出した後は 1 つの検索の続きなので、入力と結果の間を詰める（D-7515）。
+  return <section {...screen.attributes} aria-label={t("nav.graphSearch")} className={`min-w-0 ${guide && face === "start" && !screen.full ? "space-y-section" : "space-y-action"}`}>
     {screen.full && <div className="pr-graph-screen-bar">
       <strong className="truncate">{workspace?.scope.name}</strong>
       <Button size="sm" variant="secondary" aria-expanded={showForm} onClick={() => setShowForm(!showForm)}>{t("wiki.search.questionToggle")}</Button>
@@ -131,12 +132,12 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
     </div>}
     {(asking || setup) && <Card className="pr-graph-question">
       <CardContent>
-        <div className="flex flex-wrap items-start gap-3">
+        <div className="flex flex-wrap items-start gap-block">
           {setup && picker}
           <div ref={setControls} className="contents" />
         </div>
         {setup && notes}
-        {asking && <div className={setup ? "border-t border-border pt-3" : undefined}><FieldActionRow footer={required.questionError} actions={workspace ? <div ref={setAction} className="contents" /> :
+        {asking && <div className={setup ? "border-t border-border pt-block" : undefined}><FieldActionRow footer={required.questionError} actions={workspace ? <div ref={setAction} className="contents" /> :
           <Button type="button" size="lg" icon={Search} disabled={waiting} onClick={submit}>{t("search.button")}</Button>}>
           <TextareaField id="graph-input" label={t("nav.graphSearch")} labelHidden className="space-y-0" width="full" rows={guide && face === "start" ? 3.5 : 2} maxLength={4096}
             {...required.questionProps} value={query} placeholder={t("graph.input")} onChange={(e) => { setQuery(e.target.value); onSave({ query: e.target.value }); }}
@@ -155,7 +156,7 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
 /** ナレッジベースの公開中の Graph の図。開いたらすぐ全体を読み、中は名前で探す（D-7176）。 */
 export function GraphFigure({ id, name }: { id: string; name: string }) {
   const screen = useGraphFullscreen();
-  return <section {...screen.attributes} aria-label={t("graph.figure")} className="min-w-0 space-y-3">
+  return <section {...screen.attributes} aria-label={t("graph.figure")} className="min-w-0 space-y-action">
     {screen.full && <div className="pr-graph-screen-bar">
       <strong className="truncate">{name}</strong>
       {screen.action}

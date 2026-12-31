@@ -197,11 +197,11 @@ function SharePanel({ api, conversationId, turnId }: { api: ChatSharingApi; conv
       : null;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-section">
       {blocked ? (
         <Banner severity={blocked === "no_answer" ? "info" : "warning"}>{m[`blocked_${blocked}`]}</Banner>
       ) : (
-        <div className="grid gap-3">
+        <div className="grid gap-block">
           <SearchableMultiSelect
             id={`chat-share-people-${conversationId}`}
             label={m.people}
@@ -258,8 +258,8 @@ function SharePanel({ api, conversationId, turnId }: { api: ChatSharingApi; conv
         </div>
       )}
       {error ? <FormStatus tone="danger" message={error} /> : null}
-      <section className="grid gap-2" aria-labelledby={`chat-share-viewers-${conversationId}`}>
-        <div className="flex items-baseline justify-between gap-2">
+      <section className="grid gap-action" aria-labelledby={`chat-share-viewers-${conversationId}`}>
+        <div className="flex items-baseline justify-between gap-action">
           <h3
             ref={viewersRef}
             id={`chat-share-viewers-${conversationId}`}
@@ -276,7 +276,7 @@ function SharePanel({ api, conversationId, turnId }: { api: ChatSharingApi; conv
           <p className="text-sm text-fg-muted">{m.noViewers}</p>
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-action">
               <p className="min-w-0 text-xs text-fg-muted">
                 {hasUpdates
                   ? m.hasUpdates
@@ -301,8 +301,8 @@ function SharePanel({ api, conversationId, turnId }: { api: ChatSharingApi; conv
             </div>
             <ul className="divide-y divide-border rounded-md border border-border" data-testid="chat-share-viewers">
               {viewers.map((person) => (
-                <li key={person.user_uuid} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <span className="grid min-w-0 gap-0.5">
+                <li key={person.user_uuid} className="flex items-center justify-between gap-block px-frame py-action">
+                  <span className="grid min-w-0 gap-text">
                     <span className="break-words text-sm font-medium text-fg">{person.display_name}</span>
                     <span className="break-words text-xs text-fg-muted">{personDetail(person)}</span>
                   </span>

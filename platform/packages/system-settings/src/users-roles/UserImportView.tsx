@@ -282,7 +282,7 @@ export function UserImportView({
                 onRetry={() => void settings.refetch()}
               />
             ) : (
-              <form className="grid gap-5" noValidate onSubmit={check} aria-label={t("security.userImport.source")}>
+              <form className="grid gap-block" noValidate onSubmit={check} aria-label={t("security.userImport.source")}>
                 <FileDropzone
                   label={t("security.userImport.file")}
                   accept=".csv,text/csv"

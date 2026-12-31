@@ -272,14 +272,14 @@ export function FileDropzone({
 
   return (
     <div
-      className={cn("grid min-w-0 text-sm font-medium text-fg", area ? "gap-2" : "gap-1", className)}
+      className={cn("grid min-w-0 text-sm font-medium text-fg", area ? "gap-action" : "gap-text", className)}
       data-testid={dataTestId}
     >
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 gap-text">
         {aside ? (
-          <div className={cn("flex min-h-5 flex-wrap items-center justify-between gap-2", controlClassName)}>
+          <div className={cn("flex min-h-5 flex-wrap items-center justify-between gap-action", controlClassName)}>
             <FieldLabel htmlFor={inputId} label={label} required={required} />
-            {area ? <div className="flex flex-wrap items-center gap-2">{aside}</div> : aside}
+            {area ? <div className="flex flex-wrap items-center gap-action">{aside}</div> : aside}
           </div>
         ) : (
           <FieldLabel htmlFor={inputId} label={label} required={required} />
@@ -287,7 +287,7 @@ export function FileDropzone({
         {area ? hintLine : null}
       </div>
       <div
-        className={cn("grid min-w-0 grid-cols-1 gap-2", !area && "sm:grid-cols-[minmax(0,1fr)_auto]", controlClassName)}
+        className={cn("grid min-w-0 grid-cols-1 gap-action", !area && "sm:grid-cols-[minmax(0,1fr)_auto]", controlClassName)}
       >
         <label
           htmlFor={inputId}
@@ -315,7 +315,7 @@ export function FileDropzone({
             "focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus-ring",
             area
               ? cn(
-                  "flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed bg-surface px-4 py-3.5 text-center",
+                  "flex min-w-0 flex-col items-center justify-center gap-text rounded-lg border-2 border-dashed bg-surface px-frame py-frame text-center",
                   interactionDisabled
                     ? "cursor-not-allowed border-border opacity-60"
                     : isDragActive
@@ -327,7 +327,7 @@ export function FileDropzone({
               : cn(
                   // 1 行のときは入力欄と同じ md の高さ（タッチ端末は 44px）。隣のクリアも同じ size（#613）。
                   // 文が 1 行に入らない幅では、高さを中身に合わせて伸ばす（文を切らない。#6296）。
-                  "group flex min-h-[var(--control-height-md)] min-w-0 items-center gap-2 rounded-md border border-dashed bg-surface-sunken px-3 py-1 text-left",
+                  "group flex min-h-[var(--control-height-md)] min-w-0 items-center gap-action rounded-md border border-dashed bg-surface-sunken px-frame py-text text-left",
                   interactionDisabled
                     ? "cursor-not-allowed border-border opacity-60"
                     : isDragActive
@@ -375,7 +375,7 @@ export function FileDropzone({
               </span>
               {/* 主な文と、形式・操作の表示。2 つが 1 行に入らなければ、表示を主な文の下へ回す（flex-wrap。#6296）。
                   主な文の基準の幅は文の長さ（flex-auto）なので、文を 2 行に割る前に表示が下へ回る。 */}
-              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-action gap-y-text">
                 <span
                   data-file-dropzone-text="main"
                   // 文節で折り返し、長いファイル名は枠の中で折り返す（切らない。`.pr-message-text`）。
@@ -387,7 +387,7 @@ export function FileDropzone({
                   data-file-dropzone-text="action"
                   data-surface-tint={hasSelection ? "accent" : undefined}
                   className={cn(
-                    "pr-message-text min-w-0 max-w-full rounded-md border px-2 py-1 text-xs font-semibold",
+                    "pr-message-text min-w-0 max-w-full rounded-md border px-action py-text text-xs font-semibold",
                     hasSelection
                       ? "border-accent-emphasis bg-accent-subtle text-accent-fg"
                       : "border-border bg-surface-sunken text-fg-muted"

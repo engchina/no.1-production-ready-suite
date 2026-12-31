@@ -160,8 +160,8 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
 
   return (
     <Card data-testid="account-answer-style">
-      <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1.5">
+      <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+        <div className="min-w-0 space-y-action">
           <CardTitle>{m.title}</CardTitle>
           <CardDescription>{m.description}</CardDescription>
         </div>
@@ -196,7 +196,7 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
           />
         ) : (
           <form
-            className="space-y-5"
+            className="space-y-block"
             noValidate
             onSubmit={(event) => {
               event.preventDefault();
@@ -214,9 +214,9 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
               <ApiErrorBanner error={clear.error} fallback={m.retryHint} summary={m.deleteError} testId="answer-style-action-error" />
             ) : null}
             <fieldset disabled={busy} aria-busy={busy} className="min-w-0">
-              <div data-fieldset-body className="space-y-5">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0 space-y-1">
+              <div data-fieldset-body className="space-y-block">
+                <div className="flex items-start justify-between gap-block">
+                  <div className="min-w-0 space-y-text">
                     <p id={labelId} className="text-sm font-medium text-fg">
                       {m.enabledLabel}
                     </p>
@@ -243,7 +243,7 @@ export function AnswerStylePanel({ api }: { api: AnswerStyleApi }) {
                       <>
                         <MessageText text={m.helperText} />
                         {stateText(data, enabled) ? (
-                          <span className="mt-1 block" data-testid="answer-style-state">
+                          <span className="block pt-text" data-testid="answer-style-state">
                             <MessageText text={stateText(data, enabled)} />
                           </span>
                         ) : null}

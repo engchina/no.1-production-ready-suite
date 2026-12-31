@@ -51,7 +51,7 @@ function SharedTurn({ run }: { run: RunState }) {
                 evidence={evidence}
                 withheldCount={withheld}
                 idPrefix={`chat-${run.id}`}
-                className="border-t border-border px-2 pt-1"
+                className="border-t border-border px-action pt-text"
               />
             ) : null
           }

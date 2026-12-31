@@ -72,7 +72,7 @@ export function DbObjectManagementPanelShell({
       aria-label={ariaLabel}
       aria-busy={processing ? true : undefined}
       // min-w-0 と minmax(0,1fr): 親の grid（fieldset）の中で、長い値の子が列を押し広げない（#4801）。
-      className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4", framed && "rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)]", className)}
+      className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-block", framed && "rounded-md border border-border bg-surface p-card shadow-[var(--shadow-card)]", className)}
       data-testid="management-panel-shell"
       data-management-id={idPrefix}
     >
@@ -109,15 +109,15 @@ export function DbObjectPanelHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0">
-        <h2 id={headingId} className="flex items-center gap-2 text-base font-semibold text-fg">
+    <div className="flex flex-col gap-block sm:flex-row sm:items-start sm:justify-between">
+      <div className="min-w-0 space-y-text">
+        <h2 id={headingId} className="flex items-center gap-action text-base font-semibold text-fg">
           <Icon size={20} aria-hidden="true" />
           {title}
         </h2>
-        {description && <p className="mt-1 text-sm text-fg-muted"><MessageText text={description} /></p>}
+        {description && <p className="text-sm text-fg-muted"><MessageText text={description} /></p>}
       </div>
-      {action && <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">{action}</div>}
+      {action && <div className="flex flex-col gap-action sm:flex-row sm:flex-wrap sm:justify-end">{action}</div>}
     </div>
   );
 }
@@ -146,7 +146,7 @@ export function DbObjectStepIndicator({
         return (
           <li
             key={label}
-            className="flex flex-1 flex-col items-center gap-2"
+            className="flex flex-1 flex-col items-center gap-action"
             aria-current={current ? "step" : undefined}
           >
             <div className="flex w-full items-center">
@@ -176,7 +176,7 @@ export function DbObjectStepIndicator({
               />
             </div>
             <span
-              className={`px-1 text-center text-xs font-medium leading-snug ${
+              className={`px-text text-center text-xs font-medium leading-snug ${
                 complete || current ? "text-fg" : "text-fg-muted"
               }`}
             >

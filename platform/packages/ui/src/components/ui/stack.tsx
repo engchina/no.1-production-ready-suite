@@ -14,17 +14,17 @@ export type SpaceStep = "text" | "action" | "block" | "section";
 
 /** 縦の間隔のクラス（`Stack` と `TabPanel` が使う）。 */
 export const STACK_CLASS: Record<SpaceStep, string> = {
-  text: "space-y-1",
-  action: "space-y-2",
-  block: "space-y-4",
-  section: "space-y-6",
+  text: "space-y-text",
+  action: "space-y-action",
+  block: "space-y-block",
+  section: "space-y-section",
 };
 
 const ROW_CLASS: Record<SpaceStep, string> = {
-  text: "gap-1",
-  action: "gap-2",
-  block: "gap-4",
-  section: "gap-6",
+  text: "gap-text",
+  action: "gap-action",
+  block: "gap-block",
+  section: "gap-section",
 };
 
 /**

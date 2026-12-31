@@ -134,7 +134,7 @@ export function InputActionField({
       }
       footer={
         helper || error || actionError ? (
-          <div className={cn("space-y-1.5", widthClasses.footer)}>
+          <div className={cn("space-y-action", widthClasses.footer)}>
             {helper ? (
               <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
                 <MessageText text={helper} />

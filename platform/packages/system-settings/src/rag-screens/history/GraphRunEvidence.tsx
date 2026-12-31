@@ -32,20 +32,20 @@ export function GraphRunEvidence({ runId }: { runId: string }) {
       }}>[{sources.get(id)}]</Button>);
   }
   const denied = proof.error instanceof ApiError && [403, 404].includes(proof.error.status);
-  return <div className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]">
+  return <div className="min-w-0 space-y-block text-sm [overflow-wrap:anywhere]">
     <p className="text-fg-muted">{t("history.graph.proofHint")}</p>
     <Button size="sm" variant="secondary" icon={BookOpen} loading={proof.isPending}
       onClick={() => { setExpanded(undefined); if (result) proof.reset(); else proof.mutate(); }}>
       {t(result ? "history.graph.closeProof" : "history.graph.loadProof")}
     </Button>
     {proof.isError && <Banner severity="warning" title={t(denied ? "history.graph.expired" : "history.graph.failed")} />}
-    {result && <div className={result.paths.length ? "grid gap-4 lg:grid-cols-2" : ""} data-testid="graph-history-proof">
-      {result.paths.length > 0 && <section className="min-w-0 space-y-2">
+    {result && <div className={result.paths.length ? "grid gap-block lg:grid-cols-2" : ""} data-testid="graph-history-proof">
+      {result.paths.length > 0 && <section className="min-w-0 space-y-action">
         <h4 className="font-semibold">{t("graph.paths")}</h4>
         {result.paths.map((path, i) => <Disclosure key={i} icon={Route} defaultOpen={i === 0}
           summary={t("graph.path", { number: i + 1 })}
           description={path.nodes.map((id) => nodes.get(id)?.label).join(" · ")}>
-          <ol className="space-y-1">{path.nodes.map((key, step) => {
+          <ol className="space-y-text">{path.nodes.map((key, step) => {
             const node = nodes.get(key);
             const edge = edges.get(path.edges[step - 1]);
             return node && <li key={step}>
@@ -58,7 +58,7 @@ export function GraphRunEvidence({ runId }: { runId: string }) {
           })}</ol>
         </Disclosure>)}
       </section>}
-      <section className="min-w-0 space-y-2">
+      <section className="min-w-0 space-y-action">
         <h4 className="font-semibold">{t("graph.evidence")}</h4>
         {result.evidence.map((item, index) => <Disclosure key={item.id} icon={BookOpen}
           open={expanded === item.id} onOpenChange={(open) => setExpanded(open ? item.id : undefined)}

@@ -1021,8 +1021,8 @@ export function UserManagementPage({
             ]}
           />
           <Card data-testid="security-users-editor">
-            <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-              <CardTitle id="security-users-form-heading" className="flex items-center gap-2">
+            <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+              <CardTitle id="security-users-form-heading" className="flex items-center gap-action">
                 <UserRound size={20} aria-hidden="true" />
                 {t("security.users.section.basic")}
               </CardTitle>
@@ -1037,10 +1037,10 @@ export function UserManagementPage({
             </CardHeader>
             <CardContent>
               {/* 対象への操作（見出しの右の ObjectActionBar）の失敗は、その見出しの直下に出す（#6215）。 */}
-              <SecurityActionErrorBanner error={actionError} testId="security-users-action-error" className="mb-5" />
+              <SecurityActionErrorBanner error={actionError} testId="security-users-action-error" />
               <form
                 ref={formRef}
-                className="grid gap-6"
+                className="grid gap-block"
                 onSubmit={handleSubmit}
                 aria-labelledby="security-users-form-heading"
                 noValidate
@@ -1106,7 +1106,7 @@ export function UserManagementPage({
                     />
                   ) : null}
                 </FormGrid>
-                <div className="grid gap-2 border-t border-border pt-5">
+                <div className="grid gap-action border-t border-border pt-block">
                   {loadError && roleOptions.length === 0 ? (
                     // ロールの候補を読み取れないまま「利用可能なロールがありません」と見せず、欄の位置に失敗と再試行を出す（#4817）。
                     <Fieldset
@@ -1208,13 +1208,13 @@ export function UserManagementPage({
           {view === "edit" && editingUser ? (
             <Card data-testid="security-users-sign-in">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2">
+                <CardTitle className="flex items-center gap-action">
                   <ShieldCheck size={20} aria-hidden="true" />
                   {t("security.users.section.signIn")}
                 </CardTitle>
               </CardHeader>
               <CardContent className="grid">
-                <dl className="grid gap-3 md:grid-cols-3">
+                <dl className="grid gap-block md:grid-cols-3">
                   <SecurityDetailField label={t("security.common.status")}>
                     {userStatusLabel(editingUser)}
                   </SecurityDetailField>
@@ -1250,7 +1250,7 @@ export function UserManagementPage({
                     }
                     footer={
                       <div
-                        className={cn("space-y-1.5", temporaryPasswordRowWidth.footer)}
+                        className={cn("space-y-action", temporaryPasswordRowWidth.footer)}
                         id="security-user-temporary-password-action-error"
                         data-testid="security-user-temporary-password-error"
                       >
@@ -1325,7 +1325,7 @@ export function UserManagementPage({
         {initialLoadFailed ? (
           <ErrorState message={loadError} onRetry={() => void load()} />
         ) : (
-          <section className="grid min-w-0 gap-3" aria-label={t("security.users.list")} data-testid="security-users-list">
+          <section className="grid min-w-0 gap-block" aria-label={t("security.users.list")} data-testid="security-users-list">
             {/* 件数はツールバーの右の ListCount 1 か所（#1891）。件数の読み上げは検索欄の resultCountLabel が行う。 */}
             <ListToolbar
               testId="security-users-toolbar"
@@ -1380,7 +1380,7 @@ export function UserManagementPage({
                 testId="security-users-loading"
               />
             ) : null}
-            <div className="grid gap-2">
+            <div className="grid gap-action">
               <DataTable
                 loading={initialLoading}
                 rows={userList.pageItems}
@@ -1419,7 +1419,7 @@ export function UserManagementPage({
 /** ユーザーの状態（有効 / 無効、ロック中、パスワード変更待ち）。一覧の状態の列とエディタの見出しで使う。 */
 function UserStatusBadges({ user }: { user: SecurityUser }) {
   return (
-    <div className="flex flex-wrap gap-1">
+    <div className="flex flex-wrap gap-text">
       <StatusBadge
         variant={user.status === "ACTIVE" ? "success" : "neutral"}
         label={userStatusLabel(user)}

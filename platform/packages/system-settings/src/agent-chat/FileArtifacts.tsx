@@ -48,14 +48,14 @@ export function FileArtifactItem({ runId, file, testId }: { runId: string; file:
     .filter((item): item is string => item !== null)
     .join("・");
   return (
-    <div className="min-w-0 space-y-2" data-testid={testId}>
+    <div className="min-w-0 space-y-action" data-testid={testId}>
       {/* 名前は折り返し、ボタンは右に残す（名前の幅が足りない狭い幅では、ボタンが名前の下に回る）。 */}
-      <div className="flex min-w-0 flex-wrap items-center gap-3 rounded-md border border-border p-3">
-        <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-action rounded-md border border-border p-frame">
+        <div className="flex min-w-0 flex-1 basis-48 items-center gap-action">
           <Icon size={20} aria-hidden="true" className="shrink-0 text-fg-muted" />
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-text">
             <p className="break-all text-sm font-medium text-fg">{file.fileName}</p>
-            <p className="mt-0.5 text-xs tabular-nums text-fg-muted">{details}</p>
+            <p className="text-xs tabular-nums text-fg-muted">{details}</p>
           </div>
         </div>
         <Button
@@ -84,8 +84,8 @@ export function RunFileArtifacts({ runId, files, testId }: { runId: string; file
   if (files.length === 0) return null;
   const name = t("chat.files.title");
   return (
-    <section className="min-w-0 space-y-2" aria-label={name} data-testid={testId}>
-      <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted">
+    <section className="min-w-0 space-y-action" aria-label={name} data-testid={testId}>
+      <p className="flex min-w-0 items-center gap-action text-xs text-fg-muted">
         <FileDown size={14} aria-hidden="true" className="shrink-0" />
         <span className="min-w-0">{name}</span>
       </p>

@@ -221,8 +221,8 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
     const other = byId.get(e.source === from.id ? e.target : e.source);
     const outgoing = e.source === from.id;
     const Icon = outgoing ? ArrowRight : ArrowLeft;
-    return <li key={e.id} className="relative flex min-w-0 items-start gap-2 py-1">
-      <span className="inline-flex min-h-[var(--control-height-sm)] max-w-[50%] shrink-0 items-center gap-1 break-all text-xs text-fg-muted">
+    return <li key={e.id} className="relative flex min-w-0 items-start gap-action py-text">
+      <span className="inline-flex min-h-[var(--control-height-sm)] max-w-[50%] shrink-0 items-center gap-text break-all text-xs text-fg-muted">
         <Icon size={14} aria-hidden className="shrink-0" />
         <span className="sr-only">{t(outgoing ? "wiki.search.outgoing" : "wiki.search.incoming")}</span>
         {e.type_name || t("graph.relations")}
@@ -250,13 +250,13 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
         {node ? <>
           {node.ranks.graph != null && <p className="text-xs text-fg-muted">{t("graph.rank", { rank: node.ranks.graph })}</p>}
           {connected.length ? <ul className="divide-y divide-border">{connected.map((e) => relationRow(e, node))}</ul> : t("graph.emptyRelations")}
-        </> : edge && <div className="space-y-3 break-all">
+        </> : edge && <div className="space-y-block break-all">
           {[edge.source, edge.target].map((id, i) => row(id, byId.get(id)?.label ?? id,
             t(i ? "graph.to" : "graph.from"), id + i))}
         </div>}
       </TabPanel>
       <TabPanel gap="none" idPrefix="graph-inspector" id="evidence" value={tab}>
-        {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
+        {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-action break-words border-b border-border py-frame">
           <GraphSource heading={sourceLabels.headings.get(e.id)} source={e} />
           <SourceQuote>{e.text}</SourceQuote>
           {pickFile(e)}
@@ -295,17 +295,17 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
   // 前の案内・「ありません」と入れ替えるときはすぐ出し、入れ替える相手が無ければ早く終わる検索で点滅させない。
   const none = !loaded.nodes.length && !loaded.sources?.length;
   const replaces = none || limits.some(Boolean) || (view === "paths" && !paths.length);
-  const progress = searching && <div className="p-3 empty:hidden"><ProcessingIndicator active placement="result" operationKey="graph-search" label={searching.label}
+  const progress = searching && <div className="p-frame empty:hidden"><ProcessingIndicator active placement="result" operationKey="graph-search" label={searching.label}
     activityIcon={searching.spinner ? "spinner" : "none"} revealDelayMs={replaces ? 0 : REFRESH_REVEAL_DELAY_MS} testId="graph-searching" /></div>;
   // 直前の図や端点名は再利用せず、経路の再検索で改めて権限を確認する。
   if (pathRequest && !loaded.nodes.length) {
     return <Card className="min-w-0 overflow-auto" aria-busy={busy}>
-      {action && <div className="flex justify-end px-3 pt-1">{action}</div>}
+      {action && <div className="flex justify-end px-frame pt-text">{action}</div>}
       {files && <FileScopeBar {...files} />}
-      {progress || <CombinedBanner className="m-3" items={limits} />}
-      {searching ? <Skeleton className="mx-3 h-36" /> : <div id="graph-stats" tabIndex={-1}><EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} /></div>}
+      {progress || <div className="p-frame empty:hidden"><CombinedBanner items={limits} /></div>}
+      {searching ? <div className="px-frame"><Skeleton className="h-36" /></div> : <div id="graph-stats" tabIndex={-1}><EmptyState title={t("graph.noPath")} hint={t("graph.retryPathHint")} /></div>}
       {/* 押したボタンを検索中も残し、フォーカスを保つ。 */}
-      <div className="flex flex-wrap items-end justify-center gap-2 p-3">
+      <div className="flex flex-wrap items-end justify-center gap-action p-frame">
         {directionField}
         <Button type="button" icon={Route} loading={!!searching?.paths} disabled={busy && !searching?.paths}
           onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}>{t("graph.findPath")}</Button>
@@ -321,7 +321,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
     {remaining == null ? t("graph.morePaths") : t("graph.more", { count: formatNumber(remaining) })}</Button>;
   const counts = { nodes: formatNumber(nodes.length), edges: formatNumber(edges.length), evidence: formatNumber(visibleEvidence.size) };
   return <Card className={`@container min-w-0 overflow-clip ${column}`} aria-busy={busy}>
-    <div className="flex min-w-0 items-center justify-between gap-1 border-b border-border px-3">
+    <div className="flex min-w-0 items-center justify-between gap-text border-b border-border px-frame">
       <Tabs idPrefix="graph-results" ariaLabel={t("graph.title")} value={view} onChange={(next) => {
         if (next === "graph") setGraphOpened(true);
         setView(next);
@@ -330,27 +330,27 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
         ...(loaded.sources?.length ? [{ id: "sources", label: t("graph.sources"), icon: FileText, count: originals.length }] : []), { id: "list", label: t("wiki.search.list"), icon: List },
         { id: "paths", label: t("graph.paths"), icon: Route },
       ]} />
-      <div className="ml-auto flex shrink-0 items-center gap-1 py-1">
+      <div className="ml-auto flex shrink-0 items-center gap-text py-text">
         {!open && <Button variant="ghost" size="sm" iconOnly icon={PanelRightOpen} aria-label={t("graph.open")}
           onClick={() => narrow ? setSheet(true) : setInspector(true)} />}
         {action}
       </div>
     </div>
     {files && <FileScopeBar {...files} />}
-    {progress || <CombinedBanner className="mx-3 mt-3" items={limits} />}
-    {none ? searching ? <Skeleton className="m-3 h-48" /> : <EmptyState title={t(find ? "graph.noEntities" : "graph.noResult")} hint={find ? undefined : narrowedNoResultHint(files) ?? t("graph.noResultHint")} /> :
+    {progress || <div className="px-frame pt-frame empty:hidden"><CombinedBanner items={limits} /></div>}
+    {none ? searching ? <div className="p-frame"><Skeleton className="h-48" /></div> : <EmptyState title={t(find ? "graph.noEntities" : "graph.noResult")} hint={find ? undefined : narrowedNoResultHint(files) ?? t("graph.noResultHint")} /> :
       <div className={`${staleContentClass(!!searching)} pr-graph-workspace grid min-h-0 min-w-0 flex-1 ${full ? "overflow-auto" : ""} ${fill ? "grid-rows-1" : ""} ${open ? INSPECTOR_COLUMNS : "grid-cols-1"}`}>
-        <div className={`pr-graph-main min-h-0 min-w-0 space-y-2 overflow-auto p-3 ${fill ? "flex flex-col" : ""}`}>
-          <div className="flex flex-wrap items-center gap-2"><div className="pr-graph-hint flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+        <div className={`pr-graph-main min-h-0 min-w-0 space-y-action overflow-auto p-frame ${fill ? "flex flex-col" : ""}`}>
+          <div className="flex flex-wrap items-center gap-action"><div className="pr-graph-hint flex flex-wrap items-center gap-action text-xs text-fg-muted">
             <span id="graph-stats" tabIndex={-1}>{layers.base.strategy === "browse" && total != null && total > nodes.length
               ? t("graph.statsOf", { ...counts, total: formatNumber(total) }) : t("graph.stats", counts)}</span>
-          </div>{(more || back) && <div className="ml-auto flex flex-wrap gap-2">{more}{back}</div>}</div>
-          {atLimit && <p id="graph-max" role="status" className="flex items-start gap-1 text-xs text-fg-muted">
-            <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
+          </div>{(more || back) && <div className="ml-auto flex flex-wrap gap-action">{more}{back}</div>}</div>
+          {atLimit && <p id="graph-max" role="status" className="flex items-start gap-text text-xs text-fg-muted">
+            <span className="pr-icon-line"><Info size={14} aria-hidden /></span>
             <span><MessageText text={t(nextLimit || layers.additions.size || layers.found ? "graph.maxMore" : "graph.max", { max: formatNumber(most) })} /></span>
           </p>}
           {failure && <DataLoadFailure error={failure.error} fallback={t("graph.growError")} onRetry={failure.onRetry} />}
-          <div className={`flex flex-wrap items-center gap-2 ${fill ? "shrink-0" : "pr-graph-tools"}`}>
+          <div className={`flex flex-wrap items-center gap-action ${fill ? "shrink-0" : "pr-graph-tools"}`}>
             {/* 種類はエンティティの絞り込みなので、原文の一覧では出さない。 */}
             {view !== "sources" && <SelectField id="graph-type" label={t("graph.kind")} labelPlacement="inline" width="md" size="sm" value={filter}
               options={[{ value: "", label: t("graph.all") }, ...types.map((v) => ({ value: v.id, label: v.label }))]}
@@ -374,7 +374,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
           </TabPanel>
           <TabPanel idPrefix="graph-results" id="sources" value={view} gap="none" className={column}>
             <ListScrollRegion className={region} label={t("graph.sources")}>
-              {originals.map((ref) => <article key={ref.id} className="space-y-2 break-words border-b border-border py-3 last:border-0">
+              {originals.map((ref) => <article key={ref.id} className="space-y-action break-words border-b border-border py-frame last:border-0">
                 <GraphSource heading={sourceLabels.headings.get(ref.id)} source={ref} />
                 <SourceQuote>{ref.text}</SourceQuote>
                 {pickFile(ref)}
@@ -383,7 +383,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
             {!originals.length && <p role="status" className="text-sm text-fg-muted"><MessageText text={t("graph.noneMatching")} /></p>}
           </TabPanel>
           <TabPanel idPrefix="graph-results" id="list" value={view} gap="none" className={column}>
-            {!!listRows.length && <div className={`space-y-2 ${column}`}>
+            {!!listRows.length && <div className={`space-y-action ${column}`}>
               <ListCount total={listRows.length} />
               <DataTable
                 ariaLabel={t("wiki.search.list")} scrollAriaLabel={t("wiki.search.list")} scrollTestId="graph-list" className={region}
@@ -406,7 +406,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
             </div>}
           </TabPanel>
           <TabPanel idPrefix="graph-results" id="paths" value={view} gap="block" className={column}>
-            <div className="flex flex-wrap items-end gap-2">
+            <div className="flex flex-wrap items-end gap-action">
               <SelectField id="graph-from" width="sm" label={t("graph.from")} value={from} options={endpoints} onValueChange={setFrom} />
               <SelectField id="graph-to" width="sm" label={t("graph.to")} value={to} options={endpoints} onValueChange={setTo} />
               {directionField}
@@ -415,7 +415,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
             </div>
             {!paths.length && !searching && <p className="text-sm text-fg-muted"><MessageText text={t("graph.emptyPaths")} /></p>}
             {!!paths.length && <ListScrollRegion className={region} label={t("graph.paths")}>
-            {paths.map((p, i) => <div key={JSON.stringify([p.nodes, p.edges])} className="rounded-lg border border-border p-3">
+            {paths.map((p, i) => <div key={JSON.stringify([p.nodes, p.edges])} className="rounded-lg border border-border p-frame">
               <strong className="text-sm">{t("graph.path", { number: i + 1 })}</strong>
               {p.edges.map((id) => {
                 const e = edgeById.get(id);

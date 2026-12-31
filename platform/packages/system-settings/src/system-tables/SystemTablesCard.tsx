@@ -438,7 +438,7 @@ export function SystemTablesCard({
                   testId: "system-tables-previous-failure",
                   // 本文は原因と対処だけにし、エラーコードは「詳細」に分ける（失敗なので開いて出す。messaging.md §10.3。#722）。
                   children: (
-                    <div className="space-y-2">
+                    <div className="space-y-action">
                       {/* 製品が失敗の原因と対処を返したときはそれを出す（vector memory の不足など。#5261）。
                           長い識別子（索引の名前・文書のパス）は 375px で折り返す。 */}
                       <p className="[overflow-wrap:anywhere]">
@@ -482,10 +482,10 @@ export function SystemTablesCard({
                 title: text("settings.database.systemTables.foreignKeys.orphanedTitle"),
                 testId: "system-tables-orphaned-foreign-keys",
                 children: (
-                  <>
+                  <div className="space-y-action">
                     <p><MessageText text={text("settings.database.systemTables.foreignKeys.orphaned")} /></p>
                     {canDeleteOrphans ? (
-                      <p className="mt-1">{text("settings.database.systemTables.foreignKeys.orphanedDeleteHint")}</p>
+                      <p>{text("settings.database.systemTables.foreignKeys.orphanedDeleteHint")}</p>
                     ) : null}
                     <ForeignKeyList
                       foreignKeys={orphanedForeignKeys}
@@ -524,7 +524,7 @@ export function SystemTablesCard({
                           : undefined
                       }
                     />
-                  </>
+                  </div>
                 ),
               }
             : null,
@@ -538,10 +538,10 @@ export function SystemTablesCard({
                 }),
                 testId: "system-tables-restart-required",
                 children: (
-                  <div className="space-y-1.5">
+                  <div className="space-y-action">
                     <p><MessageText text={restartNotice.restart.message} /></p>
                     <p className="font-medium">{text("settings.database.systemTables.restartRequired.processes")}</p>
-                    <ul className="list-disc space-y-1 pl-5">
+                    <ul className="list-disc space-y-text pl-5">
                       {restartNotice.restart.processes.map((process) => (
                         <li key={process} className="[overflow-wrap:anywhere]">
                           {process}
@@ -579,20 +579,20 @@ export function SystemTablesCard({
   return (
     <Card id="system-tables" className="min-w-0 max-w-full scroll-mt-24 rounded-md" aria-busy={activityBusy}>
       <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-5">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-block border-b border-border pb-block">
+          <div className="min-w-0 space-y-text">
+            <div className="flex items-center gap-action">
               <DatabaseZap size={20} aria-hidden />
               <CardTitle className="text-base">{text("settings.database.systemTables.title")}</CardTitle>
             </div>
-            <CardDescription className="mt-2 leading-relaxed">
+            <CardDescription className="leading-relaxed">
               {text("settings.database.systemTables.description")}
             </CardDescription>
           </div>
           {data ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-action">
               {/* 読み上げは状態の変化だけにする（ボタンを live 領域に入れない）。 */}
-              <div className="flex flex-wrap items-center gap-2" aria-live="polite">
+              <div className="flex flex-wrap items-center gap-action" aria-live="polite">
                 <StatusBadge variant={STATUS_VARIANTS[data.status]} label={statusLabel(data.status)} />
                 {schemaOperationRunning ? (
                   <StatusBadge variant="info" label={text("settings.database.systemTables.operation.running")} />
@@ -635,7 +635,7 @@ export function SystemTablesCard({
 
         {data ? (
           <>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-block sm:grid-cols-2 xl:grid-cols-4">
               <SummaryItem
                 label={text("settings.database.systemTables.summary.tables")}
                 value={`${formatNumber(data.existing_table_count)} / ${formatNumber(data.expected_table_count)}`}
@@ -685,7 +685,7 @@ export function SystemTablesCard({
 
             {/* 末尾の操作行はデータを変える操作だけ。表示の取り直しは見出しの右（buttons.md §7。#6257）。 */}
             {canManage ? (
-              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+              <div className="flex flex-wrap items-center gap-action border-t border-border pt-block">
                 <Button
                   type="button"
                   size="md"
@@ -706,19 +706,19 @@ export function SystemTablesCard({
             <SystemTablesDetails data={data} text={text} renderObjectName={renderObjectName} />
 
             {canManage ? (
-              <section className="border-t border-border pt-5" aria-labelledby="recreate-system-tables-title">
+              <section className="border-t border-border pt-block" aria-labelledby="recreate-system-tables-title">
                 {/* 影響の説明を読み、直下の確認語を入力して実行する。 */}
-                <div className="grid gap-3">
-                  <div className="flex items-start gap-2">
+                <div className="grid gap-block">
+                  <div className="flex items-start gap-action">
                     {/* 見出しの 1 行目の中心にそろえる（見出しと同じ文字の大きさの行の高さの箱。#2371）。 */}
                     <span className="pr-icon-line text-sm text-danger-fg">
                       <AlertTriangle size={16} aria-hidden />
                     </span>
-                    <div>
+                    <div className="space-y-text">
                       <h3 id="recreate-system-tables-title" className="text-sm font-semibold text-fg">
                         {text("settings.database.systemTables.recreate.sectionTitle")}
                       </h3>
-                      <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                      <p className="text-xs leading-relaxed text-fg-muted">
                         <MessageText text={text("settings.database.systemTables.recreate.sectionDescription")} />
                       </p>
                     </div>
@@ -851,14 +851,13 @@ function schemaNoticeItem({
   const differences = (
     <>
       {missingColumns.length > 0 ? (
-        <div className="mt-2" data-testid="system-tables-missing-columns">
+        <div className="space-y-text" data-testid="system-tables-missing-columns">
           <p><MessageText text={text("settings.database.systemTables.columns.missing", { count: missingColumns.length })} /></p>
           {/* スキーマが古いと件数が増えるので、行リストの高さで止める（#4636）。 */}
           <ListScrollRegion
-            className="mt-1.5"
             label={text("settings.database.systemTables.columns.missing", { count: missingColumns.length })}
           >
-            <ul className="space-y-1">
+            <ul className="space-y-text">
               {missingColumns.map((column) => (
                 <li key={`${column.table_name}.${column.column_name}`} className="min-w-0 font-mono text-xs">
                   <IdentifierText value={`${column.table_name}.${column.column_name}`} />
@@ -869,7 +868,7 @@ function schemaNoticeItem({
         </div>
       ) : null}
       {missingForeignKeys.length > 0 ? (
-        <div className="mt-2" data-testid="system-tables-missing-foreign-keys">
+        <div className="space-y-text" data-testid="system-tables-missing-foreign-keys">
           <p><MessageText text={text("settings.database.systemTables.foreignKeys.missing", { count: missingForeignKeys.length })} /></p>
           <ForeignKeyList
             foreignKeys={missingForeignKeys}
@@ -879,7 +878,7 @@ function schemaNoticeItem({
         </div>
       ) : null}
       {mismatchedForeignKeys.length > 0 ? (
-        <div className="mt-2" data-testid="system-tables-mismatched-foreign-keys">
+        <div className="space-y-text" data-testid="system-tables-mismatched-foreign-keys">
           <p>
             <MessageText text={text("settings.database.systemTables.foreignKeys.mismatched", { count: mismatchedForeignKeys.length })} />
           </p>
@@ -894,7 +893,7 @@ function schemaNoticeItem({
         </div>
       ) : null}
       {disabledForeignKeys.length > 0 ? (
-        <div className="mt-2" data-testid="system-tables-disabled-foreign-keys">
+        <div className="space-y-text" data-testid="system-tables-disabled-foreign-keys">
           <p><MessageText text={text("settings.database.systemTables.foreignKeys.disabled", { count: disabledForeignKeys.length })} /></p>
           <ForeignKeyList
             foreignKeys={disabledForeignKeys}
@@ -913,15 +912,15 @@ function schemaNoticeItem({
       title: text("settings.database.systemTables.destructive.title"),
       testId: "system-tables-destructive-migrations",
       children: (
-        <>
+        <div className="space-y-action">
           <p><MessageText text={text(`settings.database.systemTables.destructive.plan.${status}`, { count })} /></p>
           <DestructiveMigrationList migrations={destructiveMigrations} />
           {differences}
-          <p className="mt-2">
+          <p>
             <MessageText text={text("settings.database.systemTables.destructive.irreversible")} />
             {showApprovalHint ? <> {text("settings.database.systemTables.destructive.approvalHint")}</> : null}
           </p>
-        </>
+        </div>
       ),
     };
   }
@@ -931,10 +930,10 @@ function schemaNoticeItem({
     title: text(`settings.database.systemTables.notice.${status}`, { count }),
     testId: "system-tables-schema-notice",
     children: (
-      <>
+      <div className="space-y-action">
         <p><MessageText text={text(`settings.database.systemTables.statusHint.${status}`)} /></p>
         {differences}
-      </>
+      </div>
     ),
   };
 }
@@ -962,8 +961,8 @@ function ForeignKeyList({
 }) {
   // 件数に上限が無いので、行リストの高さで止める（#4636）。
   return (
-    <ListScrollRegion className="mt-1.5" label={label}>
-      <ul className={renderAction ? "space-y-2" : "space-y-1"}>
+    <ListScrollRegion label={label}>
+      <ul className={renderAction ? "space-y-action" : "space-y-text"}>
         {foreignKeys.map((foreignKey) => {
           const action = renderAction?.(foreignKey);
           return (
@@ -971,10 +970,10 @@ function ForeignKeyList({
               key={foreignKey.name}
               className={cn(
                 "min-w-0",
-                action ? "flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5" : undefined,
+                action ? "flex flex-wrap items-center justify-between gap-x-block gap-y-action" : undefined,
               )}
             >
-              <span className="min-w-0">
+              <span className="inline-flex min-w-0 flex-wrap items-baseline gap-x-action">
                 <IdentifierText
                   className="text-xs"
                   value={text("settings.database.systemTables.foreignKeys.item", {
@@ -984,7 +983,7 @@ function ForeignKeyList({
                   })}
                 />
                 {showDeleteRule && foreignKey.current_delete_rule ? (
-                  <span className="ml-2 text-xs font-medium">
+                  <span className="text-xs font-medium">
                     {text("settings.database.systemTables.foreignKeys.deleteRule", {
                       current: foreignKey.current_delete_rule,
                       expected: foreignKey.delete_rule,
@@ -992,7 +991,7 @@ function ForeignKeyList({
                   </span>
                 ) : null}
                 {foreignKey.orphan_rows ? (
-                  <span className="ml-2 text-xs font-medium">
+                  <span className="text-xs font-medium">
                     {text("settings.database.systemTables.foreignKeys.orphanRows", {
                       count: formatNumber(foreignKey.orphan_rows),
                     })}
@@ -1014,7 +1013,7 @@ function ForeignKeyList({
  */
 function DestructiveMigrationList({ migrations }: { migrations: SystemTableDestructiveMigration[] }) {
   return (
-    <ul className="mt-1.5 space-y-1.5">
+    <ul className="space-y-action">
       {migrations.map((migration) => (
         <li key={migration.name} className="min-w-0">
           <IdentifierText value={migration.name} className="block text-xs font-medium" />
@@ -1052,19 +1051,19 @@ function SummaryItem({
     <div
       data-testid={testId}
       data-surface-tint="neutral"
-      className={cn("min-w-0 rounded-md border border-border bg-surface-hover p-3", className)}
+      className={cn("min-w-0 rounded-md border border-border bg-surface-hover p-frame space-y-text", className)}
     >
       {/* 識別子の行は、行そのものを等幅にする（本文の書体の行に等幅の文字だけを入れると、行の高さが変わる）。 */}
       <p className={cn("text-xs text-fg-muted", labelIdentifier && "font-mono")}>
         {labelIdentifier ? <IdentifierText value={label} /> : label}
       </p>
-      <p className="mt-1 break-words font-sans text-sm font-semibold text-fg">{value}</p>
+      <p className="break-words font-sans text-sm font-semibold text-fg">{value}</p>
       {description ? (
-        <p className={cn("mt-1 text-xs leading-relaxed text-fg-muted", descriptionIdentifier && "font-mono")}>
+        <p className={cn("text-xs leading-relaxed text-fg-muted", descriptionIdentifier && "font-mono")}>
           {descriptionIdentifier ? <IdentifierText value={description} /> : description}
         </p>
       ) : null}
-      {note ? <p className="mt-1 text-xs leading-relaxed text-fg-muted"><MessageText text={note} /></p> : null}
+      {note ? <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={note} /></p> : null}
     </div>
   );
 }
@@ -1094,7 +1093,7 @@ function SystemTablesDetails({
     >
         {/* 適用済みは件数だけにする（migration は増え続け、全件を並べても判断に使えない）。
             未適用・不一致は「作成・更新」で直す対象なので名前を出す（#658）。 */}
-        <p className="mb-3 break-words text-xs leading-relaxed text-fg-muted" data-testid="system-tables-versions">
+        <p className="break-words text-xs leading-relaxed text-fg-muted" data-testid="system-tables-versions">
           {text("settings.database.systemTables.details.versions", {
             applied: formatNumber(data.applied_versions.length),
             pending: formatNumber(data.pending_versions.length),
@@ -1112,7 +1111,6 @@ function SystemTablesDetails({
             ページングはしない: 製品ごとに決まった数十件の管理オブジェクトを、種類・状態を見比べて点検する一覧で、
             ページに分けると不足しているオブジェクトが別のページに隠れる（表の中は 10 行で縦スクロール）。 */}
         <ListToolbar
-          className="mb-3"
           count={{ total: objects.length, live: false, testId: "system-tables-count" }}
           testId="system-tables-toolbar"
         />

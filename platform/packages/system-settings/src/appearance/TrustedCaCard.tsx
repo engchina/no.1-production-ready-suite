@@ -145,7 +145,7 @@ export function TrustedCaCard({ api, messages: m }: TrustedCaCardProps) {
       narrow: "summary",
       summaryLabel: true,
       render: (item) => (
-        <span className="flex flex-wrap items-center gap-2 text-xs tabular-nums text-fg">
+        <span className="flex flex-wrap items-center gap-action text-xs tabular-nums text-fg">
           <span className="whitespace-nowrap">
             {`${dateFormat.format(item.not_before)} – ${dateFormat.format(item.not_after)}`}
           </span>
@@ -234,7 +234,7 @@ export function TrustedCaCard({ api, messages: m }: TrustedCaCardProps) {
         ) : rows.length === 0 ? (
           <EmptyState title={m.trustedCaEmpty} />
         ) : (
-          <div className="grid min-w-0 gap-2">
+          <div className="grid min-w-0 gap-action">
             <ListToolbar
               search={
                 <SearchField

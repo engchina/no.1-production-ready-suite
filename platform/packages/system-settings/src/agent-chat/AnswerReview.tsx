@@ -17,11 +17,11 @@ export function AnswerReviewPanel({ review, testId }: { review: AnswerReview; te
     review.guide !== null ||
     review.gaps.length > 0;
   // 見出しとバッジは同じ行に置き、狭い幅ではバッジを次の行へ折り返す（見出しの文字を縦に潰さない）。
-  // バッジは上下にはみ出させて行の高さを文字の行の高さに保つ（見出しのアイコンを文字の 1 行目の中心にそろえる。#2371）。
+  // バッジは文字の行の高さの箱に入れ、行の高さを保つ（見出しのアイコンを文字の 1 行目の中心にそろえる。#2371）。
   const heading = (
-    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 [&_[data-status-variant]]:-my-0.5">
+    <span className="inline-flex flex-wrap items-center gap-x-action gap-y-text">
       <span className="whitespace-nowrap">{t("chat.review.title")}</span>
-      {review.outcome ? <OutcomeBadge outcome={review.outcome} testId={`${testId}-outcome`} /> : null}
+      {review.outcome ? <span className="pr-icon-line"><OutcomeBadge outcome={review.outcome} testId={`${testId}-outcome`} /></span> : null}
     </span>
   );
   return (
@@ -40,7 +40,7 @@ export function AnswerReviewPanel({ review, testId }: { review: AnswerReview; te
         </Disclosure>
       ) : review.outcome ? (
         // 開いても中身が無い（対応のバッジだけ）ときは、畳まずに見出しだけを出す（⌄ を出さない）。
-        <p className="flex items-start gap-1.5 text-xs font-medium text-fg" data-testid={testId}>
+        <p className="flex items-start gap-action text-xs font-medium text-fg" data-testid={testId}>
           <span className="pr-icon-line text-fg-muted">
             <ShieldCheck size={TEXT_ICON_SIZE.xs} aria-hidden="true" />
           </span>
@@ -54,10 +54,10 @@ export function AnswerReviewPanel({ review, testId }: { review: AnswerReview; te
 /** 回答の確認事項の中身（チャットの回答の下で使う）。 */
 function AnswerReviewSections({ review }: { review: AnswerReview }) {
   return (
-    <div className="space-y-3 text-xs [overflow-wrap:anywhere]">
+    <div className="space-y-block text-xs [overflow-wrap:anywhere]">
       {review.conditions.length > 0 ? (
         <ReviewGroup title={t("chat.review.conditions")} testId="answer-review-conditions">
-          <ul className="space-y-1">
+          <ul className="space-y-text">
             {review.conditions.map((condition) => (
               <li key={condition.key} className="break-words text-fg">
                 <span className="font-medium">{condition.label}</span>
@@ -79,7 +79,7 @@ function AnswerReviewSections({ review }: { review: AnswerReview }) {
 
       {review.clarifications.length > 0 ? (
         <ReviewGroup title={t("chat.review.clarifications")} testId="answer-review-clarifications">
-          <ul className="space-y-1">
+          <ul className="space-y-text">
             {review.clarifications.map((item) => (
               <li key={item.key} className="break-words text-fg">
                 {item.question}
@@ -107,7 +107,7 @@ function AnswerReviewSections({ review }: { review: AnswerReview }) {
 
       {review.gaps.length > 0 ? (
         <ReviewGroup title={t("chat.review.gaps")} testId="answer-review-gaps">
-          <ul className="list-disc space-y-1 pl-4">
+          <ul className="list-disc space-y-text pl-5">
             {review.gaps.map((gap, index) => (
               <li key={`${index}:${gap}`} className="break-words text-fg">
                 {gap}
@@ -124,7 +124,7 @@ function AnswerReviewSections({ review }: { review: AnswerReview }) {
 function ReviewGroup({ title, testId, children }: { title: string; testId: string; children: ReactNode }) {
   const id = useId();
   return (
-    <div role="group" aria-labelledby={id} className="space-y-1" data-testid={testId}>
+    <div role="group" aria-labelledby={id} className="space-y-text" data-testid={testId}>
       <p id={id} className="font-medium text-fg-muted">
         {title}
       </p>
@@ -136,7 +136,7 @@ function ReviewGroup({ title, testId, children }: { title: string; testId: strin
 /** 予算の上限に達したときの控えめな案内（内部の語は出さない）。 */
 function LimitNote({ testId }: { testId: string }) {
   return (
-    <p className="flex items-start gap-1.5 text-xs text-fg-muted" data-testid={testId}>
+    <p className="flex items-start gap-action text-xs text-fg-muted" data-testid={testId}>
       {/* 印は文字の大きさで、1 行目の中心にそろえる（#2371）。 */}
       <span className="pr-icon-line">
         <Info size={TEXT_ICON_SIZE.xs} aria-hidden="true" />

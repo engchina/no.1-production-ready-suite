@@ -19,7 +19,8 @@ export const correctness = {
   },
 };
 
-const { rules } = adherence.overrides[0];
+// 間隔の名前の規則（D-7515）は、画面を直し終わった package から有効にする。
+const { "design-system/spacing": spacing, ...rules } = adherence.overrides[0].rules;
 export function designRules(extra = []) {
   return {
     "buttons/appearance": "error",
@@ -36,7 +37,7 @@ export function designRules(extra = []) {
 }
 
 // 旧設定の局所除外は規則ごとに維持する。UI 自身は基礎部品を実装する側。
-export function migratedConfig({ unicorn, tsconfigRootDir, js, ts, globals, hooks, correctnessFiles, componentLibrary = false }) {
+export function migratedConfig({ unicorn, tsconfigRootDir, js, ts, globals, hooks, correctnessFiles, componentLibrary = false, namedSpacing = false }) {
   return [
     { ignores: ["dist/**", "coverage/**", "playwright-report/**", "test-results/**"] },
     js.configs.recommended,
@@ -91,6 +92,7 @@ export function migratedConfig({ unicorn, tsconfigRootDir, js, ts, globals, hook
       rules: {
         "banners/placement": "error",
         ...(componentLibrary ? { "design-system/ui-tokens": rules["design-system/ui-tokens"] } : { ...rules, "buttons/appearance": "error", "banners/success": "error" }),
+        ...(namedSpacing && { "design-system/spacing": spacing }),
         ...hooks?.configs.recommended.rules,
       },
     },

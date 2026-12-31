@@ -227,7 +227,6 @@ export function AnswerNoticeSettingsPage({
       {query.isError ? (
         <Banner
           severity="warning"
-          className="mb-5"
           action={
             <Button
               type="button"
@@ -244,7 +243,7 @@ export function AnswerNoticeSettingsPage({
           {m.refetchError}
         </Banner>
       ) : null}
-      <div className="space-y-5">
+      <div className="space-y-section">
         <form
           noValidate
           onSubmit={(event) => {
@@ -254,7 +253,7 @@ export function AnswerNoticeSettingsPage({
         >
               <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
+                  <CardTitle className="flex items-center gap-action">
                     <MessageSquareWarning size={16} className="text-accent-fg" aria-hidden />
                     {m.settingsTitle}
                   </CardTitle>
@@ -264,9 +263,9 @@ export function AnswerNoticeSettingsPage({
                   {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
                       フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
                   <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
-                    <div data-fieldset-body className="space-y-5">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0 space-y-1">
+                    <div data-fieldset-body className="space-y-block">
+                  <div className="flex items-start justify-between gap-block">
+                    <div className="min-w-0 space-y-text">
                       <p id={enabledLabelId} className="text-sm font-medium text-fg">
                         {m.enabledLabel}
                       </p>
@@ -293,7 +292,7 @@ export function AnswerNoticeSettingsPage({
                       helper={
                         <>
                           {m.helperText}
-                          <span className="mt-1 block" data-testid="answer-notice-source">
+                          <span className="block pt-text" data-testid="answer-notice-source">
                             {isDefaultText ? m.usingDefault : m.usingCustom}
                           </span>
                         </>
@@ -351,7 +350,7 @@ export function AnswerNoticeSettingsPage({
         </form>
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle className="flex items-center gap-action">
               <Eye size={16} className="text-accent-fg" aria-hidden />
               {m.previewTitle}
             </CardTitle>

@@ -749,15 +749,15 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
           />
           <form
             ref={formRef}
-            className="grid gap-5"
+            className="grid gap-section"
             onSubmit={handleSubmit}
             aria-label={formatMessage(m.formTitle, { role: roleDisplayName(editingRole) })}
             data-testid="security-permissions-editor"
           >
             <Card>
-              <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-                <div className="grid gap-1">
-                  <CardTitle id="security-permissions-heading" className="flex flex-wrap items-center gap-2">
+              <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+                <div className="grid gap-text">
+                  <CardTitle id="security-permissions-heading" className="flex flex-wrap items-center gap-action">
                     <LockKeyhole size={20} aria-hidden="true" />
                     {m.permissions}
                     <span className="text-sm font-normal tabular-nums text-fg-muted" data-testid="security-permissions-selected-count">
@@ -785,7 +785,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
               </CardHeader>
               <CardContent>
                 <fieldset disabled={inputReadOnly} aria-labelledby="security-permissions-heading">
-                  <div data-fieldset-body className="grid gap-3">
+                  <div data-fieldset-body className="grid gap-block">
                     {permissions.length > 0 && !readOnly ? (
                       <BulkSelectionActions
                         selectLabel={m.selectAll}
@@ -798,20 +798,20 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
                       />
                     ) : null}
                     {permissionGroups.length === 0 ? (
-                      <p className="rounded-md border border-dashed border-border p-4 text-sm text-fg-muted">
+                      <p className="rounded-md border border-dashed border-border p-frame text-sm text-fg-muted">
                         <MessageText text={m.empty} />
                       </p>
                     ) : (
-                      <div className="grid gap-3 lg:grid-cols-2">
+                      <div className="grid gap-block lg:grid-cols-2">
                         {permissionGroups.map(([group, groupPermissions]) => {
                           const groupCodes = groupPermissions.map((permission) => permission.code);
                           const selectedGroupCount = groupCodes.filter((code) =>
                             draftEffectivePermissionCodes.has(code),
                           ).length;
                           return (
-                            <div key={group} className="rounded-md border border-border p-3">
-                              <div className="mb-2 grid gap-2">
-                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <div key={group} className="rounded-md border border-border p-frame space-y-action">
+                              <div className="grid gap-action">
+                                <div className="flex flex-wrap items-baseline justify-between gap-action">
                                   <h3 className="text-sm font-semibold text-fg">{group}</h3>
                                   {/* 群の中の有効な権限の件数（継承を含む）。見出しの名前には含めない。 */}
                                   <span className="text-xs tabular-nums text-fg-muted">
@@ -840,7 +840,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
                                   />
                                 ) : null}
                               </div>
-                              <div className="grid gap-2">
+                              <div className="grid gap-action">
                                 {groupPermissions.map((permission) => {
                                   const checkedDirect = draft.permissions.includes(permission.code);
                                   const inheritedSources = draftInheritedPermissionSources.get(permission.code) ?? [];
@@ -848,21 +848,21 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
                                   return (
                                     <label
                                       key={permission.code}
-                                      className={`flex min-h-11 items-start gap-2 text-sm ${
+                                      className={`flex min-h-11 items-start gap-action text-sm ${
                                       readOnly || inherited ? "cursor-not-allowed opacity-80" : "cursor-pointer"
                                     }`}
                                     >
-                                      <input
-                                        className="mt-0.5 h-4 w-4 accent-accent-emphasis disabled:cursor-not-allowed"
+                                      <span className="pr-icon-line"><input
+                                        className="h-4 w-4 accent-accent-emphasis disabled:cursor-not-allowed"
                                         type="checkbox"
                                         checked={systemAdmin || checkedDirect || inherited}
                                         disabled={inputReadOnly || inherited}
                                         onChange={() => {
                                           if (!inherited) togglePermission(permission.code);
                                         }}
-                                      />
+                                      /></span>
                                       <span className="min-w-0">
-                                        <span className="flex flex-wrap items-center gap-1.5 font-medium">
+                                        <span className="flex flex-wrap items-center gap-action font-medium">
                                           <span>{permission.label}</span>
                                           {inherited ? (
                                             <StatusBadge
@@ -974,7 +974,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
       />
       <PageBody className="grid grid-cols-1">
         {banners}
-        <section className="grid min-w-0 gap-3" aria-label={m.listTitle} data-testid="security-permissions-list">
+        <section className="grid min-w-0 gap-block" aria-label={m.listTitle} data-testid="security-permissions-list">
           {/* 件数はツールバーの右の ListCount 1 か所（#1891）。件数の読み上げは検索欄の resultCountLabel が行う。 */}
           <ListToolbar
             testId="security-permissions-toolbar"
@@ -1002,7 +1002,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
               testId={initialLoading ? "security-permissions-loading" : "security-permissions-refreshing"}
             />
           ) : null}
-          <div className="grid gap-2">
+          <div className="grid gap-action">
             <DataTable
               loading={initialLoading}
               rows={roleList.pageItems}
@@ -1092,7 +1092,7 @@ function TargetFieldset<R extends PermissionRole>({
       <legend id={`${idPrefix}-label`} className="text-base font-semibold">
         {tm.title}
       </legend>
-      <div data-fieldset-body className="grid gap-3">
+      <div data-fieldset-body className="grid gap-block">
         {tm.hint ? <p className="text-sm text-fg-muted"><MessageText text={tm.hint} /></p> : null}
         {grantsAll ? (
           <Banner severity="info">{systemAdmin ? tm.grantsAllSystemAdmin : tm.grantsAllByPermission}</Banner>
@@ -1357,7 +1357,7 @@ function CustomTargetIdField({
   // ID の欄は md の段で、追加の操作は欄のすぐ右（FieldActionRow。#613 / #1891）。
   const rowWidth = fieldActionRowWidthClasses("md");
   return (
-    <div className="rounded-md border border-border bg-surface-sunken p-3">
+    <div className="rounded-md border border-border bg-surface-sunken p-frame">
       <FieldActionRow
         className={rowWidth.row}
         fit={rowWidth.fit}
@@ -1375,7 +1375,7 @@ function CustomTargetIdField({
         }
         footer={
           options.hint || error ? (
-            <div className={cn("space-y-1.5", rowWidth.footer)}>
+            <div className={cn("space-y-action", rowWidth.footer)}>
               {options.hint ? (
                 <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
                   <MessageText text={options.hint} />

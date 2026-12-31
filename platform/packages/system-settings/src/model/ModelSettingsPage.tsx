@@ -858,7 +858,7 @@ export function ModelSettingsPage({
           {t("settings.model.legacySecret.description")}
         </Banner>
       ) : null}
-      <div aria-busy={operationBusy} className="min-w-0 space-y-6">
+      <div aria-busy={operationBusy} className="min-w-0 space-y-section">
           <form
             // セカンダリ接続の API key（SecretField の required）でブラウザの既定の検証を出さない。
             // 未入力は保存の操作で欄の直下に出し、最初のエラーの欄へフォーカスする（messaging.md §3.2.1）。
@@ -869,7 +869,7 @@ export function ModelSettingsPage({
           >
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2">
+                <CardTitle className="flex items-center gap-action">
                   <Cpu size={16} className="text-accent-fg" aria-hidden />
                   {t("settings.model.enterprise.title")}
                 </CardTitle>
@@ -881,7 +881,7 @@ export function ModelSettingsPage({
                 {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
                     フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
                 <fieldset disabled={operationBusy} aria-busy={operationBusy} className="min-w-0">
-                  <div data-fieldset-body className="space-y-5">
+                  <div data-fieldset-body className="space-y-block">
                 {/* プライマリ接続・セカンダリ接続・ターシャリ接続・クォータナリ接続は同じ設定（接続）の別の枠なので、
                     共有の Tabs でこの順に切り替える（#542 / #786 / #5546。README §4「Tabs」）。エラーのあるタブは
                     invalid、保存していない入力は「未保存」で示す。 */}
@@ -959,7 +959,7 @@ export function ModelSettingsPage({
           >
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2">
+                <CardTitle className="flex items-center gap-action">
                   <ListChecks size={16} className="text-accent-fg" aria-hidden />
                   {t("settings.model.enterprise.models")}
                 </CardTitle>
@@ -971,7 +971,7 @@ export function ModelSettingsPage({
                 {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
                     フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
                 <fieldset disabled={operationBusy} aria-busy={operationBusy} className="min-w-0">
-                  <div data-fieldset-body className="space-y-5">
+                  <div data-fieldset-body className="space-y-block">
                 <ModelCatalogEditor
                   models={draft.enterprise_ai.models}
                   connections={draft.enterprise_ai.connections}
@@ -1030,7 +1030,7 @@ export function ModelSettingsPage({
           <form onSubmit={(event) => void handleSubmit(event, "generative_ai")}>
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2">
+                <CardTitle className="flex items-center gap-action">
                   <Database size={16} className="text-accent-fg" aria-hidden />
                   {t("settings.model.genai.title")}
                 </CardTitle>
@@ -1042,7 +1042,7 @@ export function ModelSettingsPage({
                 {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
                     フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
                 <fieldset disabled={operationBusy} aria-busy={operationBusy} className="min-w-0">
-                  <div data-fieldset-body className="space-y-5">
+                  <div data-fieldset-body className="space-y-block">
                 {/* 値の長さの段（モデル ID は md、次元数は xs）で FormGrid に並べる（#1891）。テストの結果は、操作した欄の
                     行のすぐ下にカードの全幅で出す（messaging.md §10。#705）。Embedding の結果を Rerank の欄の下に出さない。 */}
                 <FormGrid>
@@ -1288,9 +1288,9 @@ function ConnectionTabContent({
   return (
     <div
       data-testid={`enterprise-connection-${connectionId}`}
-      className="space-y-4"
+      className="space-y-block"
     >
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-action sm:flex-row sm:items-start sm:justify-between">
         <p className="min-w-0 text-xs leading-relaxed text-fg-muted">
           <MessageText text={messages
             ? t(messages.description)
@@ -1508,21 +1508,20 @@ function ModelCatalogEditor({
     <div
       role="group"
       aria-labelledby="enterprise-model-catalog-label"
-      className="space-y-3"
+      className="space-y-block"
     >
-      <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-action">
         {/* 登録モデルは複数の入力をまとめた一覧で、label で結べる 1 つの入力が無い。見出しの行に「追加」を並べるため
             fieldset の legend にもできないので、共有の FieldLabel / FieldLegend で表せず、条件付きの必須のタグを
             RequiredBadge で直接置く（#531）。group は aria-required を持てないので、タグは読み上げ対象に残す。 */}
         <span
           id="enterprise-model-catalog-label"
-          className="text-sm font-medium text-fg"
+          className="inline-flex flex-wrap items-center gap-action text-sm font-medium text-fg"
         >
           {t("settings.model.enterprise.models")}
           {/* eslint-disable-next-line design-system/restricted-syntax -- 上のコメントの理由で RequiredBadge を直接置く（#531） */}
           <RequiredBadge
             label={t("settings.model.requiredInOci")}
-            className="ml-2 align-middle"
           />
         </span>
         <Button
@@ -1545,7 +1544,7 @@ function ModelCatalogEditor({
       >
         <div
           className={cn(
-            "hidden border-b border-border bg-surface px-3 py-2 text-xs font-medium text-fg-muted 2xl:grid 2xl:gap-3",
+            "hidden border-b border-border bg-surface px-frame py-action text-xs font-medium text-fg-muted 2xl:grid 2xl:gap-block",
             CATALOG_COLUMNS,
           )}
         >
@@ -1576,7 +1575,7 @@ function ModelCatalogEditor({
             <div
               key={index}
               className={cn(
-                "grid gap-3 border-b border-border p-3 last:border-b-0 md:grid-cols-2 md:items-start",
+                "grid gap-block border-b border-border p-frame last:border-b-0 md:grid-cols-2 md:items-start",
                 CATALOG_COLUMNS,
               )}
             >
@@ -1706,7 +1705,7 @@ function ModelCatalogEditor({
                 className="min-w-0 max-2xl:[&>label]:text-xs max-2xl:[&>label]:text-fg-muted 2xl:[&>label]:sr-only"
               />
               {/* 同じ行の入力欄・選択欄（md）と同じ高さの最小（#613）。 */}
-              <div className="flex min-h-[var(--control-height-md)] items-center justify-between gap-3 text-sm text-fg md:self-end 2xl:self-start 2xl:justify-start">
+              <div className="flex min-h-[var(--control-height-md)] items-center justify-between gap-block text-sm text-fg md:self-end 2xl:self-start 2xl:justify-start">
                 <span className="2xl:sr-only">
                   {t("settings.model.enterprise.vision")}
                 </span>
@@ -1718,7 +1717,7 @@ function ModelCatalogEditor({
                   }
                 />
               </div>
-              <div className="flex min-h-[var(--control-height-md)] items-center justify-between gap-3 text-sm text-fg md:col-span-2 md:justify-start 2xl:col-span-1 2xl:self-start">
+              <div className="flex min-h-[var(--control-height-md)] items-center justify-between gap-block text-sm text-fg md:col-span-2 md:justify-start 2xl:col-span-1 2xl:self-start">
                 <span className="2xl:sr-only">
                   {t("settings.model.enterprise.chatSelectable")}
                 </span>
@@ -1731,9 +1730,9 @@ function ModelCatalogEditor({
                   }
                 />
               </div>
-              <div className="flex min-h-[var(--control-height-md)] items-center">
+              <div className="flex min-h-[var(--control-height-md)] items-center gap-action">
                 {/* 375px でラベルが「テス / ト」と折り返さないよう、ボタンに幅を譲らせる。 */}
-                <span className="mr-2 shrink-0 whitespace-nowrap text-xs font-medium text-fg-muted 2xl:sr-only">
+                <span className="shrink-0 whitespace-nowrap text-xs font-medium text-fg-muted 2xl:sr-only">
                   {t("settings.model.test.action")}
                 </span>
                 <TestButton
@@ -1767,7 +1766,7 @@ function ModelCatalogEditor({
                 className="md:col-span-2 2xl:col-span-11"
               />
               {/* サポート終了日と使っている所（#7235）。表の列は増やさず、行の 2 段目に置く。 */}
-              <div className="flex flex-wrap items-end gap-x-3 gap-y-2 md:col-span-2 2xl:col-span-11">
+              <div className="flex flex-wrap items-end gap-x-block gap-y-action md:col-span-2 2xl:col-span-11">
                 <TextField
                   id={`enterprise-model-${index}-end-of-support`}
                   type="date"
@@ -1813,7 +1812,7 @@ function ModelCatalogEditor({
         data-testid="model-parameter-help"
         contentClassName="border-t border-border"
       >
-        <dl className="grid gap-x-4 gap-y-2 text-xs leading-relaxed sm:grid-cols-[8rem_minmax(0,1fr)]">
+        <dl className="grid gap-x-block gap-y-action text-xs leading-relaxed sm:grid-cols-[8rem_minmax(0,1fr)]">
           {(
             [
               [REASONING_EFFORT_HELP_ID, "settings.model.enterprise.reasoningEffort", t("settings.model.enterprise.reasoningEffortHelp")],
@@ -1840,7 +1839,7 @@ function ModelCatalogEditor({
             </div>
           ))}
         </dl>
-        <div className="flex flex-wrap gap-3 text-xs">
+        <div className="flex flex-wrap gap-block text-xs">
           <a href="https://docs.oracle.com/en-us/iaas/Content/generative-ai/models.htm" target="_blank" rel="noopener noreferrer" className="text-accent-fg underline underline-offset-2">
             {t("settings.model.enterprise.modelDocs")}
           </a>
@@ -2018,7 +2017,7 @@ function DefaultModelFields({
   return (
     <section
       aria-labelledby={headingId}
-      className="space-y-4 border-t border-border pt-5"
+      className="space-y-block border-t border-border pt-block"
     >
       <h3 id={headingId} className="text-sm font-semibold text-fg">
         {t("settings.model.defaults.title")}
@@ -2128,7 +2127,7 @@ function TestableTextField({
 }) {
   // 結果はこの欄（grid の 1 列）の中ではなく、grid の下に全幅で出す（messaging.md §10。#705）。
   return (
-    <div className={cn("space-y-1.5", className)}>
+    <div className={cn("space-y-action", className)}>
       <InputActionField
         id={id}
         label={label}
