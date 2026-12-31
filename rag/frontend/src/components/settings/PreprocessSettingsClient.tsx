@@ -145,7 +145,7 @@ export function PreprocessSettingsClient() {
             onValueChange={choose}
             disabled={save.isPending}
           />
-          <dl className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <RuntimeFact
               label={t("settings.preprocess.serviceEnabled")}
               value={
@@ -157,10 +157,6 @@ export function PreprocessSettingsClient() {
             <RuntimeFact
               label={t("settings.preprocess.canonicalPrefix")}
               value={settings.canonical_artifact_prefix}
-            />
-            <RuntimeFact
-              label={t("settings.preprocess.source")}
-              value={t("settings.common.currentConfig")}
             />
           </dl>
           <FormActionBar

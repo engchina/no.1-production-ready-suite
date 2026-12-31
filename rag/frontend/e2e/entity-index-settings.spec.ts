@@ -65,3 +65,25 @@ test("実体・別名索引は保存失敗時に選択を残して再試行で�
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
 });
+
+// 幅の上限が効くのは選択肢が少ない画面だけなので、2 個の画面で確かめる（#7523）。
+test("選択肢が 2 個のカードは、広い画面でも 1 枚が 40rem を超えない（issue 7523）", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await page.route("**/api/settings/entity-index", (route) =>
+    route.fulfill({ json: { data: { enabled: true }, error_messages: [], warning_messages: [] } })
+  );
+  await page.goto("/settings/entity-index");
+  const group = page.getByRole("radiogroup");
+  await expect(group.locator("[data-option-value]")).toHaveCount(2);
+  const { widths, groupRem } = await group.evaluate((element) => {
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const cards = [...element.querySelectorAll("[data-option-value]")];
+    return {
+      widths: cards.map((card) => card.getBoundingClientRect().width / rem),
+      groupRem: element.getBoundingClientRect().width / rem,
+    };
+  });
+  // 置き場所には 40rem を超える余裕があり、上限で止まっている。
+  expect(groupRem).toBeGreaterThan(82);
+  for (const width of widths) expect(width).toBeCloseTo(40, 1);
+});

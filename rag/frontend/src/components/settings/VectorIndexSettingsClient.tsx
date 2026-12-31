@@ -145,17 +145,7 @@ export function VectorIndexSettingsClient() {
             onValueChange={selectProfile}
             disabled={save.isPending}
           />
-          <dl className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <RuntimeFact
-              label={t("settings.vectorIndex.targetAccuracy")}
-              value={String(settings.target_accuracy)}
-            />
-            <RuntimeFact
-              label={t("settings.vectorIndex.build")}
-              value={`${t("settings.vectorIndex.neighbors")} ${settings.neighbors} / ${t(
-                "settings.vectorIndex.efconstruction"
-              )} ${settings.efconstruction}`}
-            />
+          <dl className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <RuntimeFact label={t("settings.vectorIndex.distance")} value={settings.distance} />
             <RuntimeFact
               label={t("settings.vectorIndex.currentIndex")}

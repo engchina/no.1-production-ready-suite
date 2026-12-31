@@ -74,13 +74,8 @@ for (const viewport of [
     await expect(page.getByRole("spinbutton", { name: "親チャンク目標文字数", exact: true })).toHaveValue("6000");
     await expect(page.getByRole("spinbutton", { name: "親チャンク最大ページ数", exact: true })).toHaveValue("3");
     await expect(page.getByRole("spinbutton", { name: "親チャンク最大 child 数", exact: true })).toHaveValue("12");
-    // 「有効パラメータ」に親子階層の 5 項目が出る(空にならない)。
-    const activeParams = page.locator("dl > div").filter({ hasText: "有効パラメータ" });
-    await expect(activeParams).toContainText("子チャンク目標文字数: 1,000");
-    await expect(activeParams).toContainText("表の子チャンク目標文字数: 3,000");
-    await expect(activeParams).toContainText("親チャンク目標文字数: 6,000");
-    await expect(activeParams).toContainText("親チャンク最大ページ数: 3");
-    await expect(activeParams).toContainText("親チャンク最大 child 数: 12");
+    // カードと入力欄の写しの箱（分割方式・有効パラメータ・設定元）は出さない（#7523）。
+    await expect(page.locator("main dl")).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
     await expectSemanticStrategyParams(
       page,
@@ -186,9 +181,6 @@ test("文書分割設定は親子階層（small-to-big）のパラメータを�
   await childTarget.fill("600");
   await page.getByRole("spinbutton", { name: "親チャンク最大ページ数", exact: true }).fill("2");
   await expect(page.getByText("未保存の変更があります。")).toBeVisible();
-  await expect(page.locator("dl > div").filter({ hasText: "有効パラメータ" })).toContainText(
-    "子チャンク目標文字数: 600"
-  );
 
   await page.getByRole("button", { name: "保存" }).click();
 
@@ -269,7 +261,6 @@ test(
     const chips = page.locator("[data-searchable-chips]").getByRole("listitem");
     await expect(chips).toHaveText([/記録の境界/]);
     await expectNoHorizontalOverflow(page);
-    await expect(page.getByText("分割符: 1 個")).toBeVisible();
     const field = page.locator("[data-searchable-multi-select]");
     await field.screenshot({ path: testInfo.outputPath("delimiter-defaults.png") });
 
@@ -438,8 +429,6 @@ async function expectSemanticStrategyParams(
   splitLimitLabel: string
 ) {
   await page.getByRole("radio", { name: radioName }).click();
-  await expect(page.getByText("32,000文字超のみ再分割 / 重複なし")).toBeVisible();
-
   const details = page.locator("details").filter({
     hasText: "長大な単位の再分割(詳細設定)",
   });
@@ -589,15 +578,16 @@ test("分割符はスクロールバーとタッチ操作でも閉じず、選�
   await expect(list).toBeHidden();
   await expect(input).toBeFocused();
   await toggle.click();
-  await page.getByRole("heading", { name: "戦略別パラメータ", exact: true }).click();
+  // 候補は上へ開くことがあるので、候補が重ならないページの見出しを押す。
+  await page.getByRole("heading", { name: "文書分割", exact: true, level: 1 }).click();
   await expect(list).toBeHidden();
   await toggle.click();
   await exerciseSelectScrollbar(page, list, Boolean(info.project.use.isMobile));
   await page.screenshot({ path: info.outputPath("delimiter-scrollbar-open.png") });
 });
 
-// #5451: 方式とパラメータを 1 枚のカードにまとめ、操作（保存 → 変更を破棄 → 既定に戻す）はパラメータの下に 1 組だけ、
-// 摘要は操作の直上に置く。「既定に戻す」は製品の既定をフォームに入れるだけで、保存で確定する。
+// #5451: 方式とパラメータを 1 枚のカードにまとめ、操作（保存 → 変更を破棄 → 既定に戻す）はパラメータの下に 1 組だけ
+// 置く。摘要は #7523 で消した。「既定に戻す」は製品の既定をフォームに入れるだけで、保存で確定する。
 for (const viewport of [
   { name: "desktop", width: 1280, height: 760 },
   { name: "mobile", width: 375, height: 812 },
@@ -624,17 +614,15 @@ for (const viewport of [
     await expect(card.getByRole("group", { name: "文書分割の設定の操作" })).toBeVisible();
     await expect(actions.getByRole("button")).toHaveText(["保存", "変更を破棄", "既定に戻す"]);
 
-    // 上から 方式の選択 → 区切りの線とパラメータ → 摘要 → 操作 の順。
+    // 上から 方式の選択 → 区切りの線とパラメータ → 操作 の順。
     const top = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())?.y ?? Number.NaN;
     const radios = await top(page.getByRole("radiogroup", { name: "分割方式" }));
     const params = await top(card.getByRole("heading", { name: "戦略別パラメータ" }));
     const lastField = await top(page.getByLabel("最小 chunk 文字数"));
-    const summary = await top(card.locator("dl"));
     const actionsTop = await top(actions);
     expect(radios).toBeLessThan(params);
     expect(params).toBeLessThan(lastField);
-    expect(lastField).toBeLessThan(summary);
-    expect(summary).toBeLessThan(actionsTop);
+    expect(lastField).toBeLessThan(actionsTop);
     await expectNoPageOverflow(page);
     await card.screenshot({ path: testInfo.outputPath(`chunking-card-${viewport.name}.png`) });
 
