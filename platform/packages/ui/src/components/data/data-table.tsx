@@ -380,6 +380,7 @@ export function topInPage(element: Element) {
  * - ページ: 画面の下端まで。ページ送り（4.625rem。間隔 1rem・ボタン・カードの下余白 1.25rem・枠）と PageBody の通常の下余白（1.5rem）を残す。通知の表示中だけ足す余白
  *   （#5388）は数えない（通知の表示中に測り直しても表が低くならず、通知が消えた後に低いまま残らない）。
  *   一覧の下に続く 1 行の操作には `data-list-trailing-row` を付ける。その高さも残す（#7541）。
+ *   狭い列でページ送りが折り返したら、1 行より高い分も残す（#7535）。
  */
 export function roomToBottom(scroller: Element) {
   const sheet = scroller.closest("[data-side-sheet-body]");
@@ -394,7 +395,21 @@ export function roomToBottom(scroller: Element) {
   const body = scroller.closest("[data-page-body]");
   const bodyBottom = body ? pageBodyRestingBottomInset(body) : 1.5 * rootRem;
   const trailing = body?.querySelector("[data-list-trailing-row]")?.getBoundingClientRect().height ?? 0;
-  return window.innerHeight - topInPage(scroller) - 4.625 * rootRem - bodyBottom - trailing;
+  return window.innerHeight - topInPage(scroller) - 4.625 * rootRem - bodyBottom - trailing - wrappedPagerHeight(scroller, body);
+}
+
+/** 表の下のページ送りが、1 行（いちばん高いボタン・入力欄）より高い分（px）。横に並ぶ詳細の中のページ送りは数えない。 */
+function wrappedPagerHeight(scroller: Element, body: Element | null) {
+  const { right } = scroller.getBoundingClientRect();
+  const pager = Array.from(body?.querySelectorAll("[data-pagination]") ?? []).find(
+    (nav) =>
+      scroller.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING &&
+      nav.getClientRects().length > 0 &&
+      nav.getBoundingClientRect().left < right
+  );
+  if (!pager) return 0;
+  const row = Math.max(0, ...Array.from(pager.querySelectorAll("button, input"), (control) => control.getBoundingClientRect().height));
+  return row > 0 ? Math.max(0, pager.getBoundingClientRect().height - row) : 0;
 }
 
 function useMediaQuery(query: string) {

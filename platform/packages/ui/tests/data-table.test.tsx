@@ -160,6 +160,23 @@ describe("DataTable の一覧向け機能", () => {
     document.body.innerHTML = "";
   });
 
+  it("ページ送りが折り返したら、1 行より高い分を残す（1 行の高さと、隣の詳細のページ送りでは変えない。#7535）", () => {
+    const room = (pagerHeight: number, left = 0) => {
+      document.body.innerHTML = '<div data-page-body><div id="list"></div><nav data-pagination><button></button></nav></div>';
+      const list = document.getElementById("list")!;
+      const pager = document.querySelector("nav")!;
+      const box = (rect: Partial<DOMRect>) => rect as DOMRect;
+      list.getBoundingClientRect = () => box({ top: 100, right: 400 });
+      pager.getBoundingClientRect = () => box({ left, height: pagerHeight });
+      pager.getClientRects = () => [box({})] as unknown as DOMRectList;
+      pager.querySelector("button")!.getBoundingClientRect = () => box({ height: 32 });
+      return roomToBottom(list);
+    };
+    expect(room(32) - room(72)).toBe(40);
+    expect(room(72, 420)).toBe(room(32));
+    document.body.innerHTML = "";
+  });
+
   it("読込中は loadingRows 行のスケルトンを出す", () => {
     const html = renderToStaticMarkup(<DataTable columns={columns} rows={[]} getRowKey={(row) => row.id} loading loadingRows={5} />);
     expect(html.match(/data-row-kind="skeleton"/g)).toHaveLength(5);
