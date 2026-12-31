@@ -439,6 +439,8 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
         rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
         stickyHeader
         visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+        // ナレッジベースの詳細では、後ろに別の区画が続くので伸ばさない。
+        growToViewport={searchMode}
         scrollAriaLabel={t("wiki.graph.nodesList")}
         scrollTestId="wiki-node-list"
         tableClassName="w-full"

@@ -512,6 +512,9 @@ export function DataTable<T>({
       setMeasuredHeight(undefined);
       return;
     }
+    // 隠れている間（詳細と入れ替わった一覧など）は測らない。位置がすべて 0 になり、伸びすぎた高さで戻って、
+    // 読んでいた位置を復元できない（#7524）。
+    if (scroller.getClientRects().length === 0) return;
     if (rowLimit == null) {
       measuredRoom.current = roomToBottom(scroller);
       setMeasuredHeight((current) => stabilizeMeasuredHeight(current, measuredRoom.current));
@@ -566,7 +569,7 @@ export function DataTable<T>({
     // 狭い画面は下端までの高さを使わないので見ない。
     const container = growToViewport && isMd ? scroller?.closest("[data-side-sheet-body], [data-page-body]") : null;
     const bodyObserver = new ResizeObserver(() => {
-      if (scroller && Math.abs(roomToBottom(scroller) - measuredRoom.current) > 1) measure();
+      if (scroller?.getClientRects().length && Math.abs(roomToBottom(scroller) - measuredRoom.current) > 1) measure();
     });
     if (container) bodyObserver.observe(container);
     // シートの本文は中身が増えても高さが変わらないので、中身も見る。
