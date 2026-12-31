@@ -586,8 +586,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
         </div>
         {/* シートを開いている間も描いたままにする（消すと、閉じたときにフォーカスを戻す先の「詳細を開く」が無い。#6066）。 */}
         {narrow && (node || selectedEdge || selectedNodes.length > 1) && (
-          // data-list-trailing-row: 「図の一覧」の表が、この行の高さを残して伸びる（#7541）。
-          <div data-list-trailing-row className="flex shrink-0 items-center justify-between gap-action border-t border-border px-frame py-action">
+          <div className="flex shrink-0 items-center justify-between gap-action border-t border-border px-frame py-action">
             <span className="min-w-0 flex-1 truncate text-sm">{node ? node.label : selectedEdge ? t("wiki.graph.selectedEdge") : t("wiki.graph.multiSelected", { count: selectedNodes.length })}</span>
             <Button size="sm" variant="secondary" icon={Search} className="shrink-0" onClick={() => setSheet(true)}>{t("wiki.graph.openDetail")}</Button>
           </div>

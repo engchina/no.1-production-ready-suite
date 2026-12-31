@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type HTMLAttributes } from "react";
 
 import { INFORMATION_LIST_SCROLL_CLASS, INFORMATION_LIST_VISIBLE_ROWS, INFORMATION_TABLE_FOCUS_CLASS } from "../../lib/list-density";
+import { roomToBottom } from "../../lib/room-to-bottom";
 import { cn } from "../../lib/utils";
 
 /** 一覧の基準の高さを保ちつつ、広い画面では下の余白まで表示領域を伸ばす。 */
@@ -13,15 +14,9 @@ export function ViewportScrollRegion({ children, className, ...props }: HTMLAttr
       if (!node) return;
       const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
       if (!window.matchMedia("(min-width: 48rem)").matches) { setHeight(null); return; }
-      // スクロール位置を空き高さと誤認しない（DataTable の主一覧と同じ基準）。
-      let scroll = window.scrollY;
-      for (let parent = node.parentElement; parent; parent = parent.parentElement) {
-        if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) scroll += parent.scrollTop;
-      }
-      const available = window.innerHeight - node.getBoundingClientRect().top - scroll - 6 * rem;
       // 下限は INFORMATION_LIST_SCROLL_CLASS と同じ（10 行。低い画面は画面の高さの 70%）。
       const rows = INFORMATION_LIST_VISIBLE_ROWS.desktop * INFORMATION_LIST_VISIBLE_ROWS.rowHeightRem * rem;
-      setHeight(Math.max(Math.min(rows, window.innerHeight * 0.7), available) / rem);
+      setHeight(Math.max(Math.min(rows, window.innerHeight * 0.7), roomToBottom(node)) / rem);
     };
     measure();
     window.addEventListener("resize", measure);

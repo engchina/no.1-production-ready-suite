@@ -1919,7 +1919,7 @@ test("「図の一覧」は広い画面で下端まで伸び、詳細を開い�
   await expect.poll(async () => (await measureMainList(page))?.contentHeight ?? 0).toBeGreaterThan(400);
   const list = (await measureMainList(page))!;
   expect(list.contentHeight, "表の中でスクロールする").toBeGreaterThan(list.height);
-  expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(6 * 14 + 2);
+  expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(88);
   expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);
   await page.getByTestId("graph-list").getByRole("button").first().click();
   await expect.poll(async () => Math.abs((await measureMainList(page))!.height - list.height)).toBeLessThanOrEqual(2);

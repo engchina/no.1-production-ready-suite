@@ -13,11 +13,11 @@ it("高い desktop ではスクロール復元を差し引いて上限を伸ば�
   vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
   vi.spyOn(window, "innerHeight", "get").mockReturnValue(1400);
   vi.spyOn(window, "scrollY", "get").mockReturnValue(100);
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 200 } as DOMRect);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 200, 100, 100));
   document.documentElement.style.fontSize = "14px";
   act(() => root.render(<ViewportScrollRegion aria-label="合成一覧">本文</ViewportScrollRegion>));
   const region = host.firstElementChild as HTMLElement;
-  expect(parseFloat(region.style.maxHeight)).toBeCloseTo((1400 - 200 - 100 - 84) / 14);
+  expect(parseFloat(region.style.maxHeight)).toBeCloseTo((1400 - 200 - 100) / 14);
   expect(region.tabIndex).toBe(0);
   expect(region.classList.contains("desktop")).toBe(false);
   act(() => root.unmount());
@@ -41,7 +41,7 @@ it("下限は 10 行で、低い画面では画面の高さの 70% にする（#
   vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
   vi.spyOn(window, "scrollY", "get").mockReturnValue(0);
   // 上端が画面の下にあるので、残りの高さではなく下限で決まる。
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 5000 } as DOMRect);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 5000, 100, 100));
   document.documentElement.style.fontSize = "14px";
   for (const [innerHeight, expected] of [[900, 35], [600, (600 * 0.7) / 14]] as const) {
     vi.spyOn(window, "innerHeight", "get").mockReturnValue(innerHeight);

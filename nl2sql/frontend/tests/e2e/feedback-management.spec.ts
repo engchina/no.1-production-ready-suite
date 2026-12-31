@@ -721,9 +721,9 @@ for (const tab of ["アプリ内フィードバック", "Select AI feedback"]) {
     await expect.poll(async () => (await measureMainList(page))?.contentHeight ?? 0).toBeGreaterThan(400);
     const list = (await measureMainList(page))!;
     expect(list.contentHeight, "表の中でスクロールする").toBeGreaterThan(list.height);
-    // 表の下に残すのは、ページ送り（4.625rem）と本文の下の余白（1.5rem）の分だけ（ルートは 14px）。
+    // 表の下に残すのは、実測したページ送り 1 行と、カード・本文の下の余白だけ（#7569）。
     // 左右に並ぶ「Select AI feedback」は、狭い列でページ送りが 2 行に折り返す分（ボタン 32px と行の間 8px まで）も残す（#7535）。
-    expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(6 * 14 + 2 + (tab === "Select AI feedback" ? 40 : 0));
+    expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(88 + (tab === "Select AI feedback" ? 40 : 0));
     expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);
     expect(await page.locator("#pr-main").evaluate((main) => main.scrollHeight - main.clientHeight), "本文がはみ出さない").toBeLessThanOrEqual(1);
   });
