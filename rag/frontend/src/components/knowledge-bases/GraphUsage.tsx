@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import { MessageText, SideSheet, useMediaQuery } from "@production-ready/ui";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "@/lib/i18n";
 import type { Build } from "./kb-graph";
 

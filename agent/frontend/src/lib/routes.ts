@@ -10,6 +10,7 @@ import {
   SYSTEM_SETTINGS_PATHS,
   USER_ROLE_PATHS,
 } from "@production-ready/system-settings";
+import { RAG_SCREEN_PATHS } from "@production-ready/system-settings/rag-screens/lib/screen-paths";
 
 /** Agent コンソールのルート定義。 */
 export const APP_ROUTES = {
@@ -29,6 +30,8 @@ export const APP_ROUTES = {
   home: "/",
   // 業務利用者のチャット（#768）。
   chat: "/chat",
+  // 「AI 活用」の RAG の画面（画面は platform、データは RAG の API。#7518）。個人用の資料の詳細は `/personal-documents/<document_id>`。
+  ...RAG_SCREEN_PATHS,
   agents: "/agents",
   runtimes: "/runtimes",
   runs: "/runs",

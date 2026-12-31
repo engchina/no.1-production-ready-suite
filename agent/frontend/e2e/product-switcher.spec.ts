@@ -37,7 +37,7 @@ for (const viewport of [
   });
 }
 
-test("Agent の「AI 活用」に、権限のある RAG と NL2SQL の画面も出し、その製品へ移る（#7351）", async ({ page, mockApi }) => {
+test("Agent の「AI 活用」に、権限のある RAG と NL2SQL の画面も出す（#7351）。RAG の画面は Agent の中で開く（#7518）", async ({ page, mockApi }) => {
   await page.goto("/settings/appearance");
   const sidebar = await openSidebarNav(page);
   const links = sidebar.getByRole("navigation").getByRole("list").first().getByRole("link");
@@ -48,7 +48,7 @@ test("Agent の「AI 活用」に、権限のある RAG と NL2SQL の画面も�
     const url = new URL(await sidebar.getByRole("link", { name, exact: true }).evaluate((link) => (link as HTMLAnchorElement).href));
     return `${url.port}${url.pathname}`;
   };
-  expect(await target("Wiki 検索")).toBe("3000/wiki-search");
+  expect(await target("Wiki 検索")).toBe(`${new URL(page.url()).port}/wiki-search`);
   expect(await target("SELECT SQL を実行")).toBe("3001/direct-sql");
 
   mockApi.state.auth.currentUser = dbUser({ permissions: ["menu.chat", "menu.search"] });

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { ACCEPTED_UPLOAD_TYPES } from "../src/lib/upload-selection";
+import { ACCEPTED_UPLOAD_TYPES } from "@production-ready/system-settings/rag-screens/lib/upload-selection";
 import { apiEnvelope } from "./_helpers";
 
 export async function mockUploadPolicy(

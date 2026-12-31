@@ -4,28 +4,20 @@
  */
 export const fileListJa = {
   "fileList.subtitle": "文書ごとの取込と索引の状態を確かめます。",
-  "fileList.refresh": "最新情報を取得",
   "fileList.searchPlaceholder": "ファイル名・分類で検索",
-  "fileList.filterAll": "すべて",
   "fileList.empty": "該当するドキュメントがありません。",
-  "fileList.col.fileName": "ファイル名",
   "fileList.col.knowledgeBases": "ナレッジベース",
   "fileList.delete.confirmedAfterTransport": "再取得で文書の削除を確認しました。原本・成果物の削除状況は不明です。",
   "fileList.delete.unconfirmed": "削除結果が不明です。「最新情報を取得」で確認してください。",
   "fileList.bulkDelete.toast.unconfirmed": "削除済み {deleted} 件・失敗 {failed} 件・結果未確認 {count} 件。未確認分は選択中です。",
   "fileList.col.classification": "分類",
   "fileList.col.category": "文書種別",
-  "fileList.col.status": "状態",
   "fileList.superseded": "旧版",
   "fileList.supersededTitle": "新しい版に置き換えた文書です。回答の検索の対象から外れています。",
   "fileList.layersRebuild": "作り直しが必要",
   "fileList.layersRebuildTitle":
     "項目抽出などの作成後に、項目の定義などが変わりました。文書の詳細で「再処理」すると作り直せます。",
-  "fileList.col.size": "サイズ",
-  "fileList.col.uploadedAt": "アップロード日時",
   "fileList.col.updatedAt": "更新日時",
-  "fileList.col.actions": "操作",
-  "fileList.statusFilter.label": "状態",
   "fileList.knowledgeBaseFilter.label": "ナレッジベース",
   "fileList.knowledgeBaseFilter.loadError": "絞り込みに使うナレッジベースを読み込めませんでした。",
   "fileList.knowledgeBaseFilter.all": "すべて",
@@ -78,12 +70,9 @@ export const fileListJa = {
   "fileList.bulkDelete.toast.failed": "一括削除に失敗しました。",
   "fileList.bulkDelete.toast.failedHint":
     "実行中の文書処理がある場合はキャンセルしてから再試行してください。",
-  "fileList.delete.action": "削除",
-  "fileList.delete.aria": "{name} を削除",
   "fileList.delete.confirm.title": "このドキュメントを削除しますか？",
   "fileList.delete.confirm.description":
     "「{name}」の原本ファイル、抽出結果、チャンク、索引を削除します。この操作は元に戻せません。",
-  "fileList.delete.confirm.confirm": "削除",
   "fileList.delete.toast.deleted": "「{name}」を削除しました。",
   "fileList.delete.toast.failed": "ドキュメントの削除に失敗しました。",
   "fileList.delete.toast.deletedWithWarning":
@@ -122,6 +111,4 @@ export const fileListJa = {
   "fileList.bulkQueue.reason.already_indexed": "索引済みです。",
   "fileList.bulkQueue.reason.awaiting_confirmation": "確認待ちの工程があります。文書の詳細から続けてください。",
   "fileList.bulkQueue.reason.temporary_failure": "一時的な障害で受け付けられませんでした。",
-  // 一覧ごとのページ送りの名前（nav の aria-label。#1891）。
-  "fileList.paginationLabel": "文書一覧のページ",
 } as const;

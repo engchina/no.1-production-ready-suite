@@ -1,0 +1,49 @@
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useFileSelection, type FileSelection } from "../../index";
+
+import { t } from "../lib/i18n";
+import type { ActiveCategoryFilters } from "./category-filter";
+
+/** 原文のファイル。`id` は文書 ID（Graph・Wiki・チャットの引用で同じ）。名前を出せないときは null。 */
+export type PickedFile = { id: string; name: string | null };
+/** 画面に出すファイル名。 */
+export const pickedFileName = (file: PickedFile) => file.name || t("fileScope.unnamed");
+/** 検索に当たったファイルと、当たった数。 */
+export type FileCount = PickedFile & { count: number };
+
+const none: FileSelection = { profileId: "", files: [] };
+
+/**
+ * 選んだファイル（D-7187・D-7188）。Graph 検索・Wiki 検索と、3 製品共通のチャット（#7352）で共有し、検索・回答プロファイルを変えると外れる。
+ * `limit` は backend が返す上限（読み込む前は undefined）。
+ */
+export function useFileScope(profileId: string, limit: number | undefined) {
+  const [saved, setSaved] = useFileSelection();
+  // 選び直して検索したあと、作り直された欄へフォーカスを戻す。
+  const returning = useRef<"changed" | "searching">(undefined);
+  const stale = !!profileId && !!saved.profileId && saved.profileId !== profileId;
+  useEffect(() => { if (stale) setSaved(none); }, [stale, setSaved]);
+  const files = useMemo(() => saved.profileId === profileId ? saved.files.slice(0, limit) : [], [saved, profileId, limit]);
+  const chosen = useMemo(() => new Set(files.map((file) => file.id)), [files]);
+  const ids = useMemo(() => files.map((file) => file.id), [files]);
+  /** 選択を変える。続く検索の後に、フォーカスを欄へ戻す。 */
+  const set = (next: PickedFile[]) => {
+    setSaved({ profileId, files: next });
+    returning.current = "changed";
+  };
+  /** 選び直した検索が終わったときだけ、1 度 true を返す（検索が始まる前の描画では返さない）。 */
+  const takeFocus = useCallback((busy: boolean) => {
+    if (busy && returning.current) returning.current = "searching";
+    if (busy || returning.current !== "searching") return false;
+    returning.current = undefined;
+    return true;
+  }, []);
+  return { files, ids, chosen, limit, set, takeFocus };
+}
+export type FileScope = ReturnType<typeof useFileScope>;
+/** 選択と、選択を変えて検索し直す操作。`candidates` は、いまの対象で検索に当たったファイル。 */
+export type FileScopeControl = { scope: FileScope; candidates: FileCount[]; onChange: (files: PickedFile[]) => void; busy: boolean;
+  /** 出ている結果を絞った分類の条件（検索の要求の `filters`）。 */
+  categories?: ActiveCategoryFilters;
+  /** 欄の右端に置く操作（「チャットで質問する」）。 */
+  action?: ReactNode };

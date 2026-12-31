@@ -12,7 +12,7 @@ import { Download } from "lucide-react";
 
 import type { EvaluationCase, EvaluationImportIssue, EvaluationImportResult, EvaluationImportRow } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { useClientListPaging } from "@/lib/list-paging";
+import { useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 
 import { evaluationImportCounts, evaluationImportIssueLocation } from "./evaluation-input";
 

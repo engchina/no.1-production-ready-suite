@@ -8,7 +8,7 @@
 import { failureDiagnosisReason, type ProcessFailure, type ProcessFailureLabels } from "@production-ready/ui";
 
 import { ANSWER_STAGE_LABEL, ANSWER_STEP_STAGE_PREFIX, answerStageLabel } from "./answer-progress";
-import { answerStepDisplayName } from "./answer-process";
+import { answerStepDisplayName } from "@production-ready/system-settings/rag-screens/lib/answer-process";
 import type { RunDetail, StorageFailure } from "./api";
 import { t } from "./i18n";
 

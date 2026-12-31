@@ -8,6 +8,10 @@ import {
 import type { CurrentUser } from "@/lib/api";
 import { securityApi } from "@/lib/security-api";
 import { bindWorkspaceOwner, clearWorkspaceState } from "@production-ready/system-settings/agent-chat";
+import {
+  bindWorkspaceOwner as bindRagWorkspaceOwner,
+  clearWorkspace as clearRagWorkspace,
+} from "@production-ready/system-settings/rag-screens/lib/workspace-state";
 
 /**
  * 利用者と認可が変わったと判断する key（#215）。権限に加えて、利用できるエージェントも含める。
@@ -24,8 +28,13 @@ export function agentIdentityKey(user: CurrentUser): string {
 
 /** 作業状態の一時保存を今の利用者に結び付け、未認証になったら消す（workspace-state.md）。 */
 export function syncWorkspaceOwner(user: CurrentUser | null): void {
-  if (user) bindWorkspaceOwner(user.user_uuid);
-  else clearWorkspaceState();
+  if (user) {
+    bindWorkspaceOwner(user.user_uuid);
+    bindRagWorkspaceOwner(user.user_uuid);
+  } else {
+    clearWorkspaceState();
+    clearRagWorkspace();
+  }
 }
 
 /**

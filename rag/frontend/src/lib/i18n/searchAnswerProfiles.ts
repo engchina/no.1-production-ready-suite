@@ -195,10 +195,6 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.confirm.archive.title": "検索・回答プロファイルをアーカイブしますか?",
   "searchAnswerProfiles.confirm.archive.description":
     "「{name}」をアーカイブします。参照先のナレッジベース・文書は削除されません。",
-  "searchAnswerProfiles.scope.label": "検索・回答プロファイル",
-  "searchAnswerProfiles.scope.required": "対象の検索・回答プロファイルを選択してください。",
-  "searchAnswerProfiles.scope.noKnowledgeBases":
-    "このプロファイルにナレッジベースを追加してください。",
   // 回答の末尾の窓口の案内（#2400）
   "searchAnswerProfiles.contact.title": "回答の末尾の窓口の案内",
   "searchAnswerProfiles.contact.helper":

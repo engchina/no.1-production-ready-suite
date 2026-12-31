@@ -17,7 +17,7 @@ import {
 } from "@production-ready/ui";
 import { CircleStop, ListChecks } from "lucide-react";
 
-import { ErrorState } from "@/components/StateViews";
+import { ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import type { EvaluationJob } from "@/lib/api";
 import { t } from "@/lib/i18n";
 

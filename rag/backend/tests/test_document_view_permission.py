@@ -18,6 +18,7 @@ from app.security.permissions import (
     DOCUMENTS_VIEW,
     MENU_FILE_LIST,
     MENU_KNOWLEDGE_BASES,
+    MENU_SEARCH,
     MENU_UPLOAD,
     PERMISSION_CATALOG,
     ROUTE_PERMISSIONS,
@@ -162,6 +163,13 @@ def test_view_permission_reaches_only_the_view_table() -> None:
     assert all(
         method == "GET" or path.endswith("/text-window") for method, path in DOCUMENT_VIEW_ROUTES
     )
+
+
+def test_search_role_reads_every_api_of_the_document_viewer() -> None:
+    """RAG 検索の「原文を開く」は、閲覧と同じ表示を使う（#7518）。1 つでも欠けると画面が止まる。"""
+    routes = [route for route in DOCUMENT_VIEW_ROUTES if "{document_id}" in route[1]]
+    assert routes
+    assert [route for route in routes if MENU_SEARCH not in ROUTE_PERMISSIONS[route]] == []
 
 
 def _url(operation: str) -> tuple[str, str]:

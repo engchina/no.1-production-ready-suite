@@ -174,7 +174,7 @@ uv run python -m app.rag.oracle_schema --migration \
 個人用の資料（#7274）は、`RAG_PERSONAL_DOCUMENTS_MAX_FILES`（1 人の件数。既定 200 件）と `RAG_PERSONAL_DOCUMENTS_MAX_BYTES`（1 人の合計の大きさ。既定 2 GiB）でも止めます。
 設定例では `RAG_ALLOWED_UPLOAD_CONTENT_TYPES` を未設定にして、アプリの既定値を使います。以前の設定例をコピーした環境で既定に戻すには、この変数の設定を削除して RAG backend を再起動します。意図して絞り込んだ値はそのまま使えます。アップロード画面は `GET /api/documents/upload-policy` で現在の許可値を読み、ファイルを送る前に確認します。
 
-`RAG_ALLOWED_UPLOAD_CONTENT_TYPES` で MIME type を制限します（既定は `app/config.py` の `allowed_upload_content_types`。画面のファイル選択の `rag/frontend/src/lib/upload-selection.ts` と同じ一覧で、テストで照合します）。受け付ける拡張子は `app/rag/source_profile.py` の `ACCEPTED_UPLOAD_EXTENSIONS`（PDF・Word・PowerPoint・Excel・CSV・テキスト・Markdown・JSON・HTML・JPEG / PNG の 17 個。#4730）で、MIME type が許可されていても、この拡張子でなければ 415 で止めます。HEIC / HEIF の画像と EPUB は、MIME type に関係なく変換の方法を添えた 415 で止めます（解析の依存の pi-heif・pandoc を入れないため。#3351）。
+`RAG_ALLOWED_UPLOAD_CONTENT_TYPES` で MIME type を制限します（既定は `app/config.py` の `allowed_upload_content_types`。画面のファイル選択の `platform/packages/system-settings/src/rag-screens/lib/upload-selection.ts` と同じ一覧で、テストで照合します）。受け付ける拡張子は `app/rag/source_profile.py` の `ACCEPTED_UPLOAD_EXTENSIONS`（PDF・Word・PowerPoint・Excel・CSV・テキスト・Markdown・JSON・HTML・JPEG / PNG の 17 個。#4730）で、MIME type が許可されていても、この拡張子でなければ 415 で止めます。HEIC / HEIF の画像と EPUB は、MIME type に関係なく変換の方法を添えた 415 で止めます（解析の依存の pi-heif・pandoc を入れないため。#3351）。
 Object Storage client の key は保存時に安全な文字へ正規化します。local 取得時は `local://`、OCI 取得時は `oci://namespace/bucket/key` または plain key だけを受け付けます。相対パス要素、16 階層超、1 要素 255 文字超、全体 1024 文字超の key は拒否し、異常な object path を取込処理へ渡しません。
 
 アップロード時は原本 bytes の `content_sha256` と `file_size_bytes` を保存します。同じ content hash の既存ドキュメントがある場合、レスポンスと詳細 API に `duplicate_of_document_id` を返します。重複アップロードでも原本は保存しますが、後続処理や UI で確認・スキップ判断できるよう参照元を明示します。

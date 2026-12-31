@@ -31,6 +31,7 @@ const HIDDEN_ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
 export function routeRequiredPermissions(pathname: string): readonly string[] | undefined {
   const exact = ROUTE_PERMISSIONS[pathname];
   if (exact) return [exact];
+  if (pathname.startsWith(`${APP_ROUTES.personalDocuments}/`)) return [MENU_PERMISSIONS.personalDocuments];
   return HIDDEN_ROUTE_PERMISSIONS[pathname];
 }
 

@@ -24,9 +24,9 @@ import {
 } from "@production-ready/ui";
 
 import { ApiError, type JsonValue } from "@/lib/api";
-import { listCountProps, useClientListPaging } from "@/lib/list-paging";
+import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 import { OperationErrorBanner } from "@/components/OperationErrorBanner";
-import { ErrorState } from "@/components/StateViews";
+import { ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { focusFirstInvalidField, requiredTextError } from "@/lib/required-fields";

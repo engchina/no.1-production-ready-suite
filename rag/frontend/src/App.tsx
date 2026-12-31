@@ -30,11 +30,11 @@ import { KnowledgeBaseDetailClient } from "@/components/knowledge-bases/Knowledg
 import { SearchAnswerProfileManagementClient } from "@/components/search-answer-profiles/SearchAnswerProfileManagementClient";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { DatabaseGate } from "@/components/system/DatabaseGate";
-import { GraphSearchClient } from "@/components/graph-search/GraphSearchClient";
-import { WikiSearchClient } from "@/components/wiki-search/WikiSearchClient";
-import { SearchClient } from "@/components/search/SearchClient";
-import { PersonalDocumentDetailPage } from "@/components/personal-documents/PersonalDocumentDetailPage";
-import { PersonalDocumentsClient } from "@/components/personal-documents/PersonalDocumentsClient";
+import { GraphSearchClient } from "@production-ready/system-settings/rag-screens/graph-search/GraphSearchClient";
+import { WikiSearchClient } from "@production-ready/system-settings/rag-screens/wiki-search/WikiSearchClient";
+import { SearchClient } from "@production-ready/system-settings/rag-screens/search/SearchClient";
+import { PersonalDocumentDetailPage } from "@production-ready/system-settings/rag-screens/personal-documents/PersonalDocumentDetailPage";
+import { PersonalDocumentsClient } from "@production-ready/system-settings/rag-screens/personal-documents/PersonalDocumentsClient";
 import { RunHistoryDetailClient } from "@/components/history/RunHistoryClient";
 import { RememberedSearchParams } from "@/components/RememberedSearchParams";
 import { DatabaseSettingsClient } from "@/components/settings/DatabaseSettingsClient";

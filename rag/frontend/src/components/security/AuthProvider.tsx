@@ -9,7 +9,7 @@ import {
 
 import type { CurrentUser } from "@/lib/api";
 import { securityApi } from "@/lib/security-api";
-import { bindWorkspaceOwner, clearWorkspace } from "@/lib/workspace-state";
+import { bindWorkspaceOwner, clearWorkspace } from "@production-ready/system-settings/rag-screens/lib/workspace-state";
 
 /**
  * 利用者と認可が変わったと判断する key（#214）。権限に加えて、利用できる検索・回答プロファイルとナレッジベースも含める。

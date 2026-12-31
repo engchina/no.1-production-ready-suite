@@ -8,7 +8,7 @@ import {
   removeWorkspace,
   writeWorkspace,
   type WorkspaceField,
-} from "@/lib/workspace-state";
+} from "@production-ready/system-settings/rag-screens/lib/workspace-state";
 
 /**
  * A 型の全画面エディタ（一覧 → 作成 / 編集）の未保存の下書き（platform UX 契約 workspace-state.md、

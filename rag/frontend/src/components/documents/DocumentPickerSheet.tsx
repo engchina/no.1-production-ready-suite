@@ -1,10 +1,10 @@
 import { FilePlus2 } from "lucide-react";
 import { type ReactNode, type RefObject, useMemo, useState } from "react";
 
-import { StatusBadge } from "@/components/StatusBadge";
+import { StatusBadge } from "@production-ready/system-settings/rag-screens/StatusBadge";
 import { ListPickerSheet, type ListPickerItem } from "@production-ready/ui";
 import { ApiError, type DocumentSummary } from "@/lib/api";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "@/lib/i18n";
 import { listPickerLabels } from "@/lib/list-picker-labels";
 import { useDocumentCandidates } from "@/lib/queries";

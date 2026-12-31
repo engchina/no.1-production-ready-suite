@@ -49,8 +49,4 @@ export const documentCategoriesJa = {
   "documentCategories.error.move": "分類を移動できませんでした。再試行してください。",
   "documentCategories.error.delete": "分類を削除できませんでした。",
   "documentCategories.error.nameRequired": "分類の名前を入力してください。",
-  "documentCategories.select.none": "指定なし",
-  "documentCategories.select.parentFirst.middle_category": "先に大分類を選びます。",
-  "documentCategories.select.parentFirst.small_category": "先に中分類を選びます。",
-  "documentCategories.select.loadError": "文書の分類の候補を読み込めませんでした。",
 } as const;

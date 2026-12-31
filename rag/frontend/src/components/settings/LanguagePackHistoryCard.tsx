@@ -7,15 +7,15 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { OperationErrorBanner } from "@/components/OperationErrorBanner";
-import { ApiErrorState, EmptyState } from "@/components/StateViews";
+import { ApiErrorState, EmptyState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { LanguagePackFieldsPanel, useLanguagePackPanelState } from "@/components/settings/LanguagePackFieldsPanel";
 import { api, type LanguagePackData, type LanguagePackRelease, type LanguagePackReleaseState, type LanguagePackReleaseComparison, type IngestionJobPhase } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { textsFromSections } from "@/lib/language-pack";
-import { listCountLabels } from "@/lib/pagination-labels";
+import { listCountLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { phaseLabelKey } from "@/components/documents/DocumentWorkspace.logic";
-import { useWorkspaceState } from "@/lib/workspace-state";
+import { useWorkspaceState } from "@production-ready/system-settings/rag-screens/lib/workspace-state";
 
 function valueText(value: unknown): string {
   return value == null ? "—" : Array.isArray(value) ? value.join("\n") : String(value);

@@ -21,7 +21,7 @@ import {
   resolveContentLang,
 } from "@production-ready/ui";
 
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import type {
   DocumentSectionRevisionChange,
@@ -29,16 +29,16 @@ import type {
   DocumentSectionRevisionSummary,
 } from "@/lib/api";
 import { sectionPageLabel } from "@/lib/document-sections";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
-import { listCountProps, useClientListPaging } from "@/lib/list-paging";
+import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 import {
   useDocumentSectionRevisionDiff,
   useDocumentSectionRevisions,
   useRestoreDocumentSectionRevision,
 } from "@/lib/queries";
 import { toast } from "@/lib/toast";
-import { searchableSelectLabels } from "@/lib/searchable-select-labels";
+import { searchableSelectLabels } from "@production-ready/system-settings/rag-screens/lib/searchable-select-labels";
 
 const KIND_LABEL: Record<DocumentSectionRevisionSummary["kind"], I18nKey> = {
   extracted: "sections.revisions.kind.extracted",

@@ -12,8 +12,8 @@ import type {
 } from "@/lib/api";
 import { LANGUAGE_PACK_DOCUMENT_STATUSES } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { queueWaitLabel } from "@/lib/ingestion-queue";
-import { isPageSize } from "@/lib/list-paging";
+import { queueWaitLabel } from "@production-ready/system-settings/rag-screens/lib/ingestion-queue";
+import { isPageSize } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 
 /**
  * 文書インデックス（FileListClient）の純粋ロジック。Vitest で境界を検証する（#281）。
