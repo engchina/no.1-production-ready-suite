@@ -65,7 +65,7 @@ export function QueryResultTable({
       meta={
         // 画面の補足: 実行に使った取得の上限（利用者が指定した値）と、実行した接続。行数・打ち切りは共通の要約が出す。
         hasRowLimit || contextKey ? (
-          <span className="flex flex-wrap items-center gap-2" data-testid={`${testId}-meta`}>
+          <span className="flex flex-wrap items-center gap-action" data-testid={`${testId}-meta`}>
             {hasRowLimit ? (
               <StatusBadge
                 icon={false}

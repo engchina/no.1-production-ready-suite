@@ -35,7 +35,7 @@ export function SchemaRefreshHeaderStatus({ testId }: { testId?: string }) {
 
 export function SchemaRefreshProcessing({
   placement = "workspace",
-  className = "rounded-md border border-border bg-surface-sunken px-3 py-2",
+  className = "rounded-md border border-border bg-surface-sunken px-frame py-action",
   testId,
   activityIcon,
 }: {

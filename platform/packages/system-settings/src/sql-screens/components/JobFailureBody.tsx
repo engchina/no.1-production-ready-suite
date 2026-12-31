@@ -25,7 +25,7 @@ export function JobFailureBody({
     ...apiErrorDetail(DEFAULT_API_ERROR_DETAIL_LABELS.rawMessage, errorDetail),
   ];
   return (
-    <div className="min-w-0 space-y-2" data-testid="nl2sql-job-failure">
+    <div className="min-w-0 space-y-action" data-testid="nl2sql-job-failure">
       <p>
         <MessageText text={message} />
       </p>

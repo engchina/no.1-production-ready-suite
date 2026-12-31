@@ -41,7 +41,7 @@ export function sourceHeadings(result: Result, known: ReadonlyMap<string, string
 
 /** 原文の引用の枠。Wiki 検索の原文と同じ見た目（#7146）。 */
 export function SourceQuote({ lang, children }: { lang?: string; children: ReactNode }) {
-  return <p lang={lang} className="wiki-source-prose whitespace-pre-wrap rounded-md border-l-2 border-accent-fg bg-surface-sunken p-3 text-sm [overflow-wrap:anywhere]">{children}</p>;
+  return <p lang={lang} className="wiki-source-prose whitespace-pre-wrap rounded-md border-l-2 border-accent-fg bg-surface-sunken p-frame text-sm [overflow-wrap:anywhere]">{children}</p>;
 }
 
 export function GraphSource({ heading, source, documentOnly = false }: {

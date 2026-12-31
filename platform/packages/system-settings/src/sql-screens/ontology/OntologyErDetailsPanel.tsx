@@ -33,31 +33,31 @@ export function OntologyErDetailsPanel({ details }: { details: OntologyErDetails
   const titleId = useId();
   return (
     <section
-      className="grid gap-4 rounded-md border border-border bg-surface p-3"
+      className="grid gap-block rounded-md border border-border bg-surface p-frame"
       aria-labelledby={titleId}
       data-testid="ontology-er-details-panel"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-block">
+        <div className="min-w-0 space-y-text">
           <h3
             id={titleId}
-            className="flex items-center gap-2 text-sm font-semibold text-fg"
+            className="flex items-center gap-action text-sm font-semibold text-fg"
           >
             <Table2 size={16} className="text-accent-fg" aria-hidden="true" />
             {t("ontologyPlayground.erDetailsTitle")}
           </h3>
-          <p className="mt-1 leading-5">
+          <p className="leading-5">
             <DbObjectName value={details.objectName} size="xs" data-testid="ontology-er-detail-object-name" />
           </p>
         </div>
-        <div className="flex flex-wrap gap-2" aria-label={t("ontologyPlayground.erSummary")}>
+        <div className="flex flex-wrap gap-action" aria-label={t("ontologyPlayground.erSummary")}>
           <StatusBadge icon={false} variant="neutral" label={erObjectTypeLabel(details.objectType)} />
         </div>
       </div>
 
       {details.columns.length > 0 ? (
         // 列の件数は表の上のツールバーの ListCount 1 か所（見出しのバッジにしない。#4636）。
-        <div className="grid min-w-0 gap-2">
+        <div className="grid min-w-0 gap-action">
         <ListToolbar count={{ total: details.columns.length, labels: listCountLabels() }} testId="ontology-er-columns-toolbar" />
         <DataTable
           columns={[
@@ -65,35 +65,35 @@ export function OntologyErDetailsPanel({ details }: { details: OntologyErDetails
               key: "columnName",
               header: t("ontologyPlayground.erColumnName"),
               headerClassName: "w-[23%]",
-              className: "break-all py-3 font-mono leading-5",
+              className: "break-all py-frame font-mono leading-5",
               render: (column) => column.columnName,
             },
             {
               key: "dataType",
               header: t("ontologyPlayground.erDataType"),
               headerClassName: "w-[15%]",
-              className: "break-all py-3 font-mono leading-5 text-fg-muted",
+              className: "break-all py-frame font-mono leading-5 text-fg-muted",
               render: (column) => column.dataType,
             },
             {
               key: "keyRole",
               header: t("ontologyPlayground.erKeyRole"),
               headerClassName: "w-[9%]",
-              className: "py-3",
+              className: "py-frame",
               render: (column) => erKeyRoleLabel(column.keyRole),
             },
             {
               key: "businessNameJa",
               header: t("ontologyPlayground.erBusinessName"),
               headerClassName: "w-[23%]",
-              className: "break-words py-3",
+              className: "break-words py-frame",
               render: (column) => column.businessNameJa,
             },
             {
               key: "descriptionJa",
               header: t("ontologyPlayground.erDescription"),
               headerClassName: "w-[30%]",
-              className: "break-words py-3 text-fg-muted",
+              className: "break-words py-frame text-fg-muted",
               render: (column) => column.descriptionJa || "-",
             },
           ]}
@@ -101,7 +101,7 @@ export function OntologyErDetailsPanel({ details }: { details: OntologyErDetails
           getRowKey={(column) => column.id}
           rowProps={(column) => ({ className: INFORMATION_TABLE_ROW_CLASS, "data-testid": `ontology-er-column-${column.id}` })}
           tableClassName="w-full min-w-[36rem] table-fixed"
-          className="[&_th]:px-2 [&_td]:px-2"
+          className="[&_th]:px-action [&_td]:px-action"
           scrollTestId="ontology-er-columns"
           scrollAriaLabel={listScrollLabel(t("ontologyPlayground.erDetailsTitle"))}
           stickyHeader
@@ -112,19 +112,19 @@ export function OntologyErDetailsPanel({ details }: { details: OntologyErDetails
         <Banner severity="info">{t("ontologyPlayground.erColumnsEmpty")}</Banner>
       )}
 
-      <div className="grid gap-2" data-testid="ontology-er-joins">
+      <div className="grid gap-action" data-testid="ontology-er-joins">
         <h4 className="text-xs font-semibold text-fg-muted">
           {t("ontologyPlayground.erJoinConditions")}
         </h4>
         {details.joins.length > 0 ? (
-          <ListScrollRegion label={listScrollLabel(t("ontologyPlayground.erJoinConditions"))} className="grid gap-2">
+          <ListScrollRegion label={listScrollLabel(t("ontologyPlayground.erJoinConditions"))} className="grid gap-action">
             {details.joins.map((join) => (
               <div
                 key={join.id}
-                className="grid gap-1 rounded-md border border-border bg-surface px-3 py-2"
+                className="grid gap-text rounded-md border border-border bg-surface px-frame py-action"
                 data-testid={`ontology-er-join-${join.id}`}
               >
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-action">
                   <span className="text-sm font-semibold text-fg">
                     {join.relationshipNameJa}
                   </span>
@@ -133,7 +133,7 @@ export function OntologyErDetailsPanel({ details }: { details: OntologyErDetails
                 <p className="text-xs leading-5 text-fg-muted">
                   {join.sourceLabel} → {join.targetLabel}
                 </p>
-                <code data-surface-tint="neutral" className="break-all rounded-sm bg-surface-hover px-2 py-1 font-mono text-xs leading-5 text-fg">
+                <code data-surface-tint="neutral" className="break-all rounded-sm bg-surface-hover px-action py-text font-mono text-xs leading-5 text-fg">
                   {join.joinCondition}
                 </code>
               </div>

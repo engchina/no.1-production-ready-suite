@@ -86,7 +86,7 @@ export function GuardrailSettingsPage({ api, errorMessage, messages, draftGuardM
     <PageBody>
       <Card>
         <CardHeader>
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-action">
             <div data-surface-tint="info" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
               <ShieldCheck size={20} aria-hidden />
             </div>
@@ -98,17 +98,17 @@ export function GuardrailSettingsPage({ api, errorMessage, messages, draftGuardM
         </CardHeader>
         <CardContent>
           <Fieldset legend={m.selection}>
-            <div className="space-y-3">
+            <div className="space-y-block">
               {sides.map((side) => (
-                <div key={side.key}>
-                  <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-3 text-sm text-fg">
+                <div key={side.key} className="space-y-text">
+                  <label className="flex cursor-pointer items-center gap-action rounded-md border border-border px-frame py-frame text-sm text-fg">
                     <input type="checkbox" aria-label={side.label} aria-describedby={side.id}
                       className="accent-accent-emphasis focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                       checked={selection[side.key]} disabled={save.isPending}
                       onChange={(event) => { save.reset(); setSelection({ ...selection, [side.key]: event.target.checked }); }} />
                     {side.label}
                   </label>
-                  <p id={side.id} className="mt-1 text-sm text-fg-muted"><MessageText text={side.description} /></p>
+                  <p id={side.id} className="text-sm text-fg-muted"><MessageText text={side.description} /></p>
                 </div>
               ))}
             </div>

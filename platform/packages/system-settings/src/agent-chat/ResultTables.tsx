@@ -88,7 +88,7 @@ export function ToolResultTable({
 }) {
   const name = sql ? t("resultTable.sqlResultName") : t("resultTable.toolName", { tool: toolName });
   return (
-    <section className="min-w-0 space-y-2" aria-label={name} data-testid={testId}>
+    <section className="min-w-0 space-y-action" aria-label={name} data-testid={testId}>
       {sql ? (
         <ChatSqlBlock
           sql={sql.text}
@@ -101,7 +101,7 @@ export function ToolResultTable({
           testId={testId ? `${testId}-sql` : undefined}
         />
       ) : (
-        <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted">
+        <p className="flex min-w-0 items-center gap-action text-xs text-fg-muted">
           <Table2 size={14} aria-hidden="true" className="shrink-0" />
           <span className="min-w-0 break-all">{name}</span>
         </p>
@@ -164,8 +164,8 @@ function toolResultCsvFilename(at: Date = new Date(), prefix = "agent-sql-result
 export function OutputResultTable({ data, testId }: { data: TabularData; testId?: string }) {
   const name = t("chat.output.title");
   return (
-    <section className="min-w-0 space-y-2" aria-label={name} data-testid={testId}>
-      <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted">
+    <section className="min-w-0 space-y-action" aria-label={name} data-testid={testId}>
+      <p className="flex min-w-0 items-center gap-action text-xs text-fg-muted">
         <ListChecks size={14} aria-hidden="true" className="shrink-0" />
         <span className="min-w-0">{name}</span>
       </p>

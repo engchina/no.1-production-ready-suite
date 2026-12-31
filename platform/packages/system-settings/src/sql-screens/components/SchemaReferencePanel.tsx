@@ -233,11 +233,11 @@ export function SchemaReferencePanel({
 
   return (
     <section
-      className="grid min-w-0 max-w-full content-start gap-2 overflow-hidden"
+      className="grid min-w-0 max-w-full content-start gap-action overflow-hidden"
       aria-label={t("nl2sql.schema.title")}
       data-testid="nl2sql-schema-reference"
     >
-      <p className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg">
+      <p className="flex min-w-0 items-center gap-action text-sm font-semibold text-fg">
         <Table2 size={16} className="shrink-0" aria-hidden="true" />
         <span>{t("nl2sql.schema.title")}</span>
         <span className="min-w-0 truncate text-xs font-normal text-fg-muted">
@@ -284,7 +284,7 @@ export function SchemaReferencePanel({
             {schemaListSkeleton}
           </TimedLoadingState>
         ) : (
-          <div className="grid gap-3" data-testid="schema-reference-skeleton">
+          <div className="grid gap-block" data-testid="schema-reference-skeleton">
             {schemaListSkeleton}
           </div>
         )
@@ -323,7 +323,7 @@ export function SchemaReferencePanel({
 
       {loadUnavailable ? (
         <p
-          className="min-w-0 rounded-md border border-dashed border-border p-3 text-sm text-fg-muted [overflow-wrap:anywhere]"
+          className="min-w-0 rounded-md border border-dashed border-border p-frame text-sm text-fg-muted [overflow-wrap:anywhere]"
           data-testid="nl2sql-schema-load-unavailable"
         >
           {t("common.list.loadUnavailable")}
@@ -331,7 +331,7 @@ export function SchemaReferencePanel({
       ) : null}
 
       {emptyCatalogFrame && (
-        <div className="grid min-w-0 gap-3 rounded-md border border-dashed border-border p-4 text-sm text-fg-muted">
+        <div className="grid min-w-0 gap-block rounded-md border border-dashed border-border p-frame text-sm text-fg-muted">
           <p className="[overflow-wrap:anywhere]"><MessageText text={t("nl2sql.schema.emptyCatalog")} /></p>
           <div>
             <Button
@@ -349,7 +349,7 @@ export function SchemaReferencePanel({
       )}
 
       {!listHidden && !loadUnavailable && filteredTables.length === 0 && !(catalogEmpty && onRefreshSchema) && (
-        <p className="min-w-0 rounded-md border border-dashed border-border p-3 text-sm text-fg-muted [overflow-wrap:anywhere]">
+        <p className="min-w-0 rounded-md border border-dashed border-border p-frame text-sm text-fg-muted [overflow-wrap:anywhere]">
           {t("nl2sql.schema.empty")}
         </p>
       )}
@@ -357,7 +357,7 @@ export function SchemaReferencePanel({
       {!listHidden && (
       <div
         // 表の数だけ増えるので、共通の行リストの高さで止める（手書きの max-h にしない。#4636）。
-        className={`grid min-w-0 max-w-full content-start gap-1 ${INFORMATION_LIST_SCROLL_CLASS} overflow-x-hidden`}
+        className={`grid min-w-0 max-w-full content-start gap-text ${INFORMATION_LIST_SCROLL_CLASS} overflow-x-hidden`}
       >
         {filteredTables.map((table) => (
           <SchemaTableItem
@@ -418,9 +418,9 @@ function SchemaTableItem({
       className="min-w-0 max-w-full overflow-clip rounded-md border border-border bg-surface"
       data-testid="nl2sql-schema-table-item"
     >
-      {/* 開閉と挿入のボタンは同じ size（sm）で、行の高さはボタンに任せ、間を gap-1 空ける（#5522）。挿入のボタンは名前を
+      {/* 開閉と挿入のボタンは同じ size（sm）で、行の高さはボタンに任せ、間を gap-text 空ける（#5522）。挿入のボタンは名前を
           切らずに折り返して高さを伸ばす（`wrap`）ので、開閉のボタンは先頭の行にそろえる（items-start。#6321）。 */}
-      <div className="flex w-full min-w-0 items-start gap-1">
+      <div className="flex w-full min-w-0 items-start gap-text">
         {/* chevron=展開/折りたたみ、表名クリック=挿入（列行と同じ「クリック=挿入」で一貫）。 */}
         <Button
           variant="ghost"
@@ -448,7 +448,7 @@ function SchemaTableItem({
           onClick={() => onInsert(tableInsertText)}
           className="group w-full min-w-0 flex-1"
         >
-          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-action">
             <span className="min-w-0 text-sm font-medium text-fg">{table.logical_name}</span>
             {/* 所有者は修飾名に含まれるため、別の owner バッジは置かない（#555）。 */}
             <DbObjectName
@@ -460,7 +460,7 @@ function SchemaTableItem({
               data-testid="nl2sql-schema-table-qualified-name"
             />
           </span>
-          <span className="flex shrink-0 items-center gap-1.5 text-xs text-fg-muted">
+          <span className="flex shrink-0 items-center gap-action text-xs text-fg-muted">
             {rowsLabel}
             <Plus
               size={14}
@@ -471,7 +471,7 @@ function SchemaTableItem({
         </Button>
       </div>
       {expanded && (
-        <ul className="grid min-w-0 content-start gap-0.5 border-t border-border p-1">
+        <ul className="grid min-w-0 content-start gap-text border-t border-border p-text">
           {table.columns.map((column) => (
             <SchemaColumnItem
               key={column.column_name}
@@ -529,7 +529,7 @@ function SchemaColumnItem({
         title={columnTooltip(table, column)}
         onClick={() => onInsert(insertText)}
         className="group w-full min-w-0" trailingIcon={Plus}>
-        <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-2">
+        <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-action">
           <span className="min-w-0 text-sm text-fg">{column.logical_name}</span>
           <IdentifierText value={physicalLabel} inAccessibleName className="min-w-0 text-xs text-fg-muted" />
         </span>

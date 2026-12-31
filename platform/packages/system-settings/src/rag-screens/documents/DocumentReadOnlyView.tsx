@@ -33,13 +33,13 @@ export function DocumentReadOnlyView({
   const showSummary = summary.query.isError || Boolean(summary.query.data?.summary?.text);
   const options = { disposition: "attachment" } as const;
   return (
-    <div className="space-y-5" data-testid="document-read-only">
+    <div className="space-y-block" data-testid="document-read-only">
       {/* 個人用の資料には、所属も分類も無い（#7274）。 */}
       {document.personal ? null : (
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
+        <dl className="grid grid-cols-1 gap-x-section gap-y-block sm:grid-cols-2 xl:grid-cols-3">
           <Fact label={t("documents.knowledgeBases.title")}>
             {document.knowledge_bases.length ? (
-              <span className="flex flex-wrap gap-1.5">
+              <span className="flex flex-wrap gap-action">
                 {document.knowledge_bases.map((base) => (
                   <InfoChip key={base.id} size="sm" className="font-medium text-fg">{base.name}</InfoChip>
                 ))}
@@ -60,13 +60,13 @@ export function DocumentReadOnlyView({
       )}
       <div
         className={cn(
-          "grid grid-cols-1 items-start gap-5",
-          !document.personal && "border-t border-border pt-4",
+          "grid grid-cols-1 items-start gap-block",
+          !document.personal && "border-t border-border pt-block",
           showSummary && "xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
         )}
       >
-        <section className="min-w-0" data-testid="document-preview-pane">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <section className="min-w-0 space-y-action" data-testid="document-preview-pane">
+          <div className="flex flex-wrap items-center justify-between gap-action">
             <h3 className="text-sm font-semibold text-fg">{t("flow.preview")}</h3>
             <SourceDownloadLink
               href={
@@ -110,9 +110,9 @@ export function DocumentReadOnlyView({
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 space-y-text">
       <dt className="text-xs text-fg-muted">{label}</dt>
-      <dd className="mt-1 break-words text-sm text-fg">{children}</dd>
+      <dd className="break-words text-sm text-fg">{children}</dd>
     </div>
   );
 }

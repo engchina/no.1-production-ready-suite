@@ -24,5 +24,6 @@ export default {
   // ファイルごとに外せるようにする（ESLint の製品は同じオプションを no-restricted-syntax に足す）。
   // ui-tokens は packages/ui 自身にも掛ける規則（生の hex・px の余白・outline-none・text-lg・接尾辞なしの rounded と font-bold・スクロールする <pre> の tabIndex / role / 名前。#5522・#6164）。
   // packages/ui はこの規則だけを有効にする（packages/ui/eslint.config.mjs）。
-  rules: { "restricted-syntax": restrictedSyntax, "list-height": restrictedSyntax, "ui-tokens": restrictedSyntax },
+  // spacing は間隔と余白の数値を止める規則（#7515）。直し終わった package から順に有効にする（eslint.mjs の namedSpacing）。
+  rules: { "restricted-syntax": restrictedSyntax, "list-height": restrictedSyntax, "ui-tokens": restrictedSyntax, spacing: restrictedSyntax },
 };

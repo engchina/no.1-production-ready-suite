@@ -1,6 +1,6 @@
 ---
 title: "共有 UI の部品の参照: ページの骨格"
-version: 1.3.0
+version: 1.4.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -416,10 +416,19 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 <Row><Button>…</Button><Button>…</Button></Row>
 ```
 
+`Stack` / `Row` で書けない並び（grid、幅で縦横が変わる並び、`<ul>` など）は、同じ段の名前のクラスで書く。
+
+```tsx
+<div className="grid gap-block md:grid-cols-2">…</div>
+<ul className="space-y-action">…</ul>
+<div className="rounded-md border border-border p-frame">…</div>
+```
+
+- 数値（`gap-3`・`p-3`）と、要素の外側の余白（`mt-*`・`mb-*`・`ml-*`）は書かない。外側に付けたくなったら、親に `space-y-text` や `flex gap-action` を持たせる。文字の横のアイコンの縦の位置は `pr-icon-line` でそろえる。
 - `Stack` の既定は `block`、`Row` の既定は `action`。`Row` は入りきらないと折り返す。
 - 列の並びを持つカードは、`CardContent` の中に grid の `div` を置く（`CardContent` を grid にして `gap` を渡すと、縦の間隔と足し合わさる）。
 - 図（Graph・Wiki・ER 図）とチャットの会話の流れは対象外。図の `TabPanel` は `gap="none"` で部品の間隔を消し、中身が持つ（`space-y-0` では、カードの中の既定が残る）。
-- 確かめ方: U（`packages/ui/tests/spacing.test.tsx`・`disclosure.test.tsx`）。
+- 確かめ方: U（`packages/ui/tests/spacing.test.tsx`・`disclosure.test.tsx`）。画面側の数値は lint（`design-system/spacing`。`scripts/frontend-rules.test.mjs`）が止める。画面を直し終わった package から有効にし、今は `system-settings` だけ。
 
 ## CodeBlock — **新規**（#7509）
 

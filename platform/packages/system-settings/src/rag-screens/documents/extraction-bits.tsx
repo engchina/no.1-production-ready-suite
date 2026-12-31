@@ -27,9 +27,9 @@ export function ExtractedText({ text, clamp = false }: { text: string; clamp?: b
   const overflow = media.length - shown.length;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-action">
       {media.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-action">
           {shown.map((item, index) => (
             <MediaItem key={index} media={item} />
           ))}
@@ -72,7 +72,7 @@ function MediaItem({ media }: { media: ExtractedMedia }) {
 /** 連番(#N など)を表す小さな丸バッジ。 */
 export function IndexBadge({ children }: { children: ReactNode }) {
   return (
-    <span data-surface-tint="accent" className="tnum flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-accent-subtle px-1.5 text-xs font-semibold text-accent-fg">
+    <span data-surface-tint="accent" className="tnum flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-accent-subtle px-action text-xs font-semibold text-accent-fg">
       {children}
     </span>
   );

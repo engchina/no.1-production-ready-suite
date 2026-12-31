@@ -327,7 +327,7 @@ export function HistoryRunDetail({ historyId, onBack }: { historyId: string; onB
             </CardContent>
           </Card>
         ) : (
-          <div className="grid min-w-0 gap-4">
+          <div className="grid min-w-0 gap-block">
             {/* 読み取りの失敗は領域の失敗の表示（「詳細」は閉じる）。前に読めた内容があれば残し、いつの内容かを示す
                 （messaging.md §3.6.1。#5937）。 */}
             {error !== null ? (

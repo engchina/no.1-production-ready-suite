@@ -24,7 +24,7 @@ export function PersonalDocumentsSwitch({ checked, onChange, disabled, testId, c
   const usage = usePersonalDocumentUsage(allowed);
   if (!allowed || !usage.data?.searchable_files) return null;
   return (
-    <div className={cn("flex min-h-9 shrink-0 items-center gap-2.5", className)} data-testid={`${testId}-control`}>
+    <div className={cn("flex min-h-9 shrink-0 items-center gap-action", className)} data-testid={`${testId}-control`}>
       <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} aria-labelledby={`${id}-label`} data-testid={testId} />
       <label htmlFor={id} id={`${id}-label`} className="cursor-pointer text-sm font-medium text-fg">
         {t("personalDocuments.switch")}

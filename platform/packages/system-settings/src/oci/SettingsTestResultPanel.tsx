@@ -58,7 +58,7 @@ export function SettingsTestResultPanel({
   const success = tone === "success";
   const timing =
     elapsedMs !== undefined || checkedAt ? (
-      <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-fg-muted">
+      <p className="flex flex-wrap gap-x-block gap-y-text text-xs text-fg-muted">
         {elapsedMs !== undefined ? (
           <span className="tnum">
             {t("settings.testResult.elapsed")}: {elapsedMs} ms
@@ -81,10 +81,10 @@ export function SettingsTestResultPanel({
         // 開いても見出しが動かないように、1 行の残りの幅を先に取る。
         className={success ? "min-w-[min(100%,16rem)] flex-1" : undefined}
       >
-        <div className="space-y-2">
+        <div className="space-y-action">
           {success ? children : null}
           {details.length > 0 ? (
-            <dl className="grid min-w-0 gap-x-4 gap-y-1 text-xs text-fg-muted sm:grid-cols-2">
+            <dl className="grid min-w-0 gap-x-block gap-y-text text-xs text-fg-muted sm:grid-cols-2">
               {details.map((detail) => (
                 <div key={detail.label} className="min-w-0">
                   <dt className="break-words font-medium text-fg">{detail.label}</dt>
@@ -94,7 +94,7 @@ export function SettingsTestResultPanel({
             </dl>
           ) : null}
           {tone === "danger" && errorType ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-action">
               <span className="text-xs font-semibold text-fg">
                 {t("settings.testResult.errorType")}
               </span>
@@ -102,7 +102,7 @@ export function SettingsTestResultPanel({
             </div>
           ) : null}
           {errorDetail ? (
-            <div className="min-w-0 space-y-1 text-xs">
+            <div className="min-w-0 space-y-text text-xs">
               <p className="font-semibold text-fg">{t("settings.testResult.errorDetail")}</p>
               <p className="break-words whitespace-pre-wrap text-fg-muted">{errorDetail}</p>
             </div>
@@ -119,7 +119,7 @@ export function SettingsTestResultPanel({
       className={cn("min-w-0", className)}
     >
       {success ? (
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-block gap-y-text">
           {/* 行の baseline をアイコンではなく要約の文字に合わせる。 */}
           <FormStatus tone="success" message={message} className="[&>:last-child]:self-baseline" />
           {timing}
@@ -127,15 +127,15 @@ export function SettingsTestResultPanel({
         </div>
       ) : (
         <Banner severity={tone} title={message}>
-          <div className="min-w-0 space-y-2">
+          <div className="min-w-0 space-y-action">
             {timing}
             {children}
             {troubleshooting.length > 0 ? (
-              <div className="space-y-1">
+              <div className="space-y-text">
                 <p className="text-xs font-semibold text-fg">
                   {t("settings.testResult.troubleshooting")}
                 </p>
-                <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-fg/90">
+                <ul className="list-disc space-y-text pl-5 text-xs leading-relaxed text-fg/90">
                   {troubleshooting.map((item) => (
                     <li key={item} className="min-w-0 break-words">
                       <MessageText text={item} />

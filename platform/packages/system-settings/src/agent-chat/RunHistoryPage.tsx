@@ -369,7 +369,7 @@ function RunHistoryList({
             />
             <QueryView query={runs} loadingLabel={t("loading.runs")} skeleton={<TableSkeleton columns={4} />}>
               {(current) => (
-                <div className="grid min-w-0 gap-2">
+                <div className="grid min-w-0 gap-action">
                   <RunHistoryTable
                     growToViewport
                     rows={current.items}

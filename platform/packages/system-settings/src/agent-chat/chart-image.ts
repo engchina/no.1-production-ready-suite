@@ -13,7 +13,7 @@ const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 export async function chartPng(parts: readonly Element[], width: number): Promise<Blob> {
   const frame = document.createElement("div");
   frame.dataset.theme = "light";
-  frame.className = "invisible fixed left-0 top-0 box-content w-max space-y-2 bg-surface p-4";
+  frame.className = "invisible fixed left-0 top-0 box-content w-max space-y-action bg-surface p-block";
   frame.style.maxWidth = `${width}px`;
   frame.append(...parts.map((part) => part.cloneNode(true)));
   document.body.append(frame);

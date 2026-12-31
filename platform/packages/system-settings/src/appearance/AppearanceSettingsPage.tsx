@@ -57,7 +57,7 @@ export function AppearanceSettingsPage({
             <div
               role="group"
               aria-label={m.themeLabel}
-              className="flex flex-wrap gap-2"
+              className="flex flex-wrap gap-action"
               data-testid="appearance-theme-toggle"
             >
               {THEME_OPTIONS.map((option) => (

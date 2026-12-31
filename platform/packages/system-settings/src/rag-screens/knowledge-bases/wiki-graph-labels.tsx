@@ -20,7 +20,7 @@ export function wikiRelationText(relation: WikiGraphRelation): string {
 /** 関係の種類のアイコンと文字（凡例・関係の一覧で同じ表示）。 */
 export function WikiRelationLabel({ relation }: { relation: WikiGraphRelation }) {
   const Icon = WIKI_RELATION_ICONS[relation];
-  return <span className="inline-flex items-center gap-1.5" data-relation={relation}>
+  return <span className="inline-flex items-center gap-action" data-relation={relation}>
     <Icon className="size-4 shrink-0 text-fg-muted" aria-hidden />
     {wikiRelationText(relation)}
   </span>;

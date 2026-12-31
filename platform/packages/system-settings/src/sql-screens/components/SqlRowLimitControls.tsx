@@ -37,7 +37,7 @@ export function RowLimitField({
   return (
     // 件数は短い数値なので欄は xs の幅。補足は 1 行で読めるように（#433）、欄ではなく外枠（行のセル）の幅で出すため、
     // TextField の helper / error を使わず外に置いて aria-describedby でつなぐ（#613 / #631）。
-    <div className={`grid w-full min-w-0 gap-1 ${className}`}>
+    <div className={`grid w-full min-w-0 gap-text ${className}`}>
       {/* 空や範囲外では実行できない（parseSqlRowLimit が null → 実行ボタン無効）ので必須として示す（#531）。 */}
       <TextField
         id={id}

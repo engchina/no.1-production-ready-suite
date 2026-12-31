@@ -488,7 +488,7 @@ export function DatabaseSettingsPage({
       {/* ページ全体を <fieldset disabled> で包まない。押したボタン（保存・接続テスト・Wallet・パスワードの表示）まで
           ネイティブの disabled になり、フォーカスが body へ外れるため（#355）。他の操作は部品ごとに disabled にし、
           押したボタンは loading（aria-disabled）でフォーカスを保つ（#835）。 */}
-      <div aria-busy={operationBusy} className="min-w-0 space-y-6">
+      <div aria-busy={operationBusy} className="min-w-0 space-y-section">
         <AdbManagementCard
           api={api}
           errorMessage={errorMessage}
@@ -516,9 +516,9 @@ export function DatabaseSettingsPage({
             <CardHeader>
               {/* 見出しの行の右端に、カードの対象（Wallet）を OCI から取り直して置き換える操作を置く
                   （buttons.md §7。#6257）。実行中・失敗は Wallet の欄に、成功は toast で出す。 */}
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <CardTitle className="flex items-center gap-2">
+              <div className="flex flex-wrap items-start justify-between gap-block">
+                <div className="min-w-0 space-y-text">
+                  <CardTitle className="flex items-center gap-action">
                     <Database size={16} className="text-accent-fg" aria-hidden />
                     {t("settings.database.cardTitle")}
                   </CardTitle>
@@ -785,7 +785,7 @@ export function DatabaseSettingsPage({
 
         {children ? (
           // 製品が足すカードには押したボタンが無いので、処理中は fieldset でまとめて無効にする。
-          <fieldset disabled={operationBusy} className="min-w-0 space-y-6">
+          <fieldset disabled={operationBusy} className="min-w-0 space-y-section">
             {children}
           </fieldset>
         ) : null}
@@ -1044,9 +1044,9 @@ function AdbManagementCard({
     <Card id="adb-management" className="scroll-mt-4">
       <CardHeader>
         {/* 見出しの行の右端に、カード全体を読み直す「ADB の最新情報を取得」を置く（buttons.md §7）。 */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <CardTitle className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-block">
+          <div className="min-w-0 space-y-text">
+            <CardTitle className="flex flex-wrap items-center gap-action">
               <Server size={16} className="text-accent-fg" aria-hidden />
               {t("settings.adb.title")}
               {/* ADB の稼働状態は見出しの StatusBadge で出す。常設の success の面にしない（messaging.md §10。#705）。 */}
@@ -1202,7 +1202,7 @@ function AdbInfoPanel({ info }: { info: AdbInfoData }) {
   const messageTone = info.status === "error" ? "danger" : "warning";
   // 自己完結したステータスバーを余分なパネルで囲まない。
   return (
-    <div className="space-y-2">
+    <div className="space-y-action">
       {!known ? (
         <FormStatus
           tone={messageTone}
@@ -1224,15 +1224,15 @@ function AdbInfoPanel({ info }: { info: AdbInfoData }) {
 
 function AdbOperationLog({ entries }: { entries: AdbOperationLogEntry[] }) {
   return (
-    <div className="space-y-2">
+    <div className="space-y-action">
       <span className="block text-sm font-medium text-fg">
         {t("settings.adb.operationResult.title")}
       </span>
-      <ul className="space-y-1.5">
+      <ul className="space-y-action">
         {entries.map((entry, index) => (
           <li
             key={`${entry.timestamp}-${index}`}
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-surface px-3 py-2 text-xs"
+            className="flex flex-wrap items-center gap-x-block gap-y-text rounded-md border border-border bg-surface px-frame py-action text-xs"
           >
             <span className="text-fg-muted">{entry.timestamp}</span>
             {/* 操作の結果の状態は StatusBadge（アイコン + 日本語の状態）で出す。API の enum を画面に出さない（messaging.md §10。#722）。 */}
@@ -1403,7 +1403,7 @@ function WalletUploadField({
   onRetryDownload: () => void;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="space-y-action">
       <FileDropzone
         variant="compact"
         label={t("settings.database.wallet.title")}
@@ -1449,7 +1449,7 @@ function WalletUploadField({
         />
       ) : null}
       {autoDownloadError ? (
-        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
+        <div className="flex flex-col items-start gap-action sm:flex-row sm:items-center">
           <FormStatus
             tone="danger"
             size="xs" className="min-w-0 flex-1"

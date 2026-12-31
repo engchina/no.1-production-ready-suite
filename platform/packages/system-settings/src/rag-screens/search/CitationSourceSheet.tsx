@@ -91,7 +91,7 @@ function CitationSourcePreview({ chunk, open, highlight }: { chunk: CitationChun
   }
   const shown = searching && carried.data?.carried_over_from_chunk_id ? carried.data : chunk;
   if (staleIds.includes(shown.chunk_id)) return <SourceVersionStaleNotice />;
-  return <div className="flex min-h-0 flex-1 flex-col gap-3">
+  return <div className="flex min-h-0 flex-1 flex-col gap-block">
     {shown.carried_over_from_chunk_id ? <SourceCarriedOverNotice /> : null}
     <SourceDownloadLink href={api.documentContentUrl(shown.document_id, { disposition: "attachment" })} />
     <CitationSourceBody key={shown.chunk_id} chunk={shown} open={open} highlight={highlight} onStale={onStale} />

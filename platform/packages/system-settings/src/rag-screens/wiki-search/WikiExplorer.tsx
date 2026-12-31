@@ -330,8 +330,8 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
           placeholder={t("wiki.graph.search")} clearLabel={t("wiki.search.clearFind")} aria-describedby="wiki-graph-find-scope" />
       </div>
       {find && found.data && (
-        <div className="flex items-center gap-1" data-testid="wiki-graph-find-nav">
-          <span className="px-1 text-xs tabular-nums text-fg-muted" aria-live="polite">
+        <div className="flex items-center gap-text" data-testid="wiki-graph-find-nav">
+          <span className="px-text text-xs tabular-nums text-fg-muted" aria-live="polite">
             {found.data.items.length ? `${cursor + 1} / ${found.data.items.length}` : t("wiki.graph.noMatch")}
           </span>
           <Button size="md" variant="secondary" disabled={!found.data.items.length} onClick={() => moveMatch(-1)}>{t("wiki.graph.previousMatch")}</Button>
@@ -364,14 +364,14 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
 
   const graphPanel = figureFallback(
     // 読み込み中は画布の形の Skeleton（凡例の行と画布）。
-    <div className="grid gap-2" aria-hidden data-testid="wiki-graph-skeleton">
+    <div className="grid gap-action" aria-hidden data-testid="wiki-graph-skeleton">
       <Skeleton className="h-9 w-2/3 max-w-[32rem]" />
       <Skeleton className="pr-graph-surface h-[40rem] w-full max-sm:h-[65dvh]" />
     </div>,
   ) ?? (
-    <div className="grid gap-2">
+    <div className="grid gap-action">
       {counts.shown + counts.remaining > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-action">
           <div className="pr-graph-hint min-w-0 text-xs text-fg-muted" data-testid="wiki-graph-range">
             <p><MessageText text={t(searchMode ? "wiki.search.figureHint" : "wiki.graph.sampleHint", { count: counts.shown, total: graph.state.roots.total })} /></p>
             {candidateLimit}
@@ -383,8 +383,8 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
         </div>
       )}
       {atLimit && (
-        <p id={maxId} role="status" className="flex items-start gap-1 text-xs text-fg-muted" data-testid="wiki-graph-max">
-          <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
+        <p id={maxId} role="status" className="flex items-start gap-text text-xs text-fg-muted" data-testid="wiki-graph-max">
+          <span className="pr-icon-line"><Info size={14} aria-hidden /></span>
           <span><MessageText text={t("wiki.graph.maxNodes", { count: display.max_nodes })} /></span>
         </p>
       )}
@@ -426,7 +426,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
   const listPanel = figureFallback(<ListSkeleton rows={{ base: 5, md: 8 }} />) ?? (!rows.length ? (
     <EmptyState title={t(!searchMode && first.data?.total === 0 ? "wiki.graph.empty" : searchMode ? "wiki.search.cleared" : "wiki.graph.cleared")} />
   ) : (
-    <div className="grid gap-2">
+    <div className="grid gap-action">
       {searchMode && graph.failure && <DataLoadFailure error={graph.failure.error} fallback={t("wiki.graph.expandError")} onRetry={graph.failure.retry} />}
       <ListCount total={rows.length} />
       <DataTable<WikiGraphRow>
@@ -481,7 +481,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
   // 「検索結果」（Wiki 検索だけ）: サーバー側のページングの結果の一覧。行を押すと詳細を開く。
   const showKbMeta = kbs.length > 1;
   const resultsPanel = !hits.data?.total ? hitsFallback(<ListSkeleton rows={{ base: 6, md: 8 }} />) : (
-    <div className={`wiki-explorer-results-panel grid gap-2 ${staleContentClass(hits.isPlaceholderData)}`} aria-busy={hits.isFetching || undefined}>
+    <div className={`wiki-explorer-results-panel grid gap-action ${staleContentClass(hits.isPlaceholderData)}`} aria-busy={hits.isFetching || undefined}>
       <ListCount total={hits.data.total} />
       {candidateLimit}
       <ListScrollRegion label={t("wiki.search.resultsList")} testId="wiki-result-list" className="wiki-explorer-results-scroll">
@@ -495,7 +495,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
               <li key={row.id} data-surface-tint={active ? "accent" : undefined}
                 className={`flex min-w-0 items-stretch border-l-2 ${active ? "border-l-accent-fg bg-accent-muted" : "border-l-transparent hover:bg-surface-hover"}`}>
                 <button type="button" aria-pressed={active}
-                  className="grid min-w-0 flex-1 gap-0.5 px-3 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+                  className="grid min-w-0 flex-1 gap-text px-frame py-action text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
                   onClick={() => pick(row)}
                   onKeyDown={(event) => {
                     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
@@ -507,8 +507,8 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
                       next.focus();
                     }
                   }}>
-                  <span className="grid min-w-0 gap-0.5">
-                    <span className="flex min-w-0 items-baseline gap-2">
+                  <span className="grid min-w-0 gap-text">
+                    <span className="flex min-w-0 items-baseline gap-action">
                       <span className="shrink-0 text-xs tabular-nums text-fg-muted">{offset + index + 1}</span>
                       <strong className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{row.label}</strong>
                     </span>
@@ -517,11 +517,11 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
                         {hit.excerpt}
                       </span>
                     )}
-                    <span className="flex min-w-0 items-center gap-1.5 text-xs font-normal text-fg-muted">
+                    <span className="flex min-w-0 items-center gap-action text-xs font-normal text-fg-muted">
                       <BookOpen size={14} className="shrink-0" aria-hidden />
                       <span className="min-w-0 flex-1 truncate">{row.document_name}</span>
                       {typeof hit.relation_count === "number" && hit.relation_count > 0 && (
-                        <span className="inline-flex shrink-0 items-center gap-1 tabular-nums text-fg-muted">
+                        <span className="inline-flex shrink-0 items-center gap-text tabular-nums text-fg-muted">
                           <GitFork size={14} aria-hidden />
                           {t("wiki.search.edgeCount", { count: hit.relation_count })}
                         </span>
@@ -547,7 +547,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
   return (
     <Card>
       <div ref={box} data-mode={knowledgeBase ? "embedded" : "standalone"} className={`wiki-explorer-shell flex min-w-0 flex-col bg-surface ${full ? "min-h-0 flex-1 overflow-auto" : ""}`}>
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 pt-2">
+        <header className="flex shrink-0 items-center justify-between gap-action border-b border-border px-frame pt-action">
           <h2 className="sr-only">{title}</h2>
           <Tabs idPrefix="wiki-view" ariaLabel={title} value={view} onChange={setView} className="min-w-0"
             // 最初に開く「関係図」を先頭に置く。
@@ -557,7 +557,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
               ...(searchMode ? [{ id: "results", label: t("wiki.search.hits"), icon: narrow ? undefined : Search, count: hits.data?.total }] : []),
               { id: "list", label: t("wiki.search.list"), icon: narrow ? undefined : List, count: figureCount },
             ]} />
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-text">
             {!narrow && !showInspector && (
               <Button variant="ghost" size="sm" iconOnly icon={PanelRight} aria-label={t("wiki.search.openDetail")} onClick={() => setInspector(true)} />
             )}
@@ -566,7 +566,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
         </header>
         {files && <FileScopeBar {...files} />}
         {workingLabel && !(narrow && sheet) && !(processShown && mainQuery.isFetching) && (
-          <div className="shrink-0 px-3 pt-3">
+          <div className="shrink-0 px-frame pt-frame">
             <ProcessingIndicator active label={workingLabel} testId="wiki-wait-results"
               activityIcon={searchButtonBusy && mainQuery.isFetching ? "none" : "spinner"} />
           </div>
@@ -577,7 +577,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
           data-inspector={showInspector ? "open" : "closed"}
           data-full={full ? "true" : undefined}
         >
-          <div className="wiki-explorer-main pr-graph-main p-3">
+          <div className="wiki-explorer-main pr-graph-main p-frame">
             {searchMode && <TabPanel id="results" value={view} idPrefix="wiki-view" gap="none" className="wiki-explorer-results-tabpanel">{resultsPanel}</TabPanel>}
             <TabPanel gap="none" id="graph" value={view} idPrefix="wiki-view">{graphPanel}</TabPanel>
             <TabPanel gap="none" id="list" value={view} idPrefix="wiki-view">{listPanel}</TabPanel>
@@ -587,7 +587,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
         {/* シートを開いている間も描いたままにする（消すと、閉じたときにフォーカスを戻す先の「詳細を開く」が無い。#6066）。 */}
         {narrow && (node || selectedEdge || selectedNodes.length > 1) && (
           // data-list-trailing-row: 「図の一覧」の表が、この行の高さを残して伸びる（#7541）。
-          <div data-list-trailing-row className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3 py-2">
+          <div data-list-trailing-row className="flex shrink-0 items-center justify-between gap-action border-t border-border px-frame py-action">
             <span className="min-w-0 flex-1 truncate text-sm">{node ? node.label : selectedEdge ? t("wiki.graph.selectedEdge") : t("wiki.graph.multiSelected", { count: selectedNodes.length })}</span>
             <Button size="sm" variant="secondary" icon={Search} className="shrink-0" onClick={() => setSheet(true)}>{t("wiki.graph.openDetail")}</Button>
           </div>

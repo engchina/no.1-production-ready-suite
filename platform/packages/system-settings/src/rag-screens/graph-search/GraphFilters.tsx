@@ -53,7 +53,7 @@ export function GraphFilters({ result, labels, value, onChange, kinds, hidden, o
     </Button>
     <SideSheet open={open} inGraphScreen side={narrow ? "bottom" : "right"} onClose={() => setOpen(false)}
       title={t("graph.filter")} closeLabel={t("wiki.search.closeDetail")}>
-      <div className="space-y-3 overflow-auto p-4">
+      <div className="space-y-block overflow-auto p-block">
         <p className="text-sm text-fg-muted"><MessageText text={t("graph.filterHint")} /></p>
         <SelectField wrapOptions id="graph-source-kb" label={t("graph.sourceKB")} width="full" value={value.kb}
           options={[all, ...Array.from(names, ([value, label]) => ({ value, label }))]}
@@ -70,7 +70,7 @@ export function GraphFilters({ result, labels, value, onChange, kinds, hidden, o
         {value.chunk && (current ? <GraphSource heading={headings.get(current.id)} source={current} /> :
           <p className="text-xs text-fg-muted"><MessageText text={t("graph.sourceMissing")} /></p>)}
         <p className="text-sm font-semibold">{t("graph.visibleRelations")}</p>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-action">
           {kinds.map(({ id, label }) => <ToggleChip key={id} selected={!hidden.has(id)}
             onClick={() => {
               const next = new Set(hidden);

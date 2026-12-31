@@ -42,9 +42,9 @@ export interface AuthPageProps {
 function AuthSurface({ brand, title, children }: { brand: AuthBrand; title: string; children: ReactNode }) {
   useDocumentTitle(title);
   return (
-    <main className="flex min-h-screen items-center justify-center bg-canvas px-4 py-10">
-      <div className="w-full max-w-md space-y-5">
-        <div className="flex items-center justify-center gap-3 text-center">
+    <main className="flex min-h-screen items-center justify-center bg-canvas px-block py-section">
+      <div className="w-full max-w-md space-y-section">
+        <div className="flex items-center justify-center gap-action text-center">
           <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-accent-emphasis text-fg-on-accent">
             <ShieldCheck size={24} aria-hidden />
           </span>
@@ -144,7 +144,7 @@ export function LoginPage({ brand, routes, entryRoute, messages, describeLoginEr
           <CardTitle>{m.loginTitle}</CardTitle>
         </CardHeader>
         <CardContent>
-          <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+          <form className="space-y-block" onSubmit={handleSubmit} noValidate>
             {error ? <Banner severity="danger">{error}</Banner> : null}
             {/* ログインは画面の唯一の作業なので、入力欄と送信を lg（40px、タッチ端末は 44px）にそろえる（#613）。
                 未入力は送信時に検証する（noValidate）。 */}
@@ -177,7 +177,6 @@ export function LoginPage({ brand, routes, entryRoute, messages, describeLoginEr
           {/* パスワードを忘れた場合（#1873）。メールの送信は無いので、管理者に一時パスワードの発行を依頼する案内を
               同じ画面に開く。一時パスワードでログインすると、今どおり強制の変更の画面へ移る。 */}
           <Disclosure
-            className="mt-4"
             variant="plain"
             size="sm"
             summary={m.loginForgotPassword}
@@ -351,7 +350,7 @@ export function PasswordChangePage({ brand, routes, entryRoute, messages, descri
           </CardHeader>
           <CardContent>
             <Banner severity="warning">{m.passwordNotAllowed}</Banner>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid gap-action sm:grid-cols-2">
               <Button type="button" size="lg" className="w-full whitespace-nowrap" variant="secondary" onClick={handleBack} icon={ArrowLeft}>
                 {m.passwordBack}
               </Button>
@@ -373,7 +372,7 @@ export function PasswordChangePage({ brand, routes, entryRoute, messages, descri
           <p className="text-sm leading-6 text-fg-muted">{m.passwordSubtitle}</p>
         </CardHeader>
         <CardContent>
-          <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+          <form className="space-y-block" onSubmit={handleSubmit} noValidate>
             <CombinedBanner
               items={[
                 { id: "error", severity: "danger", children: form.error },
@@ -382,8 +381,8 @@ export function PasswordChangePage({ brand, routes, entryRoute, messages, descri
             />
             {/* パスワードの変更も画面の唯一の作業なので lg（#613）。未入力は送信時に検証する（noValidate）。 */}
             <PasswordChangeFields form={form} messages={messages} size="lg" />
-            <div className="border-t border-border pt-4">
-              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
+            <div className="border-t border-border pt-block">
+              <div className="grid gap-action sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
                 <Button
                   size="lg"
                   className="w-full whitespace-nowrap"
@@ -424,12 +423,12 @@ export function ForbiddenPage({ brand, entryRoute, messages }: ForbiddenPageProp
         </CardHeader>
         <CardContent>
           <Banner severity="warning">
-            <p>{m.forbiddenDescription}</p>
+            <div className="space-y-text"><p>{m.forbiddenDescription}</p>
             {typeof requestId === "string" && requestId ? (
-              <p className="mt-1 break-all text-xs text-fg-muted">
+              <p className="break-all text-xs text-fg-muted">
                 {m.requestId}: <code>{requestId}</code>
               </p>
-            ) : null}
+            ) : null}</div>
           </Banner>
           <Button icon={ArrowRight} type="button" className="w-full" onClick={() => navigate(entryRoute(auth.hasPermission), { replace: true })}>
             {m.forbiddenBack}

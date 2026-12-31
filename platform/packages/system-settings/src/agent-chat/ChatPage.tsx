@@ -1220,7 +1220,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 submitBlocked={composerBlocked || threadLoading || threadFailed || modelSelection.unavailable}
                 options={
                   <>
-                  <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+                  <div className="flex flex-wrap items-start gap-x-block gap-y-action">
                     {/* 業務 Agent の「試す」は、「AI 活用」の権限が無くても使える（#7350）。 */}
                     {hasPermission(MENU_PERMISSIONS.questionTemplates) ? (
                       <QuestionTemplatePicker
@@ -1468,7 +1468,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   return (
     <div className="flex min-h-full shrink-0 flex-col lg:h-full lg:min-h-0">
       <PageHeader title={t("chat.title")} subtitle={t("chat.subtitle")} />
-      <PageBody className="flex min-h-0 flex-1 flex-col gap-4">
+      <PageBody className="flex min-h-0 flex-1 flex-col gap-block">
 
 
         {chatLayout ??
@@ -1671,10 +1671,10 @@ function RunChatTurn({
       {/* 資料を選んで送り直した質問の資料の範囲（#6057）。同じ質問が並ぶ理由と、どの範囲で答えたかを残す。 */}
       {scopeLabel ? (
         <p
-          className="ml-auto flex w-fit max-w-[85%] items-start gap-1 text-xs text-fg-muted"
+          className="ml-auto flex w-fit max-w-[85%] items-start gap-text text-xs text-fg-muted"
           data-testid="chat-file-scope"
         >
-          <FileSearch size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span className="pr-icon-line"><FileSearch size={14} aria-hidden="true" /></span>
           <span>{scopeLabel}</span>
         </p>
       ) : null}
@@ -1793,7 +1793,7 @@ function RunChatTurn({
         ) : null}
         {run.status === "cancelled" ? (
           // 止めた回答の状態（途中までの回答は上に残す）。色だけに頼らず、停止のアイコンを添える（#805）。
-          <p className="flex items-start gap-1.5 text-sm text-fg-muted" data-testid="chat-cancelled">
+          <p className="flex items-start gap-action text-sm text-fg-muted" data-testid="chat-cancelled">
             {/* 折り返しても文字の 1 行目の中心にそろえる（#2371）。 */}
             <span className="pr-icon-line">
               <Square size={14} aria-hidden="true" />
@@ -1804,7 +1804,7 @@ function RunChatTurn({
 
         {waitingFor !== undefined ? (
           // 自分では操作できない待ち（#1954）。操作のボタンは出さず、待っている相手を出す（messaging.md §10。info の Banner）。
-          <div className="space-y-2" data-testid={`chat-waiting-for-executor-${run.id}`}>
+          <div className="space-y-action" data-testid={`chat-waiting-for-executor-${run.id}`}>
             <CombinedBanner
               items={[
                 {
@@ -1846,13 +1846,13 @@ function RunChatTurn({
             // 見出しは枠の先頭に 1 回だけ（項目ごとに同じ見出しを繰り返さない）。
             title: index === 0 ? t("chat.approval.title") : undefined,
             children: (
-              <div className="space-y-2">
+              <div className="space-y-action">
                 <p className="break-words">
                   <MessageText text={t("chat.approval.message", { tool: approval.tool_call.name })} />
                 </p>
                 <ToolCallArguments call={approval.tool_call} />
                 {canDecide ? (
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-action">
                     <Button size="sm" icon={Check} disabled={deciding} onClick={() => onDecide(approval, true)}>
                       {t("chat.approval.approve")}
                     </Button>
@@ -1920,7 +1920,7 @@ function RunChatTurn({
                 evidence={evidence}
                 withheldCount={run.withheld_evidence_count ?? 0}
                 idPrefix={`chat-${run.id}`}
-                className="border-t border-border px-2 pt-1"
+                className="border-t border-border px-action pt-text"
               />
             ) : null
           }

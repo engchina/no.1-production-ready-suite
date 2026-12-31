@@ -472,7 +472,7 @@ export function SqlToQuestionPage() {
             storagePrefix={FIXED_SPLIT_STORAGE_PREFIX}
             splitId="sql-to-question-input"
             left={
-              <section className="grid min-w-0 content-start gap-4" aria-labelledby="sql-to-question-input-heading">
+              <section className="grid min-w-0 content-start gap-block" aria-labelledby="sql-to-question-input-heading">
               <DbObjectPanelHeader
                 headingId="sql-to-question-input-heading"
                 icon={ArrowRightLeft}
@@ -527,7 +527,7 @@ export function SqlToQuestionPage() {
                 />
               </FormGrid>
 
-              <div className="flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="flex flex-col gap-action border-t border-border pt-block sm:flex-row sm:flex-wrap sm:items-center">
                 <Button
                   type="button"
                   variant="primary"
@@ -577,7 +577,7 @@ export function SqlToQuestionPage() {
           className={activePanel === "structure" ? "" : "hidden"}
           topContent={renderStepIndicator("structure")}
         >
-          <div aria-busy={reverseLoading} className="grid min-w-0 gap-4" data-testid="sql-to-question-analysis-content">
+          <div aria-busy={reverseLoading} className="grid min-w-0 gap-block" data-testid="sql-to-question-analysis-content">
           {reverseLoading && (
             <TimedLoadingState label={t("sqlToQuestion.analysis.loading")} placement="result" testId="sql-to-question-analysis-loading">
               <Skeleton className="h-5 w-40" aria-hidden="true" />
@@ -588,7 +588,7 @@ export function SqlToQuestionPage() {
               <Skeleton className="h-28 w-full" aria-hidden="true" />
             </TimedLoadingState>
           )}
-          <div hidden={reverseLoading} className="grid min-w-0 gap-4">
+          <div hidden={reverseLoading} className="grid min-w-0 gap-block">
           <DbObjectPanelHeader
             headingId="sql-to-question-structure-heading"
             icon={FileText}
@@ -596,7 +596,7 @@ export function SqlToQuestionPage() {
             description={t("sqlToQuestion.structure.hint")}
           />
           {structureText || reverse || structureItems.length > 0 || regenerated || editingStructure ? (
-            <section className="grid min-w-0 gap-4">
+            <section className="grid min-w-0 gap-block">
               <TextList label={t("sqlToQuestion.result.warnings")} items={reverse?.warnings ?? []} />
               <TextareaField
                 id="sql-to-question-structure-input"
@@ -613,7 +613,7 @@ export function SqlToQuestionPage() {
                 textareaClassName="min-w-0"
               />
               {structureItems.length > 0 && <LogicalStructureList items={structureItems} />}
-              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+              <div className="flex flex-wrap items-center gap-action border-t border-border pt-block">
                 <Button type="button" size="lg" loading={sqlGenerationLoading} disabled={actionBusy || loading || !!loadError || !selectedProfile} onClick={() => void generateSql()} icon={ArrowRightLeft}>
                   {t("sqlToQuestion.actions.regenerateSql")}
                 </Button>
@@ -621,7 +621,7 @@ export function SqlToQuestionPage() {
               <FormStatus tone="danger" message={sqlGenerationError} />
               {sqlGenerationLoading && <ProcessingIndicator active label={t("sqlToQuestion.actions.regenerateSql")} operationKey="structure-to-sql" placement="action" activityIcon="none" />}
               {regenerated && (
-                <section className="grid min-w-0 gap-2" aria-label={t("sqlToQuestion.regenerated.title")}>
+                <section className="grid min-w-0 gap-action" aria-label={t("sqlToQuestion.regenerated.title")}>
                   <h3 className="font-semibold">{t("sqlToQuestion.regenerated.title")}</h3>
                   <p className="text-sm text-fg-muted">{t("sqlToQuestion.regenerated.at", { at: regenerated.at })}</p>
                   {regenerated.signature !== structureSignature && <FormStatus tone="warning" message={t("sqlToQuestion.regenerated.stale")} />}
@@ -637,7 +637,7 @@ export function SqlToQuestionPage() {
           <section
             id="sql-to-question-results"
             aria-labelledby="sql-to-question-result-heading"
-            className="grid min-w-0 gap-4 border-t border-border pt-4"
+            className="grid min-w-0 gap-block border-t border-border pt-block"
           >
             <DbObjectPanelHeader
               headingId="sql-to-question-result-heading"
@@ -645,19 +645,19 @@ export function SqlToQuestionPage() {
               title={t("sqlToQuestion.result.title")}
             />
             {reverse ? (
-              <section className="grid content-start gap-3 text-sm">
+              <section className="grid content-start gap-block text-sm">
                 {structureText !== reverse.logicalStructure && <FormStatus tone="warning" message={t("sqlToQuestion.result.staleStructure")} />}
                 <WorkspaceResultNotice result={reverse} inputSignature={JSON.stringify([selectedProfileId, sql, false])} finishedAt={reverse.generatedAt} restored={reverse !== generatedThisVisit} />
-                <div className="min-w-0 rounded-md border border-border bg-surface p-3">
+                <div className="min-w-0 rounded-md border border-border bg-surface p-frame space-y-text">
                   <p className="text-xs font-medium text-fg-muted">{t("sqlToQuestion.result.question")}</p>
                   <QuestionText
                     value={reverse.question}
                     variant="detail"
                     maxLines={0}
-                    className="mt-1 font-semibold"
+                    className="font-semibold"
                   />
                 </div>
-                <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+                <div className="flex flex-wrap items-center gap-action border-t border-border pt-block">
                   <Button type="button" size="lg" loading={questionSqlLoading} disabled={actionBusy || !reverse.question.trim() || loading || !!loadError || !selectedProfile} onClick={() => void generateQuestionSql()} icon={ArrowRightLeft}>
                     {t("sqlToQuestion.actions.questionSql")}
                   </Button>
@@ -665,7 +665,7 @@ export function SqlToQuestionPage() {
                 <FormStatus tone="danger" message={questionSqlError} />
                 {questionSqlLoading && <ProcessingIndicator active label={t("sqlToQuestion.actions.questionSql")} operationKey="question-to-sql" placement="action" activityIcon="none" />}
                 {questionSql && (
-                  <section className="grid min-w-0 gap-2" aria-label={t("sqlToQuestion.questionSql.title")}>
+                  <section className="grid min-w-0 gap-action" aria-label={t("sqlToQuestion.questionSql.title")}>
                     <h3 className="font-semibold">{t("sqlToQuestion.questionSql.title")}</h3>
                     <p className="text-sm text-fg-muted">{t("sqlToQuestion.regenerated.at", { at: questionSql.at })}</p>
                     <CodeBlock language="sql" label={t("common.sqlText")}>{questionSql.sql}</CodeBlock>
@@ -735,17 +735,17 @@ function SchemaPreview({
   }
 
   return (
-    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3 text-sm">
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-block text-sm">
       {/* 業務プロファイルの名前は状態ではないので、バッジにせず通常の文字で出す（#4801）。 */}
       <p className="min-w-0 text-xs font-medium text-fg-muted [overflow-wrap:anywhere]" data-testid="sql-to-question-schema-profile">
         {profile ? profileDisplayLabel(profile) : "-"}
       </p>
-      <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
+      <h3 className="flex items-center gap-action text-sm font-semibold text-fg">
         <Database size={16} aria-hidden="true" />
         {t("sqlToQuestion.schema.title")}
       </h3>
       {loadFailed && tables.length === 0 ? (
-        <p className="p-3 text-sm text-fg-muted" data-testid="sql-to-question-schema-load-failed">{t("common.list.loadUnavailable")}</p>
+        <p className="p-frame text-sm text-fg-muted" data-testid="sql-to-question-schema-load-failed">{t("common.list.loadUnavailable")}</p>
       ) : tables.length === 0 ? (
         <EmptyState
           title={t("sqlToQuestion.schema.emptyTitle")}
@@ -753,21 +753,20 @@ function SchemaPreview({
         />
       ) : (
         // 件数はツールバーの ListCount、一覧は高い行の一覧の高さで止め、続きは「さらに読み込む」で足す（#4636）。
-        <div className="grid min-w-0 gap-2">
+        <div className="grid min-w-0 gap-action">
         <ListToolbar count={{ total: total ?? tables.length, labels: listCountLabels() }} testId="sql-to-question-table-count" />
-        <ListScrollRegion size="card" label={listScrollLabel(t("sqlToQuestion.schema.title"))} className="grid gap-2">
+        <ListScrollRegion size="card" label={listScrollLabel(t("sqlToQuestion.schema.title"))} className="grid gap-action">
           {tables.map((table) => (
-            <section key={JSON.stringify([table.owner, table.table_name])} className="rounded-md border border-border bg-surface p-3">
-              <p className="font-semibold text-fg">
+            <section key={JSON.stringify([table.owner, table.table_name])} className="rounded-md border border-border bg-surface p-frame space-y-text">
+              <p className="flex flex-wrap items-baseline gap-x-action font-semibold text-fg">
                 {table.logical_name || table.table_name}
                 <DbObjectName
                   object={{ owner: table.owner, name: table.table_name, qualified_name: table.qualified_name }}
                   size="xs"
-                  className="ml-2"
                 />
               </p>
-              <p className="mt-1 text-xs leading-5 text-fg-muted">{table.comment || "-"}</p>
-              <p className="mt-2 break-words font-sans text-xs leading-5 text-fg">
+              <p className="text-xs leading-5 text-fg-muted">{table.comment || "-"}</p>
+              <p className="break-words font-sans text-xs leading-5 text-fg">
                 {table.columns
                   .slice(0, 8)
                   .map((column) => column.logical_name || column.column_name)
@@ -829,7 +828,7 @@ const STRUCTURE_LABEL_KEYS: Record<string, string> = {
 function LogicalStructureList({ items }: { items: Nl2SqlLogicalStructureItem[] }) {
   return (
     <dl
-      className="grid gap-2"
+      className="grid gap-action"
       aria-label={t("sqlToQuestion.structure.listAria")}
       data-testid="sql-to-question-structure-list"
     >
@@ -838,22 +837,22 @@ function LogicalStructureList({ items }: { items: Nl2SqlLogicalStructureItem[] }
         return (
           <div
             key={`${index}-${item.kind ?? ""}`}
-            className="grid gap-1 rounded-md border border-border bg-surface px-3 py-2"
+            className="grid gap-text rounded-md border border-border bg-surface px-frame py-action"
             data-structure-kind={item.kind || undefined}
           >
             <dt className="text-xs font-medium text-fg-muted">
               {labelKey ? t(labelKey) : (item.kind ?? "")}
             </dt>
-            <dd className="grid min-w-0 gap-1">
+            <dd className="grid min-w-0 gap-text">
               <span className="min-w-0 text-sm leading-6 text-fg [overflow-wrap:anywhere]">
                 {item.business}
               </span>
               {item.technical && (
-                <span className="flex min-w-0 items-start gap-1.5 text-xs leading-5 text-fg-muted">
+                <span className="flex min-w-0 items-start gap-action text-xs leading-5 text-fg-muted">
                   <span className="sr-only">{t("nl2sql.logicalSteps.technicalSrLabel")}</span>
                   <span
                     data-surface-tint="neutral"
-                    className="mt-0.5 shrink-0 rounded-sm bg-surface-hover px-1.5 font-medium"
+                    className="shrink-0 rounded-sm bg-surface-hover px-action font-medium"
                     aria-hidden="true"
                   >
                     {t("nl2sql.logicalSteps.technicalLabel")}
@@ -874,14 +873,14 @@ function LogicalStructureList({ items }: { items: Nl2SqlLogicalStructureItem[] }
 function TextList({ label, items }: { label: string; items: string[] }) {
   if (items.length === 0) return null;
   return (
-    <div>
-      <p className="mb-1 text-xs font-medium text-fg-muted">{label}</p>
-      <ul className="grid gap-1">
+    <div className="space-y-text">
+      <p className="text-xs font-medium text-fg-muted">{label}</p>
+      <ul className="grid gap-text">
         {items.map((item, index) => (
           <li
             // 同一文が並ぶことがあるため index を key に含める。
             key={`${index}-${item}`}
-            className="flex min-w-0 items-start gap-2 rounded-md border border-border bg-surface px-3 py-2 text-fg"
+            className="flex min-w-0 items-start gap-action rounded-md border border-border bg-surface px-frame py-action text-fg"
           >
             <span className="min-w-0 [overflow-wrap:anywhere]">{item}</span>
           </li>

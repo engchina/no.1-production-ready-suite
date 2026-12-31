@@ -46,7 +46,7 @@ export function DefinitionValue({
     );
   if (Array.isArray(value))
     return (
-      <ul className="grid gap-1">
+      <ul className="grid gap-text">
         {value
           .filter((item) => !hideEmpty || !isEmptyDefinitionValue(item))
           .map((item, index) => (
@@ -58,13 +58,13 @@ export function DefinitionValue({
     );
   if (typeof value === "object")
     return (
-      <dl className="grid gap-2">
+      <dl className="grid gap-action">
         {Object.entries(value)
           .filter(([, item]) => !hideEmpty || !isEmptyDefinitionValue(item))
           .map(([key, item]) => (
             <div key={key}>
               <dt className="font-medium">{fieldLabel(key)}</dt>
-              <dd className="pl-3">
+              <dd className="pl-frame">
                 <DefinitionValue value={item} names={names} hideEmpty={hideEmpty} />
               </dd>
             </div>
@@ -89,7 +89,7 @@ export function DetailFieldList({
 }) {
   if (!items.length) return null;
   return (
-    <dl className="grid min-w-0 gap-2 text-sm" data-testid={testId}>
+    <dl className="grid min-w-0 gap-action text-sm" data-testid={testId}>
       {items.map((item) => (
         <div className="min-w-0 break-words" key={item.key}>
           <dt className="font-medium">{item.label}</dt>

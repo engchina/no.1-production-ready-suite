@@ -131,7 +131,7 @@ export function RagSourcePreview({
       className="min-h-0 flex-1"
     />
   );
-  return <div className="flex min-h-0 flex-1 flex-col gap-3">
+  return <div className="flex min-h-0 flex-1 flex-col gap-block">
     {data.carried_over ? <SourceCarriedOverNotice /> : null}
     <SourceDownloadLink href={`${data.content_url}?disposition=attachment`} />
     {body}

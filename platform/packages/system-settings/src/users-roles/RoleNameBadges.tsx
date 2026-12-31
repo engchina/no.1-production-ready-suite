@@ -54,7 +54,7 @@ export function RoleNameBadges({ roles, deletedLabel, ariaLabel, className }: Ro
   const fallback = deletedLabel ?? deletedRoleLabel();
   return (
     <ul
-      className={cn("flex flex-wrap gap-1.5", className)}
+      className={cn("flex flex-wrap gap-action", className)}
       aria-label={ariaLabel}
       data-testid="role-name-badges"
     >

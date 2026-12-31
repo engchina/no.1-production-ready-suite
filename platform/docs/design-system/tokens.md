@@ -1,6 +1,6 @@
 ---
 title: "デザインシステムのトークン（README §2・§3・§5・§6: 色の 3 層・タイプスケール・トークン名の対応表・新規トークン）"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -89,6 +89,8 @@ TIER 3   packages/ui の部品         hover / focus / disabled の状態のみ�
 | `section` | 1.5rem | カードどうし、ページの節、2 列の入力欄の列の間 |
 
 余白は、カード 1.25rem・カードの中の枠 0.75rem・一覧の行と小さい項目 0.75rem × 0.5rem。
+
+段と余白は Tailwind のクラスの名前にもある（`tokens.css` の `--spacing-*`）。`gap-action`・`gap-x-section`・`space-y-block` のように書き、余白は `p-card`・`p-frame`・`px-frame py-action` と書く。
 
 ### 新しいスケール
 

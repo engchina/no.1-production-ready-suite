@@ -263,6 +263,17 @@
             "selector": "JSXElement:has(> JSXOpeningElement:has(JSXAttribute[name.name='className'] :matches(Literal[value=/(?:^|[ ])max-h-/], TemplateElement[value.raw=/(?:^|[ ])max-h-/]))):has(> JSXExpressionContainer:has(> CallExpression[callee.property.name='map']))",
             "message": "行リスト（.map() の行を直接持つ要素）の高さを手書きの max-h-* で決めない。共通の ListScrollRegion（size=\"list\" / \"card\"）か INFORMATION_LIST_SCROLL_CLASS / INFORMATION_CARD_LIST_SCROLL_CLASS を使う。会話・実行の詳細の中で増えるブロックは useCollapsedList で畳む（docs/ux-contracts/page-archetypes.md「一覧の型と、基準から外す例外」、#4636）。コード・ログ・差分の表示など一覧でないものは理由を添えて局所的に外す。"
           }
+        ],
+        "design-system/spacing": [
+          "error",
+          {
+            "selector": ":matches(Literal[value=/(?:^|[\\s:!])-?(?:gap(?:-[xy])?|space-[xy]|p[xytrblse]?)-(?!0(?![\\w.])|(?<=pl-)5(?![\\w.]))(?:[\\d.\\[(]|px(?![\\w-]))/], TemplateElement[value.raw=/(?:^|[\\s:!])-?(?:gap(?:-[xy])?|space-[xy]|p[xytrblse]?)-(?!0(?![\\w.])|(?<=pl-)5(?![\\w.]))(?:[\\d.\\[(]|px(?![\\w-]))/])",
+            "message": "間隔と余白を数値・任意の値で書かない（gap-3 / space-y-[10px] / p-3 等）。並ぶものの関係で段の名前を選ぶ（gap-text / gap-action / space-y-block / gap-section）。余白は、カードの中の枠が p-frame、行と小さい項目が px-frame py-action。箇条書きの字下げの pl-5 と 0 は書ける（docs/decisions/D-7515-spacing-owned-by-components.md、#7515）。"
+          },
+          {
+            "selector": ":matches(Literal[value=/(?:^|[\\s:!])-?m[xytrblse]?-(?!0(?![\\w.]))(?:[\\d.\\[(]|(?:px|text|action|block|section|frame|card)(?![\\w-]))/], TemplateElement[value.raw=/(?:^|[\\s:!])-?m[xytrblse]?-(?!0(?![\\w.]))(?:[\\d.\\[(]|(?:px|text|action|block|section|frame|card)(?![\\w-]))/])",
+            "message": "部品や要素の外側に余白を付けない（mt-* / mb-* / ml-* 等）。親に間隔を持たせる（space-y-text / flex gap-action 等）か、共有部品の間隔に任せる。文字の横のアイコンの縦の位置は pr-icon-line を使う。mx-auto・ml-auto などの寄せと 0 は書ける（docs/decisions/D-7515-spacing-owned-by-components.md、#7515）。"
+          }
         ]
       }
     }

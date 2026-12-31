@@ -127,7 +127,13 @@ for (const scope of process.argv.slice(2)) {
         assert.ok(result.some((m) => ["no-restricted-syntax", "design-system/ui-tokens"].includes(m.ruleId)), token);
       }
     }
-    assert.deepEqual(await lint('export const View = () => <div className="text-base font-semibold rounded-lg [&>span]:p-2" />;'), []);
+    assert.deepEqual(await lint('export const View = () => <div className="text-base font-semibold rounded-lg [&>span]:p-action" />;'), []);
+    // 間隔と余白は段の名前で書く（D-7515）。画面を直し終わった package から有効にする。
+    if (scope === "platform/packages/system-settings") {
+      const spacing = async (token) => (await lint(`export const View = () => <div className={\`flex ${token}\`} />;`)).filter((m) => m.ruleId === "design-system/spacing").length;
+      for (const token of ["gap-3", "sm:gap-x-1.5", "space-y-[1rem]", "p-3", "pl-4", "hover:!px-2", "[&>span]:pt-px", "mt-1", "-mb-4", "ml-action", "mt-[3px]"]) assert.equal(await spacing(token), 1, token);
+      for (const token of ["gap-action", "md:space-y-block", "p-frame", "px-frame py-action", "list-disc pl-5", "p-0", "space-y-0", "mx-auto", "sm:ml-auto", "scroll-mt-24", "my-api-keys"]) assert.equal(await spacing(token), 0, token);
+    }
     for (const [expression, id] of [
       ["eval(n)", "no-eval"], ["n > 4 && n < 3", "ranges/empty-range"],
       ["Math.min(0, Math.max(n, 10))", "ranges/inverted-clamp"],

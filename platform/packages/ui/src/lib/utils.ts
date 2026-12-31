@@ -14,6 +14,7 @@ const twMerge = extendTailwindMerge({
   extend: {
     theme: {
       radius: ["control"],
+      spacing: ["text", "action", "block", "section", "frame", "card"],
     },
     conflictingClassGroups: {
       "font-size": ["leading"],

@@ -83,11 +83,11 @@ export function ExtractionFieldFilters({
   const atLimit = rows.length >= MAX_EXTRACTION_FIELD_FILTER_ROWS;
 
   return (
-    <div className="space-y-3" data-testid="search-extraction-field-filters">
+    <div className="space-y-block" data-testid="search-extraction-field-filters">
       {rows.length > 0 ? (
         // 条件の行はフォームの最大幅まで（削除の操作が欄から離れすぎない。#1891）。
         <FormGrid columns={1}>
-          <ol className="space-y-2">
+          <ol className="space-y-action">
             {rows.map((row, index) => {
               const field = fields.find((item) => item.name === row.name);
               const error = errors[row.key];
@@ -105,7 +105,7 @@ export function ExtractionFieldFilters({
                 <li
                   key={row.key}
                   aria-label={rowLabel}
-                  className="grid min-w-0 grid-cols-1 gap-3 rounded-md border border-border bg-surface p-3 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)_auto] md:items-start"
+                  className="grid min-w-0 grid-cols-1 gap-block rounded-md border border-border bg-surface p-frame md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)_auto] md:items-start"
                 >
                   <SearchableSelectField
                     labels={searchableSelectLabels()}
@@ -124,7 +124,7 @@ export function ExtractionFieldFilters({
                   />
                   <ConditionInputs row={row} field={field} error={error} disabled={disabled} update={update} />
                   {/* 入力欄のラベルの高さの分だけ下げ、入力欄と同じ行にそろえる（md 以上）。 */}
-                  <div className="flex justify-end md:pt-6">
+                  <div className="flex justify-end md:pt-section">
                     <Button
                       type="button"
                       variant="ghost"
@@ -142,7 +142,7 @@ export function ExtractionFieldFilters({
           </ol>
         </FormGrid>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-action">
         <Button
           type="button"
           variant="secondary"
@@ -176,7 +176,7 @@ function ConditionInputs({
   update: (key: string, patch: Partial<ExtractionFieldFilterRow>) => void;
 }) {
   if (!field) {
-    return <p className="text-xs text-fg-muted md:pt-7">{t("search.filters.fields.chooseFirst")}</p>;
+    return <p className="text-xs text-fg-muted md:pt-section">{t("search.filters.fields.chooseFirst")}</p>;
   }
   if (field.value_type === "string") {
     return (
@@ -216,9 +216,9 @@ function ConditionInputs({
       ? t(`search.filters.fields.error.${error}`)
       : undefined;
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-action">
       {/* 下限・上限は値の段の幅で隣に並べる（sm 未満は縦に積む）。 */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+      <div className="flex flex-col gap-block sm:flex-row sm:flex-wrap">
         <TextField
           id={`${row.key}-min`}
           width={rangeWidth}

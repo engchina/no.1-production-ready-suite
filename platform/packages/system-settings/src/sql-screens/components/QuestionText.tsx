@@ -73,7 +73,7 @@ export function QuestionText({
   const clamped = !expanded && lines > 0;
 
   return (
-    <span className="grid w-full min-w-0 max-w-full gap-1 overflow-hidden">
+    <span className="grid w-full min-w-0 max-w-full gap-text overflow-hidden">
       <span
         className={cn(
           "block w-full min-w-0 max-w-full whitespace-pre-wrap pr-break-anywhere",

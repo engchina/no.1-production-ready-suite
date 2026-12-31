@@ -95,9 +95,9 @@ export function AidpIntegrationCard({
     >
       <CardHeader>
         {/* 見出しの行の右端に、カード全体を対象にする「AIDP の最新情報を取得」を置く（ADB の区画と同じ）。 */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <CardTitle className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-block">
+          <div className="min-w-0 space-y-text">
+            <CardTitle className="flex flex-wrap items-center gap-action">
               <Layers size={16} className="text-accent-fg" aria-hidden />
               {t("settings.aidp.title")}
               {/* 対象の状態は見出しの StatusBadge（アイコン + 文字）で出す（messaging.md §10）。 */}
@@ -209,7 +209,7 @@ export function AidpIntegrationCard({
               />
             )}
 
-            <div className="space-y-2">
+            <div className="space-y-action">
               <span className="block text-sm font-medium text-fg">
                 {t("settings.aidp.catalog.title")}
               </span>

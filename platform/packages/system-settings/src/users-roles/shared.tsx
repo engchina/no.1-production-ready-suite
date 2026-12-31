@@ -370,7 +370,7 @@ export function SecurityManagementPanelShell({
       role="region"
       aria-labelledby={labelledBy}
       aria-label={ariaLabel}
-      className={cn("grid gap-4 rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)]", className)}
+      className={cn("grid gap-block rounded-md border border-border bg-surface p-card shadow-[var(--shadow-card)]", className)}
       data-testid="security-management-panel-shell"
       data-management-id={idPrefix}
     >
@@ -435,16 +435,16 @@ export function SecurityPanelHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0">
-        <h2 id={headingId} className="flex items-center gap-2 text-base font-semibold text-fg">
+    <div className="flex flex-col gap-block sm:flex-row sm:items-start sm:justify-between">
+      <div className="min-w-0 space-y-text">
+        <h2 id={headingId} className="flex items-center gap-action text-base font-semibold text-fg">
           <Icon size={20} aria-hidden="true" />
           <span className="min-w-0 break-words">{title}</span>
         </h2>
-        {description ? <p className="mt-1 text-sm leading-6 text-fg-muted"><MessageText text={description} /></p> : null}
+        {description ? <p className="text-sm leading-6 text-fg-muted"><MessageText text={description} /></p> : null}
       </div>
       {action ? (
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">{action}</div>
+        <div className="flex flex-col gap-action sm:flex-row sm:flex-wrap sm:justify-end">{action}</div>
       ) : null}
     </div>
   );
@@ -468,19 +468,19 @@ export function SecurityManagementStatusBar({
 }) {
   return (
     <section
-      className="rounded-md border border-border bg-surface px-4 py-3 shadow-[var(--shadow-card)]"
+      className="rounded-md border border-border bg-surface px-frame py-frame shadow-[var(--shadow-card)]"
       aria-label={ariaLabel}
     >
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <dl className="grid gap-3 sm:grid-cols-3 xl:flex xl:flex-wrap xl:items-center">
+      <div className="flex flex-col gap-block xl:flex-row xl:items-center xl:justify-between">
+        <dl className="grid gap-block sm:grid-cols-3 xl:flex xl:flex-wrap xl:items-center">
           {metrics.map((metric) => (
             <div
               key={`${metric.label}-${metric.value}`}
-              className="rounded-md border border-border bg-surface-sunken px-3 py-2"
+              className="rounded-md border border-border bg-surface-sunken px-frame py-action space-y-text"
             >
               <dt className="text-xs font-medium text-fg-muted">{metric.label}</dt>
               <dd
-                className={cn("mt-1 font-semibold tabular-nums text-fg", metric.emphasis && "text-xl")}
+                className={cn("font-semibold tabular-nums text-fg", metric.emphasis && "text-xl")}
                 data-testid={metric.testId}
               >
                 {metric.value}
@@ -489,7 +489,7 @@ export function SecurityManagementStatusBar({
           ))}
         </dl>
         {actions ? (
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">{actions}</div>
+          <div className="flex flex-col gap-action sm:flex-row sm:flex-wrap sm:justify-end">{actions}</div>
         ) : null}
       </div>
     </section>
@@ -543,9 +543,9 @@ export function SecurityClearSearchAction({ onClear }: { onClear: () => void }) 
 
 export function SecurityDetailField({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="rounded-md border border-border bg-surface px-3 py-2">
+    <div className="rounded-md border border-border bg-surface px-frame py-action space-y-text">
       <dt className="text-xs font-medium text-fg-muted">{label}</dt>
-      <dd className="mt-1 min-w-0 break-words text-sm font-medium text-fg">{children}</dd>
+      <dd className="min-w-0 break-words text-sm font-medium text-fg">{children}</dd>
     </div>
   );
 }

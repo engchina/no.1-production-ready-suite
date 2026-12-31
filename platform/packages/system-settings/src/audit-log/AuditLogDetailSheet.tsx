@@ -87,11 +87,11 @@ function Detail({ log }: { log: AuditLogDetail }) {
     [m.detailError, restricted?.error_message],
   ];
   return (
-    <div className="space-y-4">
-      <dl className="grid gap-x-4 gap-y-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
+    <div className="space-y-block">
+      <dl className="grid gap-x-block gap-y-block text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
         {rows.map(([label, value]) =>
           value ? (
-            <div key={label} className="grid gap-1 sm:contents">
+            <div key={label} className="grid gap-text sm:contents">
               <dt className="font-medium text-fg-muted">{label}</dt>
               <dd className="min-w-0 break-words text-fg">{value}</dd>
             </div>
@@ -99,7 +99,7 @@ function Detail({ log }: { log: AuditLogDetail }) {
         )}
       </dl>
       {restricted?.sql ? (
-        <section className="space-y-2">
+        <section className="space-y-action">
           <ChatSqlBlock
             sql={restricted.sql}
             badges={<h3 className="text-sm font-medium text-fg">{m.detailSql}</h3>}

@@ -162,7 +162,7 @@ function PasswordChangeCard({
       </CardHeader>
       <CardContent>
         {/* 未入力は送信時に検証する（noValidate）。入力欄は 1 列（狭い画面でも同じ並び）。 */}
-        <form className="grid max-w-xl gap-4" onSubmit={handleSubmit} noValidate data-testid="account-password-form">
+        <form className="grid max-w-xl gap-block" onSubmit={handleSubmit} noValidate data-testid="account-password-form">
           <CombinedBanner
             items={[
               { id: "error", severity: "danger", children: form.error },

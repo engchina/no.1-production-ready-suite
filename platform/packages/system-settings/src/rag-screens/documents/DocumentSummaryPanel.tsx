@@ -51,9 +51,9 @@ export function DocumentSummaryPanel({
     ) : null;
 
   return (
-    <section className={chunkNumber ? "space-y-3" : "space-y-3 rounded-md border border-border bg-surface p-3"} data-testid="document-summary" aria-labelledby="document-summary-title">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="document-summary-title" className="flex items-center gap-2 text-sm font-semibold text-fg">
+    <section className={chunkNumber ? "space-y-block" : "space-y-block rounded-md border border-border bg-surface p-frame"} data-testid="document-summary" aria-labelledby="document-summary-title">
+      <div className="flex flex-wrap items-center justify-between gap-action">
+        <h3 id="document-summary-title" className="flex items-center gap-action text-sm font-semibold text-fg">
           {chunkNumber ? <IndexBadge>#{chunkNumber}</IndexBadge> : null}
           {t("documents.summary.title")}
         </h3>
@@ -107,7 +107,7 @@ export function DocumentSummaryPanel({
                     severity: "warning",
                     title: t("documents.summary.failedTitle"),
                     children: (
-                      <div className="space-y-1">
+                      <div className="space-y-text">
                         <p><MessageText text={t(view.failure)} /></p>
                         {state.enabled && canRegenerate ? <p><MessageText text={t("documents.summary.failedHint")} /></p> : null}
                       </div>
@@ -117,12 +117,12 @@ export function DocumentSummaryPanel({
             ]}
           />
           {view.kind === "ready" && summary ? (
-            <div className="space-y-3">
+            <div className="space-y-block">
               <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-fg" data-testid="document-summary-text">
                 {summary.text}
               </p>
               {summary.topics.length > 0 ? (
-                <ul className="flex flex-wrap gap-2" aria-label={t("documents.summary.topics")}>
+                <ul className="flex flex-wrap gap-action" aria-label={t("documents.summary.topics")}>
                   {summary.topics.map((topic) => (
                     <li key={topic} className="max-w-full">
                       <StatusBadge variant="neutral" label={topic} icon={false} />
@@ -130,7 +130,7 @@ export function DocumentSummaryPanel({
                   ))}
                 </ul>
               ) : null}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs text-fg-muted">
+              <div className="flex flex-wrap items-center justify-between gap-action border-t border-border pt-action text-xs text-fg-muted">
                 {summary.generated_at ? (
                   <p className="tnum">{t("documents.summary.generatedAt", { time: formatDateTime(summary.generated_at) })}</p>
                 ) : null}

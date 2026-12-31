@@ -60,8 +60,8 @@ function OntologyNodeDetails({ node, graph }: { node: OntologyNode; graph: Ontol
   const definition = plainDefinition(node);
   const description = node.description_ja || node.description || definitionString(definition, "description_ja");
   return (
-    <div className="grid gap-2" data-testid="ontology-node-details">
-      <div className="flex flex-wrap gap-2">
+    <div className="grid gap-action" data-testid="ontology-node-details">
+      <div className="flex flex-wrap gap-action">
         <StatusBadge
           variant={ontologyValidationVariant(node.validation_status ?? "unreviewed")}
           label={ontologyValidationLabel(node.validation_status ?? "unreviewed")}
@@ -74,7 +74,7 @@ function OntologyNodeDetails({ node, graph }: { node: OntologyNode; graph: Ontol
       {attributes.length > 0 && (
         <div>
           <h4 className="text-sm font-semibold text-fg">{t("ontologyPlayground.inspector.attributes")}</h4>
-          <dl className="grid gap-2">
+          <dl className="grid gap-action">
             {attributes.map((attribute) => (
               <div key={attribute.id}>
                 <dt className="break-words text-sm">{attribute.business_name_ja}</dt>
@@ -129,7 +129,7 @@ function OntologyEdgeDetails({ graph, edge, badges }: { graph: OntologyGraph; ed
       key: "join",
       label: t("ontologyPlayground.inspector.detailJoin"),
       value: (
-        <code className="block break-all rounded-sm bg-surface-sunken px-2 py-1 font-mono text-xs leading-5 text-fg">
+        <code className="block break-all rounded-sm bg-surface-sunken px-action py-text font-mono text-xs leading-5 text-fg">
           {joinKey}
         </code>
       ),
@@ -157,8 +157,8 @@ function OntologyEdgeDetails({ graph, edge, badges }: { graph: OntologyGraph; ed
     });
   }
   return (
-    <div className="grid gap-2" data-testid="ontology-edge-details">
-      <div className="flex flex-wrap gap-2 empty:hidden">
+    <div className="grid gap-action" data-testid="ontology-edge-details">
+      <div className="flex flex-wrap gap-action empty:hidden">
         {badges}
         {(typeof edge.metadata?.verified !== "boolean" || validationStatus === "blocked" || validationStatus === "warning") && (
           <StatusBadge variant={ontologyValidationVariant(validationStatus)} label={ontologyValidationLabel(validationStatus)} />
@@ -168,7 +168,7 @@ function OntologyEdgeDetails({ graph, edge, badges }: { graph: OntologyGraph; ed
       {evidence.length > 0 && (
         <div>
           <h4 className="text-sm font-semibold text-fg">{t("ontologyPlayground.inspector.joinEvidence")}</h4>
-          <ul className="list-disc space-y-1 pl-5 text-sm text-fg-muted">
+          <ul className="list-disc space-y-text pl-5 text-sm text-fg-muted">
             {evidence.map((entry, index) => <li key={index} className="break-words">{entry}</li>)}
           </ul>
         </div>
@@ -223,7 +223,7 @@ export function OntologySelectionDetailsPanel({
   const sqlLabel = (id: string) => t(sqlMatches?.includes(id) ? "nl2sql.ontology.sqlRelationMatched" : "nl2sql.ontology.sqlRelationContext");
   return (
     <div
-      className="grid min-w-0 gap-3"
+      className="grid min-w-0 gap-block"
       data-testid={testId}
       data-selection-kind={node ? "node" : edge ? "edge" : "none"}
     >

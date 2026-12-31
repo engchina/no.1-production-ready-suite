@@ -9,8 +9,8 @@ const FIELD = "file-scope";
 const LIMIT = "file-scope-limit";
 
 function LimitNote({ id, limit, status }: { id: string; limit: number; status?: boolean }) {
-  return <p id={id} role={status ? "status" : undefined} className="flex items-start gap-1 text-xs text-fg-muted">
-    <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
+  return <p id={id} role={status ? "status" : undefined} className="flex items-start gap-text text-xs text-fg-muted">
+    <span className="pr-icon-line"><Info size={14} aria-hidden /></span>
     <span>{t("fileScope.limit", { count: formatNumber(limit) })}</span>
   </p>;
 }
@@ -44,11 +44,11 @@ export function FileScopeBar({ scope, candidates, onChange, busy, action }: File
     else apply(kept);
   };
   const full = limit !== undefined && value.length >= limit;
-  return <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1 border-b border-border px-3 py-2" data-testid="file-scope">
-    <span id="file-scope-label" className="flex min-h-[var(--control-height-md)] items-center gap-1 text-sm font-medium">
+  return <div className="flex min-w-0 flex-wrap items-start gap-x-block gap-y-text border-b border-border px-frame py-action" data-testid="file-scope">
+    <span id="file-scope-label" className="flex min-h-[var(--control-height-md)] items-center gap-text text-sm font-medium">
       <FileText size={14} aria-hidden />{t("fileScope.label")}
     </span>
-    <div className="min-w-0 flex-1 basis-60 space-y-1">
+    <div className="min-w-0 flex-1 basis-60 space-y-text">
       <SearchableMultiSelect id={FIELD} label={t("fileScope.label")} labelHidden labelledBy="file-scope-label" width="lg"
         options={options} value={value} disabled={busy} describedBy={full ? LIMIT : undefined}
         onValueChange={pick}
@@ -72,7 +72,7 @@ export function PickFileButton({ control: { scope, onChange, busy }, file }: { c
   const on = scope.chosen.has(file.id);
   const full = !on && scope.limit !== undefined && scope.files.length >= scope.limit;
   const note = useId(); // 同じファイルの原文が並ぶことがある。
-  return <div className="space-y-1">
+  return <div className="space-y-text">
     <Button size="sm" variant="secondary" icon={on ? Minus : Plus} disabled={busy || full} aria-describedby={full ? note : undefined}
       aria-label={t(on ? "fileScope.removeNamed" : "fileScope.addNamed", { name: nameOf(file) })}
       onClick={() => onChange(on ? scope.files.filter((item) => item.id !== file.id) : [...scope.files, file])}>

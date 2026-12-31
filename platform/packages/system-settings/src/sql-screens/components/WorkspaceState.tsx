@@ -111,7 +111,7 @@ export function WorkspaceDraftWarning() {
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
   }, [failed]);
-  return failed ? <div className="px-4 pt-4"><Banner severity="warning">{t("workspace.storageFailed")}</Banner></div> : null;
+  return failed ? <div className="px-block pt-block"><Banner severity="warning">{t("workspace.storageFailed")}</Banner></div> : null;
 }
 
 /** 再表示時は stale な読み取り query のみ更新する。生成・実行 mutation は再送しない。 */

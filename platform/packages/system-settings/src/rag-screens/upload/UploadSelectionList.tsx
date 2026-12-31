@@ -75,15 +75,15 @@ export function UploadSelectionList({
   return (
     <section
       aria-labelledby="upload-selection-title"
-      className="space-y-3"
+      className="space-y-block"
       data-testid="upload-selection"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-action">
+        <div className="min-w-0 space-y-text">
           <h2 id="upload-selection-title" className="text-sm font-semibold text-fg">
             {t("upload.selection.title")}
           </h2>
-          <p className="tnum mt-0.5 text-xs text-fg-muted" role="status">
+          <p className="tnum text-xs text-fg-muted" role="status">
             {t("upload.selection.summary", {
               sendable: sendable.length,
               size: formatByteSize(sendableBytes),
@@ -101,14 +101,14 @@ export function UploadSelectionList({
           // 同じ名前のファイル（別のフォルダ）も並ぶので、位置を key に含める。
           <li
             key={`${index}-${file.name}`}
-            className="flex items-center justify-between gap-3 px-3 py-2"
+            className="flex items-center justify-between gap-block px-frame py-action"
           >
-            <div className="flex min-w-0 items-start gap-2">
+            <div className="flex min-w-0 items-start gap-action">
               {/* ファイル名の 1 行目の中心にそろえる（#2371）。 */}
               <span className="pr-icon-line text-sm text-accent-fg">
                 <FileText size={16} aria-hidden />
               </span>
-              <div className="min-w-0">
+              <div className="min-w-0 space-y-text">
                 <p className="truncate text-sm text-fg" title={file.name}>
                   {file.name}
                 </p>
@@ -117,17 +117,16 @@ export function UploadSelectionList({
                   <StatusBadge
                     variant="warning"
                     label={t(PROBLEM_LABEL[problem])}
-                    className="mt-1"
                   />
                 ) : null}
                 {problem && FORMAT_GUIDE[problem] && showConversionGuide ? (
-                  <p className="mt-1 text-xs text-fg-muted" data-testid="upload-selection-guide">
+                  <p className="text-xs text-fg-muted" data-testid="upload-selection-guide">
                     <MessageText text={t(FORMAT_GUIDE[problem])} />
                   </p>
                 ) : null}
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-action">
               <span className="tnum text-xs text-fg-muted">{formatByteSize(file.size)}</span>
               <Button
                 type="button"

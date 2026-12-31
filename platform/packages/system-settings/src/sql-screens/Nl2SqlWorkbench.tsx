@@ -1036,17 +1036,17 @@ function ExecutableNl2SqlWorkbench() {
         ) : null}
 
         <section
-          className="grid gap-4 rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)]"
+          className="grid gap-block rounded-md border border-border bg-surface p-card shadow-[var(--shadow-card)]"
           aria-label={t("nl2sql.workspace.label")}
           data-testid="nl2sql-workspace-shell"
         >
-          <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4" aria-labelledby="nl2sql-query-heading">
+          <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-block" aria-labelledby="nl2sql-query-heading">
                 <DbObjectPanelHeader
                   headingId="nl2sql-query-heading"
                   icon={Sparkles}
                   title={t("nl2sql.workbench.title")}
                 />
-                <div className="space-y-5">
+                <div className="space-y-block">
                   {profilesQuery.isPending ? (
                     // 業務プロファイルの一覧の最初の読み込み。文言と経過時間はこの領域の先頭の 1 か所だけに出し、
                     // 業務プロファイルの欄とスキーマ参照は形の Skeleton だけにする（#4649）。
@@ -1057,8 +1057,8 @@ function ExecutableNl2SqlWorkbench() {
                     />
                   ) : null}
 
-              <div className="grid gap-4">
-                <div className="grid gap-1">
+              <div className="grid gap-block">
+                <div className="grid gap-text">
                   {/* 業務プロファイルは空にできない選択欄（読み込み後に先頭を選ぶ）で、API（MCP を含む）で省略したときも
                       backend が既定の業務プロファイルを使うので、「必須」は付けない（UX 契約 messaging.md §3.2.1。#540）。 */}
                   {/* 業務プロファイルの欄は lg の幅のまま置き、操作は欄の直後に並べる（fit。#1891）。 */}
@@ -1148,10 +1148,10 @@ function ExecutableNl2SqlWorkbench() {
               </div>
 
                   {/* クエリ（左）× スキーマ参照（右・常時表示）: 書きながら参照して即クリック挿入。 */}
-                  <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
+                  <div className="grid gap-block lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
                     {/* 質問の欄は主な問い合わせの入力で、右のスキーマ参照と並ぶ列の幅いっぱいに置く（チャットの入力欄と同じく
                         値の種類の段の外。#1891 の幅の検査から外す）。 */}
-                    <div className="grid gap-2" data-field-width-exempt="">
+                    <div className="grid gap-action" data-field-width-exempt="">
                       <Nl2SqlQuestionTemplatePicker
                         value={question}
                         onInsert={(body) => {
@@ -1163,7 +1163,7 @@ function ExecutableNl2SqlWorkbench() {
                         textareaRef={questionTextareaRef}
                         disabled={active}
                       />
-                      <div className="grid gap-2">
+                      <div className="grid gap-action">
                         <TextareaField
                           id="nl2sql-question-input"
                           label={t("nl2sql.question.label")}
@@ -1202,13 +1202,13 @@ function ExecutableNl2SqlWorkbench() {
                             onClick={() => setSelectAiAdvancedOpen((current) => !current)}
                             disabled={active}
                           >
-                            <span className="flex min-w-0 items-center gap-2">
+                            <span className="flex min-w-0 items-center gap-action">
                               <Sparkles size={16} className="shrink-0 text-fg" aria-hidden="true" />
                               <span className="min-w-0 [overflow-wrap:anywhere]">
                                 {t("nl2sql.selectAiOverrides.title")}
                               </span>
                               {hasSelectAiOverrideInputs && (
-                                <span data-surface-tint="accent" className="shrink-0 rounded-full bg-accent-subtle px-2 py-0.5 text-xs font-medium text-accent-fg">
+                                <span data-surface-tint="accent" className="shrink-0 rounded-full bg-accent-subtle px-action py-text text-xs font-medium text-accent-fg">
                                   {t("nl2sql.selectAiOverrides.activeBadge")}
                                 </span>
                               )}
@@ -1223,7 +1223,7 @@ function ExecutableNl2SqlWorkbench() {
                           <div
                             id="select-ai-request-overrides"
                             hidden={!selectAiAdvancedOpen}
-                            className="grid gap-3 border-t border-border p-3"
+                            className="grid gap-block border-t border-border p-frame"
                           >
                               <p className="text-xs leading-5 text-fg-muted">
                                 <MessageText text={t("nl2sql.selectAiOverrides.hint")} />
@@ -1251,11 +1251,11 @@ function ExecutableNl2SqlWorkbench() {
                                   onClick={() => setSelectAiRoleAdvancedOpen((current) => !current)}
                                   disabled={active}
                                 >
-                                  <span className="flex min-w-0 items-center gap-2">
+                                  <span className="flex min-w-0 items-center gap-action">
                                     <UserCog size={14} className="shrink-0 text-fg-muted" aria-hidden="true" />
                                     <span>{t("nl2sql.selectAiOverrides.roleToggle")}</span>
                                     {selectAiRoleHasOverride && (
-                                      <span data-surface-tint="neutral" className="rounded-full bg-surface-hover px-2 py-0.5 text-xs font-medium text-fg-muted">
+                                      <span data-surface-tint="neutral" className="rounded-full bg-surface-hover px-action py-text text-xs font-medium text-fg-muted">
                                         {t("nl2sql.selectAiOverrides.activeBadge")}
                                       </span>
                                     )}
@@ -1268,7 +1268,7 @@ function ExecutableNl2SqlWorkbench() {
                                 <div
                                   id="select-ai-role-override"
                                   hidden={!selectAiRolePanelOpen}
-                                  className="border-t border-border p-3"
+                                  className="border-t border-border p-frame"
                                 >
                                   {/* Select AI への役割の指示の文なので、区画の全幅を使う（#4847・#5851）。 */}
                                   <FormGrid columns={1} width="full">
@@ -1290,7 +1290,7 @@ function ExecutableNl2SqlWorkbench() {
                       </div>
                     </div>
                     {/* スキーマ参照は枠・地を持たず、質問の欄との間を 1 本の線で分ける（並ぶ幅では左、積む幅では上。#6182）。 */}
-                    <div className="min-w-0 border-t border-border pt-4 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+                    <div className="min-w-0 border-t border-border pt-block lg:border-l lg:border-t-0 lg:pl-block lg:pt-0">
                       <SchemaReferencePanel
                         catalog={catalog}
                         loading={loadingCatalog}
@@ -1362,19 +1362,19 @@ function ExecutableNl2SqlWorkbench() {
                   />
                   {rewriteData && rewriteChanged && (
                     <div
-                      className="grid gap-3 rounded-md border border-accent-emphasis bg-surface p-3"
+                      className="grid gap-block rounded-md border border-accent-emphasis bg-surface p-frame"
                       data-testid="nl2sql-rewrite-card"
                     >
-                      <dl className="grid gap-2 text-sm">
-                        <div>
+                      <dl className="grid gap-action text-sm">
+                        <div className="space-y-text">
                           <dt className="font-medium text-fg-muted">{t("nl2sql.session.originalQuestion")}</dt>
-                          <dd className="mt-1">
+                          <dd>
                             <QuestionText value={question} variant="detail" maxLines={3} expandable />
                           </dd>
                         </div>
-                        <div>
+                        <div className="space-y-text">
                           <dt className="font-medium text-fg-muted">{t("nl2sql.session.suggestedQuestion")}</dt>
-                          <dd className="mt-1">
+                          <dd>
                             <QuestionText value={rewriteData.rewritten_question} variant="detail" maxLines={3} expandable />
                           </dd>
                         </div>
@@ -1387,10 +1387,10 @@ function ExecutableNl2SqlWorkbench() {
                           children: warning,
                         }))}
                       />
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-action">
                         {/* source（deterministic 等）は内部識別子なので画面には出さない。 */}
                         {rewriteData.model && (
-                          <span data-surface-tint="neutral" className="rounded-md bg-surface-hover px-2 py-1 text-xs font-medium text-fg">
+                          <span data-surface-tint="neutral" className="rounded-md bg-surface-hover px-action py-text text-xs font-medium text-fg">
                             {rewriteData.model}
                           </span>
                         )}
@@ -1422,7 +1422,7 @@ function ExecutableNl2SqlWorkbench() {
                   ) : null}
                   {/* 主アクションバー(button spec §2/§4): size lg、primary → secondary、
                       border-t で末尾に区切る。 */}
-                  <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+                  <div className="flex flex-wrap items-center gap-action border-t border-border pt-block">
                     <Button
                       type="button"
                       variant="primary"

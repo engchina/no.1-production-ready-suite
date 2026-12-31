@@ -77,7 +77,7 @@ export function OperationStatusStrip({
   const failureMessage = cancelled ? "" : errorMessage;
 
   return (
-    <div data-testid="nl2sql-job-progress" data-job-status={job.status}>
+    <div className="space-y-block" data-testid="nl2sql-job-progress" data-job-status={job.status}>
     {legacy ? (
       <RunProgressCard>
         <ProgressLegacyNotice testId="nl2sql-job-progress-legacy" />
@@ -107,7 +107,7 @@ export function OperationStatusStrip({
     )}
         <>
           {active && onCancelJob && (
-            <div className="mx-4 mb-4 flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+            <div className="flex flex-wrap items-center justify-end gap-x-block gap-y-action">
               <div className="mr-auto min-w-0" data-testid="nl2sql-job-cancel-feedback">
                 <FormStatus
                   tone={cancelAccepted ? "info" : "danger"}
@@ -131,7 +131,6 @@ export function OperationStatusStrip({
 
           {/* 結果の案内（警告・中止・失敗）は 1 つの枠（messaging.md §3.4.3。#5192）。 */}
           <CombinedBanner
-            className="mx-4 mb-4"
             items={[
               failureMessage
                 ? {
@@ -147,7 +146,7 @@ export function OperationStatusStrip({
                     ) : undefined)
                   : undefined,
                     action: job.status === "error" && catalogEmpty && onImportSample ? (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-action">
                   <Button
                     type="button"
                     variant="primary"

@@ -154,7 +154,7 @@ function ExecutableDirectSqlPage() {
     <>
       <PageHeader title={t("nav.directSql")} subtitle={t("nl2sql.sqlRunner.description")} />
       <PageBody className="grid" data-testid="nl2sql-direct-sql">
-        <section className="grid gap-4 rounded-md border border-border bg-surface p-4">
+        <section className="grid gap-block rounded-md border border-border bg-surface p-card">
           {/* 入力の並び（SQL・ファイル・取得件数上限と操作）は FormGrid の読みやすい幅（60rem）まで。結果はカードの幅で出す（#1891）。 */}
           <FormGrid columns={1}>
             <TextareaField
@@ -187,7 +187,7 @@ function ExecutableDirectSqlPage() {
               }}
             />
             {/* 取得件数上限は短い数値の幅（xs。#613）。操作ボタンはヘルパーテキストの下の行に置く。 */}
-            <div className="grid grid-cols-1 gap-3 border-t border-border pt-4">
+            <div className="grid grid-cols-1 gap-block border-t border-border pt-block">
               <RowLimitField
                 value={rowLimitInput}
                 onChange={setRowLimitInput}
@@ -195,7 +195,7 @@ function ExecutableDirectSqlPage() {
                 error={rowLimitError}
                 helper={t("queryResults.rowLimit.helperDirectSql")}
               />
-              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <div className="flex flex-col gap-action sm:flex-row sm:flex-wrap">
                 <Button
                   type="button"
                   variant="primary"

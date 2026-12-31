@@ -27,10 +27,10 @@ export function ReferencePaths({ citations, open }: { citations: RetrievedChunk[
       const links = steps.filter((edge) => edge.source === source);
       if (!links.length || depth > 2) return null;
       return (
-        <ol className="space-y-2 border-l border-border pl-3">
+        <ol className="space-y-action border-l border-border pl-frame">
           {links.map((edge) => (
             <li key={JSON.stringify([edge.source, edge.label, edge.target])}>
-              <div className="flex min-w-0 flex-col items-start gap-x-2 sm:flex-row sm:flex-wrap sm:items-baseline">
+              <div className="flex min-w-0 flex-col items-start gap-x-action sm:flex-row sm:flex-wrap sm:items-baseline">
                 <span className="text-xs text-fg-muted [overflow-wrap:anywhere]">{edge.label}</span>
                 {edge.target ? origin(edge.target) : <span className="text-fg-muted">{t("answer.referenceUnconfirmed")}</span>}
               </div>
@@ -42,7 +42,7 @@ export function ReferencePaths({ citations, open }: { citations: RetrievedChunk[
     }
     return (
       <Disclosure key={root.chunk_id} variant="plain" summary={t("answer.referencePath")} data-testid="reference-path">
-        <div className="min-w-0 space-y-2 text-sm">
+        <div className="min-w-0 space-y-action text-sm">
           {origin(root.chunk_id)}
           {children(root.chunk_id, 1)}
           {path.stopped ? <p className="text-xs text-fg-muted">{t("answer.referenceIncomplete")}</p> : null}

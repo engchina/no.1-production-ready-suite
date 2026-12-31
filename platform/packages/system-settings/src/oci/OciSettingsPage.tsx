@@ -475,10 +475,10 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
       {/* ページ全体を <fieldset disabled> で包まない。押したボタン（保存・接続テスト・取込・取得・鍵のファイル）まで
           ネイティブの disabled になり、フォーカスが body へ外れるため（#355）。他の操作は部品ごとに disabled にし、
           押したボタンは loading（aria-disabled）でフォーカスを保つ（#835）。 */}
-      <div aria-busy={busy} className="min-w-0 space-y-6">
+      <div aria-busy={busy} className="min-w-0 space-y-section">
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle className="flex items-center gap-action">
               <KeyRound size={16} className="text-accent-fg" aria-hidden />
               {t("settings.oci.auth.cardTitle")}
             </CardTitle>
@@ -599,7 +599,7 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
 
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle className="flex items-center gap-action">
               <Cloud size={16} className="text-accent-fg" aria-hidden />
               {t("settings.oci.storage.title")}
             </CardTitle>
@@ -811,16 +811,16 @@ function ConfigTestStages({ stages }: { stages: readonly OciConfigTestStage[] })
     <ol
       aria-label={t("settings.oci.configTest.stagesLabel")}
       data-testid="settings-oci-test-stages"
-      className="min-w-0 space-y-2"
+      className="min-w-0 space-y-action"
     >
       {stages.map((stage) => (
         <li
           key={stage.key}
           data-stage={stage.key}
           data-stage-status={stage.status}
-          className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:gap-3"
+          className="flex min-w-0 flex-col gap-text sm:flex-row sm:items-start sm:gap-block"
         >
-          <span className="flex shrink-0 items-center gap-2 sm:w-52">
+          <span className="flex shrink-0 items-center gap-action sm:w-52">
             <StatusBadge
               variant={STAGE_STATUS_VARIANT[stage.status]}
               label={t(`settings.oci.configTest.stageStatus.${stage.status}`)}
@@ -1058,7 +1058,7 @@ function PrivateKeyDropzoneField({
   const statusMessage = fileState === "success" ? t("settings.oci.privateKey.loaded") : "";
   return (
     // FormGrid の行に 1 つの欄なので、補足・警告は行の幅で折り返す（外枠を行の幅まで広げる。#5817）。
-    <div id={id} className={cn("min-w-0 space-y-2", FIELD_BOX_AUTO_TEXT_CLASS)}>
+    <div id={id} className={cn("min-w-0 space-y-action", FIELD_BOX_AUTO_TEXT_CLASS)}>
       <FileDropzone
         variant="compact"
         // ドロップ領域とバッジの行だけ段の幅（lg）で止める。データベース設定の Wallet ZIP とほぼ同じ幅（#6255）。

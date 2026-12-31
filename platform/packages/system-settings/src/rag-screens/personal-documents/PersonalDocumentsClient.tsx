@@ -208,7 +208,7 @@ function PersonalDocumentList() {
   const stale = query.isPlaceholderData;
   const actions = usePersonalDocumentActions();
   return (
-    <section className="space-y-3" aria-label={t("personalDocuments.list")}>
+    <section className="space-y-block" aria-label={t("personalDocuments.list")}>
       <ListToolbar
         search={
           <SearchField id="personal-documents-search" label={t("personalDocuments.search")} placeholder={t("personalDocuments.search")}
@@ -264,7 +264,7 @@ function PersonalDocumentList() {
         />
       ) : (
         <Card>
-          <div className="p-5">
+          <div className="p-card">
             <EmptyState
               title={t(filtered ? "personalDocuments.noMatch" : "personalDocuments.empty")}
               action={q ? <ClearActionButton label={t("common.clearSearch")} onClick={() => reset(() => setQ(""))} /> : undefined}

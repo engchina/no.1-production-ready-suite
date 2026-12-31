@@ -30,8 +30,8 @@ function SessionCheckError({
 }) {
   useDocumentTitle(title);
   return (
-    <main className="flex min-h-screen items-center justify-center bg-canvas p-4">
-      <div className="grid w-full max-w-lg gap-3" data-testid="auth-session-error">
+    <main className="flex min-h-screen items-center justify-center bg-canvas p-block">
+      <div className="grid w-full max-w-lg gap-block" data-testid="auth-session-error">
         <h1 className="text-base font-semibold text-fg">{title}</h1>
         <ApiErrorState error={error} fallback={fallback} onRetry={onRetry} layout="page" />
       </div>

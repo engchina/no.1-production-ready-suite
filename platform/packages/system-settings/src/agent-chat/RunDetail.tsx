@@ -189,7 +189,7 @@ export function RunDetail({
             labels={labels}
             actions={
               // 「会話を開く」（3 製品共通の部品。チャットから送った Run だけ。#2343）と Run の操作（承認・再開・取消）。
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-action">
                 <OpenConversationAction
                   href={conversationHref}
                   linkComponent={Link}
@@ -305,7 +305,6 @@ export function RunDetail({
               <AnswerNotice
                 notice={answerNoticeText(run.artifacts)}
                 label={t("answer.notice.label")}
-                className="mt-3"
               />
             </RunDetailSection>
           ) : null
@@ -416,16 +415,16 @@ function ApprovalsSection({ run }: { run: RunState }) {
   const listId = useId();
   return (
     <RunDetailSection title={t("run.section.approvals")} testId="run-approvals-section">
-      <ul id={listId} className="grid min-w-0 gap-2">
+      <ul id={listId} className="grid min-w-0 gap-action">
         {approvals.visible.map(({ item: approval }) => (
           <li
             key={approval.id}
-            className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
+            className="flex min-w-0 flex-wrap items-center justify-between gap-action rounded-md border border-border p-frame"
           >
-            <div className="min-w-0">
+            <div className="min-w-0 space-y-text">
               <p className="break-all text-sm font-medium text-fg">{approval.tool_call.name}</p>
               {approval.decided_by && approval.decided_at ? (
-                <p className="mt-0.5 text-xs text-fg-muted">
+                <p className="text-xs text-fg-muted">
                   {t("run.approvalDecidedBy", { name: approval.decided_by, date: formatDateTime(approval.decided_at) })}
                 </p>
               ) : null}
@@ -467,7 +466,7 @@ function RunProgressIndicator({ run, steps }: { run: RunState; steps: readonly R
       label={label}
       operationKey={run.id}
       startedAt={run.created_at}
-      className="rounded-md border border-border bg-surface-sunken px-3 py-2"
+      className="rounded-md border border-border bg-surface-sunken px-frame py-action"
       testId="run-progress"
     />
   );
@@ -574,7 +573,7 @@ function auditToolItem(audit: RunAuditData, record: ToolAuditRecord): RunEventLo
     children:
       record.error || warnings.length ? (
         // エラーと警告はアイコン付きの FormStatus で出す（色だけに頼らない）。失敗・警告の行は最初から開く。
-        <div className="min-w-0 space-y-1 pr-break-anywhere">
+        <div className="min-w-0 space-y-text pr-break-anywhere">
           {record.error ? <FormStatus tone="danger" message={record.error} /> : null}
           {warnings.map((warning) => (
             <FormStatus key={warning} tone="warning" message={warning} />
@@ -625,11 +624,11 @@ function ArtifactsSection({ runId, artifacts }: { runId: string; artifacts: Arti
             testId={`run-artifact-${artifact.id}`}
           />
         ) : (
-        <div key={artifact.id} className="min-w-0 rounded-md border border-border p-3" data-testid={`run-artifact-${artifact.id}`}>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
+        <div key={artifact.id} className="min-w-0 rounded-md border border-border p-frame space-y-block" data-testid={`run-artifact-${artifact.id}`}>
+          <div className="flex flex-wrap items-start justify-between gap-block">
+            <div className="min-w-0 space-y-text">
               <p className="break-all text-sm font-medium text-fg">{artifact.name}</p>
-              <p className="mt-0.5 text-xs text-fg-muted">{formatDateTime(artifact.created_at)}</p>
+              <p className="text-xs text-fg-muted">{formatDateTime(artifact.created_at)}</p>
             </div>
             <StatusBadge {...artifactKindView(artifact.kind)} icon={false} />
           </div>
@@ -660,10 +659,10 @@ function StructuredArtifactSummary({ artifact }: { artifact: Artifact }) {
   const sql = structuredSql(artifact.content);
 
   return (
-    <div className="mt-3 space-y-3">
+    <div className="space-y-block">
       {table ? null : (
         // 表の形でない構造化データ（ジョブの実行中など）は、今までどおり件数の要約と JSON で出す。
-        <div className="grid gap-2 text-sm sm:grid-cols-3">
+        <div className="grid gap-action text-sm sm:grid-cols-3">
           <MetricPill label={t("run.rowCount")} value={rowCount === null ? "-" : String(rowCount)} />
           <MetricPill
             label={t("run.truncated")}
@@ -682,7 +681,7 @@ function StructuredArtifactSummary({ artifact }: { artifact: Artifact }) {
       ) : null}
       {warnings.length ? (
         <Banner severity="warning">
-          <div className="space-y-1">
+          <div className="space-y-text">
             {warnings.map((warning) => (
               <p key={warning}><MessageText text={warning} /></p>
             ))}
@@ -716,7 +715,7 @@ function ToolOutput({
 }) {
   if (!table) return <JsonPreview value={output} label={t("run.rawJson")} />;
   return (
-    <div className="mt-3 min-w-0 space-y-2">
+    <div className="min-w-0 space-y-action">
       <ResultTable data={table} name={name} testId={testId} />
       <Disclosure variant="plain" size="sm" summary={t("run.rawJson")}>
         <JsonPreview value={output} label={t("run.rawJson")} />
@@ -739,7 +738,7 @@ function StructuredResultCard({ run, table }: { run: RunState; table: RunToolTab
       testId="run-structured-section"
     >
       {sql ? (
-        <div className="mb-3 space-y-2">
+        <div>
           <ChatSqlBlock
             sql={sql.text}
             badges={<SqlSafetyBadge safe={sql.safe} executed={sql.executed} />}
@@ -758,9 +757,9 @@ function StructuredResultCard({ run, table }: { run: RunState; table: RunToolTab
 
 function MetricPill({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-md border border-border px-3 py-2">
+    <div className="rounded-md border border-border px-frame py-action space-y-text">
       <p className="text-xs text-fg-muted">{label}</p>
-      <p className="mt-1 text-sm font-medium text-fg">{value}</p>
+      <p className="text-sm font-medium text-fg">{value}</p>
     </div>
   );
 }

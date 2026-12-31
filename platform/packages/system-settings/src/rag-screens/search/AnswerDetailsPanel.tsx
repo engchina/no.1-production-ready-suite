@@ -19,7 +19,7 @@ export function AnswerDetailsPanel({ diagnostics, recordedModels = [] }: { diagn
   const retrievalCounts = data?.retrievalCounts ?? null;
   if (degradedSteps.length === 0 && !retrievalCounts) return used;
   return (
-    <div className="grid min-w-0 gap-2">
+    <div className="grid min-w-0 gap-action">
       {used}
       {retrievalCounts ? (
         // 検索の件数（#4735）。内訳と点数は出さない。
@@ -31,12 +31,12 @@ export function AnswerDetailsPanel({ diagnostics, recordedModels = [] }: { diagn
         // 失敗して省いた補助の工程（#4681）。回答の本文には出さない。
         <div data-testid="answer-degraded-steps">
           <Banner severity="warning" title={t("search.answerDetails.degraded.title")}>
-            <p>{t("search.answerDetails.degraded.hint")}</p>
-            <ul className="mt-1 list-disc pl-5">
+            <div className="space-y-text"><p>{t("search.answerDetails.degraded.hint")}</p>
+            <ul className="list-disc pl-5">
               {degradedSteps.map((label) => (
                 <li key={label}>{label}</li>
               ))}
-            </ul>
+            </ul></div>
           </Banner>
         </div>
       ) : null}
@@ -110,16 +110,16 @@ export function answerNoticeItems(diagnostics: unknown): CombinedBannerItem[] {
       title: t("search.answerDetails.externalData.title"),
       testId: "answer-external-data",
       children: (
-        <>
+        <div className="space-y-text">
           <p><MessageText text={t("search.answerDetails.externalData.hint")} /></p>
           {data.externalDataItems.length ? (
-            <ul className="mt-1 list-disc pl-5">
+            <ul className="list-disc pl-5">
               {data.externalDataItems.map((item) => (
                 <li key={item}>{item}</li>
               ))}
             </ul>
           ) : null}
-        </>
+        </div>
       ),
     });
   }

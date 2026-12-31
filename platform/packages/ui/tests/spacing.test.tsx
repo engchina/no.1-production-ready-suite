@@ -8,18 +8,18 @@ const classOf = (html: string) => /class="([^"]*)"/.exec(html)?.[1]?.replaceAll(
 
 describe("間隔の 4 段（D-7515）", () => {
   it.each([
-    ["text", "space-y-1", "gap-1"],
-    ["action", "space-y-2", "gap-2"],
-    ["block", "space-y-4", "gap-4"],
-    ["section", "space-y-6", "gap-6"],
+    ["text", "space-y-text", "gap-text"],
+    ["action", "space-y-action", "gap-action"],
+    ["block", "space-y-block", "gap-block"],
+    ["section", "space-y-section", "gap-section"],
   ] as const)("%s は縦と横で同じ段の値になる", (gap, vertical, horizontal) => {
     expect(classOf(renderToStaticMarkup(<Stack gap={gap} />))).toContain(vertical);
     expect(classOf(renderToStaticMarkup(<Row gap={gap} />))).toContain(horizontal);
   });
 
   it("既定は、縦がまとまりどうし、横がボタンどうし", () => {
-    expect(classOf(renderToStaticMarkup(<Stack />))).toContain("space-y-4");
-    expect(classOf(renderToStaticMarkup(<Row />))).toContain("gap-2");
+    expect(classOf(renderToStaticMarkup(<Stack />))).toContain("space-y-block");
+    expect(classOf(renderToStaticMarkup(<Row />))).toContain("gap-action");
   });
 });
 
@@ -40,6 +40,6 @@ describe("部品が持つ間隔と余白（D-7515）", () => {
   it("タブの gap は、カードの中の既定も置き換える", () => {
     const of = (gap: "none" | "block") => classOf(renderToStaticMarkup(<TabPanel id="a" value="a" gap={gap} />)).filter((name) => name.includes("space-y"));
     expect(of("none")).toEqual([]);
-    expect(of("block")).toEqual(["space-y-4"]);
+    expect(of("block")).toEqual(["space-y-block"]);
   });
 });

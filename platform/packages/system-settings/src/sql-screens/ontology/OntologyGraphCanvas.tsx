@@ -273,7 +273,7 @@ function OntologyGraphLegend({
       items={groups.map((group) => ({ id: group.id, label: t(group.labelKey), marker: <GraphLegendSwatch fill={cssVar(nodeFillVar(group.swatchKind))} />, hint: t("nl2sql.ontology.legendToggleHint") }))}
       disabledIds={disabledGroupIds} onToggle={onToggleGroup} testId="ontology-graph-legend"
     >
-        <span className="inline-flex items-center gap-1 whitespace-normal px-1">
+        <span className="inline-flex items-center gap-text whitespace-normal px-text">
           <span
             className="h-px w-5 shrink-0 border-t"
             style={{ borderColor: cssVar("--color-graph-line") }}
@@ -335,7 +335,7 @@ function LaneOverlays({ lanes }: { lanes: OntologyGraphSemanticLane[] }) {
             width: 176,
           }}
         >
-          <span data-ontology-lane-label={lane.id} data-graph-detail-only className="rounded-md border border-border bg-surface px-2 py-1 text-xs font-semibold leading-4 text-fg-muted shadow-sm">
+          <span data-ontology-lane-label={lane.id} data-graph-detail-only className="rounded-md border border-border bg-surface px-action py-text text-xs font-semibold leading-4 text-fg-muted shadow-sm">
             {t(LANE_LABEL_KEYS[lane.id])}
           </span>
         </div>
@@ -1035,11 +1035,11 @@ function OntologyFlow({
   ]);
 
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-action">
       {/* ツールバーはキャンバス外(上部)に置き、フィット時にノードと重ならないようにする。
           高さはツールバーの全部品を lg（40px、タッチ端末は 44px）にそろえる（画面幅ではなく入力方式で決める。#613）。 */}
-      <div className="pr-graph-tools flex flex-wrap items-end gap-2" data-testid="ontology-graph-toolbar">
-        <label className="grid min-w-0 max-w-full gap-1 text-xs text-fg-muted max-sm:w-full">{t("markdownOntology.kindFilter")}
+      <div className="pr-graph-tools flex flex-wrap items-end gap-action" data-testid="ontology-graph-toolbar">
+        <label className="grid min-w-0 max-w-full gap-text text-xs text-fg-muted max-sm:w-full">{t("markdownOntology.kindFilter")}
           {/* eslint-disable-next-line design-system/restricted-syntax -- #631: グラフに無い種類を選べない選択肢（<option disabled>）で示すため、SelectField で表せない */}
           <select aria-label={t("markdownOntology.kindFilter")} className={fieldControlClassName({ size: "lg", width: "md", className: "min-w-0" })} value={conceptKind} onChange={e=>setConceptKind(e.target.value)}>
             <option value="">{t("markdownOntology.allConcepts")}</option>
@@ -1062,7 +1062,7 @@ function OntologyFlow({
         />
         {detailCount > 0 ? (
           <label
-            className="flex h-[var(--control-height-lg)] min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-md border border-border bg-surface px-3 text-xs text-fg shadow-sm transition-colors focus-within:border-focus-ring"
+            className="flex h-[var(--control-height-lg)] min-w-0 max-w-full cursor-pointer items-center gap-action rounded-md border border-border bg-surface px-frame text-xs text-fg shadow-sm transition-colors focus-within:border-focus-ring"
             data-testid="ontology-graph-details-toggle-field"
           >
             <input
@@ -1195,7 +1195,7 @@ function RelationshipMatches<T extends { id: string; relationship_name_ja?: stri
   const listId = useId();
   if (edges.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2" data-testid="ontology-graph-relationship-matches">
+    <div className="flex flex-wrap items-center gap-action" data-testid="ontology-graph-relationship-matches">
       <ul id={listId} className="contents" aria-label={t("nl2sql.ontology.graphRelationshipMatches")}>
         {collapsed.visible.map(({ item: edge }) => (
           <li key={edge.id} className="contents">

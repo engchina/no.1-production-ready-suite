@@ -115,16 +115,16 @@ export function SelectAiFeedbackAddPanel({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-4">
-        <div className="space-y-2">
-          <CardTitle className="flex items-center gap-2">
+      <CardHeader className="flex flex-row items-start justify-between gap-block">
+        <div className="space-y-action">
+          <CardTitle className="flex items-center gap-action">
             <MessageSquareText size={20} aria-hidden="true" />
             {t("nl2sql.selectAiFeedbackAdd.title")}
           </CardTitle>
           <p className="text-sm text-fg-muted"><MessageText text={t("nl2sql.selectAiFeedbackAdd.description")} /></p>
         </div>
         {history?.feedback_rating && (
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-action">
             <StatusBadge
               variant={userFeedbackRatingVariant(history.feedback_rating)}
               label={userFeedbackRatingBadgeLabel(history.feedback_rating)}
@@ -163,7 +163,7 @@ export function SelectAiFeedbackAddPanel({
             error={contentError || undefined}
             placeholder={t("nl2sql.selectAiFeedbackAdd.contentPlaceholder")}
           />
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-action">
             <FormStatus
               tone="danger"
               message={message}
@@ -174,7 +174,7 @@ export function SelectAiFeedbackAddPanel({
             <div
               role="group"
               aria-label={t("nl2sql.selectAiFeedbackAdd.rating")}
-              className="flex flex-wrap items-center gap-2"
+              className="flex flex-wrap items-center gap-action"
             >
               <Button
                 type="button"

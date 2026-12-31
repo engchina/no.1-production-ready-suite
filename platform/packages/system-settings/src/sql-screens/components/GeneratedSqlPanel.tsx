@@ -103,12 +103,12 @@ function GroundingMatchRows({
   values: Array<{ sql: string; ontologyLabels: string[] }>;
 }) {
   return (
-    <div className="grid gap-1">
+    <div className="grid gap-text">
       <p className="text-xs font-semibold text-fg-muted">{title}</p>
       {values.length === 0 ? (
         <p className="text-xs leading-5 text-fg-muted">-</p>
       ) : (
-        <ul className="grid gap-1 text-xs leading-5">
+        <ul className="grid gap-text text-xs leading-5">
           {values.slice(0, 5).map((value) => (
             <li key={JSON.stringify([value.sql, value.ontologyLabels])} className="min-w-0 [overflow-wrap:anywhere]">
               <span className="font-mono text-fg">{value.sql}</span>
@@ -124,7 +124,7 @@ function GroundingMatchRows({
 function UnmatchedList({ values }: { values: string[] }) {
   if (values.length === 0) return null;
   return (
-    <ul className="mt-1 grid gap-1 text-xs leading-5 text-warning-fg">
+    <ul className="grid gap-text pt-text text-xs leading-5 text-warning-fg">
       {values.slice(0, 6).map((value) => (
         <li key={value} className="min-w-0 font-mono [overflow-wrap:anywhere]">
           {value}
@@ -202,7 +202,7 @@ function SqlOntologyGroundingPanel({
   const details = ontologyGraph && (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col [overflow-wrap:anywhere]" data-testid="nl2sql-sql-grounding-details">
       <OntologySelectionHeader node={selectedNode} edge={selectedEdge} />
-      <div className="pr-graph-inspector-body space-y-3">
+      <div className="pr-graph-inspector-body space-y-block">
         <OntologySelectionDetailsPanel
           graph={ontologyGraph}
           node={selectedNode}
@@ -223,13 +223,13 @@ function SqlOntologyGroundingPanel({
 
   return (
     <section
-      className="grid gap-3 rounded-md border border-border bg-surface p-3"
+      className="grid gap-block rounded-md border border-border bg-surface p-frame"
       aria-labelledby="nl2sql-sql-grounding-title"
       data-testid="nl2sql-sql-grounding-panel"
     >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-action">
         {/* 見出しが折り返しても 1 行目の中心にそろえる（#2371）。 */}
-        <div className="flex min-w-0 items-start gap-2 text-sm">
+        <div className="flex min-w-0 items-start gap-action text-sm">
           <span className="pr-icon-line text-fg">
             <Network size={16} aria-hidden="true" />
           </span>
@@ -243,7 +243,7 @@ function SqlOntologyGroundingPanel({
             label={t("nl2sql.interpretation.graphStatus.notPublished")}
           />
         ) : (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-action">
             <GroundingStatusBadge result={grounding} />
             <StatusBadge
               icon={false}
@@ -286,7 +286,7 @@ function SqlOntologyGroundingPanel({
               <Button type="button" id={toggleId} aria-expanded={inSheet ? sheet : !collapsed} size="sm" variant="ghost" onClick={() => inSheet ? setSheet(true) : setCollapsed(!collapsed)}>{t("ontologyPlayground.inspector.details")}</Button>
               {screen.action}
             </div>
-            <div data-collapsed={collapsed || inSheet || undefined} className="pr-graph-workspace grid gap-4 @4xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
+            <div data-collapsed={collapsed || inSheet || undefined} className="pr-graph-workspace grid gap-block @4xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
               {/* eslint-disable-next-line design-system/ui-tokens -- 名前の付いた独立の領域（図と選択の詳細）を幅で並べ替える（1.3.2 の例外。components-layout.md）。 */}
               <div className="order-2 min-w-0 overflow-hidden @4xl:order-1" data-testid="nl2sql-sql-grounding-graph">
                 <Suspense
@@ -325,7 +325,7 @@ function SqlOntologyGroundingPanel({
             </div>
           </div>
           <div
-            className="grid gap-3 border-t border-border pt-4 sm:grid-cols-3"
+            className="grid gap-block border-t border-border pt-block sm:grid-cols-3"
             aria-label={t("nl2sql.interpretation.graphListAria")}
             data-testid="nl2sql-sql-grounding-list"
           >
@@ -381,7 +381,7 @@ function InterpretationArtifactPanel({
 
   return (
     <div
-      className="grid gap-3"
+      className="grid gap-block"
       aria-label={t("nl2sql.interpretation.graphTitle")}
       data-testid="nl2sql-interpretation-panel"
     >
@@ -420,11 +420,11 @@ function SqlLogicalStepsPanel({
 
   return (
     <section
-      className="grid gap-3 rounded-md border border-border bg-surface p-3"
+      className="grid gap-block rounded-md border border-border bg-surface p-frame"
       aria-labelledby="nl2sql-logical-steps-title"
       data-testid="nl2sql-logical-steps-panel"
     >
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-action">
         <ListOrdered size={16} className="shrink-0 text-fg" aria-hidden="true" />
         <h4 id="nl2sql-logical-steps-title" className="text-sm font-semibold text-fg">
           {t("nl2sql.logicalSteps.title")}
@@ -484,11 +484,11 @@ export function GeneratedSqlSummary({
   const displayedSql = result.executable_sql || result.generated_sql;
 
   return (
-    <div className="min-w-0 space-y-3">
+    <div className="min-w-0 space-y-block">
       <ContentActionBar
         ariaLabel={t("nl2sql.sql.copy")}
         leading={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-action">
             <StatusBadge
               variant={result.safety.is_safe ? "success" : "danger"}
               label={result.safety.is_safe ? t("nl2sql.safety.safe") : t("nl2sql.safety.blocked")}

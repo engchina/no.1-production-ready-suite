@@ -49,7 +49,7 @@ export function AnswerFeedback({
       data-testid={`${prefix}-${runId}`}
       // チャットの回答の下は、RAG を使った回答の評価（`AnswerFileReview`）と同じく区切り線なし（#5969）。
       // 管理者の評価は、上の内容（保存済みの評価の表示・節の見出し）と線で区切る。
-      className={admin ? "border-t border-border pt-3" : undefined}
+      className={admin ? "border-t border-border pt-block" : undefined}
       commentId={`${prefix}-comment-${runId}`}
       value={current && { ...current, correctedAnswer: current.corrected_answer }}
       correctedAnswer={!admin}

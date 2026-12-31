@@ -80,8 +80,8 @@ export function CitationList({
   const source = useEvidenceSource<number>();
   const preview = cardProps.preview ?? true;
   return (
-    <>
-      <EvidenceWithheldNote count={withheldCount} labels={EVIDENCE_LABELS} className="mb-2" />
+    <div className="min-w-0 space-y-action">
+      <EvidenceWithheldNote count={withheldCount} labels={EVIDENCE_LABELS} />
       <EvidenceList
         items={citations.map(citationEvidenceItem)}
         idPrefix={idPrefix}
@@ -90,7 +90,7 @@ export function CitationList({
         onOpenSource={preview ? source.open : undefined}
       />
       {preview ? <Preview citations={citations} source={source} kind="search" /> : null}
-    </>
+    </div>
   );
 }
 
