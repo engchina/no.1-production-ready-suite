@@ -1268,7 +1268,7 @@ function KnowledgeBaseChips({ knowledgeBases }: { knowledgeBases: KnowledgeBaseR
     <div className="flex flex-wrap gap-action md:min-w-[11rem]">
       {knowledgeBases.map((knowledgeBase) => (
         // 名前は切らずにチップの中で折り返す（#6337。共有のチップは #6344）。
-        <InfoChip key={knowledgeBase.id} size="sm" className="font-medium text-fg">
+        <InfoChip key={knowledgeBase.id} className="font-medium text-fg">
           {knowledgeBase.name}
         </InfoChip>
       ))}

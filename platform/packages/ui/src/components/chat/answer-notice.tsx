@@ -48,7 +48,7 @@ export function AnswerNotice({ notice, label = "回答の注意書き", classNam
     <aside
       aria-label={label}
       className={cn(
-        "flex min-w-0 items-start gap-2 border-t border-border pt-2 text-xs leading-relaxed text-fg-muted",
+        "flex min-w-0 items-start gap-action border-t border-border pt-action text-xs leading-relaxed text-fg-muted",
         className,
       )}
       data-testid={testId}

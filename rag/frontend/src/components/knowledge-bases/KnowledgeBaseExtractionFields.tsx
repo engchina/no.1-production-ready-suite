@@ -85,7 +85,7 @@ export function KnowledgeBaseExtractionFields({
             className="flex flex-wrap gap-action"
           >
             {fields.map((field) => (
-              <InfoChip key={field.name} as="li" size="sm" className="text-fg">
+              <InfoChip key={field.name} as="li" className="text-fg">
                 {field.name}
                 <span className="text-fg-muted">
                   {" "}

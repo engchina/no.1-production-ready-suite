@@ -128,7 +128,7 @@ test.describe("読み込み中の表示の基準", { tag: "@responsive" }, () =>
     await expect(select).toBeVisible();
     // 欄の幅と高さは読み込み後の欄（ラベル + 欄 + 補足）とおおむね同じ（読み込み後に下を押し下げない）。
     const loaded = await select.evaluate((node) => {
-      const box = node.closest(".space-y-1\\.5")?.getBoundingClientRect();
+      const box = node.closest(".space-y-action")?.getBoundingClientRect();
       return box ? { width: box.width, height: box.height } : null;
     });
     expect(reserved).not.toBeNull();

@@ -115,7 +115,7 @@ export function KnowledgeBaseScopePicker({
               testId="knowledge-base-scope-loading"
             />
             {/* 選択済みの名前の行（1 行分）。 */}
-            {selectedIds.length > 0 ? <Skeleton className="h-7 w-32" /> : null}
+            {selectedIds.length > 0 ? <Skeleton className="h-[calc(2rem+2px)] w-32" /> : null}
           </div>
           <Skeleton className="h-[1lh] w-24 text-xs" />
         </>

@@ -199,7 +199,7 @@ export function ChatComposerOption({
   testId,
 }: ChatComposerOptionProps) {
   return (
-    <div className={cn("flex flex-wrap items-center gap-2", className)} data-testid={testId}>
+    <div className={cn("flex flex-wrap items-center gap-action", className)} data-testid={testId}>
       <span className="inline-flex items-center gap-0.5">
         <span className="text-xs font-medium text-fg-muted" aria-hidden={labelDecorative || undefined}>
           {label}

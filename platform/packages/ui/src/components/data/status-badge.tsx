@@ -84,7 +84,7 @@ export function StatusBadge({
       className={cn(
         // 折り返すバッジでもアイコンは 1 行目の中心にそろえる（items-start + 行の高さの箱。#2371）。
         // max-w-full: 長いラベルで入れ物を押し広げない（#4801）。
-        "inline-flex max-w-full items-start justify-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium forced-colors:border",
+        "inline-flex max-w-full items-start justify-center gap-text whitespace-nowrap rounded-full px-action py-text text-xs font-medium forced-colors:border",
         VARIANT_STYLES[variant],
         className
       )}

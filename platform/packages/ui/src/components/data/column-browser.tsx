@@ -219,7 +219,7 @@ export function ColumnBrowser({
       <div
         role="group"
         aria-label={ariaLabel}
-        className={cn("grid gap-3", GRID_COLUMNS_CLASS[columns.length] ?? GRID_COLUMNS_CLASS[3])}
+        className={cn("grid gap-block", GRID_COLUMNS_CLASS[columns.length] ?? GRID_COLUMNS_CLASS[3])}
         style={room === undefined ? undefined : ({ "--column-browser-room": `${room}px` } as CSSProperties)}
       >
         {columns.map((column, columnIndex) => {
@@ -240,16 +240,16 @@ export function ColumnBrowser({
               )}
             >
               {columnIndex > 0 && onBack ? (
-                <div className="border-b border-border px-2 py-1 @3xl:hidden">
+                <div className="border-b border-border px-action py-text @3xl:hidden">
                   <Button variant="ghost" size="sm" icon={ChevronLeft} onClick={() => onBack(columnIndex)}>
                     {backLabel?.(columnIndex) ?? columns[columnIndex - 1].title}
                   </Button>
                 </div>
               ) : null}
               {/* 高さは追加のボタン（sm）がある列にそろえる（ボタンの無い列だけ区切り線が上がらない。#7065）。 */}
-              <div className="flex min-h-[calc(var(--button-height-sm)+1rem+1px)] shrink-0 items-center gap-2 border-b border-border px-3 py-2">
+              <div className="flex min-h-[calc(var(--button-height-sm)+1rem+1px)] shrink-0 items-center gap-action border-b border-border px-frame py-action">
                 {/* 名前が長いときは名前だけを省略し、件数は切らない。 */}
-                <h3 id={headingId} className="flex min-w-0 flex-1 items-baseline gap-2 text-sm font-semibold text-fg" title={column.title}>
+                <h3 id={headingId} className="flex min-w-0 flex-1 items-baseline gap-action text-sm font-semibold text-fg" title={column.title}>
                   <span className="truncate">{column.title}</span>{" "}
                   {column.count !== undefined ? (
                     <span className="shrink-0 text-xs font-normal tabular-nums text-fg-muted">{column.count}</span>
@@ -258,12 +258,12 @@ export function ColumnBrowser({
                 {column.placeholder === undefined ? column.headerAction : null}
               </div>
               {column.placeholder !== undefined ? (
-                <div className="px-3 py-6 text-sm text-fg-muted">{column.placeholder}</div>
+                <div className="px-frame py-section text-sm text-fg-muted">{column.placeholder}</div>
               ) : (
                 <>
                   {column.before}
                   {column.items.length === 0 ? (
-                    column.empty ? <div className="px-3 py-4"><MessageText text={column.empty} /></div> : null
+                    column.empty ? <div className="px-frame py-frame"><MessageText text={column.empty} /></div> : null
                   ) : (
                     <ul
                       aria-labelledby={headingId}
@@ -275,7 +275,7 @@ export function ColumnBrowser({
                         if (shown && row) shown.visible = rowOverflow(row, event.currentTarget) === 0;
                       }}
                       className={cn(
-                        "space-y-0.5 p-1",
+                        "space-y-text p-text",
                         INFORMATION_LIST_SCROLL_CLASS,
                         growToViewport && "min-h-0 md:max-h-none"
                       )}
@@ -310,9 +310,9 @@ export function ColumnBrowser({
                                   pressedRow.current = selected ? null : { column: columnIndex, id: item.id, scrolled: false };
                                   column.onSelect?.(item.id);
                                 }}
-                                className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+                                className="flex min-w-0 cursor-pointer items-center gap-action rounded-md px-frame py-action text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
                               >
-                                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <span className="flex min-w-0 flex-1 flex-col gap-text">
                                   <span className="text-sm font-medium text-fg [overflow-wrap:anywhere]">
                                     {item.label}
                                   </span>
@@ -324,7 +324,7 @@ export function ColumnBrowser({
                                   <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-fg-muted" />
                                 ) : null}
                               </button>
-                              {item.actions ? <div className="mr-1 flex items-center">{item.actions}</div> : null}
+                              {item.actions ? <div className="flex items-center pr-text">{item.actions}</div> : null}
                             </div>
                           </li>
                         );

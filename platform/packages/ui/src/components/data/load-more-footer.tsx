@@ -54,7 +54,7 @@ export function LoadMoreFooter({
 }: LoadMoreFooterProps) {
   const retry = onRetry ?? onLoadMore;
   return (
-    <div className={cn("grid min-w-0 gap-2", className)} data-testid={testId} data-load-more-footer="">
+    <div className={cn("grid min-w-0 gap-action", className)} data-testid={testId} data-load-more-footer="">
       {/* 再読み込みは前の行を残したまま、ほかの処理中と同じ灰色の枠・経過時間の行を全幅で出す（#4649）。 */}
       {refreshing && refreshingLabel ? (
         <ProcessingIndicator
@@ -64,7 +64,7 @@ export function LoadMoreFooter({
           testId={testId ? `${testId}-refreshing` : undefined}
         />
       ) : null}
-      <div className="flex flex-col gap-2 sm:min-h-[var(--button-height-sm)] sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-action sm:min-h-[var(--button-height-sm)] sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-fg-muted tnum" aria-live={announce ? "polite" : undefined}>
           {summary}
         </p>

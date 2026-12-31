@@ -99,18 +99,18 @@ export function TraceExplorer({ steps: inputSteps, hierarchyOrdered = false, for
   // 選択した行を含む単位まで表示し、詳細から一覧へフォーカスを戻せるようにする。
   const visibleLimit = Math.max(limit, Math.ceil((selectedIndex + 1) / 50) * 50);
   const list = filtered.slice(0, visibleLimit);
-  return <section className="@container grid min-w-0 gap-3" aria-label={labels.title} data-trace-explorer="">
-    <div className="flex flex-wrap items-center justify-between gap-2">
+  return <section className="@container grid min-w-0 gap-block" aria-label={labels.title} data-trace-explorer="">
+    <div className="flex flex-wrap items-center justify-between gap-action">
       <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-fg">{labels.title}</h3>
       <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={onClose}>{labels.back}</Button>
     </div>
-    <div className={cn("grid min-w-0 gap-3", mobileDetail && "hidden @4xl:grid")}>
-    <div className="grid min-w-0 gap-2 rounded-md border border-border bg-surface p-3" data-trace-overview="">
-      <div className="flex items-center justify-between gap-2 text-xs text-fg-muted"><span><MessageText text={labels.overview} /></span><span className="tnum">0 — {formatRunDuration(timing.duration, runLabels.notRecorded)}</span></div>
+    <div className={cn("grid min-w-0 gap-block", mobileDetail && "hidden @4xl:grid")}>
+    <div className="grid min-w-0 gap-action rounded-md border border-border bg-surface p-frame" data-trace-overview="">
+      <div className="flex items-center justify-between gap-action text-xs text-fg-muted"><span><MessageText text={labels.overview} /></span><span className="tnum">0 — {formatRunDuration(timing.duration, runLabels.notRecorded)}</span></div>
       {(["stage", "model", "tool"] as const).map(type => {
         const Icon = CATEGORY_ICON[type];
-        return <div key={type} className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2">
-          <span className={cn("flex items-center gap-1.5 text-fg-muted", runTimelineNameClass(size))}><Icon size={14} aria-hidden="true" />{labels[type]}</span>
+        return <div key={type} className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-action">
+          <span className={cn("flex items-center gap-action text-fg-muted", runTimelineNameClass(size))}><Icon size={14} aria-hidden="true" />{labels[type]}</span>
           <div className={RUN_TIME_TRACK} data-trace-time-bar="" aria-hidden="true">
             {steps.map((step, index) => {
               const bar = timing.bars[index];
@@ -130,9 +130,9 @@ export function TraceExplorer({ steps: inputSteps, hierarchyOrdered = false, for
     <Tabs idPrefix={`${id}-order`} value={order} onChange={value => { setOrder(value as TraceOrder); setLimit(50); }} ariaLabel={labels.order} items={[{id: "hierarchy", label: labels.hierarchy}, {id: "time", label: labels.time}]} />
     </div>
     <TabPanel gap="none" idPrefix={`${id}-order`} id={order} value={order}>
-      {!filtered.length ? <div className="grid gap-2 rounded-md border border-border p-4 text-sm"><p role="status"><MessageText text={labels.empty} /></p>{hasFilters ? <Button variant="secondary" onClick={reset}>{labels.reset}</Button> : null}</div> :
-        <div className="grid min-w-0 items-start gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <div className={cn("min-w-0 gap-2", mobileDetail ? "hidden @4xl:grid" : "grid")}>
+      {!filtered.length ? <div className="grid gap-action rounded-md border border-border p-frame text-sm"><p role="status"><MessageText text={labels.empty} /></p>{hasFilters ? <Button variant="secondary" onClick={reset}>{labels.reset}</Button> : null}</div> :
+        <div className="grid min-w-0 items-start gap-block @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className={cn("min-w-0 gap-action", mobileDetail ? "hidden @4xl:grid" : "grid")}>
             <div data-trace-list-scroll="" className={cn(INFORMATION_CARD_LIST_SCROLL_CLASS, "rounded-md border border-border bg-surface")}>
               <RunTimelineViewport depth={order === "hierarchy" ? Math.max(0, ...list.map(step => step.level ?? 0)) : 0} label={labels.list}>
                 <ol ref={listRef} aria-label={labels.list} className="grid min-w-0 divide-y divide-border">
@@ -140,7 +140,7 @@ export function TraceExplorer({ steps: inputSteps, hierarchyOrdered = false, for
                     const index = steps.indexOf(step); const bar = timing.bars[index];
                     return <li key={step.id} data-trace-record={step.id} data-trace-category={traceCategory(step)} data-level={step.level ?? 0} data-parent-id={step.parentId} data-status={step.status}>
                       <button type="button" data-surface-tint={selected?.id === step.id ? "accent" : undefined} aria-pressed={selected?.id === step.id} onClick={() => select(step)}
-                        className={cn("relative grid min-h-[var(--control-height-touch)] w-full min-w-0 cursor-pointer gap-1 border-l-2 p-2 text-left hover:bg-surface-hover", selected?.id === step.id ? "border-l-accent-fg bg-accent-muted" : "border-l-transparent")}
+                        className={cn("relative grid min-h-[var(--control-height-touch)] w-full min-w-0 cursor-pointer gap-text border-l-2 p-action text-left hover:bg-surface-hover", selected?.id === step.id ? "border-l-accent-fg bg-accent-muted" : "border-l-transparent")}
                         onKeyDown={event => {
                           const offset = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
                           if (!offset) return;
@@ -158,16 +158,16 @@ export function TraceExplorer({ steps: inputSteps, hierarchyOrdered = false, for
             </div>
             <LoadMoreFooter summary={labels.loaded(list.length, filtered.length)} hasMore={list.length < filtered.length} onLoadMore={() => setLimit(visibleLimit + 50)} loadMoreLabel={labels.more} retryLabel={labels.retry} />
           </div>
-          <section className={cn("min-w-0 rounded-md border border-border bg-surface p-3 @4xl:sticky @4xl:top-3", mobileDetail ? "block" : "hidden @4xl:block")} aria-labelledby={`${id}-selected`} data-trace-inspector="">
-            <div className="mb-3 flex flex-wrap justify-between gap-2">
+          <section className={cn("min-w-0 rounded-md border border-border bg-surface p-frame space-y-action @4xl:sticky @4xl:top-3", mobileDetail ? "block" : "hidden @4xl:block")} aria-labelledby={`${id}-selected`} data-trace-inspector="">
+            <div className="flex flex-wrap justify-between gap-action">
               <Button variant="ghost" size="sm" className="@4xl:hidden" icon={ArrowLeft} onClick={() => { setMobileDetail(false); requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus()); }}>{labels.backToList}</Button>
-              <div className="flex gap-1"><Button variant="ghost" size="sm" icon={ArrowUp} iconOnly aria-label={labels.previous} disabled={selectedIndex <= 0} onClick={() => move(-1)} /><Button variant="ghost" size="sm" icon={ArrowDown} iconOnly aria-label={labels.next} disabled={selectedIndex < 0 || selectedIndex >= filtered.length - 1} onClick={() => move(1)} /></div>
+              <div className="flex gap-text"><Button variant="ghost" size="sm" icon={ArrowUp} iconOnly aria-label={labels.previous} disabled={selectedIndex <= 0} onClick={() => move(-1)} /><Button variant="ghost" size="sm" icon={ArrowDown} iconOnly aria-label={labels.next} disabled={selectedIndex < 0 || selectedIndex >= filtered.length - 1} onClick={() => move(1)} /></div>
             </div>
             <h4 id={`${id}-selected`} ref={titleRef} tabIndex={-1} className={cn("font-normal leading-5 text-fg [overflow-wrap:anywhere]", runTimelineNameClass(size))}>{selected?.label ?? labels.choose}</h4>
             {selected ? <>
-              <p className="my-2 flex min-w-0 items-center gap-2 text-xs leading-5 text-fg-muted"><RunStepStatusIcon status={selected.status} retry={selected.retry} spin={isLeaf(selected)} size={RUN_TIMELINE_CHEVRON_SIZE[size]} />{runLabels.stepStatus[selected.retry ?? selected.status]} · <span data-trace-duration="" className={stepDurationMs(selected) != null ? "tnum" : undefined}>{formatRunDuration(stepDurationMs(selected), runLabels.notRecorded)}</span></p>
-              <div className="grid min-w-0 gap-1" data-trace-inspector-content="">
-                <div data-trace-processing-content="" className="grid min-w-0 gap-2">
+              <p className="flex min-w-0 items-center gap-action text-xs leading-5 text-fg-muted"><RunStepStatusIcon status={selected.status} retry={selected.retry} spin={isLeaf(selected)} size={RUN_TIMELINE_CHEVRON_SIZE[size]} />{runLabels.stepStatus[selected.retry ?? selected.status]} · <span data-trace-duration="" className={stepDurationMs(selected) != null ? "tnum" : undefined}>{formatRunDuration(stepDurationMs(selected), runLabels.notRecorded)}</span></p>
+              <div className="grid min-w-0 gap-text" data-trace-inspector-content="">
+                <div data-trace-processing-content="" className="grid min-w-0 gap-action">
                   <RunStepDetailsView spanId={selected.id} loadCallBody={loadCallBody} forceTabs activeTab={detailTab} onTabChange={setDetailTab}
                     stepStatus={selected.status} reasoningApplicable={selected.details?.call ? undefined : traceCategory(selected) === "model"}
                     showStatistics={false} showTiming={false}

@@ -53,10 +53,10 @@ describe("ExecutionConfirmationField", () => {
   it("未入力: 中立の面・通常色のラベル・補助色の説明で、danger 色を使わない", () => {
     const html = render();
     const root = openingTag(html, /^<div\b[^>]*data-testid="execution-confirmation-field"/);
-    expect(root).toContain("border border-border bg-surface-sunken p-3");
+    expect(root).toContain("border border-border bg-surface-sunken p-frame");
     expect(root).toContain('data-confirmation-status="pending"');
     expect(root).not.toMatch(/danger/);
-    expect(html).toMatch(/<label for="confirm" class="text-sm font-semibold text-fg">実行確認語<span aria-hidden="true"[^>]*>必須<\/span><\/label>/);
+    expect(html).toMatch(/<label for="confirm" class="text-sm font-semibold text-fg">実行確認語<span class="pl-action"><span aria-hidden="true"[^>]*>必須<\/span><\/span><\/label>/);
     expect(helper(html)).toContain("text-fg-muted");
     expect(statusBadge(html)).toContain("border-border bg-surface text-fg-muted");
     expect(html).toContain(">未入力</span>");
@@ -121,7 +121,7 @@ describe("ExecutionConfirmationField", () => {
       labels: { label: "確認入力", expected: "「{phrase}」と入力", mismatch: "違います" },
       value: "x",
     });
-    expect(html).toMatch(/<label[^>]*>確認入力<span[^>]*>必須<\/span><\/label>/);
+    expect(html).toMatch(/<label[^>]*>確認入力<span class="pl-action"><span[^>]*>必須<\/span><\/span><\/label>/);
     expect(html).toContain('「<span data-identifier="wrap" class="font-mono [overflow-wrap:break-word] font-semibold">ADMIN_<wbr/>EXECUTE</span>」と入力');
     expect(html).toContain(">違います</span>");
     expect(DEFAULT_EXECUTION_CONFIRMATION_LABELS.confirmed).toBe("確認済み");
@@ -136,8 +136,8 @@ describe("ExecutionConfirmationField", () => {
         </Button>
       ),
     });
-    expect(withActions).toMatch(/<div class="flex min-w-0 flex-col gap-2 border-t border-border pt-3[^"]*"><button/);
+    expect(withActions).toMatch(/<div class="flex min-w-0 flex-col gap-action border-t border-border pt-block[^"]*"><button/);
     expect(input(withActions)).toContain("disabled");
-    expect(render()).not.toContain("border-t border-border pt-3");
+    expect(render()).not.toContain("border-t border-border pt-block");
   });
 });

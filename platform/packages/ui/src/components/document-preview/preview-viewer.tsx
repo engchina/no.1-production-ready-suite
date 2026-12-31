@@ -452,10 +452,10 @@ export function PreviewViewer({
         aria-label={labels.toolbar}
         aria-controls={`${hintId}-viewport`}
         // 狭い画面でも 1 行に保ち（ビューアの高さを削らない）、入り切らない分はツールバーの中で横にスクロールする。
-        className="flex shrink-0 flex-nowrap items-center gap-1 overflow-x-auto border-b border-border bg-surface px-2 py-1"
+        className="flex shrink-0 flex-nowrap items-center gap-text overflow-x-auto border-b border-border bg-surface px-action py-text"
       >
         {multiPage ? (
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-text">
             <Button
               type="button"
               size="sm"
@@ -485,10 +485,10 @@ export function PreviewViewer({
               disabled={pageIndex >= pageNumbers.length - 1}
               onClick={() => goToPage(pageNumbers[pageIndex + 1] ?? pageNumber)}
             />
-            <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
+            <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
           </div>
         ) : null}
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-text">
           <Button
             type="button"
             size="sm"
@@ -519,8 +519,8 @@ export function PreviewViewer({
             onClick={() => zoomStep("in")}
           />
         </div>
-        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
-        <div className="flex shrink-0 items-center gap-1">
+        <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
+        <div className="flex shrink-0 items-center gap-text">
           <Button
             type="button"
             size="sm"
@@ -580,7 +580,7 @@ export function PreviewViewer({
       </div>
       {highlights.length > 0 ? (
         <div
-          className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-surface-sunken px-3 py-1 text-xs text-fg-muted"
+          className="flex shrink-0 flex-wrap items-center gap-x-action gap-y-text border-b border-border bg-surface-sunken px-frame py-text text-xs text-fg-muted"
           data-testid="preview-highlight-status"
         >
           {/* 文だけの行も、強調のあるページへのボタン（sm）が並ぶ行と同じ高さにする。
@@ -595,7 +595,7 @@ export function PreviewViewer({
               : labels.highlightElsewhere}
           </span>
           {otherHighlightPages.length > 1 || (otherHighlightPages.length === 1 && rects.length === 0) ? (
-            <span className="flex flex-wrap items-center gap-1" aria-label={labels.highlightPages}>
+            <span className="flex flex-wrap items-center gap-text" aria-label={labels.highlightPages}>
               {otherHighlightPages.map((item) => (
                 <Button
                   key={item}
@@ -645,7 +645,7 @@ export function PreviewViewer({
             文字を回さず（#2474）、高さ 0 の sticky の中に置いて、スクロールしても先頭に残し、ページの位置と高さを動かさない。 */}
         {page && !loaded && !failed ? (
           <div className="pointer-events-none sticky left-0 top-0 z-10 h-0 w-full">
-            <div className="border-b border-border bg-surface-sunken p-3">
+            <div className="border-b border-border bg-surface-sunken p-frame">
               <ProcessingIndicator
                 active
                 label={labels.pageLoading}
@@ -656,8 +656,8 @@ export function PreviewViewer({
             </div>
           </div>
         ) : null}
-        {/* 余白 p-3 は PAGE_SIZED_VIEWPORT_CLASS の 1.5rem（上下・左右の合計）と合わせる。 */}
-        <div ref={stageRef} className="flex min-h-full w-max min-w-full p-3">
+        {/* 余白 p-frame は PAGE_SIZED_VIEWPORT_CLASS の 1.5rem（上下・左右の合計）と合わせる。 */}
+        <div ref={stageRef} className="flex min-h-full w-max min-w-full p-frame">
           {layout && page ? (
             <div
               className="relative m-auto shrink-0"
@@ -674,7 +674,7 @@ export function PreviewViewer({
                 }}
               >
                 {failed ? (
-                  <p className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-fg-muted">
+                  <p className="absolute inset-0 flex items-center justify-center p-frame text-center text-sm text-fg-muted">
                     {labels.pageError}
                   </p>
                 ) : (

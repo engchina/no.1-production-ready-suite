@@ -134,7 +134,7 @@ it.each([
     act(() => root.render(<TraceExplorer steps={[{...steps[0], details}]} onClose={() => {}} />));
     const content = host.querySelector("[data-trace-inspector-content]");
     expect(content).not.toBeNull();
-    expect(content?.classList.contains("gap-1")).toBe(true);
+    expect(content?.classList.contains("gap-text")).toBe(true);
     expect(content?.querySelector(":scope > [data-trace-timing]")).not.toBeNull();
     expect(content?.querySelector("[data-trace-timing]")?.textContent).toContain("開始時刻");
   } finally { act(() => root.unmount()); host.remove(); }

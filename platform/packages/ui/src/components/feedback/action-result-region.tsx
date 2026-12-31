@@ -122,7 +122,7 @@ export function ActionResultRegion({
   return (
     <section
       ref={regionRef}
-      className="grid min-w-0 gap-3 scroll-mt-24"
+      className="grid min-w-0 gap-block scroll-mt-24"
       aria-busy={loading ? "true" : undefined}
       data-action-result-region=""
       data-testid={testId ? `${testId}-region` : undefined}

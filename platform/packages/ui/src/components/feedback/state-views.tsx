@@ -26,7 +26,7 @@ export function LoadingState({
 }) {
   return (
     <TimedLoadingState label={label} operationKey={operationKey} testId={testId}>
-      <div className="flex flex-col gap-2" aria-hidden="true">
+      <div className="flex flex-col gap-action" aria-hidden="true">
         {Array.from({ length: rows }).map((_, index) => (
           <Skeleton key={index} className="h-5 w-full" />
         ))}
@@ -90,17 +90,17 @@ export function ErrorState({
       data-testid={testId}
       className={cn(
         "flex min-w-0 rounded-lg border border-danger-border bg-danger-subtle",
-        page ? "flex-col items-center gap-3 p-8 text-center" : "flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left",
+        page ? "flex-col items-center gap-block p-section text-center" : "flex-wrap items-center gap-x-action gap-y-text px-frame py-action text-left",
       )}
     >
-      <div className={cn("flex min-w-0", page ? "max-w-full flex-col items-center gap-3" : "items-start gap-2")}>
-        <AlertCircle size={page ? 24 : 16} className={cn("shrink-0 text-danger-fg", !page && "mt-0.5")} aria-hidden />
+      <div className={cn("flex min-w-0", page ? "max-w-full flex-col items-center gap-block" : "items-start gap-action")}>
+        <span className={cn("text-danger-fg", !page && "pr-icon-line text-sm leading-relaxed")}><AlertCircle size={page ? 24 : 16} aria-hidden /></span>
         <p className="min-w-0 max-w-full text-sm leading-relaxed text-fg [overflow-wrap:anywhere]">
           <MessageText text={message} />
         </p>
       </div>
       {action || onRetry ? (
-        <div className={cn("flex flex-wrap items-center gap-2", page && "justify-center")}>
+        <div className={cn("flex flex-wrap items-center gap-action", page && "justify-center")}>
           {action}
           {onRetry ? (
             <Button ref={retryRef} type="button" variant="secondary" size="sm" icon={RefreshCw} loading={retrying} onClick={onRetry}>
@@ -130,9 +130,11 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div data-empty-state="" className="pr-empty-state flex flex-col items-center gap-1 text-center">
+    <div data-empty-state="" className="pr-empty-state flex flex-col items-center gap-block text-center">
+      <div className="flex flex-col items-center gap-action">
       <Inbox size={24} className="text-fg-muted" aria-hidden />
-      <p className="mt-1 text-sm leading-relaxed text-fg">
+      <div className="flex flex-col items-center gap-text">
+      <p className="text-sm leading-relaxed text-fg">
         <MessageText text={title} />
       </p>
       {hint ? (
@@ -140,7 +142,9 @@ export function EmptyState({
           <MessageText text={hint} />
         </p>
       ) : null}
-      {action ? <div className="mt-3">{action}</div> : null}
+      </div>
+      </div>
+      {action ? <div>{action}</div> : null}
     </div>
   );
 }

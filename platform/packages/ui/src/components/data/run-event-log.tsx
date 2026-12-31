@@ -196,8 +196,8 @@ export function RunEventLog({ items, labels: labelsInput, formatDateTime, testId
   ];
 
   return (
-    <div className={cn("@container grid min-w-0 gap-2", className)} data-run-event-log="" data-testid={testId}>
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+    <div className={cn("@container grid min-w-0 gap-action", className)} data-run-event-log="" data-testid={testId}>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-action">
         {showFilter ? (
           categories.length <= MAX_CHIP_CATEGORIES ? (
             <FilterChipGroup
@@ -222,7 +222,7 @@ export function RunEventLog({ items, labels: labelsInput, formatDateTime, testId
         ) : (
           <span />
         )}
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-action gap-y-text">
           <ListCount
             total={items.length}
             matched={activeFilter === ALL ? undefined : visible.length}
@@ -298,7 +298,7 @@ export function RunEventLog({ items, labels: labelsInput, formatDateTime, testId
  * 「印・時刻・要約・バッジ・処理時間」の 1 行（同じ DOM を grid-template-areas で並べ替える）。
  */
 const ROW_GRID_CLASS = cn(
-  "grid w-full min-w-0 items-start gap-x-2 gap-y-0.5 px-3 py-2 text-left",
+  "grid w-full min-w-0 items-start gap-x-action gap-y-text px-frame py-action text-left",
   "grid-cols-[auto_minmax(0,1fr)_auto] [grid-template-areas:'mark_main_badge'_'._time_dur']",
   "@xl:grid-cols-[auto_4.5rem_minmax(0,1fr)_auto_4.5rem] @xl:items-center @xl:[grid-template-areas:'mark_time_main_badge_dur']"
 );
@@ -326,7 +326,7 @@ function RunEventRow({
   const time = formatRunEventTime(item.at);
   const cells = (
     <>
-      <span className="flex items-center gap-1 leading-5 text-fg-muted [grid-area:mark]">
+      <span className="flex items-center gap-text leading-5 text-fg-muted [grid-area:mark]">
         {hasDetails ? (
           <span className="pr-icon-line">
             <DisclosureChevron expanded={open} size={TEXT_ICON_SIZE.sm} />
@@ -389,16 +389,18 @@ function RunEventRow({
         <div
           id={regionId}
           hidden={!open}
-          className="mx-3 mb-2 ml-9 grid min-w-0 gap-2 rounded-md border border-border bg-surface-sunken p-3 text-sm"
+          className="px-frame pb-action"
           data-testid={testId ? `${testId}-details` : undefined}
         >
           {open ? (
-            <>
+            <div className="pl-section">
+              <div className="grid min-w-0 gap-action rounded-md border border-border bg-surface-sunken p-frame text-sm">
               {details ? (
                 <RunStepDetailsView details={details} labels={truncatedLabel ? { truncated: truncatedLabel } : undefined} />
               ) : null}
               {item.children}
-            </>
+              </div>
+            </div>
           ) : null}
         </div>
       ) : null}

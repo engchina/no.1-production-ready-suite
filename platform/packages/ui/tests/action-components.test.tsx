@@ -140,9 +140,9 @@ describe("FormActionBar", () => {
     const order = [">保存<", ">変更を破棄<", ">既定に戻す<"].map((label) => html.indexOf(label));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    const restore = html.match(/<button\b[^>]*data-form-action-id="restore-defaults"[^>]*>/)?.[0] ?? "";
+    const restore = html.match(/<div class="[^"]*"><button\b[^>]*data-form-action-id="restore-defaults"[^>]*>/)?.[0] ?? "";
     expect(restore).toContain('data-form-action-kind="secondary"');
-    expect(restore).toContain("sm:ml-2");
+    expect(restore).toContain("sm:pl-action");
   });
 
   it("メニューの見出しは moreLabel で差し替えられ、danger がなければメニューを出さない", () => {
@@ -191,7 +191,7 @@ describe("FormActionBar", () => {
     expect(html).not.toContain("z-[");
     expect(html).not.toContain("data-stuck");
     // フォームの末尾の区切り線の下に、primary → 変更を破棄 の順。狭い画面は縦に積み、sm 以上で横に並べる。
-    expect(html).toMatch(/class="[^"]*\bborder-t border-border pt-4\b/);
+    expect(html).toMatch(/class="[^"]*\bborder-t border-border pt-block\b/);
     expect(html).toContain("flex-col");
     expect(html).toContain("sm:flex-row");
     expect(html.indexOf(">保存<")).toBeLessThan(html.indexOf(">変更を破棄<"));

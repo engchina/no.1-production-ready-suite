@@ -34,7 +34,8 @@ export function RequiredBadge({
     <span
       aria-hidden={ariaHidden || undefined}
       className={cn(
-        "inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium text-fg-muted",
+        // 上下の余白は持たない。ラベルの行（1.25rem）より高くなると、必須の欄だけ入力欄が下がり、隣の欄とそろわない。
+        "inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-action text-xs font-medium text-fg-muted",
         // 輪郭は装飾（意味は文字が持つ）。ring-inset なので行の高さを変えない
         "ring-1 ring-inset ring-border-strong",
         className

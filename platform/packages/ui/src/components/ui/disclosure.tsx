@@ -161,12 +161,14 @@ export function Disclosure({
           size === "sm" ? "text-xs" : "text-sm",
           card
             ? [
-                "flex min-h-[var(--button-height-lg)] gap-2 px-3 py-[max(calc((var(--button-height-lg)-1lh)/2),0.5rem)] font-semibold",
+                // eslint-disable-next-line design-system/spacing -- 行の高さから上下の余白を求める（開閉の見出しはボタンと同じ高さ）。
+                "flex min-h-[var(--button-height-lg)] gap-action px-frame py-[max(calc((var(--button-height-lg)-1lh)/2),0.5rem)] font-semibold",
                 // 枠の内側に描く（枠線とフォーカスの輪郭を重ねない）。角は枠に合わせる。
                 "rounded-md focus-visible:-outline-offset-2",
                 open && "rounded-b-none",
               ]
-            : "-mx-1 flex w-fit max-w-full min-h-[var(--button-height-sm)] gap-1.5 rounded-sm px-1 py-[max(calc((var(--button-height-sm)-1lh)/2),0px)] font-medium",
+            // eslint-disable-next-line design-system/spacing -- 枠の無い見出しの文字を左端にそろえ、行の高さから上下の余白を求める。
+            : "-mx-1 flex w-fit max-w-full min-h-[var(--button-height-sm)] gap-action rounded-sm px-text py-[max(calc((var(--button-height-sm)-1lh)/2),0px)] font-medium",
           summaryClassName,
           summaryProps?.className
         )}
@@ -180,7 +182,7 @@ export function Disclosure({
         <span className={cn("min-w-0 break-words", (card || meta) && "flex-1")}>
           {summary}
           {card && description ? (
-            <span className="mt-0.5 block text-xs font-normal leading-relaxed text-fg-muted">
+            <span className="block pt-text text-xs font-normal leading-relaxed text-fg-muted">
               <MessageText text={description} />
             </span>
           ) : null}
@@ -194,8 +196,8 @@ export function Disclosure({
       <div
         className={cn(
           // 子どうしの間は 1rem 空ける（並べたブロックが接しないように。#6265・#7515）。
-          "min-w-0 space-y-4",
-          card ? "border-t p-3" : "pt-2",
+          "min-w-0 space-y-block",
+          card ? "border-t p-frame" : "pt-action",
           card && (toned ? TONE_BORDER[tone as Exclude<DisclosureTone, "neutral">] : "border-border"),
           contentClassName
         )}

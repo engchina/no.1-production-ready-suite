@@ -19,12 +19,12 @@ export function SelectListEmpty({
 }) {
   if (searching) {
     return (
-      <div className="grid gap-2 px-3 py-2" data-testid="select-list-loading">
+      <div className="grid gap-action px-frame py-action" data-testid="select-list-loading">
         {/* 件数の欄が同じ文言を出すので、ここでは読み上げない。 */}
         <ProcessingIndicator active label={searchingLabel} announceActivity={false} />
         <ListSkeleton rows={3} rowClassName="h-7" />
       </div>
     );
   }
-  return <p className="px-3 py-6 text-center text-xs text-fg-muted">{children}</p>;
+  return <p className="px-frame py-section text-center text-xs text-fg-muted">{children}</p>;
 }

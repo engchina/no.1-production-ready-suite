@@ -57,7 +57,7 @@ export function OneTimeSecret({
 
   return (
     <Banner severity="success" title={title}>
-      <div className="space-y-3" data-testid={testId}>
+      <div className="space-y-block" data-testid={testId}>
         <p><MessageText text={description} /></p>
         <FieldActionRow
           actions={

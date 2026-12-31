@@ -19,7 +19,7 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
 }
 
 export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex flex-col gap-1 p-5 pb-4", className)} {...props} />;
+  return <div className={cn("flex flex-col gap-text p-card pb-block", className)} {...props} />;
 }
 
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
@@ -46,5 +46,5 @@ export function CardDescription({
  * 見出しが持ち、見出しの無いカードでは中身が持つ。間隔と余白のクラスを渡さない。
  */
 export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("min-w-0 space-y-4 p-5 pt-0 first:pt-5", className)} {...props} />;
+  return <div className={cn("min-w-0 space-y-block p-card pt-0 first:pt-card", className)} {...props} />;
 }

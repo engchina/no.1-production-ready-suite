@@ -175,7 +175,7 @@ export function FilterChipGroup<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className={cn("flex min-w-0 flex-wrap items-center gap-1", className)}
+      className={cn("flex min-w-0 flex-wrap items-center gap-text", className)}
       data-filter-chip-group=""
       data-testid={testId}
     >
@@ -195,7 +195,7 @@ export function FilterChipGroup<T extends string>({
             }}
             className={cn(
               CONTROL_HEIGHT_CLASS[size],
-              "inline-flex max-w-full shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm font-medium transition-colors",
+              "inline-flex max-w-full shrink-0 cursor-pointer items-center gap-action whitespace-nowrap rounded-full border px-frame text-sm font-medium transition-colors",
               "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring forced-colors:border-[CanvasText]",
               "disabled:cursor-not-allowed disabled:border-border disabled:bg-surface-disabled disabled:text-fg-disabled",
               selected
@@ -242,7 +242,7 @@ function isTypedDate(value: string) {
  */
 export function DateRangeFilter({ idPrefix, fromLabel, toLabel, from, to, onChange }: DateRangeFilterProps) {
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-action">
       <TextField
         id={`${idPrefix}-from`}
         type="date"

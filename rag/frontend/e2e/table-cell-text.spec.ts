@@ -107,7 +107,7 @@ test("文書インデックスとナレッジベースの一覧は、長い名�
     // 短い名前のチップは 1 行で、角丸は高さの半分（丸のまま）。
     const shortChip = table.locator("[data-info-chip]").filter({ hasText: "合成のナレッジベース 2" }).first();
     const shortShape = await shortChip.evaluate((el) => ({ height: el.getBoundingClientRect().height }));
-    expect(shortShape.height, "短い名前のチップは 1 行").toBeLessThanOrEqual(24);
+    expect(shortShape.height, "短い名前のチップは 1 行").toBeLessThanOrEqual(26);
   } else {
     await expect(page.locator("[data-table-narrow-summary-item='knowledgeBases']:visible").first()).toHaveText(
       `${LONG_KB_NAME}、合成のナレッジベース 2`

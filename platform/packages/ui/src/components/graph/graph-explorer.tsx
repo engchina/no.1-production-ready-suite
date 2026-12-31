@@ -1238,16 +1238,16 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   </>;
 
   return (
-    <div className={cn("grid min-w-0 gap-2", className)} data-testid={testId}>
-      {(toolbar || (layoutField && layouts?.container === undefined)) && <div className="pr-graph-tools flex min-w-0 flex-wrap items-center gap-2">
+    <div className={cn("grid min-w-0 gap-action", className)} data-testid={testId}>
+      {(toolbar || (layoutField && layouts?.container === undefined)) && <div className="pr-graph-tools flex min-w-0 flex-wrap items-center gap-action">
         {toolbar}
         {layouts?.container === undefined && layoutField}
       </div>}
       {layouts?.container && createPortal(layoutField, layouts.container)}
       {(legendKinds.length > 0 || presentEdgeKinds.length > 0) && (
-        <div className="pr-graph-tools pr-graph-kind-list flex min-w-0 flex-wrap items-center gap-2">
+        <div className="pr-graph-tools pr-graph-kind-list flex min-w-0 flex-wrap items-center gap-action">
           {legendKinds.length > 0 && (
-            <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs text-fg-muted" role="group" aria-label={labels.nodeKinds} data-testid={testId ? `${testId}-node-kinds` : undefined}>
+            <div className="flex min-w-0 flex-wrap items-center gap-text rounded-md border border-border bg-surface px-action py-text text-xs text-fg-muted" role="group" aria-label={labels.nodeKinds} data-testid={testId ? `${testId}-node-kinds` : undefined}>
               {legendKinds.map((kind) => (
                 <Button key={kind.id} type="button" size="sm" variant="ghost" className="text-xs" tooltip={labels.selectKindHint(kind.label)}
                   onClick={() => selectKind(kind.id)} data-testid={testId ? `${testId}-kind-${kind.id}` : undefined}>
@@ -1291,7 +1291,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
         <p id={hintId} className="sr-only">{labels.keyboardHint}</p>
         <span className="sr-only" aria-live="polite" data-testid={testId ? `${testId}-announcement` : undefined}>{announcement}</span>
         {/* 狭い画面は画布の下に 1 行で置き、名前を隠さない。入りきらない分は横にスクロールし、ボタンは縮めない（#6329）。 */}
-        <div ref={controls} className="absolute right-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 overflow-x-auto rounded-md *:shrink-0 border border-border bg-surface p-1 shadow-sm max-sm:bottom-3 max-sm:top-auto">
+        <div ref={controls} className="absolute right-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-text overflow-x-auto rounded-md *:shrink-0 border border-border bg-surface p-text shadow-sm max-sm:bottom-3 max-sm:top-auto">
           {/* 選択の仕方を変えるモードは行の先頭（狭い画面で横にスクロールしなくても届く）。 */}
           <Button type="button" size="sm" variant="ghost" iconOnly icon={CopyCheck} aria-label={multiText.toggle} tooltip={multiText.hint}
             pressed={multiSelect} onClick={() => setMultiSelect((on) => !on)} data-testid={testId ? `${testId}-multi-select` : undefined} />
@@ -1314,24 +1314,24 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
           <Button type="button" size="sm" variant="ghost" iconOnly icon={RotateCcw} aria-label={labels.relayout} disabled={!nodes.length} onClick={relayout} />
         </div>
         {selectedNodes.length > 1 && (
-          <p className="absolute left-3 top-3 z-10 rounded-md border border-border bg-surface px-2 py-1 text-xs text-fg-muted shadow-sm" aria-live="polite" data-testid={testId ? `${testId}-selected-count` : undefined}>
+          <p className="absolute left-3 top-3 z-10 rounded-md border border-border bg-surface px-action py-text text-xs text-fg-muted shadow-sm" aria-live="polite" data-testid={testId ? `${testId}-selected-count` : undefined}>
             {labels.selectedCount(selectedNodes.length)}
           </p>
         )}
         {hover && !menu && (
-          <div role="tooltip" className="pointer-events-none absolute z-20 max-w-[18rem] -translate-x-1/2 rounded-md border border-border bg-surface px-2 py-1 text-xs text-fg shadow-sm [overflow-wrap:anywhere]"
+          <div role="tooltip" className="pointer-events-none absolute z-20 max-w-[18rem] -translate-x-1/2 rounded-md border border-border bg-surface px-action py-text text-xs text-fg shadow-sm [overflow-wrap:anywhere]"
             style={{ left: `${hover.x}px`, top: `${hover.y}px` }}>
             {hover.text}
           </div>
         )}
         {menu && shownItems.length > 0 && (
           <div ref={menuRef} role="menu" aria-label={menu.submenu ? labels.expandByKind : labels.menu} onKeyDown={onMenuKeyDown}
-            className="absolute z-30 grid min-w-48 max-w-[calc(100%-1.5rem)] rounded-md border border-border bg-surface p-1 shadow-md"
+            className="absolute z-30 grid min-w-48 max-w-[calc(100%-1.5rem)] rounded-md border border-border bg-surface p-text shadow-md"
             style={{ left: `min(${menu.x}px, calc(100% - 14rem))`, top: `min(${menu.y}px, calc(100% - 18rem))` }}
             data-testid={testId ? `${testId}-menu` : undefined}>
             {shownItems.map((item) => (
               <button key={item.id} type="button" role="menuitem" tabIndex={-1} aria-haspopup={item.submenu ? "menu" : undefined}
-                className="flex items-center justify-between gap-2 rounded-sm px-3 py-1.5 text-left text-sm text-fg hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+                className="flex items-center justify-between gap-action rounded-sm px-frame py-action text-left text-sm text-fg hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
                 onClick={() => { item.run(); if (!item.submenu) closeMenu(); }}>
                 {item.label}
                 {item.submenu && <ChevronRight size={14} aria-hidden="true" />}

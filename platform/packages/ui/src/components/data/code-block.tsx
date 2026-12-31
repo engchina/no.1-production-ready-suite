@@ -41,7 +41,7 @@ export function CodeBlock({ children, label, surface = "code", language, testId 
       data-language={language}
       data-testid={testId}
       className={cn(
-        "max-h-[min(24rem,70dvh)] w-full min-w-0 overflow-y-auto whitespace-pre-wrap rounded-md border border-border p-3 font-mono text-fg [overflow-wrap:anywhere]",
+        "max-h-[min(24rem,70dvh)] w-full min-w-0 overflow-y-auto whitespace-pre-wrap rounded-md border border-border p-frame font-mono text-fg [overflow-wrap:anywhere]",
         SURFACE_CLASS[surface]
       )}
     >

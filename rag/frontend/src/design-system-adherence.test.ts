@@ -649,8 +649,9 @@ const b = <div className={\`border-l-2 pl-3 border-accent-emphasis \${tone}\`} /
 const c = <p className="mt-1 border-l-2 border-accent-emphasis pl-2 text-xs" />;
 const d = <div className="border-l-2 border-border pl-3" />;
 const e = <div className="border-l-2 border-accent-emphasis pl-3.5" />;
+const f = <div className="border-l-2 border-accent-emphasis pl-frame" />;
 `);
-    expect(linesWith(messages, METRIC_TILE)).toEqual([2, 3]);
+    expect(linesWith(messages, METRIC_TILE)).toEqual([2, 3, 7]);
   });
 });
 

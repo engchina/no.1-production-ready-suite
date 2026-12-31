@@ -59,12 +59,12 @@ export function ChatTurn({
   testId,
 }: ChatTurnProps) {
   return (
-    <article className={cn("space-y-2", className)} data-testid={testId}>
+    <article className={cn("space-y-action", className)} data-testid={testId}>
       {userContent ? (
         <>
           {questionSender ? <ChatSenderLabel>{questionSender}</ChatSenderLabel> : null}
           {userContent}
-          {questionActions ? <div className="flex flex-col items-end gap-1">{questionActions}</div> : null}
+          {questionActions ? <div className="flex flex-col items-end gap-text">{questionActions}</div> : null}
         </>
       ) : (
         <ChatUserMessage
@@ -106,7 +106,7 @@ export function ChatAnswer({ children, progress, live = false, id, className, te
   const answer = (
     <div
       id={progress ? undefined : id}
-      className={cn("flex min-w-0 flex-col gap-3 rounded-md border border-border bg-surface p-3 empty:hidden", progress ? "flex-1" : className)}
+      className={cn("flex min-w-0 flex-col gap-3 rounded-md border border-border bg-surface p-frame empty:hidden", progress ? "flex-1" : className)}
       aria-live={!progress && live ? "polite" : undefined}
       data-chat-answer-card=""
       data-testid={testId}

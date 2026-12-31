@@ -368,7 +368,7 @@ for (const theme of ["light", "dark"] as const) {
       // 長い説明は 1 行で省略する。
       const clamped = await longDescription.evaluate((element) => ({
         scroll: element.scrollHeight,
-        client: element.clientHeight,
+        client: element.clientHeight - Number.parseFloat(getComputedStyle(element).paddingTop),
         lineHeight: Number.parseFloat(getComputedStyle(element).lineHeight),
       }));
       const truncated = await longDescription.evaluate((element) => ({

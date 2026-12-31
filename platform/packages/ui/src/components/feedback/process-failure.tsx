@@ -196,7 +196,7 @@ export function processFailureBannerItem({
     testId,
     children:
       cause || explanation || next || details.length ? (
-        <div className="min-w-0 space-y-2">
+        <div className="min-w-0 space-y-action">
           {cause ? (
             <p className="whitespace-pre-line pr-break-anywhere" data-process-failure-cause="">
               {cause}

@@ -29,7 +29,7 @@ export function Breadcrumbs({
 
   return (
     <nav aria-label={ariaLabel} className={cn("flex items-center text-xs text-fg-muted", className)}>
-      <ol className="flex flex-wrap items-center gap-1">
+      <ol className="flex flex-wrap items-center gap-text">
         {items.map((item, index) => {
           const isLast = index === items.length - 1;
           return (

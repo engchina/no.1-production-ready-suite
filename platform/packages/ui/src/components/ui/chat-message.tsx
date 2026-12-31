@@ -71,14 +71,14 @@ export function ChatUserMessage({
   const contentLang = resolveContentLang(lang, typeof children === "string" ? children : null);
   return (
     <div
-      className={cn("flex flex-col items-end gap-1", className)}
+      className={cn("flex flex-col items-end gap-text", className)}
       data-status={status}
       data-testid={testId}
     >
       {senderLabel ? <ChatSenderLabel>{senderLabel}</ChatSenderLabel> : null}
       <div
         data-surface-tint="accent"
-        className="max-w-[85%] whitespace-pre-wrap break-words rounded-md bg-accent-subtle px-3 py-2 text-sm text-fg"
+        className="max-w-[85%] whitespace-pre-wrap break-words rounded-md bg-accent-subtle px-frame py-action text-sm text-fg"
         lang={contentLang}
       >
         {children}
@@ -92,13 +92,13 @@ export function ChatUserMessage({
         />
       ) : null}
       {status === "blocked" && blockedLabel ? (
-        <p className="flex items-center gap-1 text-xs text-warning-fg">
+        <p className="flex items-center gap-text text-xs text-warning-fg">
           <ShieldAlert size={14} aria-hidden className="shrink-0" />
           {blockedLabel}
         </p>
       ) : null}
       {status === "failed" && failedLabel ? (
-        <p className="flex items-center gap-1 text-xs text-danger-fg">
+        <p className="flex items-center gap-text text-xs text-danger-fg">
           <AlertCircle size={14} aria-hidden className="shrink-0" />
           {failedLabel}
         </p>
@@ -114,7 +114,7 @@ export function ChatUserMessage({
  */
 export function ChatSenderLabel({ children }: { children: ReactNode }) {
   return (
-    <p className="flex items-center justify-end gap-1 text-xs text-fg-muted" data-chat-sender="">
+    <p className="flex items-center justify-end gap-text text-xs text-fg-muted" data-chat-sender="">
       <UserRound size={14} aria-hidden className="shrink-0" />
       {children}
     </p>

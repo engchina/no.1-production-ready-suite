@@ -175,7 +175,7 @@ export function SearchableOptionRow({
       onClick={onSelect}
       onMouseMove={onHover}
       className={cn(
-        "flex min-h-[var(--control-height-touch)] cursor-pointer items-center gap-2.5 px-3 py-2 text-sm text-fg transition-colors",
+        "flex min-h-[var(--control-height-touch)] cursor-pointer items-center gap-action px-frame py-action text-sm text-fg transition-colors",
         selected && "bg-accent-muted",
         active && "bg-accent-subtle",
         selected && active && "bg-accent-muted",
@@ -185,7 +185,7 @@ export function SearchableOptionRow({
     >
       {/* 選択の印は名前の 1 行目の中心にそろえる（折り返した名前・補足のある行でも 1 行目。#2371）。印と名前を 1 つの
           items-start のまとまりにし、まとまりを行の縦の中央に置く。 */}
-      <span className="flex min-w-0 flex-1 items-start gap-2.5">
+      <span className="flex min-w-0 flex-1 items-start gap-action">
         <span className="pr-icon-line">
           {multiple ? (
             <span
@@ -212,15 +212,17 @@ export function SearchableOptionRow({
             {option.label}
           </span>
           {option.badge ? (
-            <span
-              data-surface-tint="info"
-              className="ml-1.5 inline-block rounded-sm bg-info-subtle px-1 align-middle text-xs font-medium text-accent-fg"
-            >
-              {option.badge}
+            <span className="pl-action">
+              <span
+                data-surface-tint="info"
+                className="inline-block rounded-sm bg-info-subtle px-text align-middle text-xs font-medium text-accent-fg"
+              >
+                {option.badge}
+              </span>
             </span>
           ) : null}
           {option.description ? (
-            <span className="mt-0.5 block truncate text-xs text-fg-muted">{option.description}</span>
+            <span className="block truncate pt-text text-xs text-fg-muted">{option.description}</span>
           ) : null}
         </span>
       </span>

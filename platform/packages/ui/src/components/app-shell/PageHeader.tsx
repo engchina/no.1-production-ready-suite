@@ -228,13 +228,13 @@ function OverflowMenu({ actions, label, context }: { actions: PageHeaderAction[]
           triggerRef={triggerRef}
           menuRef={menuRef}
           onKeyDown={onKeyDown}
-          className="min-w-56 gap-0.5"
+          className="min-w-56 gap-text"
         >
           {actions.map((action, index) => (
             <Fragment key={action.id}>
               {/* 危険操作は区切り線の下に置く（buttons.md §5.1）。 */}
               {action.kind === "danger" && index > 0 && actions[index - 1].kind !== "danger" ? (
-                <div role="separator" className="my-1 h-px bg-border" data-testid="page-actions-menu-separator" />
+                <div role="separator" className="h-px bg-border" data-testid="page-actions-menu-separator" />
               ) : null}
               <ActionButton action={action} menuItem onInvoked={() => setOpen(false)} />
             </Fragment>
@@ -312,9 +312,9 @@ export function PageHeader({
           {overflow.length > 0 ? <OverflowMenu actions={overflow} label={moreActionsLabel} context={actionsLabel} /> : null}
           {visible.map((action, index) => (
             <Fragment key={action.id}>
-              {/* グループの境界に軽い区切りと余白（buttons.md §5）。gap-2 と合わせて左右 1rem 空く。 */}
+              {/* グループの境界に軽い区切りと余白（buttons.md §5）。左右は gap-action。 */}
               {boundaries.has(index) ? (
-                <span aria-hidden className="mx-1 h-5 w-px self-center bg-border" data-testid="page-actions-separator" />
+                <span aria-hidden className="h-5 w-px self-center bg-border" data-testid="page-actions-separator" />
               ) : null}
               <ActionButton action={action} />
             </Fragment>
@@ -332,20 +332,20 @@ export function PageHeader({
         // 貼り付くのは lg 以上だけ。狭い画面では文字の折り返しでヘッダーが高くなり、貼り付くと本文の表示領域を常に削るため。
         "flex flex-col bg-surface lg:sticky lg:top-0 lg:z-[var(--z-sticky)]",
         // 見出しは白い帯で、灰色の地の本文とは下の線で区切る（#6241）。
-        "border-b border-border", tabs ? "gap-4 pt-6" : "pb-3 pt-6",
+        "border-b border-border", tabs ? "gap-block pt-section" : "pb-frame pt-section",
         className
       )}
     >
-      <div className={cn(PAGE_MEASURE_CLASS, "flex flex-wrap items-start justify-between gap-4")}>
+      <div className={cn(PAGE_MEASURE_CLASS, "flex flex-wrap items-start justify-between gap-block")}>
         {/*
           md 未満はタイトルの塊を全幅にし、ページの操作を常にタイトル（と補足）の下の段に置く。通知（Toast）は
           md 未満で上端のバーに重ねて出るので、短いタイトルの右に操作が入ると 1 段目の操作が通知の範囲に入る（#4571）。
           md 以上はタイトルの塊を残りの幅（basis 0）にし、補足が長くても操作をタイトルの右に置く（補足は折り返す）。
           塊が 20rem を取れないときだけ操作を下の段へ送る（#4635）。
         */}
-        <div className="min-w-0 flex-auto basis-full md:min-w-[20rem] md:basis-0">
+        <div className="min-w-0 flex-auto basis-full space-y-action md:min-w-[20rem] md:basis-0">
           {back ? (
-            <div className="mb-1.5">
+            <div>
               <BackButton
                 onClick={back.onClick}
                 disabled={back.disabled}
@@ -357,13 +357,15 @@ export function PageHeader({
               </BackButton>
             </div>
           ) : null}
-          {breadcrumbs ? <div className="mb-1.5">{breadcrumbs}</div> : null}
-          <div className="flex flex-wrap items-center gap-2.5">
+          {breadcrumbs ? <div>{breadcrumbs}</div> : null}
+          <div className="space-y-text">
+          <div className="flex flex-wrap items-center gap-action">
             <h1 className="min-w-0 text-2xl font-semibold text-fg [overflow-wrap:anywhere]">{title}</h1>
             {status}
           </div>
-          {subtitle ? <p className="mt-1 text-sm text-fg-muted [overflow-wrap:anywhere]"><MessageText text={subtitle} /></p> : null}
-          {meta ? <div className="mt-1 text-xs text-fg-muted">{meta}</div> : null}
+          {subtitle ? <p className="text-sm text-fg-muted [overflow-wrap:anywhere]"><MessageText text={subtitle} /></p> : null}
+          {meta ? <div className="text-xs text-fg-muted">{meta}</div> : null}
+          </div>
         </div>
         {actionNodes ? (
           <div
@@ -372,7 +374,7 @@ export function PageHeader({
             data-testid={actionsTestId}
             // e2e がページの操作の並びを見分ける目印（通知がページの操作を覆わないことの確認に使う。#1728）。
             data-page-header-actions=""
-            className="flex min-w-0 flex-wrap items-center gap-2"
+            className="flex min-w-0 flex-wrap items-center gap-action"
           >
             {actionNodes}
           </div>

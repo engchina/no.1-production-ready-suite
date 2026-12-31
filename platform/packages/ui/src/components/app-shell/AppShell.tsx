@@ -126,7 +126,7 @@ export function AppShell({
               data-nav-drawer-bar=""
               data-surface="inverted"
               data-testid="nav-drawer-bar"
-              className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-surface px-2 text-fg-muted"
+              className="flex h-14 shrink-0 items-center gap-action border-b border-border bg-surface px-action text-fg-muted"
               inert={backgroundInert}
             >
               <Button

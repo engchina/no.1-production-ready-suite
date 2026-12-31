@@ -21,6 +21,8 @@ import {
   type FieldWidth,
   fieldControlClass,
   labeledFieldWidthClasses,
+  TEXT_FIELD_LEADING_PADDING_CLASS,
+  TEXT_FIELD_TRAILING_FALLBACK_PADDING_CLASS,
 } from "./control-size";
 import { FieldError } from "./field-error";
 import { usePlaceholderFit } from "./placeholder-fit";
@@ -31,14 +33,6 @@ export { fieldControlClass };
 
 /** 高さ（`ControlSize`）。既定 md（36px）。同じ行の Button と同じ size にする（#613）。 */
 export type TextFieldSize = ControlSize;
-
-/**
- * 先頭アイコンがあるときの左の余白 = アイコンの左の位置（px-3）+ アイコン（16px）+ Button のアイコンと文字の間隔（8px）。
- * 文字の開始位置を、アイコン付きの Button と同じ間隔にそろえる。
- */
-export const TEXT_FIELD_LEADING_PADDING_CLASS = "pl-[calc(var(--space-3)+var(--icon-md)+var(--button-gap))]";
-/** 後置スロットの幅を測る前（SSR・初回の描画）の右の余白。四角の iconOnly ボタン 1 つ分（入力欄の高さ）。 */
-export const TEXT_FIELD_TRAILING_FALLBACK_PADDING_CLASS = "pr-[var(--field-height)]";
 
 /**
  * 入力欄の右端（`trailing` のスロット）に置く ghost の iconOnly ボタンの形（消去・一覧の開閉）。
@@ -228,10 +222,10 @@ export function TextField({
   return (
     // 段の幅（width）は入力欄に付け、ラベルと必須の印は入力欄の幅で折り返さない（#1746）。
     // data-field-label: 上にラベルを出している欄の目印（一覧のツールバーが、移行前の上のラベルの絞り込みを下端でそろえる。#1933）。
-    <div className={cn("space-y-1.5", widthClasses.box, className)} data-field-label={labelHidden ? undefined : "top"}>
+    <div className={cn("space-y-action", widthClasses.box, className)} data-field-label={labelHidden ? undefined : "top"}>
       <label
         htmlFor={id}
-        className={cn("flex items-center gap-2 text-sm font-medium text-fg", labelHidden && "sr-only")}
+        className={cn("flex items-center gap-action text-sm font-medium text-fg", labelHidden && "sr-only")}
       >
         {label}
         {required && requiredLabel ? <RequiredBadge label={requiredLabel} aria-hidden /> : null}

@@ -666,7 +666,7 @@ export function RunHistoryTable<T>({
       render: (row) => {
         const item = toItem(row);
         return (
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 gap-text">
             <RowTitleButton
               title={item.title}
               fullTitle={item.title}
@@ -680,7 +680,7 @@ export function RunHistoryTable<T>({
             />
             {/* 狭い置き場所だけ: 状態・開始日時・所要時間・実行者を 1 行にまとめる（広いと列で出す）。 */}
             <div
-              className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted @4xl:hidden"
+              className="flex min-w-0 flex-wrap items-center gap-x-action gap-y-text text-xs text-fg-muted @4xl:hidden"
               data-run-history-compact-meta=""
             >
               <RunStatusBadge status={item.status} label={item.statusLabel} labels={labels.status} />
@@ -728,7 +728,7 @@ export function RunHistoryTable<T>({
       headerClassName: WIDE_ONLY,
       render: (row) => {
         const models = toItem(row).models;
-        return models?.length ? <span className="grid gap-1">{models.map((model, index) => <span key={`${index}-${model}`} className="line-clamp-2" title={model} data-clip-allowed="">{model}</span>)}</span> : labels.modelNotRecorded;
+        return models?.length ? <span className="grid gap-text">{models.map((model, index) => <span key={`${index}-${model}`} className="line-clamp-2" title={model} data-clip-allowed="">{model}</span>)}</span> : labels.modelNotRecorded;
       },
     });
   }

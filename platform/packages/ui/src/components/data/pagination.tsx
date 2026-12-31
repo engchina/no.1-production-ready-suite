@@ -435,21 +435,21 @@ export function Pagination({
 
   return (
     <nav
-      className={cn("@container grid min-w-0 gap-1 text-xs text-fg-muted", className)}
+      className={cn("@container grid min-w-0 gap-text text-xs text-fg-muted", className)}
       aria-label={ariaLabel ?? labels.ariaLabel}
       data-testid={testId}
       data-pagination={mode}
     >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-block gap-y-action">
         {summary || showPageSize ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2" data-pagination-start="">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-action gap-y-action" data-pagination-start="">
             {summary ? (
               <span className="tnum" data-pagination-range="">
                 {summary}
               </span>
             ) : null}
             {showPageSize && onPageSizeChange && pageSize !== undefined ? (
-              <span className="flex items-center gap-2">
+              <span className="flex items-center gap-action">
                 {/* 見えるラベル。選択欄はラベルを読み上げに持つので、ここは読ませない（二重に読ませない）。 */}
                 <span aria-hidden="true">{labels.pageSize}</span>
                 <PageSizeSelect
@@ -554,8 +554,8 @@ function AdvancedPager({ page, totalPages, labels, disabled, onPageChange }: Pag
   const atLast = page >= totalPages;
 
   return (
-    <div className="grid min-w-0 justify-items-end gap-1" data-pagination-pager="advanced">
-      <div className="flex min-w-0 items-center gap-1.5">
+    <div className="grid min-w-0 justify-items-end gap-text" data-pagination-pager="advanced">
+      <div className="flex min-w-0 items-center gap-action">
         <Button
           type="button"
           variant="ghost"
@@ -579,7 +579,7 @@ function AdvancedPager({ page, totalPages, labels, disabled, onPageChange }: Pag
         >
           <span className={PAGER_LABEL_CLASS}>{labels.prev}</span>
         </Button>
-        <span className="flex items-center gap-1.5">
+        <span className="flex items-center gap-action">
           <input
             id={inputId}
             type="text"
@@ -600,7 +600,7 @@ function AdvancedPager({ page, totalPages, labels, disabled, onPageChange }: Pag
             className={cn(
               fieldControlClass,
               CONTROL_MIN_HEIGHT_CLASS.sm,
-              "border-border-control w-16 px-2 text-center tnum"
+              "border-border-control w-16 px-action text-center tnum"
             )}
             data-pagination-input=""
           />
@@ -655,7 +655,7 @@ function CursorPager({
   onPageChange,
 }: PagerProps & { totalKnown?: boolean }) {
   return (
-    <div className="flex min-w-0 items-center gap-1.5" data-pagination-pager="cursor">
+    <div className="flex min-w-0 items-center gap-action" data-pagination-pager="cursor">
       <Button
         type="button"
         variant="ghost"
@@ -668,7 +668,7 @@ function CursorPager({
       </Button>
       <span
         role="status"
-        className="tnum inline-flex min-h-[var(--button-height-sm)] items-center whitespace-nowrap px-1 text-fg"
+        className="tnum inline-flex min-h-[var(--button-height-sm)] items-center whitespace-nowrap px-text text-fg"
       >
         {totalKnown ? labels.pageIndicator(page, totalPages) : labels.cursorPage(page)}
       </span>
@@ -812,12 +812,12 @@ export function CursorPagination({
   const summary = range ? labels.summary(range) : null;
   return (
     <nav
-      className={cn("@container grid min-w-0 gap-1 text-xs text-fg-muted", className)}
+      className={cn("@container grid min-w-0 gap-text text-xs text-fg-muted", className)}
       aria-label={ariaLabel ?? labels.ariaLabel}
       data-testid={testId}
       data-pagination="cursor"
     >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-block gap-y-action">
         {summary ? (
           <span className="tnum" data-pagination-range="">
             {summary}

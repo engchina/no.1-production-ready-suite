@@ -105,19 +105,19 @@ export function ExecutionConfirmationField({
 
   return (
     <div
-      className={cn("grid min-w-0 gap-2 rounded-md border border-border bg-surface-sunken p-3", className)}
+      className={cn("grid min-w-0 gap-action rounded-md border border-border bg-surface-sunken p-frame", className)}
       data-testid="execution-confirmation-field"
       data-confirmation-status={status}
     >
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-action sm:flex-row sm:items-center sm:justify-between">
         {/* 入力前から danger 色にしない（操作前のエラー表示に見えるため）。強調は状態バッジと入力欄のフォーカス色で行う。 */}
         <label htmlFor={id} className="text-sm font-semibold text-fg">
           {labels.label}
           {/* 入力側の required / aria-required で必須を伝えるので、バッジは二重に読み上げない。 */}
-          <RequiredBadge label={labels.required} aria-hidden className="ml-2 align-middle" />
+          <span className="pl-action"><RequiredBadge label={labels.required} aria-hidden className="align-middle" /></span>
         </label>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="max-w-full rounded-md bg-surface px-2 py-1 font-sans text-xs text-fg">
+        <div className="flex flex-wrap items-center gap-action">
+          <span className="max-w-full rounded-md bg-surface px-action py-text font-sans text-xs text-fg">
             {expectedPrefix}
             {/* 確認語は識別子なので、入力する文字を読み違えないよう等幅で示す。 */}
             <IdentifierText value={expectedLabel} className="font-semibold" />
@@ -126,7 +126,7 @@ export function ExecutionConfirmationField({
           <span
             data-surface-tint={surfaceTintFor(STATUS_CLASS[status])}
             className={cn(
-              "inline-flex min-h-6 items-center rounded-full border px-2 py-0.5 text-xs font-semibold",
+              "inline-flex min-h-6 items-center rounded-full border px-action py-text text-xs font-semibold",
               STATUS_CLASS[status]
             )}
             aria-live="polite"
@@ -157,7 +157,7 @@ export function ExecutionConfirmationField({
         <MessageText text={helper} />
       </p>
       {actions ? (
-        <div className="flex min-w-0 flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="flex min-w-0 flex-col gap-action border-t border-border pt-block sm:flex-row sm:flex-wrap sm:items-center">
           {actions}
         </div>
       ) : null}

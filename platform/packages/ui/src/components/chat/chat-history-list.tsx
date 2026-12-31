@@ -122,7 +122,7 @@ export interface ChatHistoryListProps {
  * - パネル・シートの高さまで伸ばし、超えたら一覧の中をスクロールする。`pagination` のページ送りは一覧の下に常に見せる
  *   （3 製品とも 100 件/ページ。件数「a - b / n 件」と「前へ / N / M ページ / 次へ」。#1265）。
  */
-const HISTORY_PAGINATION_CLASS = "shrink-0 border-t border-border pt-2";
+const HISTORY_PAGINATION_CLASS = "shrink-0 border-t border-border pt-action";
 
 function HistoryPagination({ pagination, testId }: { pagination: ChatHistoryPagination; testId?: string }) {
   if (pagination.type === "cursor") {
@@ -214,7 +214,7 @@ function HistoryBody({
   if (items.length === 0) {
     return (
       <>
-        <p className="px-1 text-sm text-fg-muted"><MessageText text={labels.empty} /></p>
+        <p className="px-text text-sm text-fg-muted"><MessageText text={labels.empty} /></p>
         {pagination ? <HistoryPagination pagination={pagination} testId={testIds?.pagination} /> : null}
       </>
     );
@@ -225,7 +225,7 @@ function HistoryBody({
         {/* 前の検索語・ページの一覧を残した取り直しは、一覧の先頭に出す（`ListPicker` と同じ。#7301）。
             `ProcessingIndicator` は container query の入れ物で中身の幅を外へ伝えないので、外枠の幅を決める（#7356）。 */}
         {stale ? (
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 p-2">
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 p-action">
             <ProcessingIndicator
               active
               label={query ? CHAT_HISTORY_SEARCH_LABELS.refreshing : labels.loading}
@@ -238,7 +238,7 @@ function HistoryBody({
         <ul
           ref={listRef}
           className={cn(
-            "min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]",
+            "min-h-0 flex-1 space-y-text overflow-y-auto overscroll-contain [scrollbar-gutter:stable]",
             staleContentClass(stale)
           )}
           aria-label={labels.list}
@@ -250,7 +250,7 @@ function HistoryBody({
             if (editor !== null) {
               return (
                 <li key={item.id}>
-                  <div data-surface-tint="accent" className="rounded-md bg-accent-subtle p-2">
+                  <div data-surface-tint="accent" className="rounded-md bg-accent-subtle p-action">
                     {editor}
                   </div>
                 </li>
@@ -276,10 +276,10 @@ function HistoryBody({
                     disabled={disabled}
                     aria-current={current ? "true" : undefined}
                     className={cn(
-                      "min-w-0 rounded-md px-3 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60",
+                      "min-w-0 rounded-md px-frame text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-60",
                       actions || excerpt
-                        ? "col-span-2 col-start-1 row-span-3 row-start-1 grid grid-cols-subgrid grid-rows-subgrid pb-2 pt-1"
-                        : "col-span-2 flex flex-col justify-center gap-y-0.5 py-2"
+                        ? "col-span-2 col-start-1 row-span-3 row-start-1 grid grid-cols-subgrid grid-rows-subgrid pb-action pt-text"
+                        : "col-span-2 flex flex-col justify-center gap-y-text py-action"
                     )}
                   >
                     <span
@@ -289,7 +289,7 @@ function HistoryBody({
                       {item.match ? <CodepointHighlight text={item.title} ranges={item.match.title_ranges} /> : item.title}
                     </span>
                     {item.meta || item.badge ? (
-                      <span className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-fg-muted">
+                      <span className="col-span-2 flex flex-wrap items-center gap-x-action gap-y-text text-xs tabular-nums text-fg-muted">
                         {item.meta ? <span>{item.meta}</span> : null}
                         {item.badge}
                       </span>
@@ -303,7 +303,7 @@ function HistoryBody({
                   {actions ? (
                     <div
                       className={cn(
-                        "col-start-2 row-start-1 mr-1 mt-1 flex items-center gap-1 self-center transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100",
+                        "col-start-2 row-start-1 flex items-center gap-text self-center pr-text pt-text transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100",
                         current && "sm:opacity-100"
                       )}
                     >

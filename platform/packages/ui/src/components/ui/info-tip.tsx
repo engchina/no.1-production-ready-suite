@@ -151,7 +151,7 @@ export function InfoTip({
         content={content}
         data-testid={contentTestId}
         // 文で読む説明なので、Tooltip（12px / 500・16rem）より広く、行間を空け、太さは本文の 400 にする。
-        className="max-h-[50dvh] max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto whitespace-pre-line px-3 py-2 font-normal leading-relaxed [overflow-wrap:anywhere]"
+        className="max-h-[50dvh] max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto whitespace-pre-line px-frame py-action font-normal leading-relaxed [overflow-wrap:anywhere]"
       />
     </>
   );

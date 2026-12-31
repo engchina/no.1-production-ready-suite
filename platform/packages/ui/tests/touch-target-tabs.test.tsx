@@ -24,7 +24,7 @@ describe("タッチ端末の当たり判定（#364）", () => {
 
   it("見た目の大きさは変えない（チップは px-3 py-1 text-xs、スイッチは 44 × 24px のまま）", () => {
     const chip = renderToStaticMarkup(<ToggleChip selected>ON</ToggleChip>);
-    expect(chip).toMatch(/class="[^"]*\bpx-3 py-1 text-xs\b/);
+    expect(chip).toMatch(/class="[^"]*\bpx-frame py-text text-xs\b/);
     expect(chip).not.toMatch(/min-h-|\bh-\[/);
     const toggle = renderToStaticMarkup(<Switch checked aria-label="通知" />);
     expect(toggle).toContain("h-[24px] min-h-[24px] w-[44px] min-w-[44px]");

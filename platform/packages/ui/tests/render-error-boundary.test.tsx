@@ -80,7 +80,7 @@ describe("RenderErrorBoundary（#4800）", () => {
 
   it("placement=page は本文の余白（PageBody）の中に出し、既定（inline）は置かれた場所にそのまま出す", () => {
     act(() => root.render(<Harness routeKey="/a" placement="page" />));
-    expect(container.querySelector("[data-render-error-boundary]")?.className).toContain("px-4");
+    expect(container.querySelector("[data-render-error-boundary]")?.className).toContain("px-block");
     act(() => root.render(<Harness routeKey="/b" />));
     expect(container.querySelector("[data-render-error-boundary]")?.className ?? "").toBe("");
   });

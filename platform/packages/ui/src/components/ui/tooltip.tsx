@@ -495,7 +495,7 @@ export function TooltipBubble({
       data-tooltip-reason={open ? reason ?? undefined : undefined}
       data-testid={testId}
       className={cn(
-        "animate-overlay-in fixed z-[var(--z-popover)] w-max max-w-[16rem] rounded-md border border-border bg-surface-overlay px-2 py-1 text-xs font-medium text-fg shadow-[var(--shadow-popover)] forced-colors:border-[CanvasText]",
+        "animate-overlay-in fixed z-[var(--z-popover)] w-max max-w-[16rem] rounded-md border border-border bg-surface-overlay px-action py-text text-xs font-medium text-fg shadow-[var(--shadow-popover)] forced-colors:border-[CanvasText]",
         // ホバー・押して開いたときだけ吹き出しへポインタを移せる（WCAG 1.4.13）。フォーカスで開いたときは下の要素を押せるようにする。
         reason === "hover" || reason === "press" ? "pointer-events-auto" : "pointer-events-none",
         !layout && "opacity-0",

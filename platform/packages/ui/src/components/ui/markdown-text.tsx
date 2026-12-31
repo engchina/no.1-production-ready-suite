@@ -125,7 +125,7 @@ function Block({ block, context }: { block: MarkdownBlock; context: RenderContex
           tabIndex={0}
           role="region"
           aria-label={block.language ? `${context.labels.code}（${block.language}）` : context.labels.code}
-          className="max-w-full overflow-x-auto rounded-md border border-border bg-surface-sunken p-3 font-mono text-xs leading-5 text-fg [overflow-wrap:normal]"
+          className="max-w-full overflow-x-auto rounded-md border border-border bg-surface-sunken p-frame font-mono text-xs leading-5 text-fg [overflow-wrap:normal]"
           data-language={block.language || undefined}
         >
           <code>{block.text}</code>
@@ -133,7 +133,7 @@ function Block({ block, context }: { block: MarkdownBlock; context: RenderContex
       );
     case "quote":
       return (
-        <blockquote className="space-y-3 border-l-2 border-border-strong pl-3 text-fg-muted">
+        <blockquote className="space-y-3 border-l-2 border-border-strong pl-frame text-fg-muted">
           {renderBlocks(block.blocks, context)}
         </blockquote>
       );
@@ -158,7 +158,7 @@ function Heading({ level, text, context }: { level: number; text: string; contex
 
 function List({ block, context }: { block: Extract<MarkdownBlock, { kind: "list" }>; context: RenderContext }) {
   const items = block.items.map((item, index) => (
-    <li key={index} className="space-y-1 pl-1 marker:text-fg-muted">
+    <li key={index} className="space-y-text pl-text marker:text-fg-muted">
       {item.map((child, childIndex) =>
         // 項目の段落は余白の無い文として出す（箇条書きの行の高さをそろえる）。
         child.kind === "paragraph" ? (
@@ -173,12 +173,12 @@ function List({ block, context }: { block: Extract<MarkdownBlock, { kind: "list"
   ));
   if (block.ordered) {
     return (
-      <ol start={block.start === 1 ? undefined : block.start} className="list-decimal space-y-1 pl-6">
+      <ol start={block.start === 1 ? undefined : block.start} className="list-decimal space-y-text pl-6">
         {items}
       </ol>
     );
   }
-  return <ul className="list-disc space-y-1 pl-5">{items}</ul>;
+  return <ul className="list-disc space-y-text pl-5">{items}</ul>;
 }
 
 function Lines({ lines, context }: { lines: string[]; context: RenderContext }) {
@@ -201,7 +201,7 @@ function Inline({ parts, context }: { parts: MarkdownInline[]; context: RenderCo
         switch (part.kind) {
           case "code":
             return (
-              <code key={index} className="rounded-sm bg-surface-sunken px-1 py-0.5 font-mono text-xs text-fg">
+              <code key={index} className="rounded-sm bg-surface-sunken px-text py-0.5 font-mono text-xs text-fg">
                 {part.text}
               </code>
             );

@@ -54,7 +54,7 @@ export interface RadioOptionGroupProps<T extends string = string> {
  * 群の最大幅は「40rem × 選択肢の数 + 間隔（gap-2 = 0.5rem）」で、選択肢が少ないときも 1 枚が広がりすぎない。
  */
 const OPTION_GRID_CLASS =
-  "grid min-w-0 max-w-[calc(var(--radio-option-count)*40.5rem-0.5rem)] grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-2";
+  "grid min-w-0 max-w-[calc(var(--radio-option-count)*40.5rem-0.5rem)] grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-action";
 
 function optionGridStyle(count: number) {
   return { "--radio-option-count": count } as CSSProperties;
@@ -128,24 +128,27 @@ export function RadioOptionGroup<T extends string = string>({
               <label
                 htmlFor={optionId}
                 className={cn(
-                  "flex min-w-0 flex-1 cursor-pointer items-start gap-3 px-3 py-2",
+                  "flex min-w-0 flex-1 cursor-pointer items-start gap-action px-frame py-action",
                   // 無効の間も選んだ内容は読めるよう、色は変えずに押せないことだけを示す。
                   "has-[:disabled]:cursor-not-allowed"
                 )}
               >
-                <input
-                  id={optionId}
-                  type="radio"
-                  name={groupName}
-                  value={option.value}
-                  checked={value === option.value}
-                  disabled={optionDisabled}
-                  aria-labelledby={labelId}
-                  aria-describedby={describedBy}
-                  onChange={() => onValueChange(option.value)}
-                  className="mt-1 h-4 w-4 shrink-0 accent-accent-emphasis disabled:cursor-not-allowed"
-                  {...option.inputData}
-                />
+                {/* 印の縦の中心を名前の 1 行目にそろえる（#2371）。 */}
+                <span className="pr-icon-line">
+                  <input
+                    id={optionId}
+                    type="radio"
+                    name={groupName}
+                    value={option.value}
+                    checked={value === option.value}
+                    disabled={optionDisabled}
+                    aria-labelledby={labelId}
+                    aria-describedby={describedBy}
+                    onChange={() => onValueChange(option.value)}
+                    className="h-4 w-4 shrink-0 accent-accent-emphasis disabled:cursor-not-allowed"
+                    {...option.inputData}
+                  />
+                </span>
                 {Icon ? (
                   // 高さを名前の 1 行（1lh）にして、印の縦の中心を名前の 1 行目にそろえる（#2371）。
                   <span
@@ -159,8 +162,8 @@ export function RadioOptionGroup<T extends string = string>({
                     <Icon size={20} aria-hidden />
                   </span>
                 ) : null}
-                <span className="grid min-w-0 flex-1 gap-0.5">
-                  <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="grid min-w-0 flex-1 gap-text">
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-action gap-y-text">
                     <span
                       id={labelId}
                       className={cn("min-w-0 break-words font-medium", unavailable && "text-fg-disabled")}
@@ -168,7 +171,7 @@ export function RadioOptionGroup<T extends string = string>({
                       {option.label}
                     </span>
                     {option.badges ? (
-                      <span id={badgesId} className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span id={badgesId} className="flex min-w-0 flex-wrap items-center gap-action">
                         {option.badges}
                       </span>
                     ) : null}
@@ -181,7 +184,7 @@ export function RadioOptionGroup<T extends string = string>({
                 </span>
               </label>
               {option.trailing ? (
-                <div className="flex shrink-0 items-start py-2 pr-3">{option.trailing}</div>
+                <div className="flex shrink-0 items-start py-action pr-frame">{option.trailing}</div>
               ) : null}
             </div>
           );

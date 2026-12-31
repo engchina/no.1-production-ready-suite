@@ -37,7 +37,7 @@ export function VirtualEvidenceList({
       ref={list}
       tabIndex={0}
       data-testid={testId}
-      className="bounded-scroll-area-lg pr-1 [overflow-anchor:none]"
+      className="bounded-scroll-area-lg pr-text [overflow-anchor:none]"
       onFocusCapture={(event) => {
         const row = event.target.closest<HTMLLIElement>("li[data-index]");
         setFocused(row ? Number(row.dataset.index) : null);
@@ -57,7 +57,7 @@ export function VirtualEvidenceList({
           data-index={row.index}
           aria-posinset={row.index + 1}
           aria-setsize={items.length}
-          className={`absolute inset-x-0 top-0 pr-1${row.index < items.length - 1 ? " pb-2" : ""}`}
+          className={`absolute inset-x-0 top-0 pr-text${row.index < items.length - 1 ? " pb-action" : ""}`}
           style={{ transform: `translateY(${row.start}px)` }}
         >
           {renderCard(row.index)}

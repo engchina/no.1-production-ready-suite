@@ -66,12 +66,12 @@ export function ChatQuestionActions({
   };
   return (
     <>
-      <div className="flex max-w-full flex-wrap items-center justify-end gap-1" data-chat-question-actions="">
+      <div className="flex max-w-full flex-wrap items-center justify-end gap-text" data-chat-question-actions="">
         {branched ? (
           <div
             role="group"
             aria-label={LABELS.branches}
-            className="flex items-center gap-1"
+            className="flex items-center gap-text"
             data-chat-branch-turn={turnId}
           >
             <Button

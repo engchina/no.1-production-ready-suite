@@ -21,7 +21,7 @@ const labels: Record<string,string> = {
 /** 変換器の原生位置を表示する。原Officeのページ版式や推測のbboxは作らない。 */
 export function SourceRecordView({record,cited,highlight,fallback}:{record:SourceRecordViewData;cited:boolean;highlight:boolean;fallback:string}) {
   const mark=(text:string) => highlight && cited && text ? <CodepointHighlight text={text} ranges={[[0,Array.from(text).length]]}/> : text;
-  return <div className="min-w-0 space-y-2" data-source-record="">
+  return <div className="min-w-0 space-y-action" data-source-record="">
     <p className="text-xs text-fg-muted">{Object.entries(record.location).filter(([key,value])=>labels[key] && !(key.endsWith("_end") && record.location[key.replace(/_end$/, "_start")] === value) && !(key.startsWith("word_body_") && record.location.word_paragraph_start != null) && !(["row_start","row_end"].includes(key) && record.location.source_line_start != null)).map(([key,value])=>`${labels[key]}: ${value}`).join(" · ")}</p>
     {record.location.word_location_basis === "derived" ? <p className="text-xs text-fg-muted">変換後の文書の位置です。</p> : null}
     {highlight && cited ? <p className="text-xs text-fg-muted">対応する原文の記録を強調しています。</p> : null}
@@ -32,7 +32,7 @@ export function SourceRecordView({record,cited,highlight,fallback}:{record:Sourc
       const longColumns=new Set(part.columns.map((_,column)=>column).filter(column=>part.rows.some(row=>{const value=row.cells[column] ?? "";return value.includes("\n") || Array.from(value).length>40;})));
       if(cited) {
         // 引用した記録は「項目 → 値」で縦に並べ、記録の枠ごと強調する（横のスクロールを出さない。#5415）。
-        return <div key={index} className="space-y-3">{part.rows.map(row=><section key={row.label} aria-label={`行 ${row.label}`} data-source-record-cited="" data-surface-tint={highlight ? "accent" : undefined} className={highlight ? "space-y-2 rounded-md border-l-4 border-accent-emphasis bg-accent-subtle p-3" : "space-y-2"}>
+        return <div key={index} className="space-y-block">{part.rows.map(row=><section key={row.label} aria-label={`行 ${row.label}`} data-source-record-cited="" data-surface-tint={highlight ? "accent" : undefined} className={highlight ? "space-y-action rounded-md border-l-4 border-accent-emphasis bg-accent-subtle p-frame" : "space-y-action"}>
           <p className="text-xs font-medium text-fg-muted">行 {row.label}</p>
           <RunFactList facts={part.columns.map((label,column)=>{const value=row.cells[column] ?? "";return {id:`column-${column}`,label,wide:longColumns.has(column),value:value ? <span lang={resolveContentLang(undefined,value)} className="whitespace-pre-wrap">{value}</span> : <span className="text-fg-muted">—</span>};})}/>
         </section>)}</div>;

@@ -197,7 +197,7 @@ function AnswerCitationLinkButton({ citation }: { citation: AnswerCitationRef })
   }, [head]);
   return (
     // 行の幅に収める（`min-w-0`）。本文の入れ物の最小幅を根拠の行の全長で広げない。
-    <span className="mt-0.5 flex min-w-0 items-center gap-1">
+    <span className="mt-0.5 flex min-w-0 items-center gap-text">
       {citation.marker ? <AnswerCitationMarker marker={citation.marker} /> : null}
       <Tooltip content={citation.label} disabled={!truncated} describe={false}>
         <Button
@@ -240,7 +240,7 @@ export function AnswerCitationLinks({ citations }: { citations: readonly AnswerC
         ) : (
           <span
             key={citation.key}
-            className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-fg-muted"
+            className="mt-0.5 flex min-w-0 items-center gap-text text-xs text-fg-muted"
             data-testid="answer-citation-text"
           >
             {citation.marker ? <AnswerCitationMarker marker={citation.marker} /> : null}
@@ -429,7 +429,7 @@ function AnswerSection({
   // 言語。#3349）。
   const titleLang = useMemo(() => detectContentLang(block.title), [block.title]);
   return (
-    <section className="space-y-1.5 not-first:pt-2" data-testid={block.testId ?? "answer-section"}>
+    <section className="space-y-1.5 not-first:pt-action" data-testid={block.testId ?? "answer-section"}>
       {block.title ? (
         // 節の見出しの書式はチャットの回答の見出し「回答」と同じ部品（#3433）。
         <AnswerHeading level={4} lang={titleLang}>

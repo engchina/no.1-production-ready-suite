@@ -233,7 +233,7 @@ function AttachmentTable({
   if (!data) return <PreviewLoading label="表を読み込んでいます" />;
   return (
     // パネルの残りの高さを表に使い、表の中だけをスクロールさせる（ページ送りは常に見える）。
-    <div className="flex min-h-60 min-w-0 flex-1 flex-col gap-2" aria-busy={loading || undefined}>
+    <div className="flex min-h-60 min-w-0 flex-1 flex-col gap-action" aria-busy={loading || undefined}>
       <DataTable
         columns={columns}
         rows={data.rows}

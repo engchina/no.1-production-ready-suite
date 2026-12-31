@@ -66,7 +66,7 @@ export function TableSkeleton({
       data-testid={testId}
       data-skeleton="table"
     >
-      <div className="flex h-[var(--button-height-sm)] items-center gap-4 bg-surface-sunken px-3" data-skeleton-part="header">
+      <div className="flex h-[var(--button-height-sm)] items-center gap-block bg-surface-sunken px-frame" data-skeleton-part="header">
         {Array.from({ length: columnCount }, (_, column) => (
           <div key={column} className={columnClass(column)}>
             <div className={cn(SKELETON_CLASS, "h-3 w-1/3")} />
@@ -78,7 +78,7 @@ export function TableSkeleton({
           key={row}
           data-skeleton-row={row < base ? "base" : "md"}
           className={cn(
-            "h-[var(--table-row-height)] items-center gap-4 border-t border-border/70 px-3",
+            "h-[var(--table-row-height)] items-center gap-block border-t border-border/70 px-frame",
             row < base ? "flex" : "hidden md:flex"
           )}
         >
@@ -114,7 +114,7 @@ export function ListSkeleton({
 }: ListSkeletonProps) {
   const { base, max } = resolveRowCounts(rows);
   return (
-    <div className={cn("grid gap-2", className)} aria-hidden="true" data-testid={testId} data-skeleton="list">
+    <div className={cn("grid gap-action", className)} aria-hidden="true" data-testid={testId} data-skeleton="list">
       {Array.from({ length: max }, (_, row) => (
         <div
           key={row}
@@ -144,14 +144,14 @@ export interface FormSkeletonProps {
 export function FormSkeleton({ fields = 4, title = true, actions = true, className, testId }: FormSkeletonProps) {
   return (
     <div
-      className={cn("grid gap-5 rounded-md border border-border bg-surface p-4", className)}
+      className={cn("grid gap-block rounded-md border border-border bg-surface p-frame", className)}
       aria-hidden="true"
       data-testid={testId}
       data-skeleton="form"
     >
       {title ? <div className={cn(SKELETON_CLASS, "h-5 w-48 max-w-full")} data-skeleton-part="title" /> : null}
       {Array.from({ length: Math.max(0, fields) }, (_, field) => (
-        <div key={field} className="grid gap-1.5" data-skeleton-part="field">
+        <div key={field} className="grid gap-action" data-skeleton-part="field">
           <div className={cn(SKELETON_CLASS, "h-3", field % 2 === 0 ? "w-32" : "w-24")} />
           <div className={cn(SKELETON_CLASS, "h-[var(--button-height-md)] w-full")} />
         </div>
@@ -212,7 +212,7 @@ export function FieldSkeleton({
   const widthClasses = labeledFieldWidthClasses(width, useFieldWidthScope(), Boolean(helperText || helperLines));
   return (
     <div
-      className={cn("space-y-1.5", widthClasses.box, className)}
+      className={cn("space-y-action", widthClasses.box, className)}
       role={label ? "group" : undefined}
       aria-busy={label ? "true" : undefined}
       aria-label={label}
@@ -264,9 +264,9 @@ const CHAT_ANSWER_WIDTHS = ["w-5/6", "w-3/4"] as const;
  */
 export function ChatSkeleton({ turns = 2, className, testId }: ChatSkeletonProps) {
   return (
-    <div className={cn("grid gap-4", className)} aria-hidden="true" data-testid={testId} data-skeleton="chat">
+    <div className={cn("grid gap-block", className)} aria-hidden="true" data-testid={testId} data-skeleton="chat">
       {Array.from({ length: Math.max(1, turns) }, (_, turn) => (
-        <div key={turn} className="grid gap-2" data-skeleton-part="turn">
+        <div key={turn} className="grid gap-action" data-skeleton-part="turn">
           <div
             className={cn(
               SKELETON_CLASS,

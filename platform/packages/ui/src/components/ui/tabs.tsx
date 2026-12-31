@@ -191,7 +191,7 @@ export function Tabs({ items, value, onChange, ariaLabel, idPrefix = "pr", class
       className={cn(
         // PageHeader 内ではヘッダーの full-bleed な罫線が境界になるため自前の線を出さない。
         // スクロールバーを隠す指定・フェード・scroll-padding は pr-tabs-scroll（structure/tabs.css）が持つ。
-        "pr-tabs-scroll relative flex items-stretch gap-5 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-border)] [header_&]:shadow-none",
+        "pr-tabs-scroll relative flex items-stretch gap-block overflow-x-auto shadow-[inset_0_-1px_0_var(--color-border)] [header_&]:shadow-none",
         className
       )}
     >
@@ -221,7 +221,7 @@ export function Tabs({ items, value, onChange, ariaLabel, idPrefix = "pr", class
             title={item.disabled ? item.disabledReason : undefined}
             onClick={() => onChange?.(item.id)}
             className={cn(
-              "group inline-flex h-[var(--tab-height)] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-1 text-sm font-medium text-fg-muted transition-colors",
+              "group inline-flex h-[var(--tab-height)] shrink-0 cursor-pointer items-center gap-action whitespace-nowrap border-b-2 border-transparent px-text text-sm font-medium text-fg-muted transition-colors",
               "hover:enabled:border-border-strong hover:enabled:text-fg",
               "aria-selected:border-accent-emphasis aria-selected:font-semibold aria-selected:text-accent-fg-strong aria-selected:hover:border-accent-emphasis aria-selected:hover:text-accent-fg-strong",
               "disabled:cursor-not-allowed disabled:text-fg-disabled",
@@ -240,7 +240,7 @@ export function Tabs({ items, value, onChange, ariaLabel, idPrefix = "pr", class
                 // 選んだタブの淡青の地（accent-muted）と、選んでいない灰色の地（surface-hover。fg-muted は 4.39:1）の
                 // どちらでも件数を 4.5:1 にする（tokens/colors.css。#1671）。
                 data-surface-tint="accent"
-                className="tnum inline-flex min-w-6 items-center justify-center rounded-full bg-surface-hover px-1.5 text-xs font-normal text-fg-muted group-aria-selected:bg-accent-muted group-aria-selected:text-accent-fg-strong"
+                className="tnum inline-flex min-w-6 items-center justify-center rounded-full bg-surface-hover px-action text-xs font-normal text-fg-muted group-aria-selected:bg-accent-muted group-aria-selected:text-accent-fg-strong"
               >
                 {badge}
               </span>
@@ -292,7 +292,7 @@ export function TabPanel({
       tabIndex={0}
       className={cn(
         "min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-        gap === undefined ? "space-y-6 [[data-card]_&]:space-y-4" : gap !== "none" && STACK_CLASS[gap],
+        gap === undefined ? "space-y-section [[data-card]_&]:space-y-block" : gap !== "none" && STACK_CLASS[gap],
         className
       )}
     >

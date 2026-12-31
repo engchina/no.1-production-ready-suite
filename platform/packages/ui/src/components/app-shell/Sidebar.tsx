@@ -111,7 +111,7 @@ export function Sidebar({
       <div
         className={cn(
           "flex h-14 shrink-0 items-center border-b border-border",
-          collapsed ? "justify-center px-2" : "justify-between px-3"
+          collapsed ? "justify-center px-action" : "justify-between px-frame"
         )}
       >
         {products && !collapsed ? (
@@ -119,7 +119,7 @@ export function Sidebar({
         ) : (
           <div
             className={cn(
-              "sidebar-reveal min-w-0 px-1 text-fg",
+              "sidebar-reveal min-w-0 px-text text-fg",
               collapsed ? "w-0 px-0" : "flex-1"
             )}
             aria-hidden={collapsed}
@@ -158,11 +158,11 @@ export function Sidebar({
         )}
       </div>
       {products && collapsed ? (
-        <div className="shrink-0 px-2 pt-3">
+        <div className="shrink-0 px-action pt-frame">
           <SidebarProductMenu title={title} products={products} collapsed label={labels.switchProduct} />
         </div>
       ) : null}
-      <nav className={cn("flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] py-3", collapsed ? "px-2" : "px-3", inDrawer && "overscroll-contain")}>
+      <nav className={cn("flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] py-frame", collapsed ? "space-y-action px-action" : "space-y-block px-frame", inDrawer && "overscroll-contain")}>
         {sections.map((section) => {
           const containsActive = section.items.some((item) => isActive(item.href));
           // セクション開閉は展開幅サイドバーでのみ作用（icon-only 幅は常に全表示）。
@@ -173,11 +173,11 @@ export function Sidebar({
           const collapsedWithActive = collapsible && !sectionExpanded && containsActive;
           const regionId = `nav-section-${sectionId(section.key)}`;
           return (
-            <div key={section.key} className={cn(collapsed ? "mb-3" : "mb-4")}>
+            <div key={section.key}>
               {collapsible ? (
                 <button
                   type="button"
-                  className="sidebar-reveal flex w-full items-center justify-between gap-2 rounded-md px-3 py-1 text-xs font-semibold tracking-wide transition-colors hover:bg-surface-hover [--sidebar-reveal-opacity:0.6]"
+                  className="sidebar-reveal flex w-full items-center justify-between gap-action rounded-md px-frame py-text text-xs font-semibold tracking-wide transition-colors hover:bg-surface-hover [--sidebar-reveal-opacity:0.6]"
                   aria-expanded={sectionExpanded}
                   aria-controls={regionId}
                   aria-label={
@@ -189,7 +189,7 @@ export function Sidebar({
                   }
                   onClick={() => onSetSectionCollapsed(section.key, sectionExpanded)}
                 >
-                  <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="flex min-w-0 items-center gap-action">
                     <span className="truncate">{section.title}</span>
                     {collapsedWithActive ? (
                       <span
@@ -204,7 +204,7 @@ export function Sidebar({
               ) : (
                 <div
                   className={cn(
-                    "sidebar-reveal px-3 py-1 text-xs font-semibold tracking-wide [--sidebar-reveal-opacity:0.6]",
+                    "sidebar-reveal px-frame py-text text-xs font-semibold tracking-wide [--sidebar-reveal-opacity:0.6]",
                     collapsed && "sr-only"
                   )}
                 >
@@ -221,8 +221,8 @@ export function Sidebar({
               >
                 <ul
                   className={cn(
-                    "min-h-0 space-y-0.5 overflow-hidden",
-                    collapsed ? "pt-0" : "pt-1",
+                    "min-h-0 space-y-text overflow-hidden",
+                    collapsed ? "pt-0" : "pt-text",
                     !sectionExpanded && "invisible"
                   )}
                 >
@@ -258,7 +258,7 @@ export function Sidebar({
         })}
       </nav>
       {footer ? (
-        <div className={cn("border-t border-border py-3", collapsed ? "px-2" : "px-3")}>
+        <div className={cn("border-t border-border py-frame", collapsed ? "px-action" : "px-frame")}>
           {footer}
         </div>
       ) : null}
@@ -298,6 +298,7 @@ function SidebarProductMenu({
   const menu = useSidebarMenu();
   const accessibleName = `${title.full} ${label}`;
   return (
+    // eslint-disable-next-line design-system/spacing -- 製品名のボタンの文字を、下の項目の左端にそろえる。
     <div ref={menu.rootRef} className={cn("min-w-0", !collapsed && "-ml-1 flex-1")}>
       <SidebarTooltip label={label} enabled={collapsed}>
         <button
@@ -307,7 +308,7 @@ function SidebarProductMenu({
           className={
             collapsed
               ? navRowClass(true, false)
-              : "flex w-full min-w-0 cursor-pointer items-center gap-1 rounded-md px-2 text-left text-fg transition-colors hover:bg-surface-hover aria-expanded:bg-surface-hover"
+              : "flex w-full min-w-0 cursor-pointer items-center gap-text rounded-md px-action text-left text-fg transition-colors hover:bg-surface-hover aria-expanded:bg-surface-hover"
           }
           data-testid="sidebar-product"
         >
@@ -320,11 +321,11 @@ function SidebarProductMenu({
         </button>
       </SidebarTooltip>
       {menu.open ? (
-        <FloatingActionMenu {...menu.menuProps} align="start" ariaLabel={label} className="min-w-56 gap-0.5">
+        <FloatingActionMenu {...menu.menuProps} align="start" ariaLabel={label} className="min-w-56 gap-text">
           {products.map((product) => {
             const itemProps = {
               role: "menuitem",
-              className: cn(buttonVariants({ variant: "ghost" }), "w-full justify-start px-2 no-underline"),
+              className: cn(buttonVariants({ variant: "ghost" }), "w-full justify-start px-action no-underline"),
               onClick: menu.closeAndRestoreFocus,
             };
             const content = (
@@ -358,7 +359,7 @@ function navRowClass(collapsed: boolean, active: boolean) {
   return cn(
     "relative flex h-[var(--nav-item-height)] min-h-[var(--nav-item-height)] w-full items-center overflow-hidden rounded-md text-sm transition-colors",
     // フォーカスリングは base.css の :focus-visible（コントラスト優先設定で太くなる）に任せる
-    collapsed ? "justify-center px-0" : "gap-2 px-3 text-left",
+    collapsed ? "justify-center px-0" : "gap-action px-frame text-left",
     active
       ? "bg-accent-emphasis text-fg-on-accent forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none"
       : "cursor-pointer hover:bg-surface-hover hover:text-fg forced-colors:hover:bg-[Highlight] forced-colors:hover:text-[HighlightText]"
@@ -446,7 +447,7 @@ export function SidebarAccountFooter({
   return (
     // grid の列は minmax(0, 1fr)（grid-cols-1）。暗黙の auto の列は項目の最小幅（nowrap の名前の全幅）まで広がり、
     // 名前の行がサイドバーの右端からはみ出して省略記号の出ないまま切り取られていた（#1644）。
-    <div className="grid grid-cols-1 gap-1">
+    <div className="grid grid-cols-1 gap-text">
       {name && (account || onLogout) ? (
         <SidebarAccountMenu
           name={name}
@@ -460,7 +461,7 @@ export function SidebarAccountFooter({
         />
       ) : null}
       {name && !collapsed && !account && !onLogout ? (
-        <div className="flex min-h-11 min-w-0 items-center gap-2.5 px-3 py-0.5" data-testid="sidebar-account">
+        <div className="flex min-h-11 min-w-0 items-center gap-action px-frame py-text" data-testid="sidebar-account">
           <SidebarAccountIdentity name={name} roles={roles} rolesLabel={rolesLabel} active={false} />
         </div>
       ) : null}
@@ -599,7 +600,7 @@ function SidebarAccountMenu({
           aria-current={active ? "page" : undefined}
           aria-label={collapsed ? accessibleName : [accessibleName, roles].filter(Boolean).join(" ")}
           // 展開時は上下の余白で 2 行の欄を 44px 以上にする。現在地は塗り + 左バー。
-          className={cn(navRowClass(collapsed, active), !collapsed && "h-auto py-1", !active && "aria-expanded:bg-surface-hover")}
+          className={cn(navRowClass(collapsed, active), !collapsed && "h-auto py-text", !active && "aria-expanded:bg-surface-hover")}
           // 開いている間の灰色の面の上でも、ロールの行のコントラストを保つ（README §6）。
           data-surface-tint={menu.open && !active ? "neutral" : undefined}
           data-testid="sidebar-account"
@@ -615,7 +616,7 @@ function SidebarAccountMenu({
         </button>
       </SidebarTooltip>
       {menu.open ? (
-        <FloatingActionMenu {...menu.menuProps} align="start" ariaLabel={accessibleName} className="min-w-56 gap-0.5">
+        <FloatingActionMenu {...menu.menuProps} align="start" ariaLabel={accessibleName} className="min-w-56 gap-text">
           {account ? (
             <a
               href={account.href}
@@ -766,7 +767,7 @@ function SidebarTooltip({
               // 枠・余白・強制カラーは共有の Tooltip と同じ（共有の Tooltip は上下にしか出せないため右に出すこの部品が残る）。
               // 重なり順は --z-popover のまま。本文の固定の PageHeader（--z-sticky）は AppShell の fixed の外枠の積み重ねの中に
               // 閉じるので、body に出したこの吹き出しが上になる（e2e の sidebar-accordion で確かめる）。
-              className="pointer-events-none fixed z-[var(--z-popover)] max-w-[16rem] -translate-y-1/2 truncate whitespace-nowrap rounded-md border border-border bg-surface-overlay px-2 py-1 text-xs font-medium text-fg shadow-[var(--shadow-popover)] forced-colors:border-[CanvasText]"
+              className="pointer-events-none fixed z-[var(--z-popover)] max-w-[16rem] -translate-y-1/2 truncate whitespace-nowrap rounded-md border border-border bg-surface-overlay px-action py-text text-xs font-medium text-fg shadow-[var(--shadow-popover)] forced-colors:border-[CanvasText]"
               style={{ top: coords.top, left: coords.left }}
             >
               {label}

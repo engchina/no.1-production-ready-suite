@@ -8,7 +8,8 @@ import { MessageText } from "../ui/message-text";
  * PageHeader の中身と PageBody で共有し、ワイドモニタでもタイトルと本文の左端を揃える。
  * 幅を画面ごとに選ぶ引数は持たない（3 製品の全画面が全幅。#7507）。
  */
-export const PAGE_MEASURE_CLASS = "w-full min-w-0 max-w-none px-4 sm:px-6 lg:px-8";
+// eslint-disable-next-line design-system/spacing -- ページの左右の端（D-7515 で幅ごとに変えてよい所）。
+export const PAGE_MEASURE_CLASS = "w-full min-w-0 max-w-none px-block sm:px-section lg:px-8";
 
 /**
  * md 以上で、通知（Toast）が出ている間だけページの末尾に空ける下の余白（#5388。#5354 の常時の 14rem を置き換えた）。
@@ -20,7 +21,8 @@ export const PAGE_MEASURE_CLASS = "w-full min-w-0 max-w-none px-4 sm:px-6 lg:px-
  * ので空けない。
  */
 const PAGE_BODY_TOAST_RESERVE_CLASS =
-  "md:pb-[max(var(--space-6),var(--toast-reserve-bottom,0px))] md:has-[[data-chat-layout]:not([data-chat-layout-embedded])]:pb-6";
+  // eslint-disable-next-line design-system/spacing -- ページの下端。通知の高さぶんを空ける。
+  "md:pb-[max(var(--space-6),var(--toast-reserve-bottom,0px))] md:has-[[data-chat-layout]:not([data-chat-layout-embedded])]:pb-section";
 
 /** `PageBody` の通常の下の余白（`py-6` = 1.5rem。rem の数）。 */
 const PAGE_BODY_RESTING_BOTTOM_REM = 1.5;
@@ -48,7 +50,7 @@ export function PageBody({ className, children, ...props }: ComponentProps<"div"
     <div
       {...props}
       data-page-body=""
-      className={cn(PAGE_MEASURE_CLASS, "grid grid-cols-1 content-start gap-6 py-6 [&>*]:min-w-0", PAGE_BODY_TOAST_RESERVE_CLASS, className)}
+      className={cn(PAGE_MEASURE_CLASS, "grid grid-cols-1 content-start gap-section py-section [&>*]:min-w-0", PAGE_BODY_TOAST_RESERVE_CLASS, className)}
     >
       {children}
     </div>
@@ -75,18 +77,18 @@ export function Section({
   actions?: ReactNode;
 }) {
   return (
-    <section aria-labelledby={title ? titleId : undefined} {...props} className={cn("grid min-w-0 gap-4", className)}>
+    <section aria-labelledby={title ? titleId : undefined} {...props} className={cn("grid min-w-0 gap-block", className)}>
       {title || actions ? (
-        <div className="flex min-w-0 flex-col items-start justify-between gap-4 sm:flex-row">
-          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        <div className="flex min-w-0 flex-col items-start justify-between gap-block sm:flex-row">
+          <div className="min-w-0 flex-1 space-y-text [overflow-wrap:anywhere]">
             {title ? (
               <h2 id={titleId} className="text-base font-semibold text-fg">
                 {title}
               </h2>
             ) : null}
-            {description ? <p className="mt-1 text-sm text-fg-muted"><MessageText text={description} /></p> : null}
+            {description ? <p className="text-sm text-fg-muted"><MessageText text={description} /></p> : null}
           </div>
-          {actions ? <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+          {actions ? <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-action">{actions}</div> : null}
         </div>
       ) : null}
       {children}

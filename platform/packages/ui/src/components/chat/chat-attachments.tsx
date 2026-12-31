@@ -106,7 +106,7 @@ export function ChatAttachmentList({
       // 送った添付を外すと押したボタンが無くなるので、フォーカスを一覧へ移す。
       tabIndex={-1}
       aria-label={labels.list}
-      className={cn("flex min-w-0 flex-wrap gap-2", align === "end" && "justify-end", className)}
+      className={cn("flex min-w-0 flex-wrap gap-action", align === "end" && "justify-end", className)}
       data-testid={testId}
     >
       {items.map((item) => {
@@ -127,9 +127,9 @@ export function ChatAttachmentList({
           <li
             key={item.id}
             className={cn(
-              "flex min-w-0 max-w-full flex-col justify-center gap-0.5 rounded-md border bg-surface py-1 text-xs text-fg",
-              canOpen ? "pl-0.5" : "pl-2",
-              removeItem ? "pr-0.5" : "pr-2",
+              "flex min-w-0 max-w-full flex-col justify-center gap-0.5 rounded-md border bg-surface py-text text-xs text-fg",
+              canOpen ? "pl-0.5" : "pl-action",
+              removeItem ? "pr-0.5" : "pr-action",
               status === "failed" ? "border-danger-fg" : "border-border"
             )}
             data-status={unavailable ? "unavailable" : status}
@@ -181,12 +181,12 @@ export function ChatAttachmentList({
               ) : null}
             </span>
             {status === "failed" && item.error ? (
-              <span className="pr-2 text-danger-fg" role="alert">
+              <span className="pr-action text-danger-fg" role="alert">
                 {item.error}
               </span>
             ) : null}
             {status !== "failed" && item.notes?.length ? (
-              <span className="pr-2 text-fg-muted">{item.notes.join(" ")}</span>
+              <span className="pr-action text-fg-muted">{item.notes.join(" ")}</span>
             ) : null}
           </li>
         );
@@ -267,7 +267,7 @@ export function ChatComposerAttachmentArea({
   return (
     <div
       className={cn(
-        "relative flex flex-col gap-2 rounded-md",
+        "relative flex flex-col gap-action rounded-md",
         dragging && "outline-2 outline-offset-2 outline-dashed outline-accent-fg"
       )}
       onDragEnter={onDragEnter}
@@ -277,7 +277,7 @@ export function ChatComposerAttachmentArea({
       data-dragging={dragging || undefined}
       data-testid={`${prefix}-dropzone`}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-text">
         <Button
           type="button"
           variant="secondary"
@@ -316,7 +316,7 @@ export function ChatComposerAttachmentArea({
       {children}
       {dragging ? (
         <div
-          className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 rounded-md bg-surface/90 text-sm font-medium text-fg"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center gap-action rounded-md bg-surface/90 text-sm font-medium text-fg"
           data-testid={`${prefix}-drop-hint`}
         >
           <Upload size={16} aria-hidden />

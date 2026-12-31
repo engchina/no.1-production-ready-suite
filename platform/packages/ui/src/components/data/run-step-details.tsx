@@ -253,18 +253,18 @@ function RunStepDetailsBody({ details, labels: labelsInput, className, testId }:
   const lines = (details.lines ?? []).filter(Boolean);
   const code = (details.code ?? []).filter((block) => block.text);
   return (
-    <div className={cn("grid min-w-0 gap-2 text-xs leading-5", className)} data-run-step-details="" data-testid={testId}>
+    <div className={cn("grid min-w-0 gap-action text-xs leading-5", className)} data-run-step-details="" data-testid={testId}>
       {fields.length ? (
-        <dl className="grid min-w-0 items-center gap-x-3 gap-y-1 @md:grid-cols-[10rem_minmax(0,1fr)]">
+        <dl className="grid min-w-0 items-center gap-x-action gap-y-text @md:grid-cols-[10rem_minmax(0,1fr)]">
           {fields.map((field, index) => (
             <div key={`${field.label}-${index}`} className="contents">
               <dt className={cn("min-w-0 text-fg-muted [overflow-wrap:anywhere]", "flex items-center")}>{field.label}</dt>
               <dd
                 className={cn(
-                  "flex min-w-0 flex-wrap items-center gap-2 whitespace-pre-wrap text-fg [overflow-wrap:anywhere]",
+                  "flex min-w-0 flex-wrap items-center gap-action whitespace-pre-wrap text-fg [overflow-wrap:anywhere]",
                   field.mono && "font-mono",
                   field.tabular && "tnum",
-                  field.copyValue && "flex flex-wrap items-center gap-2"
+                  field.copyValue && "flex flex-wrap items-center gap-action"
                 )}
               >
                 {field.dateTime || (field.copyValue && !field.copyLabel) ? <time dateTime={field.dateTime ?? field.copyValue} title={field.dateTime ?? field.copyValue}>{field.value}</time> : <span>{field.value}</span>}
@@ -275,7 +275,7 @@ function RunStepDetailsBody({ details, labels: labelsInput, className, testId }:
         </dl>
       ) : null}
       {lines.length ? (
-        <ul className="grid min-w-0 list-disc gap-0.5 pl-4 text-fg">
+        <ul className="grid min-w-0 list-disc gap-text pl-frame text-fg">
           {lines.map((line, index) => (
             <li key={`${index}-${line}`} className="pr-break-anywhere">
               {line}
@@ -284,7 +284,7 @@ function RunStepDetailsBody({ details, labels: labelsInput, className, testId }:
         </ul>
       ) : null}
       {code.map((block, index) => (
-        <div key={`${block.label ?? "code"}-${index}`} className="grid min-w-0 gap-1">
+        <div key={`${block.label ?? "code"}-${index}`} className="grid min-w-0 gap-text">
           {block.label ? <p className="text-fg-muted">{block.label}</p> : null}
           <CodeBlock surface="sunken" language={block.language ?? "text"} label={block.ariaLabel ?? block.label ?? labels.raw}>
             {block.text}
@@ -292,7 +292,7 @@ function RunStepDetailsBody({ details, labels: labelsInput, className, testId }:
         </div>
       ))}
       {details.truncated ? (
-        <p className="flex min-w-0 items-start gap-1.5 text-fg-muted" data-run-step-details-truncated="">
+        <p className="flex min-w-0 items-start gap-action text-fg-muted" data-run-step-details-truncated="">
           <span className="pr-icon-line">
             <Info size={TEXT_ICON_SIZE.xs} aria-hidden="true" />
           </span>
@@ -331,7 +331,7 @@ export function RunStepDetailsView(props: RunStepDetailsViewProps) {
   const overviewEmpty = !hasRunStepDetails({...props.details, call: undefined}) && (call?.capture_enabled === false || !Object.values(presentation?.stats ?? {}).some(value => typeof value === "string" || typeof value === "number"));
   const blocks = tab === "input" ? presentation?.input : tab === "output" ? presentation?.output : tab === "reasoning" ? presentation?.reasoning : [];
   const semanticOutput = tab === "output" && Boolean(presentation?.embeddings.length || presentation?.ranks.length);
-  return <div className="grid min-w-0 gap-2" data-call-details="" data-testid={props.testId}>
+  return <div className="grid min-w-0 gap-action" data-call-details="" data-testid={props.testId}>
     <Tabs idPrefix={id} ariaLabel={labels.callDetails} value={tab} onChange={setTab} items={[
       { id: "overview", label: labels.overview }, { id: "input", label: labels.input },
       { id: "reasoning", label: labels.reasoning }, { id: "output", label: labels.output }, { id: "schema", label: labels.schema },
@@ -349,32 +349,32 @@ export function RunStepDetailsView(props: RunStepDetailsViewProps) {
         content.status === "withheld" ? <p className="text-xs text-fg-muted">{labels.withheld}</p> :
         call?.capture_enabled === false ? <p className="text-xs text-fg-muted"><MessageText text={labels.disabled} /></p> :
         content.status === "not_recorded" ? <p className="text-xs text-fg-muted">{labels.notRecorded}</p> :
-        <div className="grid min-w-0 gap-3">
+        <div className="grid min-w-0 gap-block">
           {body.controls}
           {(tab === "output" || tab === "reasoning") && presentation?.partial ? <p className="text-xs text-fg-muted"><MessageText text={labels.partial} /></p> : null}
-          {semanticOutput && presentation ? <div className="grid min-w-0 gap-3" data-call-semantic="">
+          {semanticOutput && presentation ? <div className="grid min-w-0 gap-block" data-call-semantic="">
             {presentation.embeddings.length ? <>
               <p className="text-xs text-fg-muted">{labels.vectors}: {presentation.embeddings.length}</p>
               <CallTextBlocks blocks={presentation.embeddings.map(vector => ({ role: `#${vector.index} · ${labels.dimensions}: ${vector.dimensions}${vector.partial ? ` · ${labels.partialVector}` : ""}`, text: vector.values, collapsed: true }))} labels={labels} />
             </> : null}
             {presentation.ranks.length ? <DataTable rows={presentation.ranks} getRowKey={row => row.rank} dense visibleRows={INFORMATION_TABLE_FIXED_VISIBLE_ROWS} scrollAriaLabel={labels.output} columns={[
               { key: "rank", header: labels.rank }, { key: "index", header: labels.sourceIndex }, { key: "score", header: labels.score },
-              { key: "text", header: labels.document, render: row => <Disclosure size="sm" variant="plain" summary={<span className="line-clamp-2 pr-break-anywhere" data-clip-allowed="">{row.text || labels.notRecorded}</span>}><div className="grid min-w-0 gap-2"><CopyButton text={row.text} label={labels.copy} copiedMessage={labels.copied} failedMessage={labels.copyFailed} size="sm" variant="ghost" /><CallBody text={row.text} /></div></Disclosure> },
+              { key: "text", header: labels.document, render: row => <Disclosure size="sm" variant="plain" summary={<span className="line-clamp-2 pr-break-anywhere" data-clip-allowed="">{row.text || labels.notRecorded}</span>}><div className="grid min-w-0 gap-action"><CopyButton text={row.text} label={labels.copy} copiedMessage={labels.copied} failedMessage={labels.copyFailed} size="sm" variant="ghost" /><CallBody text={row.text} /></div></Disclosure> },
             ]} /> : null}
           </div> : blocks?.length ? <CallTextBlocks key={tab} blocks={blocks} labels={labels} /> : tab === "reasoning" ? <p className="text-xs text-fg-muted">{labels.noReasoning}</p> :
             <RunStepDetailsBody details={{ code: [{ text: content.text === "" ? '""' : content.text, language: "json", label: labels[tab as "input" | "output" | "schema"] }] }} labels={labels} />}
           {semanticOutput || blocks?.length || tab === "reasoning" ? <Disclosure summary={labels.raw} size="sm" variant="plain"><RunStepDetailsBody details={{ code: [{ text: content.text, language: "json", ariaLabel: labels.raw }] }} /></Disclosure> : null}
         </div>}
     </TabPanel>
-    <p className="flex min-w-0 items-start gap-1.5 text-xs text-fg-muted" data-call-snapshot-notice=""><span className="pr-icon-line"><Info size={TEXT_ICON_SIZE.xs} aria-hidden="true" /></span><span className="min-w-0"><MessageText text={labels.snapshotNotice} /></span></p>
+    <p className="flex min-w-0 items-start gap-action text-xs text-fg-muted" data-call-snapshot-notice=""><span className="pr-icon-line"><Info size={TEXT_ICON_SIZE.xs} aria-hidden="true" /></span><span className="min-w-0"><MessageText text={labels.snapshotNotice} /></span></p>
   </div>;
 }
 
 
 function CallTextBlocks({ blocks, labels }: { blocks: readonly CallTextBlock[]; labels: RunStepDetailsLabels }) {
-  return <div className="grid max-h-[36rem] min-w-0 gap-3 overflow-y-auto" tabIndex={0} aria-label={labels.callDetails} data-call-readable="">
+  return <div className="grid max-h-[36rem] min-w-0 gap-block overflow-y-auto" tabIndex={0} aria-label={labels.callDetails} data-call-readable="">
     {blocks.map((block, index) => <Disclosure key={index} summary={block.role === "reasoning" ? labels.reasoning : block.role === "summary" ? labels.reasoningSummary : block.role} defaultOpen={!block.collapsed && block.role !== "system" && block.role !== "developer"} size="sm">
-      <div className="grid min-w-0 gap-2">
+      <div className="grid min-w-0 gap-action">
         <CopyButton text={block.text} label={labels.copy} copiedMessage={labels.copied} failedMessage={labels.copyFailed} size="sm" variant="ghost" />
         <div data-call-body="" className="min-w-0"><CallBody text={block.text} /></div>
       </div>

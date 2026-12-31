@@ -57,7 +57,7 @@ export function publishedVersionColumns<T>({
       render: (row) => {
         const version = getVersion(row);
         return (
-          <span className="inline-flex flex-wrap items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-action">
             <span className="tnum font-medium text-fg">{formatVersion(version)}</span>
             {/* 公開中は色だけでなく文言のバッジで示す。 */}
             {version === currentVersion ? <StatusBadge variant="success" label={labels.current} /> : null}

@@ -306,7 +306,7 @@ describe("ErrorState の形（region / page。#5929）", () => {
     const html = render("page");
     expect(html).toContain('data-failure-layout="page"');
     expect(html).toContain("text-center");
-    expect(html).toContain("p-8");
+    expect(html).toContain("p-section");
     expect(html).toMatch(/<svg[^>]* width="24"[^>]*lucide-circle-alert/u);
   });
 

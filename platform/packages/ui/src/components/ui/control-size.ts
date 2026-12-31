@@ -281,3 +281,13 @@ export function fieldControlClassName({ size = "md", width, scope, className }: 
     className
   );
 }
+
+/**
+ * 先頭アイコンがあるときの左の余白 = アイコンの左の位置（px-3）+ アイコン（16px）+ Button のアイコンと文字の間隔（8px）。
+ * 文字の開始位置を、アイコン付きの Button と同じ間隔にそろえる。
+ */
+export const TEXT_FIELD_LEADING_PADDING_CLASS = "pl-[calc(var(--space-3)+var(--icon-md)+var(--button-gap))]";
+/** 後置スロットの幅を測る前（SSR・初回の描画）の右の余白。四角の iconOnly ボタン 1 つ分（入力欄の高さ）。 */
+export const TEXT_FIELD_TRAILING_FALLBACK_PADDING_CLASS = "pr-[var(--field-height)]";
+/** `SecretField` の入力欄の右の余白。右端に重ねる表示の切り替えボタンの幅を空ける。 */
+export const SECRET_FIELD_TOGGLE_PADDING_CLASS = "pr-11";

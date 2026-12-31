@@ -90,7 +90,7 @@ export function GuardrailSettingsPage({ api, errorMessage, messages, draftGuardM
             <div data-surface-tint="info" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-info-subtle text-info-fg">
               <ShieldCheck size={20} aria-hidden />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 space-y-text">
               <CardTitle>{m.ociLabel}</CardTitle>
               <CardDescription>{m.ociDescription}</CardDescription>
             </div>

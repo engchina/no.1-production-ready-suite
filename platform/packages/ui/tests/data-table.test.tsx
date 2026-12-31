@@ -108,8 +108,8 @@ describe("DataTable の一覧向け機能", () => {
       />
     );
     expect(html).toContain('class="text-left text-xs divide-y divide-border table-fixed min-w-[40rem]"');
-    expect(html).toMatch(/<tr data-row-kind="data" aria-label="ALPHA を表示" data-testid="row-a" class="h-\[3.5rem\]"><th scope="row" class="h-\[var\(--table-row-height\)\] px-3 py-1 text-left font-normal">ALPHA<\/th>/);
-    expect(html).toMatch(/<tr data-row-kind="detail"><td colSpan="2" class="px-3 py-2"><p>補足<\/p><\/td><\/tr>/i);
+    expect(html).toMatch(/<tr data-row-kind="data" aria-label="ALPHA を表示" data-testid="row-a" class="h-\[3.5rem\]"><th scope="row" class="h-\[var\(--table-row-height\)\] px-frame py-text text-left font-normal">ALPHA<\/th>/);
+    expect(html).toMatch(/<tr data-row-kind="detail"><td colSpan="2" class="px-frame py-action"><p>補足<\/p><\/td><\/tr>/i);
     expect(html.match(/data-row-kind="detail"/g)).toHaveLength(1);
   });
 

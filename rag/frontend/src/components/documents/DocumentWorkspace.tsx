@@ -2438,27 +2438,27 @@ function PhaseJobRow({
         </span>
         {/* 工程の印は値を省略せず、チップの中で折り返す（区切りの無い長いエンジン名・版・モデル名も行の外へ出ない。#6344）。 */}
         {preprocessConverted != null ? (
-          <InfoChip size="sm">
+          <InfoChip>
             {preprocessConverted ? t("provenance.converted") : t("provenance.passthrough")}
           </InfoChip>
         ) : null}
-        {engineLabel ? <InfoChip size="sm">{engineLabel}</InfoChip> : null}
+        {engineLabel ? <InfoChip>{engineLabel}</InfoChip> : null}
         {chunkCount != null ? (
-          <InfoChip size="sm" className="tnum">
+          <InfoChip className="tnum">
             {t("flow.jobs.chunkCount", { count: chunkCount })}
           </InfoChip>
         ) : null}
         {chunkSetCreatedAt ? (
-          <InfoChip size="sm" className="tnum">
+          <InfoChip className="tnum">
             {t("flow.jobs.chunkSetCreatedAt", { time: formatDateTime(chunkSetCreatedAt) })}
           </InfoChip>
         ) : null}
         {vectorCount != null ? (
-          <InfoChip size="sm" className="tnum">
+          <InfoChip className="tnum">
             {t("flow.jobs.vectorCount", { count: vectorCount })}
           </InfoChip>
         ) : null}
-        {embeddingLabel ? <InfoChip size="sm">{embeddingLabel}</InfoChip> : null}
+        {embeddingLabel ? <InfoChip>{embeddingLabel}</InfoChip> : null}
         <span className="ml-auto break-all font-mono text-xs text-fg-muted" title={job.id}>
           {t("flow.jobs.jobId", { id: shortJobId(job.id) })}
         </span>

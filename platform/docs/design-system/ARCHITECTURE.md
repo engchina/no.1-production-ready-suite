@@ -202,7 +202,7 @@ ESLint での取り込み方は、`platform/AGENTS.md`「lint」節を参照し�
 
 - 生の hex（`#1a73c1` など。`color-mix(…, #000)` の混ぜる色も）→ 色トークンを使う（暗くするなら `--color-*-emphasis-hover` 等の専用のトークン）
 - 余白（`gap` / `space` / `p` / `m`）の任意の px（`gap-[8px]`）→ 段の名前（`gap-action`・`p-frame` など。[tokens.md](./tokens.md)「間隔の 4 段と余白の 3 種類」）
-- 間隔・余白の数値（`gap-2`・`p-3`）と外側の余白（`mt-1`）→ 段の名前と、親の間隔（`design-system/spacing`。直し終わった package から有効。D-7515）
+- 間隔・余白の数値（`gap-2`・`p-3`）と外側の余白（`mt-1`）→ 段の名前と、親の間隔（`design-system/spacing`。D-7515）
 - `focus-visible:outline-*` の無い `outline-none` → 外してグローバルの `:focus-visible` に任せる（同じ className か `cn` の引数に `focus-visible:outline-*` を書くか、`tabIndex={-1}` のプログラムでだけフォーカスを移す容器なら許す）
 - `text-lg`（型のスケールの外）→ `text-sm` / `text-base` / `text-xl`
 - 接尾辞なしの `rounded`（Tailwind の固定値でトークンを通らない）と `font-bold` 以上（太さ 700 以上）→ `rounded-sm` / `-md` / `-lg` / `-xl`、`font-normal` / `font-medium` / `font-semibold`（#6164）

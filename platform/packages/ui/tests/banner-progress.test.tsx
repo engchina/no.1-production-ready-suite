@@ -23,6 +23,6 @@ describe("Banner の progress（#2031）", () => {
 
   it("progress が無ければ進行の枠を描かない", () => {
     const html = renderToStaticMarkup(<Banner severity="info">本文</Banner>);
-    expect(html).not.toContain("mt-2 min-w-0");
+    expect(html).not.toContain('class="min-w-0"');
   });
 });

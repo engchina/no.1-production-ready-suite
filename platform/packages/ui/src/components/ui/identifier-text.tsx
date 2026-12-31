@@ -122,7 +122,7 @@ export function IdentifierText({
   );
   if (!copy) return text;
   return (
-    <span className="flex min-w-0 items-center gap-1" data-identifier-row="">
+    <span className="flex min-w-0 items-center gap-text" data-identifier-row="">
       {text}
       <CopyButton
         inline
@@ -160,7 +160,7 @@ export interface IdentifierListProps {
 export function IdentifierList({ values, inAccessibleName = false, className, "data-testid": testId }: IdentifierListProps) {
   return (
     <span
-      className={cn("flex min-w-0 flex-wrap gap-x-1.5 font-mono", inAccessibleName && "relative", className)}
+      className={cn("flex min-w-0 flex-wrap gap-x-action font-mono", inAccessibleName && "relative", className)}
       data-testid={testId}
     >
       {values.map((value, index) => (
