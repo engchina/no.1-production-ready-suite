@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { UI_STORAGE_KEY, createUiStore } from "../src/store/ui-store";
 
@@ -21,7 +21,7 @@ afterEach(() => {
   document.cookie = `${UI_STORAGE_KEY}=; Path=/; Max-Age=0`;
 });
 
-it("別の port の製品へ移ると、サイドバーの開閉を 1 回だけ渡す", () => {
+it("別の port の製品へ移ると、サイドバーの開閉を 1 回だけ渡す", async () => {
   const store = createUiStore();
   store.getState().setSidebarCollapsed(true);
   store.getState().setSectionCollapsed("nav.section.use", true);
@@ -30,7 +30,8 @@ it("別の port の製品へ移ると、サイドバーの開閉を 1 回だけ�
   // 移った先は origin が違うので、localStorage は別（前の値が残っている）。
   localStorage.setItem(UI_STORAGE_KEY, JSON.stringify({ state: { sidebarCollapsed: false }, version: 0 }));
   expect(createUiStore().getState()).toMatchObject({ sidebarCollapsed: true, collapsedSections: { "nav.section.use": true } });
-  expect(document.cookie).not.toContain(UI_STORAGE_KEY);
+  // happy-dom は Max-Age=0 の Cookie を、同じミリ秒の間だけ残す。
+  await vi.waitFor(() => { expect(document.cookie).not.toContain(UI_STORAGE_KEY); });
 });
 
 it("同じ origin の製品と、外部のサイトへのリンクでは Cookie を書かない", () => {
