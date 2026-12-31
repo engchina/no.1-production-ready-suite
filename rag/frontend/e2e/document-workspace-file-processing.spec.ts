@@ -426,7 +426,7 @@ test("Chunk 作成と Embedding/索引の工程行に chunk 数・ベクトル�
   await expect(jobsPanel.getByText("ベクトル 2 件")).toBeVisible();
   await expect(jobsPanel.getByText("cohere.embed-v4.0 · 1536 次元")).toBeVisible();
   // active chunk_set の作成日時(TZ 非依存で書式のみ検証)。
-  await expect(jobsPanel.getByText(/chunk_set 作成: \d{2}\/\d{2} \d{2}:\d{2}/)).toBeVisible();
+  await expect(jobsPanel.getByText(/chunk_set 作成: \d{4}\/\d{2}\/\d{2} \d{2}:\d{2}/)).toBeVisible();
   // 未実行行は無い(4工程すべて成功ジョブあり)。
   await expect(jobsPanel.getByText("未実行")).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
@@ -543,7 +543,7 @@ test("原本プレビューで処理前/処理後を切り替え、ファイル�
   await (await openRecipeActionMenu(page)).getByRole("menuitem", { name: "ファイル準備から再処理" }).click();
   await page.getByRole("button", { name: "再処理する" }).click();
 
-  expect(state.enqueueRequest).toEqual({
+  await expect.poll(() => state.enqueueRequest).toEqual({
     method: "POST",
     path: "/api/documents/doc-1/recipes/recipe-1/ingestion-jobs",
     force: null,

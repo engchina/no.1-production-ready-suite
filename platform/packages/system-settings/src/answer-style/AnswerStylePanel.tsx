@@ -15,6 +15,7 @@ import {
   TextareaField,
   TimedLoadingState,
   apiErrorMessage,
+  DISPLAY_DATE_TIME,
   displayDateTimeFormat,
   toast,
   useConfirm,
@@ -29,13 +30,7 @@ import { discardChangesAction, settingsFormStatus } from "../settings-form/formA
 import { ANSWER_STYLE_MESSAGES as m } from "./messages";
 import { ANSWER_STYLE_QUERY_KEY, type AnswerStyleApi, type AnswerStyleData } from "./types";
 
-const dateTimeFormat = displayDateTimeFormat({
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const dateTimeFormat = displayDateTimeFormat(DISPLAY_DATE_TIME);
 
 /** 保存していない変更。無い項目は保存済みの値を出す。 */
 interface Draft {

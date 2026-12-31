@@ -6,6 +6,7 @@ import {
   ApiErrorState,
   apiErrorMessage,
   DataTable,
+  DISPLAY_DATE_TIME,
   displayDateTimeFormat,
   EmptyState,
   FilterSelect,
@@ -66,13 +67,7 @@ interface FilterState {
 }
 const DEFAULT_FILTERS: FilterState = { keyword: "", kind: "all", product: "all" };
 
-const dateTimeFormat = displayDateTimeFormat({
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const dateTimeFormat = displayDateTimeFormat(DISPLAY_DATE_TIME);
 
 const productNames = (products: readonly QuestionTemplateProduct[]) =>
   products.map((product) => QUESTION_TEMPLATE_PRODUCT_LABELS[product]).join("、");

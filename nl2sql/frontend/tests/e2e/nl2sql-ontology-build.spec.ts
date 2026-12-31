@@ -1063,7 +1063,7 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
   );
   await expect(markdown.getByTestId("ontology-markdown-tab-published-meta")).toHaveText("v4");
   await expect(markdown.getByTestId("ontology-markdown-published-meta")).toContainText(
-    /公開日時: 07\/12 \d{2}:00/u
+    /公開日時: 2026\/07\/12 \d{2}:00/u
   );
 
   // 旧「物理・業務モデル編集」は Markdown 下書きに統合され、別編集 UI は表示しない
@@ -1219,7 +1219,7 @@ test("公開完了後も下書き版を前の version のまま保持する", as
     "手動メモ"
   );
   await expect(markdown.getByTestId("ontology-markdown-published-meta")).toContainText(
-    /公開日時: 07\/12 \d{2}:00/u
+    /公開日時: 2026\/07\/12 \d{2}:00/u
   );
 
   await markdown.getByRole("tab", { name: "オントロジーの JSON の下書き" }).click();

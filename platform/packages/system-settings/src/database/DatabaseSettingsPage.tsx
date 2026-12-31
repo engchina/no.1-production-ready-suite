@@ -1,6 +1,7 @@
 import {
   ActionResultRegion,
   MessageText,
+  DISPLAY_DATE_TIME,
   displayDateTimeFormat,
   Button,
   Card,
@@ -1601,14 +1602,9 @@ function dsnRequiredMessageKey(
 }
 
 // システムの設定の時間帯で書く（#3265）。
-const dateTimeFormat = displayDateTimeFormat({
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const dateTimeFormat = displayDateTimeFormat(DISPLAY_DATE_TIME);
 
-/** ISO 文字列を「MM/DD HH:mm」へ。未設定・無効値はダッシュ（NL2SQL の formatDateTime）。 */
+/** ISO 文字列を「YYYY/MM/DD HH:mm」へ。未設定・無効値はダッシュ（NL2SQL の formatDateTime）。 */
 function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   return dateTimeFormat.format(iso);

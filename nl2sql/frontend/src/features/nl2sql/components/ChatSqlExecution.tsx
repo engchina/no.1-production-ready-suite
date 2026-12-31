@@ -3,6 +3,7 @@ import {
   ChatResultTable,
   toast,
   type ChatResultTableLabels,
+  DISPLAY_DATE_TIME,
   displayDateTimeFormat,
 } from "@production-ready/ui";
 
@@ -16,12 +17,7 @@ import {
 import type { QueryResults } from "../types";
 
 // システムの設定の時間帯で書く（#3265）。
-const executedAtFormatter = displayDateTimeFormat({
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const executedAtFormatter = displayDateTimeFormat(DISPLAY_DATE_TIME);
 
 /** 共通の結果の表の文言のうち、NULL の表示は SQL 生成の画面の結果の表と同じ辞書の値にする。 */
 const RESULT_TABLE_LABELS: Partial<ChatResultTableLabels> = {
