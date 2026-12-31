@@ -1361,6 +1361,53 @@ export async function findShortMainLists(page: EvaluatePage): Promise<ShortMainL
   }, undefined);
 }
 
+/** 下端まで伸びて、下に続く内容を画面の外へ押し出す表（`findListsPushingContent`）。 */
+export interface ListPushingContent {
+  /** 表の名前（`aria-label` か、表頭の文字の先頭）。 */
+  table: string;
+  /** 表の下に続く内容（`data-testid` か、文字の先頭）。 */
+  content: string;
+}
+
+/**
+ * 広い画面（48rem 以上）で、画面の下端まで伸びる（`growToViewport`）表のうち、下にページ送り以外の内容が続くものを返す（#7541）。
+ *
+ * 表が下端まで伸びると、下に続く詳細・操作が画面の外へ出る。`findShortMainLists` の逆の向きの検査で、行の数・画面の高さに
+ * 関わらず指定と配置だけを見る。表の右に並ぶ内容（一覧と詳細の 2 列）は、下に続かないので数えない。
+ * シートの中の表は、部品が下に続く内容の高さを残す（#7430）ので見ない。
+ * 直し方: 内容が続く間は `growToViewport` を渡さない（`FixedSplitPane` は `left` の関数で並びを受け取る。#7533）か、
+ * 続く 1 行の操作に `data-list-trailing-row` を付ける（表がその高さを残す）。
+ */
+export async function findListsPushingContent(page: EvaluatePage): Promise<ListPushingContent[]> {
+  return page.evaluate(() => {
+    if (!window.matchMedia("(min-width: 48rem)").matches) return [];
+    const results: { table: string; content: string }[] = [];
+    const isPager = (node: Element): boolean => {
+      if (node.matches("[data-pagination], [data-load-more-footer]")) return true;
+      const shown = Array.from(node.children).filter((child) => (child as HTMLElement).checkVisibility());
+      return shown.length > 0 && shown.every(isPager);
+    };
+    for (const scroller of Array.from(document.querySelectorAll<HTMLElement>('[data-page-body] [data-table-height="viewport"]'))) {
+      if (!scroller.checkVisibility() || scroller.closest("[data-side-sheet-body]")) continue;
+      const body = scroller.closest("[data-page-body]")!;
+      const bottom = scroller.getBoundingClientRect().bottom;
+      for (let node: Element = scroller; node !== body; node = node.parentElement!) {
+        for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
+          if (!(next as HTMLElement).checkVisibility() || isPager(next)) continue;
+          const box = next.getBoundingClientRect();
+          // 画面に重ねて出すもの（シート・通知）と、表が高さを残す行（data-list-trailing-row）は押し出されない。
+          if (box.height <= 1 || box.top < bottom - 1 || next.matches("[data-list-trailing-row]") || getComputedStyle(next).position === "fixed") continue;
+          results.push({
+            table: scroller.querySelector("table")?.getAttribute("aria-label") ?? (scroller.querySelector("thead")?.textContent ?? "").trim().slice(0, 40),
+            content: next.getAttribute("data-testid") ?? (next.textContent ?? "").trim().slice(0, 40),
+          });
+        }
+      }
+    }
+    return results;
+  }, undefined);
+}
+
 /** 主な一覧の表の高さの実測（`measureMainList`）。 */
 export interface MainListMeasure {
   /** 表のスクロール領域の高さと、その中身の高さ（px）。 */

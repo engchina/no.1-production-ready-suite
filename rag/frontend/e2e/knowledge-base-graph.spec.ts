@@ -1801,3 +1801,22 @@ test("Wiki で選んだ分類は検索だけに効き、チャットの質問に
   await page.getByTestId("chat-send").click();
   await expect.poll(() => chat.sent).toEqual([{ goal: "資料の確認方法", agent_id: "rag-chat" }]);
 });
+
+// 詳細がシートになる幅では、選んだものの行（「詳細を開く」）が一覧の下に続く（#7541）。
+test("狭い置き場所の「図の一覧」は、選んだ後も下の「詳細を開く」を画面の中に残す（#7541）", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "広い画面だけを見る");
+  await page.setViewportSize({ width: 1024, height: 1366 });
+  await data(page, { candidateLimit: 100, hits: manyHits(120) });
+  await search(page);
+  await page.getByRole("tab", { name: "図の一覧" }).click();
+  await nodeList(page).getByRole("button", { name: /^合成の原文 1(?!\d)/ }).click();
+  await page.getByRole("button", { name: "詳細を閉じる" }).click();
+  const open = page.getByRole("button", { name: "詳細を開く" });
+  await expect(open).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("wiki-node-list")).toHaveAttribute("data-table-height", "viewport");
+  // 行はページ送りの下にあり、重ならない。
+  const pager = (await page.locator("[data-page-body] [data-pagination]").first().boundingBox())!;
+  const row = (await open.locator("..").boundingBox())!;
+  expect(row.y).toBeGreaterThanOrEqual(pager.y + pager.height);
+  await page.screenshot({ path: info.outputPath("narrow-list.png") });
+});

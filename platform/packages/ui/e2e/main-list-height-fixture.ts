@@ -7,11 +7,12 @@
  *
  * - `SideSheet` の最後の表も見る（footer があればその直上まで伸びる。#7430・#7462）。
  * - 見るのはテストの `page` の、終わったときの画面だけ。失敗したテストには重ねない。閉じたページ・遷移の途中は見ない。
+ * - 逆に、伸びる表の下にページ送り以外の内容が続き、画面の外へ押し出されるのも見る（`findListsPushingContent`。#7541）。
  * - 直し方: 表に `growToViewport` を渡す（`DataTable`・`PagedDataTable`・`RunHistoryTable`）。
  *
  * 3 製品の `test` がこの関数で包む（置き場所と型の理由は `fieldset-box-fixture.ts` と同じ）。
  */
-import { findShortMainLists, type EvaluatePage } from "./layout-checks";
+import { findListsPushingContent, findShortMainLists, type EvaluatePage } from "./layout-checks";
 
 interface CheckedPage extends EvaluatePage {
   isClosed(): boolean;
@@ -36,12 +37,20 @@ export function withMainListHeightCheck<T>(base: T): T {
       await use(undefined);
       if (testInfo.status !== testInfo.expectedStatus || page.isClosed()) return;
       let found: Awaited<ReturnType<typeof findShortMainLists>>;
+      let pushing: Awaited<ReturnType<typeof findListsPushingContent>>;
       try {
         found = await findShortMainLists(page);
+        pushing = await findListsPushingContent(page);
       } catch (error) {
         // 遷移の途中・閉じかけのページは見ない。それ以外の失敗（検査の不具合）は隠さない。
         if (/closed|destroyed|navigat/i.test(String(error))) return;
         throw error;
+      }
+      if (pushing.length > 0) {
+        throw new Error(
+          "画面の下端まで伸びる表が、下に続く内容を画面の外へ押し出します（#7541）。内容が続く間は growToViewport を渡さないか、続く 1 行の操作に data-list-trailing-row を付けてください: " +
+            JSON.stringify(pushing)
+        );
       }
       if (found.length === 0) return;
       throw new Error(
