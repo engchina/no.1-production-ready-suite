@@ -137,13 +137,13 @@ usePagination<T>(items: T[], pageSize?: number, options?)
 一覧は次の基準にそろえる（ルートの `docs/agents/ui.md`「読み込み中・一覧・ページング」）。
 
 - 表は `DataTable` の `stickyHeader` + `visibleRows`（md 未満 5 行・md 以上 10 行）、表ではない行リストは `ListScrollRegion`（`INFORMATION_LIST_SCROLL_CLASS`。本文・差分・入れ子の一覧を持つ高い行は `size="card"` の `INFORMATION_CARD_LIST_SCROLL_CLASS`。名前付きの region で Tab でフォーカスできる。#4636）。行リストは、低い画面では画面の高さの 70% で止める（#7437）。それを超える行は一覧の中で縦スクロールにし、ページ全体を伸ばさない。手書きの `max-h-[…]` で高さを決めない。
-- **主な一覧の表の高さ（#7055）**: 広い画面（md 以上）では、表頭 + 10 行を下限に、画面の下端（ページ送りと本文の下の余白を残した位置）まで伸ばしてから、表の中でスクロールする。`DataTable`・`PagedDataTable`・`RunHistoryTable` に `growToViewport` を渡す（計算は部品が持つ。製品で高さを書かない）。
+- **主な一覧の表の高さ（#7055）**: 広い画面（md 以上）では、表頭 + 10 行を下限に、画面の下端まで伸ばしてから、表の中でスクロールする。下に残す高さは、続く内容（折り返したページ送り・操作の行）とカード・本文の余白の実測で決める（`packages/ui/src/lib/room-to-bottom.ts`。`ColumnBrowser`・`ViewportScrollRegion` も同じ計算。#7569）。`DataTable`・`PagedDataTable`・`RunHistoryTable` に `growToViewport` を渡す（計算は部品が持つ。製品で高さを書かない）。
   - 主な一覧の表 = 画面の本文（`PageBody`）の最後にあり、後ろにページ送り・「さらに読み込む」しか無い、本文の幅いっぱいの表。
   - 行が少ない表は中身の高さのまま（空の枠を下端まで伸ばさない）。狭い画面は 5 行のまま（画面の高さが低く、ページのスクロールと重なるため）。
   - **`SideSheet` の最後の表も同じ（#7430・#7462）**: 本文の最後にあり、後ろにページ送りしか無い表に `growToViewport` を渡し、シートの下端（固定の footer があればその直上）まで伸ばす。注記は表の前に置く。`SideSheet` の中では、部品が画面ではなくシートの本文の下端を基準にし、表の後ろの内容（ページ送り、同じ枠の中の操作）の高さを残す。シートの本文が縦のスクロールを持つので、中に自分のスクロール領域を重ねない（下端までの高さを測れない）。下に差分などを開く表は、開いている間だけ渡さない（RAG の版の履歴）。`ListPicker` の `fill` など、自分で残りの高さを使う行リストはそのままにする。
   - 主な一覧として扱わない表（検査の対象外。`growToViewport` は求めない）: 後ろに操作・別の区画がある表（Agent のツール権限の設定は、表の下に「保存」があり、伸ばすとボタンが画面の外に出る）、詳細・編集の画面の表、ダイアログの中の表、左右に並ぶ列の中の表、品質評価の画面の「過去の評価」（下に開いた評価の結果が続く）、セルの高い表。このうち、詳細のタブの最後にあり後ろに何も無い長い表は渡してよい（NL2SQL のテーブル・ビューの管理の列の一覧。#4636）。
   - **タブの中の一覧と、詳細を開くと一覧と入れ替わる画面（`ListDetailLayout` の `layout="single"`）の一覧も、後ろにページ送りしか無ければ主な一覧として扱う（#7524）**。左右に並び、狭い幅では詳細が表の下へ移る一覧（`FixedSplitPane`）は、左右に並んでいるときだけ伸ばしてよい。並びは置き場所の幅でも決まるので、画面の幅から推測せず、`left` に渡す関数の引数で受け取る（#7533）。タブの中かどうかではなく、後ろに何があるかで決める。
-  - 3 製品の e2e が、すべてのテストの終わりの広い画面で `findShortMainLists`（`platform/packages/ui/e2e/main-list-height-fixture.ts`）を見る。行の数に関わらず、`growToViewport` の無い主な一覧と、`SideSheet` の最後の表で失敗する。逆に、伸びる表の下にページ送り以外の内容（詳細・操作）が続くときも失敗する（`findListsPushingContent`。#7541）。伸ばさないか、続く 1 行の操作に `data-list-trailing-row` を付ける（表がその高さを残す）。
+  - 3 製品の e2e が、すべてのテストの終わりの広い画面で `findShortMainLists`（`platform/packages/ui/e2e/main-list-height-fixture.ts`）を見る。行の数に関わらず、`growToViewport` の無い主な一覧と、`SideSheet` の最後の表で失敗する。逆に、伸びる表の下に 1 行の操作より高い内容（詳細など）が続くときも失敗する（`findListsPushingContent`。#7541）。そのときは伸ばさない。1 行の操作は、指定なしで表がその高さを残す。
 - 詳細・評価・構築の経過・サイドの領域の中の小さな表と行リストにも同じ基準を当てる（主な一覧の画面だけではない。#4636）。件数が増えるものは `ListToolbar` の件数とページング（または「さらに読み込む」）も付け、見出しのバッジ・本文に件数を出さない。
 - **会話・実行の詳細の流れの中で増えるブロック**（回答の中の文のカード、実行の成果物・承認、処理の経過の段 `RunTimeline`）は、入れ子のスクロール領域にせず、`useCollapsedList` + `CollapsedListToggle` で `COLLAPSED_LIST_LIMIT`（10 件。回答の本文の節と同じ）を超えた分を畳む。先頭を残して「すべて表示（全 N 件）」を後ろに置き、実行中の経過は末尾（最新）を残して「前の N 件を表示」を前に置く。実行中・応答待ち・失敗の段は畳んでも出す（#4636）。
 - lint（adherence の `design-system/list-height`。ESLint の製品は同じセレクタを `no-restricted-syntax` に足す）が、高さの指定の無い `DataTable`（`visibleRows` / `growToViewport` / `scrollWithinParent` / `className` の `INFORMATION_*_SCROLL_CLASS` / 中身を渡す `{...props}` のどれも無いもの）と、`.map()` の行を直接持つ要素の手書きの `max-h-*` を止める。下の例外に当たるもの（一覧 + 詳細の一覧の列・固定の高さの例外）とコード・差分の表示は、理由のコメントを付けて局所的に外す（#4636）。
@@ -160,6 +160,7 @@ usePagination<T>(items: T[], pageSize?: number, options?)
 - [ ] 固定の footer を持つ `SideSheet` の最後の表に `growToViewport` があり、広い画面で footer の直上まで伸びる（同じ検査。#7430）
 - [ ] footer の無い `SideSheet` の最後の表も、`growToViewport` があり、広い画面でシートの下端まで伸びる（同じ検査。#7462）
 - [ ] 下端まで伸びる表（`growToViewport`）の下に、ページ送り以外の内容（詳細・操作）が続かない。続く 1 行の操作には `data-list-trailing-row` があり、表がその高さを残す（同じ検査の `findListsPushingContent`。#7541）
+  - #7569 から、1 行の操作の高さは表が実測して残すので、`data-list-trailing-row` は要らない（属性は廃止）。1 行より高い内容（詳細など）が続くときは伸ばさない。
 
 次の一覧は、理由があって基準から外す。新しく例外を足すときは、ここに理由を書く。
 
