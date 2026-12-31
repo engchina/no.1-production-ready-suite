@@ -123,6 +123,7 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
   // 全画面の間に対象が失効したら、選ぶ欄と理由を全画面の中に出す。
   const setup = !screen.full || !workspace;
   const submit = () => { if (required.check()) search.current?.submit(); };
+  // 結果を出した後は 1 つの検索の続きなので、入力と結果の間を詰める（D-7515）。
   return <section {...screen.attributes} aria-label={t("nav.graphSearch")} className={`min-w-0 ${guide && face === "start" && !screen.full ? "space-y-section" : "space-y-action"}`}>
     {screen.full && <div className="pr-graph-screen-bar">
       <strong className="truncate">{workspace?.scope.name}</strong>

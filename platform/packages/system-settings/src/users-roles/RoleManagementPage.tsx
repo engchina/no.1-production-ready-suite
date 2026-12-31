@@ -693,7 +693,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
               <SecurityActionErrorBanner error={actionError} testId="security-roles-action-error" />
               <form
                 ref={formRef}
-                className="grid gap-section"
+                className="grid gap-block"
                 onSubmit={handleSubmit}
                 aria-labelledby="security-roles-form-heading"
                 noValidate

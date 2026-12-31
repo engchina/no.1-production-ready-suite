@@ -298,6 +298,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
   if (manual && profiles.isSuccess && profiles.data.items.length === 0) {
     return <SearchAnswerProfileRequired />;
   }
+  // 結果を出した後は 1 つの検索の続きなので、入力・経過・結果の間を詰め、ページ送りを画面に収める（D-7515・#7144）。
   return (
     <section {...screen.attributes} aria-label={t("nav.wikiSearch")} className={manual && !showResults && !screen.full ? "space-y-section" : "space-y-action"}>
       {screen.full && (

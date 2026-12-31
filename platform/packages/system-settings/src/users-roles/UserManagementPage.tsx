@@ -1040,7 +1040,7 @@ export function UserManagementPage({
               <SecurityActionErrorBanner error={actionError} testId="security-users-action-error" />
               <form
                 ref={formRef}
-                className="grid gap-section"
+                className="grid gap-block"
                 onSubmit={handleSubmit}
                 aria-labelledby="security-users-form-heading"
                 noValidate

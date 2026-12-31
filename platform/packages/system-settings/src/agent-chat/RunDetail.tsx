@@ -613,7 +613,7 @@ function ArtifactsSection({ runId, artifacts }: { runId: string; artifacts: Arti
   const listId = useId();
   return (
     <RunDetailSection title={t("run.artifacts")} testId="run-artifacts-section">
-      <div id={listId} className="contents">
+      <div id={listId} className="grid min-w-0 gap-block">
       {collapsed.visible.map(({ item: artifact }) =>
         artifact.kind === FILE_ARTIFACT_KIND ? (
           // ツールが作ったファイル（#5837）。チャットと同じ行（ファイル名・形式・大きさ・ダウンロード）。

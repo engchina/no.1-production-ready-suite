@@ -199,7 +199,7 @@ export function QuestionTemplateEditor({
             ) : null}
           </CardHeader>
           <CardContent>
-            <form className="grid gap-section" onSubmit={submit} aria-labelledby="question-template-form-heading" noValidate>
+            <form className="grid gap-block" onSubmit={submit} aria-labelledby="question-template-form-heading" noValidate>
               {!saved && canManageShared ? (
                 <RadioOptionGroup<QuestionTemplateKind>
                   id="question-template-kind"

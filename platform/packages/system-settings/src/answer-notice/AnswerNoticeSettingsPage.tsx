@@ -243,7 +243,7 @@ export function AnswerNoticeSettingsPage({
           {m.refetchError}
         </Banner>
       ) : null}
-      <div className="space-y-block">
+      <div className="space-y-section">
         <form
           noValidate
           onSubmit={(event) => {
