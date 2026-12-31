@@ -1,3 +1,5 @@
+import { CodeBlock } from "@production-ready/ui";
+
 import type { ToolCall } from "./api";
 import { t } from "./messages";
 import { sandboxFileNames } from "./run-history";
@@ -11,17 +13,14 @@ export function downloadBlob(blob: Blob, fileName: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-/** 中でスクロールする JSON。キーボードで入り矢印キーで読めるようにする（axe scrollable-region-focusable。#4802）。 */
-export function JsonPreview({ value, label }: { value: unknown; label?: string }) {
+/** 詳細の中で補助として見る JSON（共有の CodeBlock。#7509）。 */
+export function JsonPreview({ value, label }: { value: unknown; label: string }) {
   return (
-    <pre
-      tabIndex={0}
-      role={label ? "region" : undefined}
-      aria-label={label}
-      className="mt-2 max-h-64 w-full min-w-0 max-w-full overflow-auto rounded-md border border-border bg-surface-sunken p-3 text-xs leading-5 text-fg"
-    >
-      {JSON.stringify(value, null, 2)}
-    </pre>
+    <div className="mt-2 min-w-0">
+      <CodeBlock surface="sunken" language="json" label={label}>
+        {JSON.stringify(value, null, 2) ?? ""}
+      </CodeBlock>
+    </div>
   );
 }
 
@@ -39,14 +38,11 @@ export function ToolCallArguments({ call }: { call: ToolCall }) {
   const files = sandboxFileNames(call);
   return (
     <div className="min-w-0 space-y-1">
-      <pre
-        tabIndex={0}
-        role="region"
-        aria-label={t("approval.command")}
-        className="mt-2 max-h-96 w-full min-w-0 max-w-full overflow-auto rounded-md border border-border bg-surface-sunken p-3 font-mono text-xs leading-5 text-fg"
-      >
-        {command}
-      </pre>
+      <div className="mt-2 min-w-0">
+        <CodeBlock surface="sunken" language="shell" label={t("approval.command")}>
+          {command}
+        </CodeBlock>
+      </div>
       {/* 枠の中で切れて見える長いコマンドも、続きがあると分かるように行数を出す。 */}
       <p className="flex flex-wrap gap-x-4 text-xs text-fg-muted">
         <span>{t("approval.commandLines", { lines: command.trimEnd().split("\n").length })}</span>

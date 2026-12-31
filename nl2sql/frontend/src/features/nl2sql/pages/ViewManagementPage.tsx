@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Code2, Download, Eye, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 
 import {
+  CodeBlock,
   MessageText,
   apiErrorMessage,
   Banner,
@@ -262,9 +263,9 @@ function ViewJoinWherePanel({
           </div>
           {result.structure_markdown ? (
             <Disclosure summary={t("viewMgmt.joinWhere.structureResult")}>
-              <pre tabIndex={0} role="region" aria-label={t("viewMgmt.joinWhere.structureResult")} data-surface="code" className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface p-3 font-mono text-sm leading-6 text-fg">
+              <CodeBlock language="markdown" label={t("viewMgmt.joinWhere.structureResult")}>
                 {result.structure_markdown}
-              </pre>
+              </CodeBlock>
             </Disclosure>
           ) : null}
         </section>

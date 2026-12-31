@@ -1514,6 +1514,7 @@ function SqlBlock({ sql, error, label }: { sql: string; error?: string; label: s
     );
   }
   return (
+    // eslint-disable-next-line design-system/restricted-syntax -- CodeBlock の例外（#7509）。表のセルの中の短い SQL なので、行が高くならない低い枠にする。
     <pre tabIndex={0} role="region" aria-label={label} data-surface-tint="neutral" className="max-h-32 min-w-0 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-hover p-2 font-mono text-xs leading-5 text-fg">
       {sql}
     </pre>

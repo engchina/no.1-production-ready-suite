@@ -1027,7 +1027,7 @@ describe("RunTimeline の段の詳細（#2294）", () => {
     expect(pre?.getAttribute("tabindex")).toBe("0");
     expect(pre?.getAttribute("aria-label")).toBe("生成した SQL");
     expect(pre?.getAttribute("data-language")).toBe("sql");
-    expect(pre?.className).toContain("overflow-auto");
+    expect(pre?.className).toContain("overflow-y-auto");
     expect(region?.querySelector("[data-run-step-details-truncated]")?.textContent).toContain("先頭だけ");
 
     act(() => toggle?.click());

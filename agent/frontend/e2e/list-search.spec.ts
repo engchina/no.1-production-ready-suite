@@ -47,7 +47,8 @@ test("業務 Agent は全件を名前の自然順・同名は ID 順にしてか
   await page.locator("#agent-search").fill("10_検証");
   await expect.poll(rowIds).toEqual(["agent-row-number-10"]);
   await expect(page.getByTestId("agent-list-toolbar")).toContainText("1 件（全 115 件）");
-  await expect(pager).toHaveCount(0);
+  // 1 件でもページ送りは残る（D-7513）。
+  await expect(pager).toContainText("1–1 / 1 件");
   await page.locator("#agent-search").fill("");
   await expect.poll(rowIds).toEqual(expected.slice(0, 100));
   await expectNoHorizontalOverflow(page);

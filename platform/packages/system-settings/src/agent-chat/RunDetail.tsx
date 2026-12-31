@@ -588,7 +588,7 @@ function auditToolItem(audit: RunAuditData, record: ToolAuditRecord): RunEventLo
 /** 内部の記録（成果物の種類と ID、開くと元の JSON の全体）。 */
 function auditRecordItem(artifact: Artifact): RunEventLogItem {
   const kind = artifactKindView(artifact.kind);
-  // 元の JSON は切り詰めずに出す（箱の中で縦横にスクロールする）。
+  // 元の JSON は切り詰めずに出す（長いときは箱の中で縦にスクロールする）。
   const json = runStepDetailsJson(artifact.content, Number.POSITIVE_INFINITY);
   return {
     id: `record-${artifact.id}`,
@@ -714,12 +714,12 @@ function ToolOutput({
   name: string;
   testId: string;
 }) {
-  if (!table) return <JsonPreview value={output} />;
+  if (!table) return <JsonPreview value={output} label={t("run.rawJson")} />;
   return (
     <div className="mt-3 min-w-0 space-y-2">
       <ResultTable data={table} name={name} testId={testId} />
       <Disclosure variant="plain" size="sm" summary={t("run.rawJson")}>
-        <JsonPreview value={output} />
+        <JsonPreview value={output} label={t("run.rawJson")} />
       </Disclosure>
     </div>
   );

@@ -11,6 +11,7 @@ const FOCUS_RING = "フォーカスの表示を ring";
 const HANDWRITTEN_SEARCH = "アイコン付きの入力欄（検索欄）を手書きしない";
 const HANDWRITTEN_DISCLOSURE = "開閉できる領域は <details> / <summary> を手書きせず";
 const SCROLLABLE_PRE = "スクロールする <pre>";
+const HANDWRITTEN_PRE = "<pre> を手書きしない";
 const HANDWRITTEN_ALERT = "エラーの表示に role=\"alert\" を手書きしない";
 const DISCLOSURE_SUMMARY_TERNARY = "Disclosure の summary を三項式で切り替えない";
 const HANDWRITTEN_TEXTAREA = "複数行の入力欄は <textarea> を手書きせず";
@@ -168,6 +169,18 @@ const m = <pre className="!overflow-x-auto">{sql}</pre>;
 const n = <pre tabIndex={0} role="region" aria-labelledby={headingId} className="overflow-y-auto">{sql}</pre>;
 `);
     expect(linesWith(messages, SCROLLABLE_PRE)).toEqual([2, 3, 4, 5, 11, 12, 13, 14]);
+  });
+});
+
+describe("adherence: 手書きのコードの表示（#7509）", () => {
+  it("pre の手書きを検出し、共有の CodeBlock と code は許す", async () => {
+    const messages = await lint(`
+const a = <pre>{sql}</pre>;
+const b = <pre tabIndex={0} role="region" aria-label="SQL" className="max-h-80 overflow-auto">{sql}</pre>;
+const c = <CodeBlock label="SQL">{sql}</CodeBlock>;
+const d = <code>{id}</code>;
+`);
+    expect(linesWith(messages, HANDWRITTEN_PRE)).toEqual([2, 3]);
   });
 });
 

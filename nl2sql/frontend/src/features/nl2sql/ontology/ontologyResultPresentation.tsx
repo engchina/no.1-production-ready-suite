@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { t } from "@/lib/i18n";
-import { Disclosure } from "@production-ready/ui";
+import { CodeBlock, Disclosure } from "@production-ready/ui";
 
 export function TechnicalDetails({
   value,
@@ -12,9 +12,7 @@ export function TechnicalDetails({
   return (
     <Disclosure surface="sunken" summary={t("ontologyUi.technicalDetails")}>
       {children ?? (
-        <pre tabIndex={0} role="region" aria-label={t("ontologyUi.technicalDetails")} className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">
-          {JSON.stringify(value, null, 2)}
-        </pre>
+        <CodeBlock surface="sunken" language="json" label={t("ontologyUi.technicalDetails")}>{JSON.stringify(value, null, 2) ?? "-"}</CodeBlock>
       )}
     </Disclosure>
   );
