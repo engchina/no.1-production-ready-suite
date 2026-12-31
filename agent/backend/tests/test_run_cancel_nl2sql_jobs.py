@@ -225,6 +225,30 @@ def test_the_log_says_why_the_job_cancel_was_not_sent(
     )
 
 
+def test_the_log_says_why_the_sent_job_cancel_failed(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp, caplog: pytest.LogCaptureFixture
+) -> None:
+    """取消を送って失敗したら、誤りの code がログに残り、誤りの文は残らない（#7514）。"""
+    run_id = _waiting_run(monkeypatch, mcp)
+    runtime_repository.cancel_run(run_id, cancelled_by="user-a")
+
+    def rejected(_argument: Any) -> dict[str, Any]:
+        raise RuntimeError("合成の誤りの文")
+
+    mcp.outputs["nl2sql_cancel_job"] = rejected
+    with caplog.at_level("INFO", logger=builtin_runtime.logger.name):
+        anyio.run(builtin_runtime.cancel_run_nl2sql_jobs, run_id)
+
+    assert len(mcp.calls_of("nl2sql_cancel_job")) == 1
+    [record] = [
+        item
+        for item in caplog.records
+        if item.message == "builtin_runtime_nl2sql_job_cancel_rejected"
+    ]
+    assert record.__dict__["error_code"]
+    assert "合成の誤りの文" not in str(record.__dict__)
+
+
 def test_cancel_entry_points_schedule_the_job_cancel_only_without_an_executor(
     monkeypatch: MonkeyPatch, mcp: FakeProductMcp
 ) -> None:

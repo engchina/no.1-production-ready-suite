@@ -5049,6 +5049,17 @@ async def cancel_run_nl2sql_jobs(
                 )
                 if result is not None and result.success:
                     cancelled.append(job_id)
+                elif result is not None:
+                    # 送ったのに止められなかった理由（code だけ。文は残さない。#7514）。
+                    failure = tool_failure_payload(result)
+                    logger.warning(
+                        "builtin_runtime_nl2sql_job_cancel_rejected",
+                        extra={
+                            "run_id": run_id,
+                            "error_code": failure["error_code"],
+                            "tool_error_code": failure.get("tool_error_code"),
+                        },
+                    )
             logger.info(
                 "builtin_runtime_nl2sql_jobs_cancelled",
                 extra={"run_id": run_id, "requested": len(jobs), "cancelled": len(cancelled)},
