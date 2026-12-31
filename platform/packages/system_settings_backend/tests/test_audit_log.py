@@ -523,7 +523,7 @@ def test_csv_has_every_row_and_no_formula(harness: _Harness) -> None:
     assert {row["対象"] for row in rows} == {"", "'=HYPERLINK(1)", '="000123"'}
     assert {row["製品"] for row in rows} == {"RAG", "Agent"}
     # 出力したことも残る。
-    assert harness.entries[-1].operation == "CSV を出力"
+    assert harness.entries[-1].operation == "CSV をダウンロード"
 
 
 def test_restricted_text_is_only_for_the_system_admin(harness: _Harness) -> None:

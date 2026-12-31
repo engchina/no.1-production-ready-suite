@@ -163,7 +163,7 @@ it("CSV は一覧と同じ条件で、ページの指定を付けずに出力す
   const list = vi.fn(async () => ({ items: [ITEM], total: 1 }));
   const exportCsv = vi.fn(async (_path: string) => new Blob(["x"]));
   await render(<AuditLogPage api={{ list, get: vi.fn(), exportCsv }} />, "/?tab=operation");
-  const button = [...host.querySelectorAll("button")].find((item) => item.textContent?.includes("CSV を出力"))!;
+  const button = [...host.querySelectorAll("button")].find((item) => item.textContent?.includes("CSV をダウンロード"))!;
   await act(async () => button.click());
   await flush();
   expect(exportCsv.mock.calls[0][0]).toMatch(/^\/api\/audit-logs\/export\.csv\?/);
@@ -178,7 +178,7 @@ it("読み込みに失敗したら再試行でき、0 件なら案内を出し�
   await act(async () => [...host.querySelectorAll("button")].find((item) => item.textContent?.includes("再試行"))!.click());
   await flush();
   expect(host.textContent).toContain("条件に合う記録はありません");
-  const csv = [...host.querySelectorAll("button")].find((item) => item.textContent?.includes("CSV を出力"))!;
+  const csv = [...host.querySelectorAll("button")].find((item) => item.textContent?.includes("CSV をダウンロード"))!;
   expect(csv.disabled || csv.getAttribute("aria-disabled") === "true").toBe(true);
 });
 
