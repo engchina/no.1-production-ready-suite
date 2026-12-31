@@ -1,6 +1,6 @@
 import { ProcessingIndicator, type ProcessingActivityIcon } from "@production-ready/ui";
 
-import { answerProgressLabel, type AnswerStageEvent } from "@/lib/answer-progress";
+import { answerProgressLabel, type AnswerStageEvent } from "@production-ready/system-settings/rag-screens/lib/answer-progress";
 import { t } from "@/lib/i18n";
 
 /**

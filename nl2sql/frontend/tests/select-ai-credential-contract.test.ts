@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const apiSource = readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8");
+import { readWithShared } from "./shared-sources";
+
+const apiSource = readWithShared("lib/api.ts");
 const queriesSource = readFileSync(new URL("../src/lib/queries.ts", import.meta.url), "utf8");
 const cardWrapperSource = readFileSync(
   new URL("../src/components/settings/SelectAiCredentialCard.tsx", import.meta.url),

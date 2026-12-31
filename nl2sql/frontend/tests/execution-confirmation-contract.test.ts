@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { readWithShared } from "./shared-sources";
+
 function source(path: string): string {
   return readFileSync(new URL(path, import.meta.url), "utf8");
 }
@@ -15,7 +17,7 @@ function sliceFrom(text: string, startMarker: string): string {
 // 確認語欄の見た目（中立の面・状態の色・フォーカス）は packages/ui の単体テスト
 // （platform/packages/ui/tests/execution-confirmation-field.test.tsx）が守る（#379）。
 test("ExecutionConfirmationField is the shared packages/ui component, not a product copy", () => {
-  const dbAdminShared = source("../src/features/nl2sql/components/DbAdminShared.tsx");
+  const dbAdminShared = readWithShared("features/nl2sql/components/DbAdminShared.tsx", "components/SqlFileInput.tsx");
   assert.doesNotMatch(dbAdminShared, /function ExecutionConfirmationField/u);
 
   const usages = [
@@ -40,7 +42,7 @@ test("ExecutionConfirmationField is the shared packages/ui component, not a prod
 });
 
 test("Drop object dialog does not wrap the confirmation field in a second danger surface", () => {
-  const sourceText = source("../src/features/nl2sql/components/DbObjectManagementShared.tsx");
+  const sourceText = readWithShared("features/nl2sql/components/DbObjectManagementShared.tsx", "components/DbObjectPanel.tsx");
   const overlaySource = source("../src/components/ui/dialog-overlay.tsx");
   const component = sliceFrom(
     sourceText,

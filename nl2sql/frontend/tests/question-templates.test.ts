@@ -5,7 +5,7 @@ import {
   QUESTION_FILTER_LABELS,
   QUESTION_SLOT_LABELS,
   QUESTION_TEMPLATES,
-} from "../src/features/nl2sql/questionTemplates.ts";
+} from "@production-ready/system-settings/sql-screens/questionTemplates";
 
 test("すべてのテンプレートが対象テーブル行を持つ穴埋め形式である", () => {
   assert.equal(QUESTION_TEMPLATES.length, 4);

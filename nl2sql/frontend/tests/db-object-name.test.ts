@@ -17,9 +17,9 @@ import {
   objectIdentityFromNode,
   objectName,
   ontologyPhysicalNodeLabel,
-} from "../src/features/nl2sql/ontology/physicalIdentity.ts";
-import { ontologyGraphObjectClusterKey } from "../src/features/nl2sql/ontology/graphLayout.ts";
-import { schemaTableQualifiedName } from "../src/features/nl2sql/workbenchState.ts";
+} from "@production-ready/system-settings/sql-screens/ontology/physicalIdentity";
+import { ontologyGraphObjectClusterKey } from "@production-ready/system-settings/sql-screens/ontology/graphLayout";
+import { schemaTableQualifiedName } from "@production-ready/system-settings/sql-screens/workbenchState";
 
 test("formatDbObjectName は OWNER.OBJECT を組み立て、Oracle の規則外の部分だけを引用する", () => {
   assert.equal(formatDbObjectName({ owner: "ADMIN", name: "DENPYO_ACTIVITY_LOG" }), "ADMIN.DENPYO_ACTIVITY_LOG");
@@ -162,10 +162,10 @@ test("別実装だった修飾名の組み立てが formatDbObjectName に委ね
   assert.equal(objectName({ owner: "", objectName: "ORDERS", objectType: "table" }), "ORDERS");
 
   const sources = [
-    "src/features/nl2sql/workbenchState.ts",
+    "../../platform/packages/system-settings/src/sql-screens/workbenchState.ts",
     "src/features/nl2sql/metadataSql.ts",
-    "src/features/nl2sql/ontology/physicalIdentity.ts",
-    "src/features/nl2sql/ontology/nodeDisplay.ts",
+    "../../platform/packages/system-settings/src/sql-screens/ontology/physicalIdentity.ts",
+    "../../platform/packages/system-settings/src/sql-screens/ontology/nodeDisplay.ts",
     "src/features/security/SecurityDeepSecPage.tsx",
   ];
   for (const path of sources) {

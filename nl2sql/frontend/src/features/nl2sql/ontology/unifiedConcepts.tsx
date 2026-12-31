@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { t } from "@/lib/i18n";
-import type { OntologyBuildJob } from "./types";
+import type { OntologyBuildJob } from "@production-ready/system-settings/sql-screens/ontology/types";
 import type { WorkflowProgressStepStatus } from "../components/WorkflowProgressStrip";
 
 export function conceptLabel(kind: string) { return t(`ontologyResults.kind.${kind}`); }

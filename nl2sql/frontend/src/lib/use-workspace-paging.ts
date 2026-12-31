@@ -1,7 +1,7 @@
 import { DEFAULT_PAGE_SIZE, isDataTableSort, PAGE_SIZE_OPTIONS, type DataTableSort } from "@production-ready/ui";
 import { useCallback, useMemo } from "react";
 
-import { useWorkspaceState } from "@/components/WorkspaceState";
+import { useWorkspaceState } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 
 interface StoredPaging {
   page: number;

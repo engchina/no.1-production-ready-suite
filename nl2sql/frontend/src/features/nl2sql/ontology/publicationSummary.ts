@@ -1,4 +1,4 @@
-import type { OntologyFinding } from "./types";
+import type { OntologyFinding } from "@production-ready/system-settings/sql-screens/ontology/types";
 
 /** 公開前の確認で受け取る意味層の項目（業務概念・属性・結合・指示・Q/A。backend の `review_items`）。 */
 export type PublicationDefinition = Record<string, unknown>;

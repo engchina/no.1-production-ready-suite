@@ -9,7 +9,6 @@ export const searchJa = {
   "search.answerDetails.reasoning": "判断理由: {reason}",
   "search.answerDetails.model.attachedImages": "添付した画像",
   "search.answerDetails.model.attachedImagesValue": "{count} 件（回答モデルが参照）",
-  "search.expanded.on": "オン",
   "search.expanded.off": "オフ",
   "search.answerDetails.confidence": "信頼度: {value}",
   "search.answerDetails.guide": "業務ガイド: {title}（版 {revision}）",

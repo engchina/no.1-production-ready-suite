@@ -1,7 +1,9 @@
 import { agentChatRun, mockAgentChat } from "../../../../platform/packages/ui/e2e/agent-chat-scenario";
 import { mockRunHistory, runHistoryRows } from "../../../../platform/packages/ui/e2e/run-history-scenario";
+import { mockRunDetails, RUN_DETAIL_PROGRESS, RUN_DETAIL_TRACES, runDetailRows, traceStep } from "../../../../platform/packages/ui/e2e/run-detail-scenario";
 import { measureHorizontalOverflow } from "../../../../platform/packages/ui/e2e/layout-checks";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
+import { recordMockTrace } from "./_helpers/job-progress";
 import { expect, test, type Page } from "./_helpers/test";
 
 // #7353: 3 製品で同じ実行履歴（D-7348）。チャットの実行は、この製品の中で同じ詳細の画面を開く。
@@ -23,7 +25,7 @@ for (const width of [1280, 375]) {
       await page.goto("/history");
       const pagination = page.getByTestId("run-history-pagination");
       await expect(pagination).toContainText("1–100 / 150 件");
-      await expect(page.locator('a[data-run-id="run-002"]')).toHaveAttribute("href", /:3000\/history\/run-002$/);
+      await expect(page.locator('a[data-run-id="run-002"]')).toHaveAttribute("href", "/history?rag=run-002");
       await expect(page.locator('a[data-run-id="run-003"]')).toHaveAttribute("href", "/history?id=run-003");
       await page.screenshot({ path: testInfo.outputPath(`run-list-${width}-${theme}.png`) });
       await pagination.getByRole("button", { name: "次へ", exact: true }).click();
@@ -58,10 +60,83 @@ test("見られないチャットの実行と、Agent に届かないときは�
   await expect(page.getByTestId("run-summary")).toBeVisible();
   await expect(page.getByRole("link", { name: /会話を開く/ })).toHaveCount(0);
 
+  // 使ったツールの名前は、Agent で開いたときと同じに出す。
+  chat.runs[0].trace_store = true;
+  await page.route(/\/agent\/api\/runs\/[^/]+\/trace$/, (route) =>
+    route.fulfill({ json: { data: { events: [traceStep("run-106", "agent", 1, "tool", "ツールの実行", { title: "合成の検索" })], dropped_spans: 0 }, error_messages: [], warning_messages: [] } })
+  );
+  await page.reload();
+  await page.locator("#pr-main summary").filter({ hasText: /ステップ/ }).click();
+  await expect(page.getByText("「合成の検索」を実行しました", { exact: true }).first()).toBeVisible();
+
   // Agent に届かなくても、一覧は開ける。
   chat.down = true;
   await page.goto("/history");
   await expect(page.locator("a[data-run-id]").first()).toBeVisible();
   await page.goto("/history?run=run-106");
   await expect(page.getByTestId("chat-viewer-error")).toBeVisible();
+});
+
+// #7520: どの製品が持つ実行の詳細も、開いている製品の実行履歴の中で開く（D-7516）。
+for (const width of [1280, 375]) {
+  test(`どの種類の実行も、詳細を NL2SQL の中で開く（${width}px）`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 812 });
+    await mockDatabaseGateReady(page);
+    await mockRunHistory(page, runDetailRows());
+    const details = await mockRunDetails(page);
+    // NL2SQL の処理の経過の API には、共通の fixture が mock の span の表から答える。
+    recordMockTrace("sql-run", RUN_DETAIL_TRACES["sql-run"]);
+    await page.goto("/history");
+    const origin = new URL(page.url()).origin;
+    for (const [id, path, question] of [
+      ["rag-run", "/history?rag=rag-run", "合成の検索の質問"],
+      ["wiki-run", "/history?rag=wiki-run", "合成の Wiki の質問"],
+      ["graph-run", "/history?rag=graph-run", "合成の Graph の質問"],
+      ["sql-run", "/history?id=sql-run", "合成の SQL の質問"],
+    ]) {
+      const link = page.locator(`a[data-run-id="${id}"]`);
+      await expect(link).toHaveAttribute("href", path);
+      await link.click();
+      await expect(page).toHaveURL(`${origin}${path}`);
+      await expect(page.getByRole("heading", { level: 1, name: "実行の詳細" })).toBeFocused();
+      await expect(page.locator("#pr-main").getByText(question).first()).toBeVisible();
+      // 工程の名前・補足は、どの製品で開いても持ち主の製品と同じ。
+      const progress = page.locator("#pr-main summary").filter({ hasText: /ステップ/ });
+      if (RUN_DETAIL_PROGRESS[id]) await progress.click();
+      for (const [step, note] of RUN_DETAIL_PROGRESS[id] ?? []) {
+        await page.getByRole("button", { name: step }).click();
+        await expect(page.locator("#pr-main").getByText(note, { exact: true }).first()).toBeVisible();
+      }
+      expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+      await page.screenshot({ path: testInfo.outputPath(`${id}-${width}.png`), fullPage: true });
+      // NL2SQL のメニューに RAG 検索・フィードバック（RAG）は無いので、開くボタンを出さない。
+      await expect(page.getByRole("link", { name: /RAG 検索で開く|フィードバックを開く/ })).toHaveCount(0);
+      if (id === "sql-run") await expect(page.getByRole("link", { name: /SQL 生成で開く/ })).toHaveAttribute("href", /^\/query\?/);
+      if (id === "rag-run") await expect(page.getByTestId("run-history-feedback-place")).toContainText("Production Ready RAG の「フィードバック」");
+      await page.getByRole("button", { name: /一覧へ戻る/ }).first().click();
+      await expect(page).toHaveURL(`${origin}/history`);
+      await expect(link).toBeFocused();
+    }
+    expect(details.calls.filter((path) => !path.endsWith("/trace")).slice(0, 4)).toEqual([
+      "/rag/api/history/runs/rag-run", "/rag/api/history/runs/wiki-run", "/rag/api/history/runs/graph-run", "/api/nl2sql/history/sql-run",
+    ]);
+  });
+}
+
+test("見られない実行と、持ち主の製品に届かないときは、その詳細だけに理由を出す", async ({ page }) => {
+  await mockDatabaseGateReady(page);
+  await mockRunHistory(page, runDetailRows());
+  const details = await mockRunDetails(page);
+  for (const path of ["/history?rag=missing", "/history?id=missing"]) {
+    await page.goto(path);
+    await expect(page.locator("#pr-main").getByText(/見つかりません/).first()).toBeVisible();
+  }
+  details.down = true;
+  for (const path of ["/history?rag=missing", "/history?id=missing"]) {
+    await page.goto(path);
+    await expect(page.locator("#pr-main").getByRole("button", { name: "再試行" }).first()).toBeVisible({ timeout: 20_000 });
+  }
+  await page.goto("/history");
+  await expect(page.locator("a[data-run-id]")).toHaveCount(5);
+  await expect(page.getByTestId("run-row-blocked-run")).toContainText("（質問の記録なし）");
 });

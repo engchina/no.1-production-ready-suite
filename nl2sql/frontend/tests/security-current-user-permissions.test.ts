@@ -5,7 +5,7 @@ import {
   CAPABILITY_PERMISSIONS,
   MENU_PERMISSIONS,
   currentUserHasPermission,
-} from "../src/features/security/menu-permissions.ts";
+} from "@production-ready/system-settings/sql-screens/lib/permissions";
 import type { CurrentUser } from "../src/features/security/types.ts";
 
 function currentUser(overrides: Partial<CurrentUser>): CurrentUser {

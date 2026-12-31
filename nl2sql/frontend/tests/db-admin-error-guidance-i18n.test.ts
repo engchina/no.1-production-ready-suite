@@ -1,17 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { t } from "../src/lib/i18n";
+
+import { readWithShared } from "./shared-sources";
 
 /**
  * DB 管理の Oracle のエラーの案内（原因・次の操作）は i18n を通す（#1085）。
  * `oracleErrorGuidance` に日本語の文を直書きしない。
  */
-const source = readFileSync(
-  new URL("../src/features/nl2sql/components/DbAdminShared.tsx", import.meta.url),
-  "utf8",
-);
+const source = readWithShared("features/nl2sql/components/DbAdminShared.tsx", "components/SqlFileInput.tsx");
 
 function guidanceSource() {
   const start = source.indexOf("function oracleErrorGuidance(");

@@ -308,7 +308,8 @@ jobs:
               - "platform/packages/system-settings/src/rag-screens/lib/upload-selection.ts"
             nl2sql_backend_frontend:
               - "nl2sql/frontend/src/components/layout/nav-config.ts"
-              - "nl2sql/frontend/src/features/security/menu-permissions.ts"
+              - "platform/packages/system-settings/src/sql-screens/lib/permissions.ts"
+              - "platform/packages/system-settings/src/sql-screens/lib/i18n.ts"
               - "nl2sql/frontend/src/lib/i18n.ts"
               - "nl2sql/frontend/src/lib/nl2sql-base-i18n.ts"
             agent_backend_frontend:

@@ -1,0 +1,160 @@
+/**
+ * 実行履歴（#1890・#1955）の表示の対応表（backend の値 → 共通の部品の値と文言）。画面とテストが同じ規則を使う。
+ *
+ * - 状態は共通の 7 つ（`@production-ready/ui` の `RunStatus`）に写す（run-history.md「状態の写し方」）。
+ *   RAG は `success` → 完了、`blocked`（安全チェック）→ ブロック（文言は「安全チェックで停止」）、`error` → 失敗。
+ * - 処理の経過は共通の span の表の snapshot（実行の trace の API）を、RAG 検索と同じ hook で木にする
+ *   （#3226）。span の無い古い形式の記録は行を作らず、古い形式の案内を出す。
+ */
+import {
+  chatProgressTimelineStep,
+  runUsageView as sharedRunUsageView,
+  type RunUsageView,
+  type ChatProgressStep,
+  type RunStatus as SharedRunStatus,
+  type RunStatusLabels,
+  type RunTimelineStep,
+  type StatusVariant,
+  operationTimestampMs,
+} from "@production-ready/ui";
+
+import { outcomeBadge, type AnswerOutcome } from "../lib/answer-diagnostics";
+import type {
+  RunDetail,
+  RunStatus,
+  RunSummary,
+  RunSurface,
+} from "../lib/api";
+import { t } from "../lib/i18n";
+import { searchPrefillHref } from "../search/search-prefill";
+
+export interface BadgeView {
+  variant: StatusVariant;
+  label: string;
+}
+
+const TO_SHARED_STATUS: Record<RunStatus, SharedRunStatus> = {
+  success: "succeeded",
+  blocked: "blocked",
+  error: "failed",
+};
+
+/** RAG の状態 → 共通の状態。 */
+export function toRunStatus(status: RunStatus): SharedRunStatus {
+  return TO_SHARED_STATUS[status] ?? "failed";
+}
+
+/** 状態の文言の RAG の上書き（ブロックは安全チェックで止めた実行）。 */
+export function runStatusLabels(): Partial<RunStatusLabels> {
+  return {
+    succeeded: t("history.status.success"),
+    blocked: t("history.status.blocked"),
+    failed: t("history.status.error"),
+  };
+}
+
+export function runSurfaceLabel(surface: RunSurface): string {
+  return t(`history.surface.${surface}`);
+}
+
+/**
+ * 回答の対応のバッジ。回答を作らなかった RAG 検索は「回答なし（検索のみ）」、止めた・失敗した実行は
+ * 「回答なし」。回答した実行は対応（answered は「回答」、ほかは回答の詳細と同じ文言）。
+ */
+export function runOutcomeView(run: Pick<RunSummary, "answer_generated" | "status" | "answer_outcome">): BadgeView {
+  if (!run.answer_generated) {
+    return { variant: "neutral", label: t("history.outcome.searchOnly") };
+  }
+  if (run.status !== "success" || !run.answer_outcome) {
+    return { variant: "neutral", label: t("history.outcome.none") };
+  }
+  const badge = outcomeBadge(run.answer_outcome as AnswerOutcome);
+  if (badge) return { variant: badge.variant as StatusVariant, label: t(badge.key) };
+  return { variant: "success", label: t("history.outcome.answered") };
+}
+
+/** 検索・回答プロファイルの表示名（ID は出さない）。 */
+export function runProfileLabel(run: Pick<RunSummary, "search_answer_profile_id" | "search_answer_profile_name">): string {
+  if (!run.search_answer_profile_id) return t("history.profile.none");
+  return run.search_answer_profile_name || t("history.profile.missing");
+}
+
+/** 実行した利用者（実行者）の表示名（引けない利用者は「削除済みのユーザー」。UUID は出さない）。 */
+export function runExecutorLabel(run: Pick<RunSummary, "executor_display_name">): string {
+  return run.executor_display_name?.trim() || t("history.user.missing");
+}
+/**
+ * 実行の詳細の「RAG 検索で開く」の URL（#3309。run-history.md「詳細」）。RAG 検索の実行を、質問・検索・回答
+ * プロファイル・回答の生成の有無・記録の絞り込み条件を入れて RAG 検索の画面に開く（検索はしない）。
+ * 出すのは実行した本人で、RAG 検索の画面の権限があるときだけ（system_admin でも他の人の実行には出さない。#3244）。
+ * 質問を保存していない実行（安全チェックで止めた実行）は入れる質問が無いので null。
+ */
+export function runSearchHref(
+  run: Pick<
+    RunDetail,
+    "surface" | "executed_by_me" | "question" | "search_answer_profile_id" | "answer_generated" | "search_conditions"
+  >,
+  { canOpenSearch }: { canOpenSearch: boolean }
+): string | null {
+  if (!canOpenSearch || run.surface !== "search" || run.executed_by_me !== true || !run.question) return null;
+  return searchPrefillHref({
+    question: run.question,
+    searchAnswerProfileId: run.search_answer_profile_id,
+    generateAnswer: run.answer_generated,
+    modelId: run.search_conditions?.model_id,
+    expanded: run.search_conditions?.expanded ?? false,
+    filters: run.search_conditions?.filters ?? {},
+  });
+}
+
+/**
+ * 開始日時（ISO 8601）。記録の時刻（`created_at`）は実行が終わったときなので、所要時間を引いて開始にする。
+ * 所要時間の記録が無ければ記録の時刻のまま。
+ */
+export function runStartedAt(run: Pick<RunSummary, "created_at" | "elapsed_ms">): string {
+  const finished = operationTimestampMs(run.created_at);
+  if (run.elapsed_ms == null || !Number.isFinite(run.elapsed_ms) || finished === null) return run.created_at;
+  return new Date(finished - run.elapsed_ms).toISOString();
+}
+
+/** 処理の経過（実行の trace の span の木。#3226）。行と trace id と、span の無い古い形式の記録か。 */
+export interface RunTimelineView {
+  steps: RunTimelineStep[];
+  traceId?: string;
+  /** span の無い古い形式の記録（段だけのイベント・記録なし）。処理の経過の位置に案内を出す。 */
+  legacy: boolean;
+}
+
+/**
+ * 処理の経過の行（実行の trace の API の snapshot。RAG 検索の処理の経過と同じ hook で作った段。#3226）。
+ * 古い形式の記録（span の無い記録）は行にせず、古い形式として返す（段の再構成はしない）。
+ */
+export function runTimeline(snapshot: {
+  steps: readonly ChatProgressStep[];
+  traceId?: string;
+  legacy: boolean;
+}): RunTimelineView {
+  if (snapshot.legacy) return { steps: [], legacy: true };
+  return { steps: snapshot.steps.map(chatProgressTimelineStep), traceId: snapshot.traceId, legacy: false };
+}
+
+/** 利用量の文言（RAG の i18n。表示の規則は 3 製品で共通の `runUsageView`。#3419・#3543）。 */
+function usageLabels() {
+  return {
+    unmeasured: t("history.detail.usageUnmeasured"),
+    partial: t("history.detail.usagePartial"),
+    modelCalls: (values: { requests: string; input: string; output: string }) =>
+      t("history.detail.modelCallsValue", values),
+    modelCallsPartial: (values: { requests: string; measured: string; input: string; output: string }) =>
+      t("history.detail.modelCallsPartial", values),
+  };
+}
+
+/**
+ * 概要の「モデル」「token」「モデルの呼び出し」（Agent の実行の詳細と同じ形。#3419）。モデルは実行のときに記録した具体的な
+ * ID だけを出し、今の設定から推測しない。規則（未計測・一部計測・実測の 0）は共通の `runUsageView`。
+ */
+export function runUsageView(run: Pick<RunDetail, "model_id" | "usage">): RunUsageView {
+  return sharedRunUsageView(run.usage, { fallbackModel: run.model_id, labels: usageLabels() });
+}
+

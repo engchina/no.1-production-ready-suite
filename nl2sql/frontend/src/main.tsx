@@ -6,13 +6,12 @@ import { ConfirmProvider, Toaster } from "@production-ready/ui";
 import { TraceDetailsLabelsProvider } from "@production-ready/ui";
 import { dataLoadRetryDelay, initTheme, loadStylesAfterFirstRender, retryDataLoad } from "@production-ready/ui";
 import {
-  setChatHost,
   UnsavedChangesBlocker,
   useConfirmNavigationKey,
 } from "@production-ready/system-settings";
 
 import { App } from "./App";
-import { APP_BASE_PATH, ROUTER_BASENAME } from "@/lib/base-path";
+import { ROUTER_BASENAME } from "@/lib/base-path";
 import { installBrowserErrorGuards } from "@/lib/browser-error-guards";
 import { t } from "@/lib/i18n";
 import { useUiStore } from "@/lib/ui-store";
@@ -37,8 +36,6 @@ import "./globals.css";
 // 永続化テーマを描画前に適用（FOUC 回避）＋ store/OS 変更を購読。
 installBrowserErrorGuards();
 initTheme(useUiStore);
-// チャット（3 製品共通）が Agent の API へ送る path を決める（#7352）。
-setChatHost("nl2sql", APP_BASE_PATH);
 
 const root = document.getElementById("root");
 if (!root) {

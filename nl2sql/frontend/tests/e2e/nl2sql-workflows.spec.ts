@@ -11,7 +11,7 @@ import { findFieldLoadFailureViolations } from "../../../../platform/packages/ui
 import {jobProgressEvents, jobProgressTraceId, withJobProgress, withRecordedTrace, type JobProgressStep} from "./_helpers/job-progress";
 import { mockTabularPreview } from "./_helpers/tabular-preview";
 import { readFile } from "node:fs/promises";
-import { draftKey, WORKSPACE_DRAFT_PREFIX } from "../../src/lib/workspace-drafts";
+import { draftKey, WORKSPACE_DRAFT_PREFIX } from "@production-ready/system-settings/sql-screens/lib/workspace-drafts";
 import { expectLocalUiFonts } from "./_helpers/local-fonts";
 import { pollWithClock } from "./_helpers/clock";
 import { expect, test, type Locator, type Page, type Route, type TestInfo } from "./_helpers/test";
@@ -2983,7 +2983,8 @@ test("スキーマ参照の表と列の行は、長い論理名と修飾名を�
       if (button.scrollWidth > button.clientWidth + 1 || button.scrollHeight > button.clientHeight + 1) {
         results.push(`button: ${(button.textContent ?? "").slice(0, 20)}`);
       }
-      for (const span of Array.from(button.querySelectorAll<HTMLElement>("span"))) {
+      // 読み上げ用の隠した文字（IdentifierText の inAccessibleName）は見た目に出ないので除く。
+      for (const span of Array.from(button.querySelectorAll<HTMLElement>("span:not([data-identifier-label])"))) {
         if (span.scrollWidth > span.clientWidth + 1 || getComputedStyle(span).textOverflow === "ellipsis" && getComputedStyle(span).overflow === "hidden") {
           results.push(`span: ${(span.textContent ?? "").slice(0, 20)}`);
         }
@@ -2998,7 +2999,7 @@ test("スキーマ参照の表と列の行は、長い論理名と修飾名を�
   expect(await findIdentifierWrapViolations(page, schemaScope)).toEqual([]);
   const qualified = longItem.getByTestId("nl2sql-schema-table-qualified-name");
   await expect(qualified).toHaveAttribute("data-identifier", "wrap");
-  await expect(qualified).toHaveText(`${longTable.owner}.${longTable.table_name}`);
+  await expect(qualified.locator("[aria-hidden]")).toHaveText(`${longTable.owner}.${longTable.table_name}`);
   const qualifiedLines = await qualified.evaluate((element) =>
     Math.round(element.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(element).lineHeight))
   );
@@ -3366,7 +3367,7 @@ test("スキーマ参照はアコーディオンで、表名クリックで表�
   await expect(question).toHaveValue("");
   // 表名は所有者付きの修飾名で表示し、所有者を別バッジで重ねない（#555）。
   await expect(
-    page.getByTestId("nl2sql-schema-table-item").filter({ has: secondToggle }).getByTestId("nl2sql-schema-table-qualified-name")
+    page.getByTestId("nl2sql-schema-table-item").filter({ has: secondToggle }).getByTestId("nl2sql-schema-table-qualified-name").locator("[aria-hidden]")
   ).toHaveText("APP.INVOICES");
   await page.getByRole("button", { name: /^請求 APP\.INVOICES/ }).click();
   await expect(question).toHaveValue("\"請求\"");

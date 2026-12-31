@@ -9,9 +9,12 @@
  * など）は共通の規則の名前で出す。
  */
 
-import { chatProgressLabelState, type ChatProgressStep, type ChatProgressStepDefinitions } from "@production-ready/ui";
+import { chatProgressLabelState, createTraceDetailsLabels, type ChatProgressStep, type ChatProgressStepDefinitions } from "@production-ready/ui";
 
 import { t } from "./messages";
+
+/** Agent の記録の文言。RAG・NL2SQL の中で開いても、工程の名前を Agent と同じにする（#7520）。 */
+export const AGENT_TRACE_DETAILS_LABELS = createTraceDetailsLabels(t, { product: "agent" });
 
 /** 送った質問（Run の作成の応答の前。#907）の段階。送信が遅いとき、回答の作成ではなく送信で待っていると分かる。 */
 export function chatSubmitProgressSteps(sentAtMs: number): ChatProgressStep[] {

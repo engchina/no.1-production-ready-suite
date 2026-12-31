@@ -1,9 +1,7 @@
 import {
-  type FailureDiagnosis,
   type OriginalSourceInput,
   type OriginalSourceWindow,
   DEFAULT_PAGE_SIZE,
-  type RunModelUsageRecord,
 } from "@production-ready/ui";
 import {
   type GuardrailSettingsData,
@@ -86,7 +84,6 @@ import {
   parseEnvelope,
   apiErrorFromEnvelope,
   type IngestionJobPhase,
-  type GraphExecutedStrategy,
   type FileStatus,
   type DocumentListSort,
   type DocumentSummary,
@@ -101,7 +98,6 @@ import {
   type WikiGraphOverview,
   type WikiGraphTreePage,
   type WikiGraphLocation,
-  type TraceSnapshotData,
   type SearchRequestBody,
   type FeedbackListParams,
   api as screensApi,
@@ -2768,13 +2764,6 @@ export const api = {
       `/api/search-answer-profiles/${encodeURIComponent(id)}/approved-faq/settings`,
       { ...jsonBody(settings), method: "PUT" },
     ),
-  // 実行の詳細（RAG 検索・Wiki 検索・Graph 検索。#1890）。見え方は backend が決める（system_admin は全員、
-  // それ以外は自分が実行した実行だけ。#1889）。
-  getRun: (runId: string) =>
-    request<RunDetail>(`/api/history/runs/${encodeURIComponent(runId)}`),
-  /** 実行の処理の経過（実行の詳細と同じ見え方。共通の span の表の snapshot。#3226）。 */
-  getRunTrace: (runId: string, signal?: AbortSignal) =>
-    request<TraceSnapshotData>(`/api/history/runs/${encodeURIComponent(runId)}/trace`, { signal }),
   getRuntimeKnowledge: (id: string) =>
     request<RuntimeKnowledgeData>(
       `/api/search-answer-profiles/${encodeURIComponent(id)}/runtime-knowledge`,
@@ -3490,132 +3479,3 @@ export interface SupportGuideDraftTryData {
   elapsed_ms: number;
 }
 
-// --- 実行履歴（RAG 検索・Wiki 検索・Graph 検索の実行。#1890） ---
-/** 実行の種類（wiki = Wiki 検索の検索ボタンの 1 回。#6128）。 */
-export type RunSurface = "search" | "wiki" | "graph";
-
-export type RunStatus = "success" | "blocked" | "error";
-
-export interface RunSummary {
-  run_id: string;
-  surface: RunSurface;
-  search_answer_profile_id: string | null;
-  search_answer_profile_name: string | null;
-  /** 安全チェックで止めた質問は保存しないので null。一覧は先頭の一部だけ。 */
-  question: string | null;
-  answer_generated: boolean;
-  status: RunStatus;
-  answer_outcome: string | null;
-  confidence: string | null;
-  needs_human_review: boolean | null;
-  citation_count: number;
-  elapsed_ms: number | null;
-  error_stage: string | null;
-  model_id: string | null;
-  models?: string[];
-  created_at: string;
-  /** 見ている利用者自身が実行したか（system_admin が見る他の人の実行は false。#1954）。 */
-  executed_by_me: boolean;
-  /** 実行した利用者（実行者）の表示名。見る人を問わず返る（引けない利用者は空文字。#1954）。 */
-  executor_display_name: string;
-  /**
-   * モデルの利用量の合計（入力 + 出力の token）と計測の状態（#3466。一覧の「token」の列）。利用量の記録の無い実行は
-   * どちらも null（「未計測」。0 にしない）、LLM を呼ばなかった実行は 0 と complete。古い backend は返さない。
-   */
-  total_tokens?: number | null;
-  usage_measurement?: RunModelUsage["measurement"] | null;
-}
-
-export interface RunFeedback {
-  feedback_id: string;
-  target_type: "answer" | "citation";
-  rating: "helpful" | "not_helpful";
-  reason: string | null;
-  document_id: string | null;
-  created_at: string;
-}
-
-/** 作った回答を保存できなかった記録（回答は返す。#2342）。 */
-export interface StorageFailure {
-  /** 保存できなかったもの（回答の記録）。 */
-  step: "answer_record_save";
-  error_type: string;
-  /** ORA-03146 などのコード（例外の本文は持たない）。 */
-  error_code: string | null;
-}
-
-/** 実行の記録に残る検索方法。やめた方法の記録も読める（#7171・#7174）。 */
-export type GraphRecordedStrategy = GraphExecutedStrategy | "select_ai" | "keyword" | "sql" | "pgq" | "vector" | "hybrid";
-
-/** 以前の記録にだけ残る、検索方法を切り替えた理由（#7174）。 */
-export type GraphFallbackReason = "timeout" | "budget" | "scope" | "generation" | "unavailable" | "start" | "start_invalid" | "start_mismatch" | "plan" | "disabled" | "changed" | "vector_read" | "embedding" | "incompatible";
-
-export interface RunDetail extends RunSummary {
-  /** 安全な失敗分類。古い記録では未記録。例外本文は含まない。 */
-  failure_diagnosis?: FailureDiagnosis | null;
-  error_type: string | null;
-  /** 失敗のエラーコード（ORA-03146 など。#2342）。古い記録には無い。 */
-  error_code?: string | null;
-  /** 回答を作ったが保存できなかった記録（#2342）。古い記録には無い。 */
-  storage_failures?: StorageFailure[];
-  answer: string | null;
-  /** 回答の記録が保持期間で消えた・読めないとき false。 */
-  answer_available: boolean;
-  /** 回答に付けた注意書き（回答の記録から。この機能より前の回答は null / 未指定。#2405）。 */
-  answer_notice?: string | null;
-  citations: RetrievedChunk[];
-  /** 保存した根拠のうち、見ている利用者が今の権限で見られない根拠の数（抜粋・文書は届かない。#3252）。 */
-  withheld_evidence_count?: number;
-  answer_diagnostics: Record<string, JsonValue> | null;
-  feedback: RunFeedback[];
-  /** RAG 検索の実行の件数と画面の絞り込み（「RAG 検索で開く」が画面に戻す。#3309）。ほかの検索・古い記録は null。 */
-  search_conditions?: RunSearchConditions | null;
-  /** 自分の個人用の資料も検索した実行か（#7274）。 */
-  personal_documents?: boolean;
-  graph_proof_available?: boolean;
-  graph_diagnostics?: {
-    seeds: number | null; duplicate_refs: number;
-    generation_calls: number | null; embedding_calls: number | null;
-    stops: ("seeds" | "time" | "visits" | "fanout" | "nodes" | "edges" | "evidence" | "paths")[];
-  } | null;
-  graph_search?: {
-    mode: "question" | "entity"; strategy: GraphRecordedStrategy; nodes: number; edges: number;
-    requested_strategy?: GraphRecordedStrategy | null;
-    fallback_reason?: GraphFallbackReason | null;
-    evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean;
-    /** 検索を絞ったファイルの数（0 は絞っていない。#7187）。 */
-    files?: number;
-    /** 検索を絞った文書の分類（#7271）。 */
-    filters?: Record<string, string>;
-  } | null;
-  /** Wiki 検索の実行の KB の範囲と該当件数（#6128）。ほかの実行は null。 */
-  wiki_search?: RunWikiSearch | null;
-  /**
-   * 実行のモデルの呼び出しの回数と利用量（#3419）。この機能より前の記録・trace の始まる前に失敗した実行は null（未計測）。
-   * LLM を呼ばなかった実行は `requests` が 0 の実測。
-   */
-  usage?: RunModelUsage | null;
-}
-
-/** 1 回の実行のモデルの利用量（#3419）。形は 3 製品で共通（`@production-ready/ui` の `RunModelUsageRecord`）。 */
-export type RunModelUsage = RunModelUsageRecord;
-
-/** Wiki 検索の実行の範囲と件数（#6128）。`total` は該当した原文の数（記録した原文は上位の一部）。 */
-export interface RunWikiSearch {
-  knowledge_bases: { id: string; name: string }[];
-  total: number | null;
-  /** 検索を絞った文書の分類（#7271）。 */
-  filters?: Record<string, string>;
-  /** 検索を絞ったファイルの数（0 は絞っていない。#7187）。 */
-  files?: number;
-}
-
-/** RAG 検索の実行の条件（#3309）。`filters` は画面が送れる絞り込み（分類・基準日・抽出項目の値）だけ。 */
-export interface RunSearchConditions {
-  top_k: number | null;
-  /** 利用者が選んだ回答のモデル（#7469）。 */
-  model_id?: string | null;
-  /** 「拡張あり」で実行したか（#7456）。 */
-  expanded?: boolean;
-  filters: Record<string, string>;
-}

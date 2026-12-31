@@ -12,11 +12,11 @@ import {
   useConfirm,
   ExecutionConfirmationField,
 } from "@production-ready/ui";
-import { useResetExecutionConsent, useWorkspaceActive } from "@/components/WorkspaceState";
+import { useResetExecutionConsent, useWorkspaceActive } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { apiPost } from "@/lib/api";
-import { useValuesChanged } from "@/lib/render-sync";
+import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
 import { t } from "@/lib/i18n";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/sql-screens/lib/format";
 import { reviewExpired, runFinished, type SyntheticRun } from "./syntheticRuns";
 
 export function SyntheticReview({ run, previews, stale, onUpdated }: {

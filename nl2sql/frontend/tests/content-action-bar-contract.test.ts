@@ -2,16 +2,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { readWithShared } from "./shared-sources";
+
 const componentSource = readFileSync(
   new URL("../../../platform/packages/ui/src/components/ui/content-action-bar.tsx", import.meta.url),
   "utf8"
 );
-const dbObjectSource = readFileSync(
-  new URL("../src/features/nl2sql/components/DbObjectManagementShared.tsx", import.meta.url),
-  "utf8"
-);
+const dbObjectSource = readWithShared("features/nl2sql/components/DbObjectManagementShared.tsx", "components/DbObjectPanel.tsx");
 const generatedSqlSource = readFileSync(
-  new URL("../src/features/nl2sql/components/GeneratedSqlPanel.tsx", import.meta.url),
+  new URL("../../../platform/packages/system-settings/src/sql-screens/components/GeneratedSqlPanel.tsx", import.meta.url),
   "utf8"
 );
 const viewManagementSource = readFileSync(

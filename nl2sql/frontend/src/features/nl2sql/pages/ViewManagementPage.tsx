@@ -5,7 +5,7 @@ import {
   useResetExecutionConsent,
   useWorkspaceActive,
   useWorkspaceUrlSelection,
-} from "@/components/WorkspaceState";
+} from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Code2, Download, Eye, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 
@@ -31,13 +31,13 @@ import {
   matchesQuery,
 } from "@production-ready/ui";
 
-import { OperationErrorBanner, RetryPageNotice } from "@/components/page-notice";
+import { OperationErrorBanner, RetryPageNotice } from "@production-ready/system-settings/sql-screens/components/page-notice";
 import { apiFetch, apiPost, isTimeoutError } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/sql-screens/lib/format";
 import { t } from "@/lib/i18n";
-import { useValuesChanged } from "@/lib/render-sync";
-import { listLoadMoreErrorMessage } from "@/lib/load-more-error";
-import { API_TIMEOUT_MS, requestTimeoutSeconds } from "@/lib/requestPolicy";
+import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
+import { listLoadMoreErrorMessage } from "@production-ready/system-settings/sql-screens/lib/load-more-error";
+import { API_TIMEOUT_MS, requestTimeoutSeconds } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 import {
   DbObjectDetailPanel,
   DbObjectHeaderBadges,
@@ -63,7 +63,7 @@ import type {
   DbAdminObjectSummary,
 } from "../types";
 import { useDbAdminObjects } from "../incrementalQueries";
-import { useSchemaRefreshCoordinator } from "../SchemaRefreshCoordinator";
+import { useSchemaRefreshCoordinator } from "@production-ready/system-settings/sql-screens/SchemaRefreshCoordinator";
 import {
   SchemaRefreshHeaderStatus,
   SchemaRefreshProcessing,

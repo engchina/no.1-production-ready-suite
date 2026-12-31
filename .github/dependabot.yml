@@ -282,6 +282,14 @@ updates:
       # 3 製品の画像確認が失敗する。6.x の woff2 の name table の版が 7.001 以上になったら外す。
       - dependency-name: "@fontsource/google-sans-code"
         versions: ["6.x"]
+      # 6.0.1 の JP は約物の詰めが一部効かず、「）。」「、「」などの間が全角に広がる。SC / TC は JP と同じ版にそろえ、
+      # 6.x では JP に無い繁体字の字形も変わる（#7559）。詰めが 5.3 系と同じになった版が出たら、3 つとも外す。
+      - dependency-name: "@fontsource-variable/noto-sans-jp"
+        versions: ["6.x"]
+      - dependency-name: "@fontsource-variable/noto-sans-sc"
+        versions: ["6.x"]
+      - dependency-name: "@fontsource-variable/noto-sans-tc"
+        versions: ["6.x"]
 
   # platform の frontend の workspace（packages/ui・packages/system-settings。#1588）。3 製品の package-lock.json が
   # file: で入れて依存を書き写しているので、lock だけを上げる（lockfile-only。冒頭の「対象範囲」）。monthly の理由は上と同じで、

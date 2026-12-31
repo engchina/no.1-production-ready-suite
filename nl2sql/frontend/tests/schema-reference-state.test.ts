@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { schemaReferenceState } from "../src/features/nl2sql/schemaReferenceState.ts";
+import { schemaReferenceState } from "@production-ready/system-settings/sql-screens/schemaReferenceState";
 
 const base = {
   profileId: "",

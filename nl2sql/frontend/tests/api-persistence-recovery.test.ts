@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ApiError, apiGet, apiPost } from "../src/lib/api.ts";
-import { supersedeDatabaseUnavailableProbe } from "../src/lib/database-load-error.ts";
+import { supersedeDatabaseUnavailableProbe } from "@production-ready/system-settings/sql-screens/lib/database-load-error";
 
 function jsonResponse(data: unknown, status = 200, errorCode?: string): Response {
   return new Response(

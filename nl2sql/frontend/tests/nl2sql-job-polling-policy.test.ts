@@ -6,7 +6,7 @@ import {
   MAX_CONSECUTIVE_POLL_FAILURES,
   classifyPollFailure,
   isJobGoneError,
-} from "../src/features/nl2sql/jobPollingPolicy.ts";
+} from "@production-ready/system-settings/sql-screens/jobPollingPolicy";
 
 function apiError(status: number): ApiError {
   return new ApiError(status, ["dummy"]);

@@ -5,8 +5,10 @@ import test from "node:test";
 import {
   profileSummaryPageFromLegacyList,
   sortProfileSummariesForDisplay,
-} from "../src/features/nl2sql/profileListState.ts";
+} from "@production-ready/system-settings/sql-screens/profileListState";
 import type { Nl2SqlProfile, ProfileSummary } from "../src/features/nl2sql/types.ts";
+
+import { readWithShared } from "./shared-sources";
 
 function profile(patch: Partial<Nl2SqlProfile>): Nl2SqlProfile {
   return {
@@ -117,10 +119,7 @@ test("legacy 一覧 API 経路だけは client 側で並べ替える", () => {
 });
 
 test("業務プロファイル一覧の並べ替えはサーバへ委譲する", () => {
-  const incrementalQueries = readFileSync(
-    new URL("../src/features/nl2sql/incrementalQueries.ts", import.meta.url),
-    "utf8",
-  );
+  const incrementalQueries = readWithShared("features/nl2sql/incrementalQueries.ts");
   const profilePage = readFileSync(
     new URL("../src/features/nl2sql/pages/ProfileManagementPage.tsx", import.meta.url),
     "utf8",

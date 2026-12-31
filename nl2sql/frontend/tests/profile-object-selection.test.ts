@@ -11,14 +11,13 @@ import {
   toggleObjectSelection,
 } from "../src/features/nl2sql/profileObjectSelection.ts";
 
+import { readWithShared } from "./shared-sources";
+
 const profilePage = readFileSync(
   new URL("../src/features/nl2sql/pages/ProfileManagementPage.tsx", import.meta.url),
   "utf8",
 );
-const incrementalQueries = readFileSync(
-  new URL("../src/features/nl2sql/incrementalQueries.ts", import.meta.url),
-  "utf8",
-);
+const incrementalQueries = readWithShared("features/nl2sql/incrementalQueries.ts");
 
 test("フィルタ未適用のスキーマ全選択はスキーマ全体を置き換える", () => {
   const next = applySchemaBulkSelection({

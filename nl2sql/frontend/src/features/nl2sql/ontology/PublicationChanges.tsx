@@ -1,6 +1,6 @@
 import { MessageText, Disclosure, StatusBadge, ListScrollRegion, ListToolbar } from "@production-ready/ui";
 import { t } from "@/lib/i18n";
-import { DefinitionFields, TechnicalDetails } from "./ontologyResultPresentation";
+import { DefinitionFields, TechnicalDetails } from "@production-ready/system-settings/sql-screens/ontology/ontologyResultPresentation";
 import { conceptLabel } from "./unifiedConcepts";
 import {
   summarizeChanges,
@@ -8,8 +8,8 @@ import {
   type PublicationDefinition,
   type PublicationDifference,
 } from "./publicationSummary";
-import type { OntologyFinding } from "./types";
-import { listCountLabels, listScrollLabel } from "@/lib/pagination-labels";
+import type { OntologyFinding } from "@production-ready/system-settings/sql-screens/ontology/types";
+import { listCountLabels, listScrollLabel } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 
 const STATUS_VARIANT = { added: "success", changed: "info", removed: "danger" } as const;
 

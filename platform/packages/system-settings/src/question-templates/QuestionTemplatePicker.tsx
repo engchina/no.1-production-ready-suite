@@ -41,7 +41,7 @@ export interface BuiltInQuestionTemplate {
 }
 
 export interface QuestionTemplatePickerProps {
-  api: QuestionTemplatesApi;
+  api: Pick<QuestionTemplatesApi, "get">;
   product: QuestionTemplateProduct;
   /** 入力欄の今の値。空でなければ、置き換える前に確かめる。 */
   value: string;

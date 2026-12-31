@@ -41,7 +41,7 @@ moduleResolver._resolveFilename = function resolveTestAlias(
 const [{ NAV_SECTIONS }, { arrangeNl2SqlPermissions }, { MENU_PERMISSIONS }, { t }] = await Promise.all([
   import("../src/components/layout/nav-config.ts"),
   import("../src/features/security/permission-nav.ts"),
-  import("../src/features/security/menu-permissions.ts"),
+  import("@production-ready/system-settings/sql-screens/lib/permissions"),
   import("../src/lib/i18n.ts"),
 ]);
 moduleResolver._resolveFilename = originalResolveFilename;

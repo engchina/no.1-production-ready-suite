@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useWorkspaceState } from "@/components/WorkspaceState";
+import { useWorkspaceState } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   FileJson,
@@ -53,18 +53,18 @@ import {
 import { RoleNameBadges } from "@production-ready/system-settings";
 import { ErrorState } from "@/components/StateViews";
 
-import { PageHeaderStatusBadge } from "@/components/PageHeaderStatusBadge";
-import { OperationErrorBanner, PageNotice } from "@/components/page-notice";
+import { PageHeaderStatusBadge } from "@production-ready/system-settings/sql-screens/components/PageHeaderStatusBadge";
+import { OperationErrorBanner, PageNotice } from "@production-ready/system-settings/sql-screens/components/page-notice";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
-import { useValuesChanged } from "@/lib/render-sync";
+import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
 import { t } from "@/lib/i18n";
 import { appPath } from "@/lib/base-path";
-import { listLoadMoreErrorMessage } from "@/lib/load-more-error";
-import { listCountLabels } from "@/lib/pagination-labels";
+import { listLoadMoreErrorMessage } from "@production-ready/system-settings/sql-screens/lib/load-more-error";
+import { listCountLabels } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 import { useUnsavedChangesGuard } from "@/lib/useUnsavedChangesGuard";
 import { useSchemaOwners } from "@/lib/queries";
 import { useAuth } from "@/features/security/AuthProvider";
-import { MENU_PERMISSIONS } from "@/features/security/menu-permissions";
+import { MENU_PERMISSIONS } from "@production-ready/system-settings/sql-screens/lib/permissions";
 import { securityApi } from "@/features/security/api";
 import type { ProfileAccessProfile } from "@/features/security/types";
 import {
@@ -83,9 +83,9 @@ import {
   DbProfileListSyncProcessing,
 } from "../components/DbProfileListSyncNotice";
 import { useDbProfileListSync, type DbProfileListSync } from "../useDbProfileListSync";
-import { SelectAiCredentialPrecondition } from "../components/SelectAiCredentialPrecondition";
-import { useSelectAiCredentialReadiness } from "../useSelectAiCredentialReadiness";
-import { useSchemaRefreshCoordinator } from "../SchemaRefreshCoordinator";
+import { SelectAiCredentialPrecondition } from "@production-ready/system-settings/sql-screens/components/SelectAiCredentialPrecondition";
+import { useSelectAiCredentialReadiness } from "@production-ready/system-settings/sql-screens/useSelectAiCredentialReadiness";
+import { useSchemaRefreshCoordinator } from "@production-ready/system-settings/sql-screens/SchemaRefreshCoordinator";
 import {
   nl2sqlIncrementalKeys,
   getSchemaObjectSnapshot,
@@ -103,10 +103,10 @@ import {
   selectedObjectKeys,
   toggleObjectSelection,
 } from "../profileObjectSelection";
-import type { ProfileListSortKey, ProfileListSortState } from "../profileListState";
+import type { ProfileListSortKey, ProfileListSortState } from "@production-ready/system-settings/sql-screens/profileListState";
 import { BUSINESS_SELECT_AI_DB_PROFILES_URL } from "../selectAiProfileUrls";
-import { schemaTableQualifiedName } from "../workbenchState";
-import { DbObjectName } from "../components/DbObjectName";
+import { schemaTableQualifiedName } from "@production-ready/system-settings/sql-screens/workbenchState";
+import { DbObjectName } from "@production-ready/system-settings/sql-screens/components/DbObjectName";
 import { formatDbObjectName, formatDbObjectPart } from "../dbObjectIdentity";
 import { isProfileSaveTargetCurrent } from "../profileSaveTarget";
 import type {

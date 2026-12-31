@@ -12,7 +12,7 @@ import type {
   EvaluationMetrics,
 } from "@/lib/api";
 import { t, type I18nKey } from "@/lib/i18n";
-import { failedStageLabel } from "@/lib/process-failure";
+import { failedStageLabel } from "@production-ready/system-settings/rag-screens/lib/process-failure";
 
 import { evaluationCaseRowLabel } from "./evaluation-input";
 

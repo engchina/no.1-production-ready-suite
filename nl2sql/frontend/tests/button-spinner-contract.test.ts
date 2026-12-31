@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { SQL_SCREENS_ROOT } from "./shared-sources";
 
 const srcDir = fileURLToPath(new URL("../src", import.meta.url));
 // データベース設定の画面は共有パッケージにある（#108）。
@@ -31,21 +32,21 @@ function collectSourceFiles(dir: string): string[] {
  * `Button` の `loading`（先頭アイコンをスピナーに置換）に統一する。
  */
 test("アプリ内で Loader2 を回さない", () => {
-  const offenders = collectSourceFiles(srcDir)
+  const offenders = [srcDir, fileURLToPath(SQL_SCREENS_ROOT)].flatMap(collectSourceFiles)
     .filter((file) => readFileSync(file, "utf8").includes("Loader2"))
     .map((file) => file.slice(srcDir.length + 1));
   assert.deepEqual(offenders, [], "処理中の表示は共有 Spinner か Button の loading を使うこと");
 });
 
 test("animate-spin を手書きしない（回転は共有 Spinner が持つ）", () => {
-  const offenders = collectSourceFiles(srcDir)
+  const offenders = [srcDir, fileURLToPath(SQL_SCREENS_ROOT)].flatMap(collectSourceFiles)
     .filter((file) => readFileSync(file, "utf8").includes("animate-spin"))
     .map((file) => file.slice(srcDir.length + 1));
   assert.deepEqual(offenders, []);
 });
 
 test("独自のローディングアイコンを持たない", () => {
-  const offenders = collectSourceFiles(srcDir)
+  const offenders = [srcDir, fileURLToPath(SQL_SCREENS_ROOT)].flatMap(collectSourceFiles)
     .filter((file) => /StableLoadingIcon/u.test(readFileSync(file, "utf8")))
     .map((file) => file.slice(srcDir.length + 1));
   assert.deepEqual(offenders, []);

@@ -2,19 +2,18 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const typesSource = readFileSync(
-  new URL("../src/features/nl2sql/types.ts", import.meta.url),
-  "utf8"
-);
+import { readWithShared } from "./shared-sources";
+
+const typesSource = readWithShared("features/nl2sql/types.ts");
 const pollingSource = readFileSync(
-  new URL("../src/features/nl2sql/useNl2SqlJobPolling.ts", import.meta.url),
+  new URL("../../../platform/packages/system-settings/src/sql-screens/useNl2SqlJobPolling.ts", import.meta.url),
   "utf8"
 );
 const statusStripSource = readFileSync(
-  new URL("../src/features/nl2sql/components/OperationStatusStrip.tsx", import.meta.url),
+  new URL("../../../platform/packages/system-settings/src/sql-screens/components/OperationStatusStrip.tsx", import.meta.url),
   "utf8"
 );
-const i18nSource = readFileSync(new URL("../src/lib/i18n.ts", import.meta.url), "utf8");
+const i18nSource = readWithShared("lib/i18n.ts");
 
 test("NL2SQL job data carries persistence warnings without converting them to errors", () => {
   assert.match(typesSource, /warning_message\?: string \| null;/);

@@ -1,0 +1,142 @@
+// SQL 生成の実行の詳細（#1955）で、記録を共通の実行履歴の形へ写す。画面の部品（`RunDetailLayout` など）は
+// `@production-ready/ui` が持ち、ここは NL2SQL の行をどう写すかだけを書く（UX 契約 run-history.md「状態の写し方」）。
+import {
+  runUsageView,
+  type RunCancellation,
+  type RunStatus,
+  type RunUsageLabels,
+  type RunUsageView,
+} from "@production-ready/ui";
+
+import { t } from "../lib/i18n";
+import { SQL_SCREEN_PATHS } from "../lib/screen-paths";
+import { querySqlGenerationUrl } from "../queryPrefillState";
+import type { HistoryItem } from "../types";
+
+/** 行の種類（SQL 生成 / MCP / 品質評価。backend の `HistoryItem.kind`。#1986）。 */
+export type HistoryKind = "query" | "mcp" | "evaluation";
+/** 一つずつ選ぶ種類の並び（Agent の「画面 → … → MCP → 品質評価」と同じく品質評価を最後に）。 */
+export const HISTORY_KINDS: readonly HistoryKind[] = ["query", "mcp", "evaluation"] as const;
+
+/** 行の状態（共通の 7 つのうち NL2SQL が写せるもの）。 */
+export function historyRunStatus(item: HistoryItem): RunStatus {
+  if (isCancelledHistory(item)) return "cancelled";
+  // MCP の SQL の生成前の確認で SQL を作らずに終えた行（#6030）。
+  if (item.run_status === "needs_clarification") return "waiting";
+  if (item.run_status === "unanswerable") return "failed";
+  if (!item.safety_is_safe) return "blocked";
+  return item.execution_failed ? "failed" : "succeeded";
+}
+
+/** 確認待ち・回答不可の行の詳細に出す、SQL を作らなかった理由（#6030）。ほかの行は null。 */
+export function historyUnexecutedReason(item: Pick<HistoryItem, "run_status">): string | null {
+  if (item.run_status === "needs_clarification") return t("history.detail.needsClarification");
+  if (item.run_status === "unanswerable") return t("history.detail.unanswerable");
+  return null;
+}
+
+/** SQL を実行せずに終わった行か（停止・確認待ち・回答不可。SQL・実行結果・評価を持たない）。 */
+export function isUnexecutedHistory(item: Pick<HistoryItem, "run_status">): boolean {
+  return Boolean(item.run_status);
+}
+
+/** 停止で終わった実行の行か（SQL・実行結果・評価を持たない。#3348）。 */
+export function isCancelledHistory(item: Pick<HistoryItem, "run_status">): boolean {
+  return item.run_status === "cancelled";
+}
+
+/**
+ * 停止の行の「取消」（共通の `RunSummary` の `cancellation`。#3348）。表示名を引けない利用者は「削除済みのユーザー」、
+ * 取り消した人の記録が無い取消（認証無効の期間）は人を出さずに入口だけを出す。
+ */
+export function historyCancellation(item: HistoryItem): RunCancellation | null {
+  const value = isCancelledHistory(item) ? item.cancellation : null;
+  if (!value) return null;
+  return {
+    via: value.via === "agent_run" ? "agentRun" : value.via,
+    actor: value.actor_recorded
+      ? { name: value.actor_display_name.trim() || t("history.actor.missing"), isSelf: value.by_me }
+      : null,
+    apiKeyName: value.api_key_name || null,
+  };
+}
+
+/** 行の種類。古い応答（`kind` の無い行）はきっかけで決める（backend と同じ）。 */
+export function historyKind(item: HistoryItem): HistoryKind {
+  if (item.kind && (HISTORY_KINDS as readonly string[]).includes(item.kind)) return item.kind;
+  if (item.run_source === "mcp" || item.run_source === "evaluation") return item.run_source;
+  return "query";
+}
+
+/** 種類の名前（絞り込みの選択肢）。 */
+export function historyKindLabel(kind: HistoryKind) {
+  return t(`history.kind.${kind}`);
+}
+
+/**
+ * 行の種類の表示。MCP は呼び出し元を添える（外部の MCP クライアントは API キーの名前、Agent の Run は「Agent」。
+ * Agent の実行履歴の「MCP（〈キーの名前〉）」と同じ形。#1986）。
+ */
+export function historyKindDisplay(item: HistoryItem) {
+  const kind = historyKind(item);
+  if (kind !== "mcp") return historyKindLabel(kind);
+  const keyName = item.api_key_name?.trim();
+  if (keyName) return t("history.kind.mcpCaller", { name: keyName });
+  if (item.agent_run_id?.trim()) return t("history.kind.mcpCaller", { name: t("history.kind.agent") });
+  return historyKindLabel(kind);
+}
+
+/** 実行した人の表示名（空ならログイン ID）。UUID は出さず、引けない利用者は削除済みの文言（#1696・#1954）。 */
+export function historyExecutorName(item: HistoryItem) {
+  if (!item.actor_user_uuid?.trim()) return t("history.actor.unrecorded");
+  return (
+    item.executor_display_name?.trim() ||
+    item.actor_display_name?.trim() ||
+    item.actor_login_user_id?.trim() ||
+    t("history.actor.missing")
+  );
+}
+
+/** 実行者（`executed_by_me` の無い古い応答は自分の行とみなす）。 */
+export function historyExecutor(item: HistoryItem) {
+  return { name: historyExecutorName(item), isSelf: item.executed_by_me !== false };
+}
+
+/**
+ * 実行の詳細の「SQL 生成で開く」の URL（#3309。run-history.md「詳細」）。SQL 生成の画面の実行（`kind` が query）を、
+ * 質問・業務プロファイルを入れて SQL 生成の画面に開く（SQL の生成と実行はしない）。出すのは実行した本人で、
+ * SQL 生成の画面の権限があるときだけ（system_admin でも他の人の実行には出さない。#3244）。MCP・品質評価の実行は null。
+ */
+export function historySqlGenerationHref(
+  item: HistoryItem,
+  { canOpenQuery }: { canOpenQuery: boolean }
+): string | null {
+  if (!canOpenQuery || historyKind(item) !== "query" || item.executed_by_me !== true) return null;
+  if (!item.question.trim()) return null;
+  return querySqlGenerationUrl(item, SQL_SCREEN_PATHS.query);
+}
+
+/** 利用量の文言（NL2SQL の i18n。RAG と同じ文言。表示の規則は共通の `runUsageView` / `runListUsage`。#3543）。 */
+function historyUsageLabels(): RunUsageLabels {
+  return {
+    unmeasured: t("history.detail.usageUnmeasured"),
+    partial: t("history.detail.usagePartial"),
+    modelCalls: (values) => t("history.detail.modelCallsValue", values),
+    modelCallsPartial: (values) => t("history.detail.modelCallsPartial", values),
+  };
+}
+
+/** 利用量を計測できない呼び出しの出どころの表示名（DB の中でモデルを呼ぶ Select AI。知らない値は ID のまま）。 */
+function historyUsageSourceLabel(source: string): string {
+  if (source === "select_ai") return t("history.usage.source.selectAi");
+  return source;
+}
+
+/**
+ * 詳細の概要の「モデル」「token」「モデルの呼び出し」と「未計測の呼び出し」（RAG と同じ形。#3543）。記録の無い行は
+ * 「未計測」（0 にしない）、Select AI だけの実行は数を作らず「未計測」、Enterprise AI の呼び出しと混ざれば「一部計測」。
+ */
+export function historyUsageView(item: Pick<HistoryItem, "usage">): RunUsageView {
+  return runUsageView(item.usage, { labels: historyUsageLabels(), sourceLabel: historyUsageSourceLabel });
+}
+

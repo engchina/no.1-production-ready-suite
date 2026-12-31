@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { readWithShared } from "./shared-sources";
+
 // PageHeader 本体（並び順・sticky・計測コンテナ・アクションの testId）は共有 UI パッケージの責任で、
 // packages/ui のテストが検証する。ここではアプリ側の使い方と状態 badge の契約を検証する。
 const source = readFileSync(
-  new URL("../src/components/PageHeaderStatusBadge.tsx", import.meta.url),
+  new URL("../../../platform/packages/system-settings/src/sql-screens/components/PageHeaderStatusBadge.tsx", import.meta.url),
   "utf8",
 );
 
@@ -15,10 +17,10 @@ const migratedPages = [
   "../src/features/nl2sql/pages/DataManagementPage.tsx",
   "../src/features/nl2sql/pages/MetadataSqlManagementPage.tsx",
   "../src/features/nl2sql/pages/ProfileManagementPage.tsx",
-  "../src/features/nl2sql/components/HistoryRunDetail.tsx",
+  "../../../platform/packages/system-settings/src/sql-screens/history/HistoryRunDetail.tsx",
   "../src/features/nl2sql/pages/FeedbackManagementPage.tsx",
   "../src/features/nl2sql/pages/SampleDataPage.tsx",
-  "../src/features/nl2sql/pages/SqlToQuestionPage.tsx",
+  "../../../platform/packages/system-settings/src/sql-screens/pages/SqlToQuestionPage.tsx",
   "../../../platform/packages/system-settings/src/users-roles/UserManagementPage.tsx",
   "../../../platform/packages/system-settings/src/users-roles/RoleManagementPage.tsx",
   // 権限管理の画面の実体は platform の共通 RolePermissionsPage（#220）。
@@ -26,7 +28,7 @@ const migratedPages = [
 ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8"));
 
 const pageHeaderStatusPages = [
-  "../src/features/nl2sql/Nl2SqlWorkbench.tsx",
+  "../../../platform/packages/system-settings/src/sql-screens/Nl2SqlWorkbench.tsx",
   "../src/features/nl2sql/pages/TableManagementPage.tsx",
   "../src/features/nl2sql/pages/ViewManagementPage.tsx",
   "../src/features/nl2sql/pages/DataManagementPage.tsx",
@@ -37,10 +39,7 @@ const profileManagementPage = readFileSync(
   new URL("../src/features/nl2sql/pages/ProfileManagementPage.tsx", import.meta.url),
   "utf8",
 );
-const schemaRefreshPresentationSource = readFileSync(
-  new URL("../src/features/nl2sql/schemaRefreshPresentation.ts", import.meta.url),
-  "utf8",
-);
+const schemaRefreshPresentationSource = readWithShared("features/nl2sql/schemaRefreshPresentation.ts");
 
 test("PageHeaderStatusBadge は短いページ状態を live region として公開する", () => {
   assert.match(source, /export function PageHeaderStatusBadge/u);

@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n";
 import { APP_ROUTES } from "@/lib/routes";
 import { useAuth } from "./AuthProvider";
 import { securityApi } from "./api";
-import { MENU_PERMISSIONS } from "./menu-permissions";
+import { MENU_PERMISSIONS } from "@production-ready/system-settings/sql-screens/lib/permissions";
 import { arrangeNl2SqlPermissions } from "./permission-nav";
 import type { SecurityRole } from "./types";
 

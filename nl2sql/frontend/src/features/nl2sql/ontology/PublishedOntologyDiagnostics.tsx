@@ -2,7 +2,7 @@ import { Banner, Button } from "@production-ready/ui";
 import { Download } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { OntologyFindings } from "./OntologyFindings";
-import type { OntologyMarkdownState } from "./types";
+import type { OntologyMarkdownState } from "@production-ready/system-settings/sql-screens/ontology/types";
 
 export function PublishedOntologyDiagnostics({ state }: { state: OntologyMarkdownState }) {
   const findings = state.published_findings ?? [];

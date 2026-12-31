@@ -6,7 +6,7 @@ import {
   browseRelationshipRows,
   groundedRelationshipRows,
 } from "../src/features/nl2sql/ontology/queryPlayground.ts";
-import type { OntologyGraph } from "../src/features/nl2sql/ontology/types.ts";
+import type { OntologyGraph } from "@production-ready/system-settings/sql-screens/ontology/types";
 
 const graph: OntologyGraph = {
   nodes: [

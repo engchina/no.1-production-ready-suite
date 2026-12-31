@@ -24,7 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { MENU_PERMISSIONS } from "@/features/security/menu-permissions";
+import { MENU_PERMISSIONS } from "@production-ready/system-settings/sql-screens/lib/permissions";
 import type { I18nKey } from "@/lib/i18n";
 import {
   ANSWER_NOTICE_NAV_ITEM,

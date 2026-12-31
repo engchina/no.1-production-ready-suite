@@ -3,22 +3,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 const workbenchSource = readFileSync(
-  new URL("../src/features/nl2sql/Nl2SqlWorkbench.tsx", import.meta.url),
+  new URL("../../../platform/packages/system-settings/src/sql-screens/Nl2SqlWorkbench.tsx", import.meta.url),
   "utf8"
 );
 const optionsPanelSource = readFileSync(
   new URL(
-    "../src/features/nl2sql/components/Nl2SqlExecutionOptionsPanel.tsx",
+    "../../../platform/packages/system-settings/src/sql-screens/components/Nl2SqlExecutionOptionsPanel.tsx",
     import.meta.url
   ),
   "utf8"
 );
 const generatedSqlPanelSource = readFileSync(
-  new URL("../src/features/nl2sql/components/GeneratedSqlPanel.tsx", import.meta.url),
+  new URL("../../../platform/packages/system-settings/src/sql-screens/components/GeneratedSqlPanel.tsx", import.meta.url),
   "utf8"
 );
 const logicalStepsListSource = readFileSync(
-  new URL("../src/features/nl2sql/components/LogicalStepsList.tsx", import.meta.url),
+  new URL("../../../platform/packages/system-settings/src/sql-screens/components/LogicalStepsList.tsx", import.meta.url),
   "utf8"
 );
 

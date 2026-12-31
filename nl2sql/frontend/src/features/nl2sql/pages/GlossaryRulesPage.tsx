@@ -17,11 +17,11 @@ import {
   useConfirm,
 } from "@production-ready/ui";
 
-import { OperationErrorBanner, PageNotice } from "@/components/page-notice";
+import { OperationErrorBanner, PageNotice } from "@production-ready/system-settings/sql-screens/components/page-notice";
 import { FileDropzone } from "@production-ready/system-settings";
 import { apiFetch, apiGet, isAbortError } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { listCountLabels, listScrollLabel } from "@/lib/pagination-labels";
+import { listCountLabels, listScrollLabel } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 import { useWorkspacePaging } from "@/lib/use-workspace-paging";
 import { LEARNING_MATERIAL_MAX_BYTES, XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
 import { downloadBlob } from "../components/DbAdminShared";

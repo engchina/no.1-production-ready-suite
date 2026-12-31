@@ -37,7 +37,7 @@ export const APP_ROUTES = {
   wikiSearch: RAG_SCREEN_PATHS.wikiSearch,
   // 個人用の資料（#7274）。詳細は `/personal-documents/<document_id>`。
   personalDocuments: RAG_SCREEN_PATHS.personalDocuments,
-  // 実行履歴（#1890）。詳細は `/history/<run_id>`。
+  // 実行履歴（#1890）。詳細は `/history?id=<run_id>`（3 製品で同じ形。#7520）。
   history: "/history",
   evaluation: "/evaluation",
   feedback: "/feedback",

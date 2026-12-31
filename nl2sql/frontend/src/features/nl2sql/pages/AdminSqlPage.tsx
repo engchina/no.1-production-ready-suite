@@ -1,4 +1,4 @@
-import { useWorkspaceState, useWorkspaceRevalidation, useResetExecutionConsent } from "@/components/WorkspaceState";
+import { useWorkspaceState, useWorkspaceRevalidation, useResetExecutionConsent } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Play, X } from "lucide-react";
@@ -17,7 +17,7 @@ import {
 import {
   ExecutionActivityPanel,
   type ExecutionActivityStatus,
-} from "@/components/ExecutionActivityPanel";
+} from "@production-ready/system-settings/sql-screens/components/ExecutionActivityPanel";
 import { apiPost } from "@/lib/api";
 import type { OperationTimestamp } from "@/lib/operationTiming";
 import { t } from "@/lib/i18n";
@@ -26,13 +26,13 @@ import {
   SqlFileInput,
   dbAdminExecutionActivityStatus,
 } from "../components/DbAdminShared";
-import { DEFAULT_SQL_ROW_LIMIT, RowLimitField, parseSqlRowLimit } from "../components/SqlRowLimitControls";
+import { DEFAULT_SQL_ROW_LIMIT, RowLimitField, parseSqlRowLimit } from "@production-ready/system-settings/sql-screens/components/SqlRowLimitControls";
 import {
   SchemaRefreshHeaderStatus,
   SchemaRefreshProcessing,
   SchemaSyncNotice,
 } from "../components/SchemaRefreshFeedback";
-import { useSchemaRefreshCoordinator } from "../SchemaRefreshCoordinator";
+import { useSchemaRefreshCoordinator } from "@production-ready/system-settings/sql-screens/SchemaRefreshCoordinator";
 import { nl2sqlIncrementalKeys } from "../incrementalQueries";
 import { useMutationSchemaSync } from "../useMutationSchemaSync";
 import type { DbAdminExecuteData } from "../types";

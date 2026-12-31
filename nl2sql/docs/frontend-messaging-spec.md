@@ -67,8 +67,8 @@ SQL の生成前の確認は、チャットと MCP（`nl2sql_query`）だけに�
                                      <Banner/> / <FieldError/> / <FormStatus/> / <ApiErrorBanner/>
                                      FeedbackTone（4 トーン）+ toneIcon / toneText / toneSurface / toneRole
 src/components/StateViews.tsx        LoadingState / ErrorState / EmptyState（共有 UI の部品に NL2SQL の文言を渡す）
-src/components/page-notice.tsx       PageNotice / RetryPageNotice / usePageNotice（ページ・セクションの常設の Banner）
-src/components/DataLoadStates.tsx    DataLoadFailure / DataLoadStaleNotice（読み取りの失敗・前回の取得の表示）
+platform の sql-screens/components/page-notice.tsx  PageNotice / RetryPageNotice / usePageNotice（ページ・セクションの常設の Banner）
+platform の sql-screens/components/DataLoadStates.tsx  DataLoadFailure / DataLoadStaleNotice（読み取りの失敗・前回の取得の表示）
 src/components/WarningsBanner.tsx    WarningsBanner（API の応答の warnings を 1 つの Banner にまとめる）
 src/main.tsx                         <ConfirmProvider labels navigationKey> + <Toaster/> を 1 回だけ配線する
 ```

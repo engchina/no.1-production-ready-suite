@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const dbAdminShared = readFileSync(
-  new URL("../src/features/nl2sql/components/DbAdminShared.tsx", import.meta.url),
-  "utf8",
-);
+import { readWithShared } from "./shared-sources";
+
+const dbAdminShared = readWithShared("features/nl2sql/components/DbAdminShared.tsx", "components/SqlFileInput.tsx");
 const tableManagementPage = readFileSync(
   new URL("../src/features/nl2sql/pages/TableManagementPage.tsx", import.meta.url),
   "utf8",

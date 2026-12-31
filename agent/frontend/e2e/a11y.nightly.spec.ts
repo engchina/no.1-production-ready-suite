@@ -9,6 +9,7 @@ import type { Page, TestInfo } from "@playwright/test";
 
 import { expect, MOCK_NOW, test, type MockApi } from "./fixtures/mock-api";
 import { expandSidebarSections, openSidebarNav } from "./fixtures/nav";
+import { mockSql } from "./fixtures/nl2sql-api";
 import { mockRag } from "./fixtures/rag-api";
 import { expectMainActionsClearOfToast } from "./fixtures/toast-placement";
 
@@ -44,11 +45,14 @@ interface Screen {
 /** サイドナビの全項目（nav-config.ts の並び）。 */
 const SCREENS: Screen[] = [
   { path: "/chat" },
-  // RAG の画面（Agent の中で開く。#7518）。
+  // RAG と NL2SQL の画面（Agent の中で開く。#7518・#7519）。
   { path: "/search", setup: seedRag, act: expectLoaded },
   { path: "/wiki-search", setup: seedRag, act: expectLoaded },
   { path: "/graph-search", setup: seedRag, act: expectLoaded },
   { path: "/personal-documents", setup: seedRag, act: expectLoaded },
+  { path: "/query", setup: seedSql, act: expectLoaded },
+  { path: "/direct-sql", setup: seedSql, act: expectLoaded },
+  { path: "/sql-to-question", setup: seedSql, act: expectLoaded },
   { path: "/question-templates" },
   { path: "/runs" },
   { path: "/agents" },
@@ -89,6 +93,10 @@ const NON_NAV_SCREENS: Screen[] = [
   // 自動実行の詳細（一覧の行から開く。戻る操作・基本情報の「今すぐ実行」・業務 Agent と頻度の選択欄を持つ）。
   { path: "/automations?id=auto-a11y", setup: seedAutomation },
 ];
+
+function seedSql(_mockApi: MockApi, page: Page) {
+  return mockSql(page);
+}
 
 function seedRag(_mockApi: MockApi, page: Page) {
   return mockRag(page);
@@ -353,11 +361,7 @@ test.describe("画面の a11y（axe）", { tag: "@a11y" }, () => {
       const hrefs = await sidebar
         .locator("nav a[href]")
         .evaluateAll((links) =>
-          links
-            .map((link) => new URL((link as HTMLAnchorElement).href))
-            // NL2SQL の画面（別の origin。#7351）は、NL2SQL の同じテストが確かめる。
-            .filter((url) => url.origin === window.location.origin)
-            .map((url) => url.pathname)
+          links.map((link) => new URL((link as HTMLAnchorElement).href).pathname)
         );
       expect(hrefs).toEqual(SCREENS.map(pathOf));
     });

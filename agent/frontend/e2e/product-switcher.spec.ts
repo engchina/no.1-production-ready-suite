@@ -37,7 +37,7 @@ for (const viewport of [
   });
 }
 
-test("Agent の「AI 活用」に、権限のある RAG と NL2SQL の画面も出す（#7351）。RAG の画面は Agent の中で開く（#7518）", async ({ page, mockApi }) => {
+test("Agent の「AI 活用」に、権限のある RAG と NL2SQL の画面も出し、Agent の中で開く（#7351・#7518・#7519）", async ({ page, mockApi }) => {
   await page.goto("/settings/appearance");
   const sidebar = await openSidebarNav(page);
   const links = sidebar.getByRole("navigation").getByRole("list").first().getByRole("link");
@@ -49,7 +49,9 @@ test("Agent の「AI 活用」に、権限のある RAG と NL2SQL の画面も�
     return `${url.port}${url.pathname}`;
   };
   expect(await target("Wiki 検索")).toBe(`${new URL(page.url()).port}/wiki-search`);
-  expect(await target("SELECT SQL を実行")).toBe("3001/direct-sql");
+  expect(await target("SELECT SQL を実行")).toBe(`${new URL(page.url()).port}/direct-sql`);
+  // ほかの製品へのリンクを残さない（製品が変わるのは製品名のメニューだけ。D-7516）。
+  expect(await sidebar.locator("a[href]").evaluateAll((all) => all.filter((link) => (link as HTMLAnchorElement).origin !== location.origin).length)).toBe(0);
 
   mockApi.state.auth.currentUser = dbUser({ permissions: ["menu.chat", "menu.search"] });
   await page.goto("/chat");

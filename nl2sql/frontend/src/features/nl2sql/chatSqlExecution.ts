@@ -7,7 +7,7 @@
 // node:test(jiti)から直接 import されるため、"@/" alias でなく相対 path を使う。
 import { parseApiDateTime } from "@production-ready/ui";
 import { t } from "../../lib/i18n";
-import { queryResultCsvFilename } from "./queryResultTable";
+import { queryResultCsvFilename } from "@production-ready/system-settings/sql-screens/queryResultTable";
 
 const integerFormatter = new Intl.NumberFormat("ja-JP");
 
@@ -17,7 +17,10 @@ export function formatCount(value: number): string {
 }
 
 // 列名をキーにした行の変換と打ち切りの判定は、画面の結果の表と共有する（#1178）。
-export { isIncompleteResult, toResultTableData as toChatResultTable } from "./queryResultTable";
+export {
+  isIncompleteResult,
+  toResultTableData as toChatResultTable,
+} from "@production-ready/system-settings/sql-screens/queryResultTable";
 
 /** 会話を開き直したときの前回の実行の要約（行は保存していない）。 */
 export function lastExecutionText(

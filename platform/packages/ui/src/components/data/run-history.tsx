@@ -488,7 +488,7 @@ export interface RunHistoryItem {
   title: string;
   /** 対象（業務 Agent・検索・回答プロファイル・業務プロファイルの名前）。題名の下に出す。 */
   target?: string | null;
-  /** 詳細の URL（`?id=<run_id>` / `/history/<run_id>`）。リンクの形にして新しいタブでも開けるようにする。 */
+  /** 詳細の URL（`?id=<run_id>` など）。リンクの形にして新しいタブでも開けるようにする。 */
   href: string;
   status: RunStatus;
   /** 製品に固有の状態の文言（例: waiting →「承認待ち」）。 */

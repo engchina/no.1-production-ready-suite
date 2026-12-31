@@ -4,6 +4,8 @@ import test from "node:test";
 
 import { t } from "../src/lib/i18n.ts";
 
+import { readWithShared } from "./shared-sources";
+
 const dataManagementSource = readFileSync(
   new URL("../src/features/nl2sql/pages/DataManagementPage.tsx", import.meta.url),
   "utf8"
@@ -20,18 +22,12 @@ const metadataSqlManagementSource = readFileSync(
   new URL("../src/features/nl2sql/pages/MetadataSqlManagementPage.tsx", import.meta.url),
   "utf8"
 );
-const dbObjectSharedSource = readFileSync(
-  new URL("../src/features/nl2sql/components/DbObjectManagementShared.tsx", import.meta.url),
-  "utf8"
-);
+const dbObjectSharedSource = readWithShared("features/nl2sql/components/DbObjectManagementShared.tsx", "components/DbObjectPanel.tsx");
 const dbObjectFilterFieldsSource = readFileSync(
   new URL("../src/components/DbObjectFilterFields.tsx", import.meta.url),
   "utf8"
 );
-const incrementalQueriesSource = readFileSync(
-  new URL("../src/features/nl2sql/incrementalQueries.ts", import.meta.url),
-  "utf8"
-);
+const incrementalQueriesSource = readWithShared("features/nl2sql/incrementalQueries.ts");
 
 test("データ管理プレビューは未取得行数を統計未取得として表示する", () => {
   assert.equal(t("dataMgmt.preview.rowUnknown"), "統計未取得");

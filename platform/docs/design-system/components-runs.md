@@ -25,7 +25,7 @@ updated: 2026-12-31
 ```
 
 - 見た目は `ButtonLink`（secondary）+ `MessagesSquare`。既定の文言は「会話を開く」と読み上げ名「会話を開く（この実行のチャット）」。製品が渡す読み上げ名も見えている文言で始める（「見える文言（補足）」の形。WCAG 2.5.3 Label in Name。#4558）。
-- 出すかどうか（URL）は製品が決める: RAG `RunHistoryClient`・NL2SQL `historyConversationHref`・Agent `runConversationHref`。
+- 出すかどうか（URL）はチャットの実行の詳細が決める（`runConversationHref`）。
 - 単体テストは `packages/ui/tests/open-conversation-action.test.tsx`。
 
 ---
@@ -46,7 +46,7 @@ NL2SQL の SQL 生成）を、元の画面に質問と条件を入れて開く�
 
 - 見た目は `ButtonLink`（secondary）+ `SquarePen`。`OpenConversationAction` と同じ位置・同じ寸法で、1 つの実行にはどちらか 1 つだけを出す。
 - 読み上げ名は見えている文言で始める（「RAG 検索で開く（この実行の質問と条件を入れる）」。WCAG 2.5.3。#4558）。
-- 出すかどうか（URL）は製品が決める: RAG `runSearchHref`（`run-history-view.ts`）・NL2SQL `historySqlGenerationHref`（`historyManagementState.ts`）。URL の初期値は RAG `search-prefill.ts`・NL2SQL `queryPrefillState.ts`。
+- 出すかどうか（URL）は製品が決める: RAG `runSearchHref`（`run-history-view.ts`）・NL2SQL `historySqlGenerationHref`（`history-run-view.ts`）。URL の初期値は RAG `search-prefill.ts`・NL2SQL `queryPrefillState.ts`。
 - 単体テストは `packages/ui/tests/open-run-input-action.test.tsx`。
 
 ---

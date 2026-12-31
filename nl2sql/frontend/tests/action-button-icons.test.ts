@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import ts from "typescript";
+import { SQL_SCREENS_ROOT } from "./shared-sources";
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
@@ -13,7 +14,7 @@ function sourceFiles(directory: string): string[] {
 
 test("非同期Buttonは共通のアイコンスロットを使いloading前後の幅を保つ", () => {
   const failures: string[] = [];
-  for (const file of sourceFiles(new URL("../src", import.meta.url).pathname)) {
+  for (const file of [new URL("../src/", import.meta.url), SQL_SCREENS_ROOT].flatMap((root) => sourceFiles(root.pathname))) {
     const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     function visit(node: ts.Node): void {
       if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText(source) === "Button") {

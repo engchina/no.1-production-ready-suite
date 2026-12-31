@@ -331,9 +331,10 @@ def test_terms_are_shared_with_the_frontend_i18n() -> None:
     指示・Q/A）を示すため、旧形式の Markdown の 13 種類の訳とは分けた（#6458）。
     """
 
-    i18n = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "i18n.ts").read_text(
-        encoding="utf-8"
-    )
+    i18n = (
+        Path(__file__).resolve().parents[3]
+        / "platform/packages/system-settings/src/sql-screens/lib/i18n.ts"
+    ).read_text(encoding="utf-8")
 
     def label(key: str) -> str | None:
         match = re.search(rf'"{re.escape(key)}":\s*"([^"]*)"', i18n)

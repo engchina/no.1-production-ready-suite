@@ -5,14 +5,7 @@ export const ja = {
   // 共通メッセージ機構・ボタン（platform/docs/ux-contracts/messaging.md / buttons.md）
   "common.confirm": "実行",
   "common.cancel": "キャンセル",
-  "common.dismiss": "閉じる",
   "common.notifications": "通知",
-  "common.action.refresh": "最新情報を取得",
-  "common.action.schemaRefresh": "DB 構造を再取得",
-  "common.schemaRefreshedAt": "DB 構造の最終取得: {date}",
-  "common.action.refreshed": "最新の状態に更新しました。",
-  "common.action.schemaRefreshed": "DB 構造を再取得しました。",
-  "common.action.downloaded": "ファイルをダウンロードしました。",
   "common.action.downloadFailed": "ファイルをダウンロードできませんでした。ブラウザのダウンロード設定を確認して再試行してください。",
   // DB ゲート（3製品共通の部品。#325）。既定の文言は platform が持ち、製品名の入る文言だけを上書きする（#820）。
   "dbGate.notConfigured.message": "NL2SQL を使うには、まずデータベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
@@ -26,7 +19,6 @@ export const ja = {
   "persistence.memoryWarning.message":
     "業務プロファイル、タスク、履歴、フィードバック、評価はメモリだけに保存され、バックエンドの再起動で失われます。",
   "common.delete": "削除",
-  "common.retry": "再試行",
   "common.skipToMain": "本文へスキップ",
   "settings.testResult.elapsed": "所要時間",
   "settings.testResult.checkedAt": "確認時刻",

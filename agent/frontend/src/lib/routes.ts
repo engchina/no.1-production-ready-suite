@@ -11,6 +11,7 @@ import {
   USER_ROLE_PATHS,
 } from "@production-ready/system-settings";
 import { RAG_SCREEN_PATHS } from "@production-ready/system-settings/rag-screens/lib/screen-paths";
+import { SQL_SCREEN_PATHS } from "@production-ready/system-settings/sql-screens/lib/screen-paths";
 
 /** Agent コンソールのルート定義。 */
 export const APP_ROUTES = {
@@ -32,6 +33,8 @@ export const APP_ROUTES = {
   chat: "/chat",
   // 「AI 活用」の RAG の画面（画面は platform、データは RAG の API。#7518）。個人用の資料の詳細は `/personal-documents/<document_id>`。
   ...RAG_SCREEN_PATHS,
+  // 「AI 活用」の NL2SQL の画面（画面は platform、データは NL2SQL の API。#7519）。
+  ...SQL_SCREEN_PATHS,
   agents: "/agents",
   runtimes: "/runtimes",
   runs: "/runs",
