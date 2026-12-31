@@ -295,7 +295,6 @@ export function HistoryRunDetail({ historyId, onBack }: { historyId: string; onB
   return (
     <>
       <PageHeader
-        wide
         title={t("history.detail.title")}
         back={{
           label: t("history.detail.back"),
@@ -315,7 +314,7 @@ export function HistoryRunDetail({ historyId, onBack }: { historyId: string; onB
           },
         ]}
       />
-      <PageBody wide>
+      <PageBody>
         {loading && !item ? (
           <TimedLoadingState
             label={t("history.detail.loading")}

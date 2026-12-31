@@ -125,6 +125,5 @@ describe("PageLoadingState", () => {
   it("3 製品の画面と同じく全幅で出し、本文の最大幅で絞らない（#3311）", () => {
     const html = renderToStaticMarkup(<PageLoadingState label="読み込んでいます" testId="page-loading" />);
     expect(html).toContain("max-w-none");
-    expect(html).not.toContain("max-w-[var(--content-max-width)]");
   });
 });

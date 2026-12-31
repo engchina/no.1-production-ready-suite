@@ -41,7 +41,7 @@ export function GraphCredentialSettingsClient() {
   const help = result && result !== "OK" && result !== "MISSING" && t(`settings.graphCredential.check.${result}.help`);
 
   return (
-    <PageBody wide>
+    <PageBody>
       <OracleCredentialCard
         id="graph-credential"
         label={t("nav.settingsGraphCredential")}

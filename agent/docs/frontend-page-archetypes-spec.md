@@ -14,7 +14,7 @@ updated: 2026-11-28
 
 ## 1. 割り当て
 
-ルートの正本は `frontend/src/lib/routes.ts`（`APP_ROUTES`）と `frontend/src/App.tsx`。画面は `frontend/src/pages/<領域>/<画面>.tsx`（`agents` / `runs` / `approvals` / `audit` / `skills` / `settings` など）に置き、`App.tsx` が `React.lazy` で route ごとに読む（#818）。読み込みの間は `PageBody wide` の中に `TimedLoadingState`（「画面を読み込んでいます」、`placement="page"`）を出す。
+ルートの正本は `frontend/src/lib/routes.ts`（`APP_ROUTES`）と `frontend/src/App.tsx`。画面は `frontend/src/pages/<領域>/<画面>.tsx`（`agents` / `runs` / `approvals` / `audit` / `skills` / `settings` など）に置き、`App.tsx` が `React.lazy` で route ごとに読む（#818）。読み込みの間は `PageBody` の中に `TimedLoadingState`（「画面を読み込んでいます」、`placement="page"`）を出す。
 
 | 型 | ページ（ルート） | 補足 |
 |---|---|---|

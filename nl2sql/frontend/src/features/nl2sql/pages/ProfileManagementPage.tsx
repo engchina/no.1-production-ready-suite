@@ -2150,7 +2150,7 @@ export function ProfileManagementPage() {
 
   return (
     <>
-      <PageHeader wide
+      <PageHeader
         title={t("nav.profiles")}
         subtitle={t("profiles.subtitle")}
         status={
@@ -2222,7 +2222,7 @@ export function ProfileManagementPage() {
         }
       />
 
-      <PageBody wide className="grid gap-4">
+      <PageBody className="grid gap-4">
         <PageNotice
           notice={workspaceNotice}
           action={workspaceNoticeAction}

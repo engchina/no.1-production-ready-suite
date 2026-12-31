@@ -521,7 +521,7 @@ function decodeHashId(hash: string) {
 function SettingsOciRoute() {
   return (
     <>
-      <PageHeader wide title={t("nav.settingsOci")} />
+      <PageHeader title={t("nav.settingsOci")} />
       <OciSettingsClient />
     </>
   );
@@ -530,7 +530,7 @@ function SettingsOciRoute() {
 function SettingsGuardrailRoute() {
   return (
     <>
-      <PageHeader wide title={t("nav.settingsGuardrail")} />
+      <PageHeader title={t("nav.settingsGuardrail")} />
       <GuardrailSettingsClient />
     </>
   );
@@ -539,7 +539,7 @@ function SettingsGuardrailRoute() {
 function SettingsTraceRecordingRoute() {
   return (
     <>
-      <PageHeader wide title={t("nav.settingsTraceRecording")} />
+      <PageHeader title={t("nav.settingsTraceRecording")} />
       <TraceRecordingSettingsClient />
     </>
   );
@@ -548,7 +548,7 @@ function SettingsTraceRecordingRoute() {
 function SettingsAnswerNoticeRoute() {
   return (
     <>
-      <PageHeader wide title={t("nav.settingsAnswerNotice")} subtitle={t("settings.answerNotice.subtitle")} />
+      <PageHeader title={t("nav.settingsAnswerNotice")} subtitle={t("settings.answerNotice.subtitle")} />
       <AnswerNoticeSettingsClient />
     </>
   );
@@ -557,7 +557,7 @@ function SettingsAnswerNoticeRoute() {
 function SettingsUploadStorageRoute() {
   return (
     <>
-      <PageHeader wide title={t("nav.settingsUploadStorage")} />
+      <PageHeader title={t("nav.settingsUploadStorage")} />
       <UploadStorageSettingsClient />
     </>
   );
@@ -566,7 +566,7 @@ function SettingsUploadStorageRoute() {
 function SettingsDatabaseRoute() {
   return (
     <>
-      <PageHeader wide title={t("nav.settingsDatabase")} />
+      <PageHeader title={t("nav.settingsDatabase")} />
       <DatabaseSettingsClient />
     </>
   );
@@ -576,11 +576,11 @@ function SettingsDatabaseRoute() {
 function SettingsSelectAiCredentialRoute() {
   return (
     <>
-      <PageHeader wide
+      <PageHeader
         title={t("nav.settingsSelectAiCredential")}
         subtitle={t("settings.selectAiCredential.subtitle")}
       />
-      <PageBody wide>
+      <PageBody>
         <SelectAiCredentialCard />
       </PageBody>
     </>
@@ -590,8 +590,8 @@ function SettingsSelectAiCredentialRoute() {
 function SettingsSystemTablesRoute() {
   return (
     <>
-      <PageHeader wide title={t("nav.settingsSystemTables")} />
-      <PageBody wide>
+      <PageHeader title={t("nav.settingsSystemTables")} />
+      <PageBody>
         <SystemTablesCard />
       </PageBody>
     </>

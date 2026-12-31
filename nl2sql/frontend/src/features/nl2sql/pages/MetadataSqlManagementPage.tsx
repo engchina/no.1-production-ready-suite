@@ -512,7 +512,7 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
 
   return (
     <>
-      <PageHeader wide
+      <PageHeader
         title={t(MODE_CONFIG[mode].titleKey)}
         subtitle={t(MODE_CONFIG[mode].subtitleKey)}
         meta={
@@ -548,7 +548,7 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
           },
         ]}
       />
-      <PageBody wide className="grid gap-4">
+      <PageBody className="grid gap-4">
         <RetryPageNotice
           notice={
             message

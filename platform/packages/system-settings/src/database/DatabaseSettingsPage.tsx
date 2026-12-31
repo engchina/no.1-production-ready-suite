@@ -449,7 +449,7 @@ export function DatabaseSettingsPage({
 
   if (query.isPending) {
     return (
-      <PageBody wide>
+      <PageBody>
         {loadingFallback ?? (
           // 読み込み中は経過時間付きの表示と、カードの形の Skeleton で覆う（docs/agents/ui.md「読み込み中・一覧・ページング」。
           // NL2SQL が渡していた表示を既定にした）。
@@ -469,7 +469,7 @@ export function DatabaseSettingsPage({
 
   if (query.isError) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ErrorState
           message={
             errorMessage?.(query.error) ?? t("settings.database.loadError")
@@ -484,7 +484,7 @@ export function DatabaseSettingsPage({
   if (!settings) return null;
 
   return (
-    <PageBody wide>
+    <PageBody>
       {/* ページ全体を <fieldset disabled> で包まない。押したボタン（保存・接続テスト・Wallet・パスワードの表示）まで
           ネイティブの disabled になり、フォーカスが body へ外れるため（#355）。他の操作は部品ごとに disabled にし、
           押したボタンは loading（aria-disabled）でフォーカスを保つ（#835）。 */}

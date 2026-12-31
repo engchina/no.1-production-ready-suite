@@ -704,8 +704,8 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
   if (view === "missing") {
     return (
       <>
-        <PageHeader wide title={m.title} back={back} />
-        <PageBody wide className="grid gap-4">
+        <PageHeader title={m.title} back={back} />
+        <PageBody className="grid gap-4">
           {loadError ? (
             <Banner severity="danger">{loadError}</Banner>
           ) : (
@@ -728,14 +728,13 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
     return (
       <>
         <PageHeader
-          wide
           title={roleDisplayName(editingRole)}
           subtitle={m.formHint}
           status={<RoleStatusBadges role={editingRole} />}
           // 一覧へ戻るは左上（#618）。保存はフォームの末尾の FormActionBar（#1786）。
           back={back}
         />
-        <PageBody wide className="grid grid-cols-1 gap-5">
+        <PageBody className="grid grid-cols-1 gap-5">
           <CombinedBanner
             items={[
               ...loadItems,
@@ -957,7 +956,6 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
   return (
     <>
       <PageHeader
-        wide
         title={m.title}
         subtitle={m.subtitle}
         actions={[
@@ -974,7 +972,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
         actionsLabel={m.actionsLabel}
         actionsTestId="security-permissions-actions"
       />
-      <PageBody wide className="grid grid-cols-1 gap-4">
+      <PageBody className="grid grid-cols-1 gap-4">
         {banners}
         <section className="grid min-w-0 gap-3" aria-label={m.listTitle} data-testid="security-permissions-list">
           {/* 件数はツールバーの右の ListCount 1 か所（#1891）。件数の読み上げは検索欄の resultCountLabel が行う。 */}

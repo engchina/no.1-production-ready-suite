@@ -74,7 +74,7 @@ export function TraceRecordingSettingsPage({
 
   if (query.isPending) {
     return (
-      <PageBody wide>
+      <PageBody>
         <TimedLoadingState
           label={m.loading}
           operationKey="trace-recording-settings"
@@ -88,7 +88,7 @@ export function TraceRecordingSettingsPage({
 
   if (query.isError && !query.data) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ErrorState
           message={errorMessage?.(query.error) ?? m.loadError}
           onRetry={() => void query.refetch()}
@@ -102,7 +102,7 @@ export function TraceRecordingSettingsPage({
   const limits = [{label: m.bodyLabel, value: m.bodyValue}, {label: m.metadataLabel, value: m.metadataValue}];
 
   return (
-    <PageBody wide>
+    <PageBody>
       {query.isError ? (
         <Banner
           severity="warning"

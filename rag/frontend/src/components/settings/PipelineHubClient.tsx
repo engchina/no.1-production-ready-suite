@@ -49,7 +49,7 @@ export function PipelineHubClient() {
   const query = stages.filter((item) => !INGESTION_HREFS.has(item.href));
 
   return (
-    <PageBody wide>
+    <PageBody>
       {/* 取込の流れ・工程の自動進行・レシピ 11 項目の全体の既定（#528）。この画面の権限で読み書きする。 */}
       <PipelineRecipeDefaultsSection />
       <PhaseGroup

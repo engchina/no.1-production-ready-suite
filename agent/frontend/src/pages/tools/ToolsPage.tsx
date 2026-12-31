@@ -66,8 +66,8 @@ export function ToolsPage() {
 
   return (
     <>
-      <PageHeader wide title={t("nav.tools")} subtitle={t("page.tools.subtitle")} />
-      <PageBody wide>
+      <PageHeader title={t("nav.tools")} subtitle={t("page.tools.subtitle")} />
+      <PageBody>
         <QueryState query={tools} loadingLabel={t("loading.tools")} skeleton={<TableSkeleton columns={2} />}>
           <AgentSplitPane
             splitId="tools-list"

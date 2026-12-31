@@ -232,10 +232,11 @@ describe("PageHeader", () => {
   });
 
   it("中身は PageBody と同じ計測コンテナに入る（ワイドモニタで左端が揃う）", () => {
-    const measure = "max-w-[var(--content-max-width)]";
+    // 幅は常に全幅で、画面ごとに選ぶ引数は無い（#7507）。
+    const measure = "w-full min-w-0 max-w-none px-4 sm:px-6 lg:px-8";
     expect(renderToStaticMarkup(<PageHeader title="文書" />)).toContain(measure);
+    expect(renderToStaticMarkup(<PageHeader title="文書" tabs={<span>タブ</span>} />).split(measure)).toHaveLength(3);
     expect(renderToStaticMarkup(<PageBody>本文</PageBody>)).toContain(measure);
-    expect(renderToStaticMarkup(<PageHeader title="文書" wide />)).not.toContain(measure);
   });
 
   it("本文の grid item は内容幅で広がらず、アクション群は折り返す（狭い画面で横にはみ出さない）", () => {

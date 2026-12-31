@@ -209,7 +209,7 @@ export function UploadStorageSettingsPage({
   if (query.isPending) {
     // 読み込み中は経過時間と、保存先のカードの形の Skeleton を出す（docs/agents/ui.md「読み込み中・一覧・ページング」。#1047）。
     return (
-      <PageBody wide>
+      <PageBody>
         <TimedLoadingState
           label={m.loading}
           operationKey="upload-storage-settings"
@@ -225,7 +225,7 @@ export function UploadStorageSettingsPage({
   // （保存後・画面に戻ったときの再取得）では、入力中のフォームを隠さず、上に警告を出す（#1047）。
   if (query.isError && !query.data) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ErrorState
           message={errorMessage?.(query.error) ?? m.loadError}
           onRetry={() => void query.refetch()}
@@ -241,7 +241,7 @@ export function UploadStorageSettingsPage({
     (!form.objectStorageRegion.trim() || !form.objectStorageNamespace.trim());
 
   return (
-    <PageBody wide>
+    <PageBody>
       {query.isError ? (
         <Banner
           severity="warning"

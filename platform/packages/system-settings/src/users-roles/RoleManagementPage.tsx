@@ -635,8 +635,8 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
   if (view === "missing") {
     return (
       <>
-        <PageHeader wide title={t("nav.securityRoles")} back={back} />
-        <PageBody wide className="grid gap-4">
+        <PageHeader title={t("nav.securityRoles")} back={back} />
+        <PageBody className="grid gap-4">
           {initialLoadFailed ? (
             <ErrorState message={loadError} onRetry={() => void load()} />
           ) : (
@@ -658,14 +658,13 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
     return (
       <>
         <PageHeader
-          wide
           title={view === "edit" && editingRole ? roleDisplayName(editingRole) : t("security.roles.form.create")}
           subtitle={view === "create" ? t("security.roles.formHint") : undefined}
           status={view === "edit" && editingRole ? <RoleStatusBadges role={editingRole} /> : undefined}
           // 一覧へ戻るは左上（#618）。確定（作成・保存）はフォームの末尾の FormActionBar（#1786）。
           back={back}
         />
-        <PageBody wide className="grid grid-cols-1 gap-5">
+        <PageBody className="grid grid-cols-1 gap-5">
           {loadErrorBanner}
           {editingRole?.role_code === SYSTEM_ADMIN_ROLE_CODE ? (
             <Banner severity="info">{t("security.roles.systemAdminNotice")}</Banner>
@@ -797,7 +796,6 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
   return (
     <>
       <PageHeader
-        wide
         title={t("nav.securityRoles")}
         subtitle={t("security.roles.subtitle")}
         actions={[
@@ -827,7 +825,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
         actionsLabel={t("security.roles.actionsLabel")}
         actionsTestId="security-roles-actions"
       />
-      <PageBody wide className="grid grid-cols-1 gap-4">
+      <PageBody className="grid grid-cols-1 gap-4">
         {loadErrorBanner}
         {initialLoadFailed ? (
           <ErrorState message={loadError} onRetry={() => void load()} />

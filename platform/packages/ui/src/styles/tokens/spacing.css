@@ -83,9 +83,6 @@
   --icon-md: 16px;    /* ボタン・トースト・インライン・ナビ行 */
   --icon-lg: 20px;    /* カード見出し */
   --icon-state: 24px; /* 空/エラー状態の大アイコン */
-
-  /* 本文の最大計測幅。--main が無制限に伸びると 10.5px の表は読めません。 */
-  --content-max-width: 1440px;
 }
 
 /* タッチ端末（coarse pointer）では操作部品の高さを 3 段とも 44px にする（WCAG 2.2 SC 2.5.5 / Apple HIG 44pt）。

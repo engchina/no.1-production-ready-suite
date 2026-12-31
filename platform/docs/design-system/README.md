@@ -1,10 +1,10 @@
 ---
 title: "デザインシステムの正本（トークン・部品ごとの決定・見た目の変更・検収基準）"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: platform
 created: 2026-09-13
-updated: 2026-12-10
+updated: 2026-12-31
 ---
 
 # デザインシステムの正本（トークン・部品ごとの決定・見た目の変更・検収基準）
@@ -216,6 +216,7 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 - [ ] **1920px で PageHeader のタイトル左端と本文カードの左端が一致する**（ずれ 0px）
 - [ ] 全画面が `PageHeader` → `PageBody` の構成（手書きの padding div が0件）
 - [ ] `PageHeader` と `PageBody` の `wide` が常に同値
+  （#7507 で `wide` を廃止した。どちらも常に全幅で、部品の単体テストと 3 製品の幅の検査が確かめる）
 - [ ] `wide` 画面で、カード内のフォーム・危険な操作区画・検索欄に max-width が無く、1280 / 1920 / 2560px で「左寄せ取り残し」が 0 件（例外: ダイアログ等の本体、長文段落の `max-w-prose`、バッジの truncate）
 - [ ] 並べる要素がある検索欄・ファイル選択欄が、1 本で行全体に伸びていない（toolbar は比率で配分）
 - [ ] ヘッダーのアクションの右端が primary
@@ -281,7 +282,7 @@ TIER 2 のトークンを `@theme inline` に登録すると `bg-surface` / `tex
 | `tokens/colors-graph.css` | 図（文書構造・オントロジー）と、数値のグラフの配色 |
 | `tokens/fonts.css` | 書体の並びと、端末の書体に寸法を合わせた代わりの書体 |
 | `tokens/typography.css` | タイプスケール（px） |
-| `tokens/spacing.css` | 余白 + アイコン寸法 + `--content-max-width` + `--tab-height` / `--tab-fade-width` |
+| `tokens/spacing.css` | 余白 + アイコン寸法 + `--tab-height` / `--tab-fade-width` |
 | `tokens/radius.css` | 角丸（px） |
 | `tokens/elevation.css` | 影（両テーマ）+ z-index 7段 |
 | `tokens/motion.css` | 動きの長さ |

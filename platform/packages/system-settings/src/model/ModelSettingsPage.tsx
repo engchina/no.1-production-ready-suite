@@ -820,7 +820,7 @@ export function ModelSettingsPage({
   // 編集中のフォームを取得失敗の表示に置き換えない。
   if (query.isError && !draft) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ErrorState
           message={errorMessage?.(query.error) ?? t("settings.model.loadError")}
           onRetry={() => void query.refetch()}
@@ -831,7 +831,7 @@ export function ModelSettingsPage({
 
   if (query.isPending || !draft) {
     return (
-      <PageBody wide>
+      <PageBody>
         {/* 読み込み中は経過時間と、3 枚のカード（接続 / 登録モデル / Generative AI）の形の Skeleton
             （UX 契約 messaging.md §3.6。#1036）。 */}
         <TimedLoadingState
@@ -849,7 +849,7 @@ export function ModelSettingsPage({
   }
 
   return (
-    <PageBody wide>
+    <PageBody>
       {legacySecretDetected ? (
         <Banner
           severity="warning"

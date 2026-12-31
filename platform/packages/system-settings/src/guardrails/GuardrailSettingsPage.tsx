@@ -59,7 +59,7 @@ export function GuardrailSettingsPage({ api, errorMessage, messages, draftGuardM
 
   if (query.isPending) {
     return (
-      <PageBody wide>
+      <PageBody>
         <TimedLoadingState label={m.loading} operationKey="settings-guardrail-load" placement="page" testId="settings-guardrail-loading">
           <FormSkeleton />
         </TimedLoadingState>
@@ -68,7 +68,7 @@ export function GuardrailSettingsPage({ api, errorMessage, messages, draftGuardM
   }
   if (query.isError || !settings) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ErrorState message={errorMessage?.(query.error) ?? m.loadError} onRetry={() => void query.refetch()} retryLabel={m.retry} />
       </PageBody>
     );
@@ -83,7 +83,7 @@ export function GuardrailSettingsPage({ api, errorMessage, messages, draftGuardM
   ] as const;
 
   return (
-    <PageBody wide>
+    <PageBody>
       <Card>
         <CardHeader>
           <div className="flex items-start gap-3">

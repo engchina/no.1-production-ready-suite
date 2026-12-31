@@ -24,8 +24,8 @@ export function CapabilityGate({
   if (allowed) return <>{children}</>;
   return (
     <>
-      <PageHeader wide title={title} />
-      <PageBody wide>
+      <PageHeader title={title} />
+      <PageBody>
         <Banner severity="warning" title={t("capability.required.title")}>
           <span data-testid="capability-required"><MessageText text={t("capability.required.description", { requirement })} /></span>
         </Banner>

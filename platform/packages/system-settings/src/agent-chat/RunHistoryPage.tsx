@@ -294,7 +294,6 @@ function RunHistoryList({
   return (
     <>
       <PageHeader
-        wide
         title={t("run.history")}
         subtitle={t("run.history.subtitle")}
         actions={[
@@ -310,7 +309,7 @@ function RunHistoryList({
           ...actions,
         ]}
       />
-      <PageBody wide>
+      <PageBody>
         {notice}
         <Card className="min-w-0">
           <CardHeader>

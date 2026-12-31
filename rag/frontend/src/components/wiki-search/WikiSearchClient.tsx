@@ -401,8 +401,8 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
 export function WikiSearchClient() {
   return (
     <>
-      <PageHeader wide title={t("nav.wikiSearch")} subtitle={t("wiki.search.subtitle")} />
-      <PageBody wide>
+      <PageHeader title={t("nav.wikiSearch")} subtitle={t("wiki.search.subtitle")} />
+      <PageBody>
         <WikiWorkspace />
       </PageBody>
     </>

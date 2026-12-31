@@ -369,11 +369,10 @@ export function EvaluationClient() {
   return (
     <div>
       <PageHeader
-        wide
         title={t("nav.evaluation")}
         subtitle={t("evaluation.subtitle")}
       />
-      <PageBody wide>
+      <PageBody>
         {/* 評価の基準をコンパクトな 1 行帯で示し、条件フォームと過去の評価へすぐ到達できる順にする（#3295・#6114）。 */}
         <SuiteSummary query={settingsQuery} />
         <Card className="min-w-0" data-testid="evaluation-conditions">

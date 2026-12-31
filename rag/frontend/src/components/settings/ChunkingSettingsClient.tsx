@@ -121,7 +121,7 @@ export function ChunkingSettingsClient() {
 
   if (query.isPending) {
     return (
-      <PageBody wide>
+      <PageBody>
         <TimedLoadingState
           label={t("settings.loading")}
           operationKey="settings-chunking-load"
@@ -137,7 +137,7 @@ export function ChunkingSettingsClient() {
 
   if (query.isError) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ApiErrorState
           error={query.error}
           fallback={t("settings.chunking.loadError")}
@@ -203,7 +203,7 @@ export function ChunkingSettingsClient() {
   }
 
   return (
-    <PageBody wide>
+    <PageBody>
       <ChunkingCard
         dirty={dirty}
         atBuiltin={serializeForm(form) === serializeForm(builtin)}

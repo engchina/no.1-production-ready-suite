@@ -437,7 +437,6 @@ export function AuditLogPage({ api, runHref }: AuditLogPageProps) {
   return (
     <>
       <PageHeader
-        wide
         title={m.title}
         subtitle={m.subtitle}
         actions={[
@@ -465,7 +464,7 @@ export function AuditLogPage({ api, runHref }: AuditLogPageProps) {
           />
         }
       />
-      <PageBody wide>
+      <PageBody>
         <TabPanel idPrefix={TAB_ID_PREFIX} id={category} value={category}>
           <Card className="min-w-0">
             <CardHeader>

@@ -81,7 +81,7 @@ export function LanguagePackSettingsClient() {
 
   if (query.isPending || draft.isPending) {
     return (
-      <PageBody wide>
+      <PageBody>
         <TimedLoadingState
           label={t("settings.language.loading")}
           operationKey="settings-language-load"
@@ -95,7 +95,7 @@ export function LanguagePackSettingsClient() {
   }
   if (query.isError || draft.isError) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ApiErrorState
           error={query.error ?? draft.error}
           fallback={t("settings.language.loadError")}
@@ -139,7 +139,7 @@ export function LanguagePackSettingsClient() {
   }
 
   return (
-    <PageBody wide>
+    <PageBody>
       {/* 言語資源の版と文書の状態の案内は 1 つの枠（messaging.md §3.4.3。#5183）。 */}
       {data.current_release ? <CombinedBanner items={[
         data.outdated_documents ? {

@@ -65,7 +65,6 @@ export function UsagePage() {
   return (
     <>
       <PageHeader
-        wide
         title={t("nav.usage")}
         subtitle={t("page.usage.subtitle")}
         actions={[
@@ -79,7 +78,7 @@ export function UsagePage() {
           },
         ]}
       />
-      <PageBody wide>
+      <PageBody>
         {/* ページ全体の期間（一覧の外の単独の絞り込み。ラベルは欄の中。#1933） */}
         <FilterSelect<string>
           id="usage-period"

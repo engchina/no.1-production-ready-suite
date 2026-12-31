@@ -555,7 +555,6 @@ export function FileListClient() {
   return (
     <div>
       <PageHeader
-        wide
         title={t("nav.fileList")}
         subtitle={t("fileList.subtitle")}
         actions={[
@@ -570,7 +569,7 @@ export function FileListClient() {
           },
         ]}
       />
-      <PageBody wide>
+      <PageBody>
         {/* 一覧のツールバー: 左に検索、その右に状態・ナレッジベースの絞り込み（page-archetypes.md「一覧のツールバー」。#600）。
             状態は 11 種あり FilterChipGroup の上限（5）を超えるため FilterSelect、ナレッジベースは数百件から選ぶので
             検索できる選択（ラベルはボタンの中）にする（#578・#1933）。 */}

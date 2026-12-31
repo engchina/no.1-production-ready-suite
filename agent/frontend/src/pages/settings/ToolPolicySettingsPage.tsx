@@ -346,8 +346,8 @@ export function ToolPolicySettingsPage() {
 
   return (
     <>
-      <PageHeader wide title={t("nav.settingsToolPolicy")} subtitle={t("page.settings.toolPolicy.subtitle")} />
-      <PageBody wide>
+      <PageHeader title={t("nav.settingsToolPolicy")} subtitle={t("page.settings.toolPolicy.subtitle")} />
+      <PageBody>
         <NonPersistentStorageNotice />
         <div className="space-y-5">
         {/* 既定の扱いとツールの一覧は同じ時に読み込む。経過時間は 1 か所で続けて数え、途中で文言を替えない（#4649）。 */}

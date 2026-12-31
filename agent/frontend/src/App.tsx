@@ -297,7 +297,7 @@ function Capability({
 function SettingsOciRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsOci")} />
+      <PageHeader title={t("nav.settingsOci")} />
       <OciSettingsClient />
     </div>
   );
@@ -306,7 +306,7 @@ function SettingsOciRoute() {
 function SettingsAnswerNoticeRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsAnswerNotice")} subtitle={t("settings.answerNotice.subtitle")} />
+      <PageHeader title={t("nav.settingsAnswerNotice")} subtitle={t("settings.answerNotice.subtitle")} />
       <AnswerNoticeSettingsClient />
     </div>
   );
@@ -315,7 +315,7 @@ function SettingsAnswerNoticeRoute() {
 function SettingsGuardrailRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsGuardrail")} />
+      <PageHeader title={t("nav.settingsGuardrail")} />
       <GuardrailSettingsClient />
     </div>
   );
@@ -324,7 +324,7 @@ function SettingsGuardrailRoute() {
 function SettingsTraceRecordingRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsTraceRecording")} />
+      <PageHeader title={t("nav.settingsTraceRecording")} />
       <TraceRecordingSettingsClient />
     </div>
   );
@@ -333,7 +333,7 @@ function SettingsTraceRecordingRoute() {
 function SettingsChatAttachmentsRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsChatAttachments")} subtitle={t("settings.chatAttachments.subtitle")} />
+      <PageHeader title={t("nav.settingsChatAttachments")} subtitle={t("settings.chatAttachments.subtitle")} />
       <ChatAttachmentSettingsClient />
     </div>
   );
@@ -342,7 +342,7 @@ function SettingsChatAttachmentsRoute() {
 function SettingsUploadStorageRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsUploadStorage")} />
+      <PageHeader title={t("nav.settingsUploadStorage")} />
       <UploadStorageSettingsClient />
     </div>
   );
@@ -352,8 +352,8 @@ function SettingsUploadStorageRoute() {
 function SettingsSystemTablesRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsSystemTables")} />
-      <PageBody wide>
+      <PageHeader title={t("nav.settingsSystemTables")} />
+      <PageBody>
         {/* 保存先の案内はカードの案内の枠に並べる（同じ区画の案内の枠は 1 つ。#5183）。 */}
         <SystemTablesCard />
       </PageBody>
@@ -364,7 +364,7 @@ function SettingsSystemTablesRoute() {
 function SettingsDatabaseRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsDatabase")} />
+      <PageHeader title={t("nav.settingsDatabase")} />
       <DatabaseSettingsClient />
     </div>
   );

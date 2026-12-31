@@ -70,8 +70,8 @@ export function ApiKeysAdminPage({ api, messages }: ApiKeysAdminPageProps) {
 
   return (
     <>
-      <PageHeader wide title={t("apiKeys.admin.title")} subtitle={t("apiKeys.admin.subtitle")} />
-      <PageBody wide>
+      <PageHeader title={t("apiKeys.admin.title")} subtitle={t("apiKeys.admin.subtitle")} />
+      <PageBody>
         <Card className="min-w-0">
           <CardHeader>
             <CardTitle>{t("apiKeys.list.all")}</CardTitle>

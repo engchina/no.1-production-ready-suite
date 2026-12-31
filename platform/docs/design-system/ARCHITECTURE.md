@@ -1,10 +1,10 @@
 ---
 title: "ARCHITECTURE — RAG / NL2SQL / Agent はこのデザインシステムをどう使うか"
-version: 1.3.2
+version: 1.4.0
 status: approved
 owner: platform
 created: 2026-09-13
-updated: 2026-12-17
+updated: 2026-12-31
 ---
 
 # ARCHITECTURE — RAG / NL2SQL / Agent はこのデザインシステムをどう使うか
@@ -135,8 +135,7 @@ export function DocumentIndexScreen() {
 **構成は必ず `AppShell` → `Sidebar` + (`PageHeader` → `PageBody` → `Section`) の順です。**
 この順序を外れた画面はレビューで差し戻してください。
 
-`PageHeader` と `PageBody` に `wide` を渡す場合は**必ず両方に同じ値**を渡します。
-片方だけだと 1920px モニタで左端が 240px ずれます。
+`PageHeader` と `PageBody` は**常に画面幅いっぱい**で、左端がそろいます。幅を画面ごとに選ぶ引数はありません（#7507）。
 
 フォームの欄の並びは `FormGrid` に置きます（欄の並びは最大 60rem・置き場所 57.5rem 以上で 2 列。#1891）。
 欄の補足（`helper`）・エラーの文は、欄の幅ではなく置いた枠の幅で折り返します（#2063）。

@@ -522,7 +522,6 @@ export function AgentEditorView({
   return (
     <>
       <PageHeader
-        wide
         title={title}
         subtitle={agent ? agent.id : t("page.agents.subtitle")}
         // 一覧へ戻るは左上（#618）。確定（作成・保存と変更を破棄）はフォームの末尾の FormActionBar（#1786）。
@@ -542,7 +541,7 @@ export function AgentEditorView({
           ) : undefined
         }
       />
-      <PageBody wide className="space-y-6">
+      <PageBody className="space-y-6">
         {agent && canTry ? (
           <TabPanel idPrefix="agent-editor" id="try" value={activeTab} className="space-y-4">
             <Section title={t("agent.try.title")}>

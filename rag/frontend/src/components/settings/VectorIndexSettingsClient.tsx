@@ -55,7 +55,7 @@ export function VectorIndexSettingsClient() {
 
   if (query.isPending) {
     return (
-      <PageBody wide>
+      <PageBody>
         <TimedLoadingState
           label={t("settings.loading")}
           operationKey="settings-vector-index-load"
@@ -70,7 +70,7 @@ export function VectorIndexSettingsClient() {
 
   if (query.isError) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ApiErrorState
           error={query.error}
           fallback={t("settings.vectorIndex.loadError")}
@@ -118,7 +118,7 @@ export function VectorIndexSettingsClient() {
   const reprovision = reprovisionStatus(selectedProfile?.index_status);
 
   return (
-    <PageBody wide>
+    <PageBody>
       <Card>
         <CardHeader>
           <div className="flex items-start gap-3">

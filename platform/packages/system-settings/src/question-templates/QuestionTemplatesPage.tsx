@@ -234,8 +234,8 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
     const missing = (detail.error as { status?: number } | null)?.status === 404;
     return (
       <>
-        <PageHeader wide title={m.title} back={back} />
-        <PageBody wide>
+        <PageHeader title={m.title} back={back} />
+        <PageBody>
           {detail.error && !missing ? (
             <ApiErrorState
               error={detail.error}
@@ -353,7 +353,6 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
   return (
     <>
       <PageHeader
-        wide
         title={m.title}
         subtitle={m.subtitle}
         actions={[
@@ -374,7 +373,7 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
           },
         ]}
       />
-      <PageBody wide className="grid grid-cols-1 gap-3">
+      <PageBody className="grid grid-cols-1 gap-3">
         <ListToolbar
           testId="question-templates-toolbar"
           search={
