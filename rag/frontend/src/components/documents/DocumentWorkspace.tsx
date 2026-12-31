@@ -1071,15 +1071,17 @@ export function DocumentWorkspace({
 
   useEffect(() => {
     if (!autoRefreshActive) return;
+    // 前の応答を待っている取得は捨てない（既定は捨てる）。捨てると、応答が間隔より遅いとき画面が更新されない（#7582）。
+    const waitForPrevious = { cancelRefetch: false };
     const timer = window.setInterval(() => {
-      void refetchDocument();
-      void refetchDocumentJobs();
-      void refetchSegments();
-      void refetchChunks();
-      void refetchChunkSets();
-      void refetchRecipes();
+      void refetchDocument(waitForPrevious);
+      void refetchDocumentJobs(waitForPrevious);
+      void refetchSegments(waitForPrevious);
+      void refetchChunks(waitForPrevious);
+      void refetchChunkSets(waitForPrevious);
+      void refetchRecipes(waitForPrevious);
       if (selectedRecipe?.active_extraction_recipe_id) {
-        void refetchExtractionJson();
+        void refetchExtractionJson(waitForPrevious);
       }
     }, DOCUMENT_WORKSPACE_REFETCH_INTERVAL_MS);
     return () => window.clearInterval(timer);

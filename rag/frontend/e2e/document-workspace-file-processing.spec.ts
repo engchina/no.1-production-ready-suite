@@ -1575,6 +1575,43 @@ test("文書 workspace はこの文書の取込 job と時間線を表示する"
   await expectNoHorizontalOverflow(page);
 });
 
+test("処理中の取り直しは、応答が間隔より遅くても捨てずに画面へ出し、同じ要求を重ねない（#7582）", async ({ page }) => {
+  await page.clock.install();
+  await mockDocumentWorkspace(page, {
+    documentStatus: "INGESTING",
+    latestJobStatus: "RUNNING",
+    latestJobStartedAt: new Date().toISOString(),
+    pdfPreview: true,
+  });
+  await page.goto("/documents/doc-1");
+  await expect(page.getByText("解析（抽出）中")).toBeVisible();
+  const detail = await page.evaluate(async () => (await fetch("/api/documents/doc-1")).json());
+
+  // ここから先の応答は、間隔（4 秒）の 3 回分のあいだ返さない。
+  const requests = new Map<string, number>();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/api\/documents\/doc-1(?:[/?]|$)/, async (route) => {
+    const url = route.request().url();
+    requests.set(url, (requests.get(url) ?? 0) + 1);
+    await held;
+    if (new URL(url).pathname.endsWith("/documents/doc-1")) {
+      await route.fulfill({
+        json: { ...detail, data: { ...detail.data, file_name: "取り直した後の文書.pdf" } },
+      });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.clock.runFor(4_000);
+  await expect.poll(() => requests.size).toBeGreaterThanOrEqual(6);
+  await page.clock.runFor(8_000);
+  release();
+
+  await expect(page.getByRole("heading", { name: "取り直した後の文書.pdf", level: 1 })).toBeVisible();
+  expect([...requests].filter(([, count]) => count > 1)).toEqual([]);
+});
+
 test(
   "新しい版があって適用しなかった取込 job は失敗ではなく理由を表示する（#4167）",
   { tag: "@responsive" },
