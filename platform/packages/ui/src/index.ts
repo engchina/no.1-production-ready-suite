@@ -1077,6 +1077,8 @@ export {
 } from "./components/app-shell/list-detail-layout";
 export * from "./lib/list-detail";
 export {
+  useAfterNavigation,
+  useRemovedTarget,
   useUrlSelection,
   type UrlSelection,
   type UrlSelectionSetSearchParams,

@@ -69,7 +69,8 @@ export const SECURITY_NEW_ENTITY_ID = "new";
  *
  * - `open`: 一覧からエディタへ入る（履歴に積む。ブラウザの「戻る」でも一覧へ戻る）。
  * - `close`: 一覧へ戻る（この画面で積んだときは `history.back()`、URL から直接開いたときは置き換える）。
- * - `replace`: 作成の後に作った対象へ移る・削除の後に一覧へ戻るなど、履歴に積まずに置き換える。
+ * - `replace`: 作成の後に作った対象へ移るなど、履歴に積まずに置き換える。
+ * - `removed`: 削除した対象を開いていれば、履歴に積まずに一覧へ戻る。
  * - `hrefFor`: 一覧の行の名前のリンク（新しいタブで開ける。#583）。
  */
 export function useSecurityEditorSelection(param: string): Omit<UrlSelection, "select" | "clear"> & {
@@ -92,6 +93,7 @@ export function useSecurityEditorSelection(param: string): Omit<UrlSelection, "s
     open: selection.select,
     close: selection.clear,
     replace: selection.replace,
+    removed: selection.removed,
     hrefFor,
   };
 }

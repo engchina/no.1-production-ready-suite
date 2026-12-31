@@ -507,7 +507,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
       await api.deleteRole(role);
       setRoles((rows) => rows.filter((row) => row.role_id !== role.role_id));
       // 削除した対象のエディタは閉じて一覧へ戻す（ほかの対象へ置き換えない）。
-      if (target === role.role_id) selection.replace(null);
+      selection.removed(role.role_id);
       setLastOpenedId(null);
       toast.success(t("security.roles.deleteSuccess", { name: role.display_name }));
     } catch (cause) {

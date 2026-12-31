@@ -534,7 +534,7 @@ export function ViewManagementPage() {
         setDropError("");
         toast.success(t("viewMgmt.drop.success", { name: dropped }));
         // 削除した対象を選んでいたら選択を外す（詳細の空の状態・1 ペインは一覧へ）。
-        if (dropped === selectedViewName) selection.replace(null);
+        selection.removed(dropped);
         await reloadAfterMutation(result);
         return;
       }

@@ -890,6 +890,27 @@ test("グラフはカード表示 + 検索 + 詳細ノードの折畳ができ�
   await page.screenshot({ path: testInfo.outputPath(`ontology-graph-dark-${testInfo.project.name}.png`) });
 });
 
+test("マウスの下のノードを凡例のキーボード操作で隠しても、離れた後に減光を残さない（#7530）", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "マウスの操作");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockApi(page);
+  await page.goto("/ontology-build?profile=default");
+  await page.getByRole("button", { name: "情報を取得", exact: true }).click();
+  const playground = page.getByRole("region", { name: "質問のオントロジー接地確認用グラフ" });
+  await openCardGraph(page, playground);
+  const order = playground.getByTestId("ontology-node-card-e2");
+  const metric = playground.getByTestId("ontology-node-card-m1");
+  // 先にフォーカスする（後にすると、画面が送られてマウスがノードから離れる）。
+  await playground.getByTestId("ontology-graph-legend").getByRole("button").first().focus();
+  // 「注文」の場所には、隠した後にほかのノードが来ない。ノードが消えるので、離れたイベントは届かない。
+  await order.hover();
+  await expect.poll(() => order.evaluate((card) => card.matches(":hover"))).toBe(true);
+  await page.keyboard.press("Space");
+  await expect(order).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await expect(metric).not.toHaveAttribute("data-graph-dimmed", "true");
+});
+
 test("画面がライトで OS がダークでも、接地パスの図は画面の外観の設定の色で描く (#6075)", async ({ page }) => {
   // React Flow 13 の CSS は `.react-flow` に `color-scheme: light dark`（OS の設定に従う）を付ける。共有の CSS が
   // `<html>` の値を継がせないと、図の中だけ light-dark() のトークンがダークの値になる。

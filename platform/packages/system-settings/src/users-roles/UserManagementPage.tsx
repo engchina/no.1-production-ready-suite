@@ -771,7 +771,7 @@ export function UserManagementPage({
       await api.deleteUser(user);
       setUsers((rows) => rows.filter((row) => row.user_uuid !== user.user_uuid));
       // 削除した対象のエディタは閉じて一覧へ戻す（ほかの対象へ置き換えない）。
-      if (target === user.user_uuid) selection.replace(null);
+      selection.removed(user.user_uuid);
       setLastOpenedId(null);
       setIssuedPassword(null);
       toast.success(t("security.users.deleteSuccess", { name: userDisplayName(user) }));

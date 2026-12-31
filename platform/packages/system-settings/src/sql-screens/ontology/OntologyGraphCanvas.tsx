@@ -613,6 +613,20 @@ function OntologyFlow({
     }, 80);
   };
 
+  // ホバー中のノード・エッジが消えると（キーボードでの凡例の絞り込みなど）、離れたイベントは届かない。
+  // ポインターがほかの要素の上に来たら、ホバーを外す（#7530）。
+  useEffect(() => {
+    if (!hoveredNodeId && !hoveredEdgeId) return;
+    const onPointerOver = (event: PointerEvent) => {
+      const item = event.target instanceof Element ? event.target.closest(".react-flow__node, .react-flow__edge") : null;
+      const id = item?.getAttribute("data-id");
+      if (id !== hoveredNodeId) setHoveredNodeId(null);
+      if (id !== hoveredEdgeId) setHoveredEdgeId(null);
+    };
+    document.addEventListener("pointerover", onPointerOver);
+    return () => document.removeEventListener("pointerover", onPointerOver);
+  }, [hoveredNodeId, hoveredEdgeId]);
+
   // ホバー中は隣接ノード・エッジを残して他を減光する(接地/検索の強調中は無効)
   const hoverNeighborIds = useMemo(
     () => graphNeighborIds(hoveredNodeId, visibleGraph.edges.map((edge) => ({ source: edge.source_node_id, target: edge.target_node_id }))),
