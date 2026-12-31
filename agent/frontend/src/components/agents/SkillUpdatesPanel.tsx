@@ -159,10 +159,10 @@ export function SkillUpdatesPanel({
         id="agent-skill-updates"
         data-testid="agent-skill-updates-sheet"
       >
-        <div className="space-y-4 text-sm">
+        <div className="space-y-block text-sm">
           <p className="text-fg-muted"><MessageText text={t("agent.skillUpdates.sheetHint")} /></p>
           {canManage ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-action">
               <Button
                 icon={Rocket}
                 loading={publish.isPending}
@@ -185,25 +185,27 @@ export function SkillUpdatesPanel({
             </div>
           ) : null}
           <ListToolbar count={listTotal(updated.length)} testId="agent-skill-updates-toolbar" />
-          <ul className="space-y-3">
+          <ul className="space-y-block">
             {pageItems.map((agent) => {
               const sets = (evaluationSets.data?.sets ?? []).filter((set) => set.agent_id === agent.id).length;
               const helperId = `agent-skill-update-${agent.id}-helper`;
               return (
-                <li key={agent.id} className="space-y-2 rounded-md border border-border p-3" data-testid={`agent-skill-update-${agent.id}`}>
+                <li key={agent.id} className="space-y-action rounded-md border border-border p-frame" data-testid={`agent-skill-update-${agent.id}`}>
                   {canManage ? (
-                    <label className="flex min-h-11 items-start gap-2 text-fg">
+                    <label className="flex min-h-11 items-start gap-action text-fg">
                       {/* 選ぶだけの checkbox（共有部品に checkbox が無いのでネイティブ。AgentTemplatePicker と同じ）。 */}
-                      <input
-                        type="checkbox"
-                        checked={!excluded.has(agent.id)}
-                        onChange={(event) => setSelected(agent.id, event.target.checked)}
-                        aria-describedby={helperId}
-                        className="mt-0.5 h-4 w-4 shrink-0 accent-accent-emphasis"
-                      />
-                      <span className="min-w-0">
+                      <span className="pr-icon-line">
+                        <input
+                          type="checkbox"
+                          checked={!excluded.has(agent.id)}
+                          onChange={(event) => setSelected(agent.id, event.target.checked)}
+                          aria-describedby={helperId}
+                          className="h-4 w-4 shrink-0 accent-accent-emphasis"
+                        />
+                      </span>
+                      <span className="min-w-0 space-y-text">
                         <span className="block font-medium">{agent.name}</span>
-                        <span id={helperId} className="mt-0.5 block text-xs text-fg-muted">
+                        <span id={helperId} className="block text-xs text-fg-muted">
                           {t("agent.skillUpdates.itemHint", { version: agent.published_version ?? 0, skills: skillNames(agent, skills) })}
                         </span>
                       </span>
@@ -219,7 +221,7 @@ export function SkillUpdatesPanel({
                   {agent.draft_changed ? (
                     <p className="text-xs text-fg-muted">{t("agent.skillUpdates.draftNotPublished")}</p>
                   ) : null}
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-action">
                     {/* 読み取れなかったときは「評価セットがありません」と言わない（#4217）。読み込み中はボタンの形で
                         場所を確保し、読み込み後に現れて下を押し下げない（経過時間は足さない。#4649）。 */}
                     {evaluationSets.isLoading ? (

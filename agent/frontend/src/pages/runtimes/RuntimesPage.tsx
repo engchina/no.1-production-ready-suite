@@ -38,7 +38,7 @@ const PERSISTENT_STORAGE_SETTING = "AGENT_RUNTIME_REPOSITORY_BACKEND=oracle_chec
 
 // 375px の暗黙の列も sm 以上の値の列も minmax(0,1fr) にし、改行の機会の無い長い値をカードの中で折り返す（#4801）。
 const RUNTIME_FACTS_CLASS =
-  "grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 text-sm sm:grid-cols-[max-content_minmax(0,1fr)] [&_dd]:min-w-0 [&_dd]:[overflow-wrap:anywhere]";
+  "grid grid-cols-[minmax(0,1fr)] gap-x-section gap-y-action text-sm sm:grid-cols-[max-content_minmax(0,1fr)] [&_dd]:min-w-0 [&_dd]:[overflow-wrap:anywhere]";
 export function RuntimesPage() {
   const { hasPermission } = useAuth();
   const status = useQuery({ queryKey: ["runtime-status"], queryFn: agentApi.getRuntimeStatus });
@@ -71,7 +71,7 @@ export function RuntimesPage() {
       <PageBody>
         {initialLoading ? (
           <TimedLoadingState label={t("loading.runtimes")} testId="runtimes-loading">
-            <div className="space-y-6">
+            <div className="space-y-section">
               <RuntimeCardSkeleton
                 icon={Server}
                 title={t("runtime.builtin.title")}
@@ -96,9 +96,9 @@ export function RuntimesPage() {
             <QueryState query={status} loadingLabel={t("loading.runtimes")} skeleton={null}>
               {data ? (
                 <Card className="min-w-0" data-testid="builtin-runtime-card">
-                  <CardHeader className="flex-row items-start justify-between gap-4">
+                  <CardHeader className="flex-row items-start justify-between gap-block">
                     <div className="min-w-0">
-                      <CardTitle className="flex items-center gap-2">
+                      <CardTitle className="flex items-center gap-action">
                         <Server size={20} aria-hidden />
                         {t("runtime.builtin.title")}
                       </CardTitle>
@@ -128,7 +128,7 @@ export function RuntimesPage() {
                     {!data.ready ? (
                       // 実行できない理由と、直す場所を出す（モデルの設定はシステム設定の権限がある利用者だけが開ける）。
                       <Banner severity="warning" title={t("runtime.builtin.notReadyTitle")}>
-                        <div className="space-y-3">
+                        <div className="space-y-block">
                           <p><MessageText text={data.message ?? t("runtime.builtin.notReadyDefault")} /></p>
                           {hasPermission(MENU_PERMISSIONS.settingsModel) ? (
                             <ButtonLink
@@ -188,9 +188,9 @@ function StorageCard({ status }: { status: RuntimeStorageStatus }) {
   const skippedAgents = status.skipped_agents ?? 0;
   return (
     <Card className="min-w-0" data-testid="runtime-storage-card">
-      <CardHeader className="flex-row items-start justify-between gap-4">
+      <CardHeader className="flex-row items-start justify-between gap-block">
         <div className="min-w-0">
-          <CardTitle className="flex items-center gap-2">
+          <CardTitle className="flex items-center gap-action">
             <HardDrive size={20} aria-hidden />
             {t("storage.card.title")}
           </CardTitle>
@@ -229,7 +229,7 @@ function StorageCard({ status }: { status: RuntimeStorageStatus }) {
                   severity: "warning",
                   title: t("storage.skipped.title"),
                   children: (
-                    <div className="space-y-2" data-testid="runtime-storage-skipped">
+                    <div className="space-y-action" data-testid="runtime-storage-skipped">
                       <p><MessageText text={t("storage.skipped.body", { runs: skippedRuns, agents: skippedAgents })} /></p>
                       <p><MessageText text={t("storage.skipped.fix")} /></p>
                     </div>
@@ -254,12 +254,12 @@ function StorageCard({ status }: { status: RuntimeStorageStatus }) {
                       </ButtonLink>
                     ) : undefined,
                   children: (
-                    <div className="space-y-2" data-testid="runtime-storage-fix">
+                    <div className="space-y-action" data-testid="runtime-storage-fix">
                       <p><MessageText text={t(storageReasonKey(status))} /></p>
                       <p><MessageText text={t(storageFixKey(status))} /></p>
                       {/* 既定（auto）なら設定は要らない。メモリなどを明示しているときだけ、直す値を出す。 */}
                       {status.configured_backend !== "auto" && status.reason !== "restart_required" ? (
-                        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        <p className="flex flex-wrap items-baseline gap-x-action gap-y-text">
                           <span>{t("storage.fix.setting")}</span>
                           <code className="break-all font-mono">{PERSISTENT_STORAGE_SETTING}</code>
                         </p>
@@ -293,9 +293,9 @@ function RuntimeCardSkeleton({
 }) {
   return (
     <Card className="min-w-0" aria-hidden="true" data-skeleton="card" data-testid={testId}>
-      <CardHeader className="flex-row items-start justify-between gap-4">
+      <CardHeader className="flex-row items-start justify-between gap-block">
         <div className="min-w-0">
-          <CardTitle className="flex items-center gap-2">
+          <CardTitle className="flex items-center gap-action">
             <Icon size={20} aria-hidden />
             {title}
           </CardTitle>

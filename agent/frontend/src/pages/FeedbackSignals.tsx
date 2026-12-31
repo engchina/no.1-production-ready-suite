@@ -80,10 +80,10 @@ function SignalBadge({ kind }: { kind: SignalKind }) {
 
 export function SignalsSkeleton() {
   return (
-    <div className="space-y-4">
+    <div className="space-y-section">
       <Card>
         <CardContent>
-          <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
+          <div className="grid grid-cols-2 gap-block xl:grid-cols-3">
             {Array.from({ length: 3 }, (_, index) => (
               <Skeleton key={index} className="h-16" />
             ))}
@@ -142,14 +142,14 @@ export function SignalsContent({
   // 件数: 種類の絞り込み中は「N 件（全 M 件）」。M は期間・業務 Agent の確かめるべき実行の全件（#1891）。
   // 絞り込みで 0 件になっても、全件数が分かるように同じ見出しを出す（#7513）。
   const listHeader = (
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-action">
       <h2 className="text-base font-semibold text-fg">{t("feedback.signals.list.title")}</h2>
       <ListCount {...listCount(summary.flagged, report.total, filtered)} testId="signals-list-count" />
     </div>
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-section">
       <Card className={selectedId ? "hidden" : undefined}>
         <CardHeader>
           <CardTitle>{t("feedback.signals.summary.title")}</CardTitle>
@@ -157,8 +157,8 @@ export function SignalsContent({
           <ReportSourceNote source={report.source} />
         </CardHeader>
         <CardContent>
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-            <div className="grid grid-cols-2 gap-x-5 gap-y-4 self-start sm:grid-cols-3 lg:grid-cols-2" data-testid="signals-summary">
+          <div className="grid gap-section lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+            <div className="grid grid-cols-2 gap-block self-start sm:grid-cols-3 lg:grid-cols-2" data-testid="signals-summary">
               <MetricTile
                 label={t("feedback.signals.summary.flagged")}
                 value={formatNumber(summary.flagged)}
@@ -218,7 +218,7 @@ export function SignalsContent({
                 onSortChange={onSortChange}
               />
             ) : (
-              <div className="p-3">
+              <div className="p-frame">
                 <EmptyState title={t("feedback.signals.noMatch.title")} />
               </div>
             )
@@ -271,18 +271,20 @@ export function SignalsContent({
 function SignalCounts({ summary, previous }: { summary: SignalSummary; previous: SignalSummary }) {
   const before = new Map(previous.counts.map((item) => [item.kind, item.count]));
   return (
-    <section aria-labelledby="signals-kinds-heading" className="min-w-0" data-testid="signals-kinds">
-      <h3 id="signals-kinds-heading" className="text-sm font-semibold text-fg">
-        {t("feedback.signals.kinds.title")}
-      </h3>
-      <p className="mb-3 mt-0.5 text-xs text-fg-muted">{t("feedback.signals.kinds.note")}</p>
-      <ul className="space-y-2">
+    <section aria-labelledby="signals-kinds-heading" className="min-w-0 space-y-action" data-testid="signals-kinds">
+      <div className="space-y-text">
+        <h3 id="signals-kinds-heading" className="text-sm font-semibold text-fg">
+          {t("feedback.signals.kinds.title")}
+        </h3>
+        <p className="text-xs text-fg-muted">{t("feedback.signals.kinds.note")}</p>
+      </div>
+      <ul className="space-y-action">
         {summary.counts.map((item) => {
           const ratio = summary.flagged ? item.count / summary.flagged : 0;
           return (
             <li
               key={item.kind}
-              className="grid grid-cols-[minmax(7rem,1fr)_minmax(3rem,1fr)_auto] items-center gap-x-2 gap-y-0.5 text-xs sm:grid-cols-[minmax(7rem,1fr)_minmax(3rem,1fr)_auto_minmax(7rem,auto)]"
+              className="grid grid-cols-[minmax(7rem,1fr)_minmax(3rem,1fr)_auto] items-center gap-x-action gap-y-text text-xs sm:grid-cols-[minmax(7rem,1fr)_minmax(3rem,1fr)_auto_minmax(7rem,auto)]"
               data-testid={`signals-kind-${item.kind}`}
             >
               <span className="truncate text-fg" title={signalHint(item.kind)}>
@@ -325,14 +327,14 @@ function SignalList({
       header: t("feedback.column.question"),
       sortable: true,
       rowHeader: true,
-      className: "py-2.5 align-top",
+      className: "align-top",
       headerClassName: "lg:w-[50%]",
       render: (item) => (
         <RowTitleButton
           title={item.question}
           maxLines={2}
           subtitle={
-            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 lg:hidden">
+            <span className="flex flex-wrap items-center gap-x-action gap-y-text lg:hidden">
               {item.signals.map((kind) => (
                 <SignalBadge key={kind} kind={kind} />
               ))}
@@ -354,7 +356,7 @@ function SignalList({
       headerClassName: "lg:w-[32%]",
       className: "align-top",
       render: (item) => (
-        <span className="flex flex-wrap gap-1">
+        <span className="flex flex-wrap gap-text">
           {item.signals.map((kind) => <SignalBadge key={kind} kind={kind} />)}
         </span>
       ),
@@ -407,9 +409,9 @@ function SignalDetail({ item }: { item: SignalItem }) {
   const canAddCase = useCanEditEvaluationSets();
   const status = runStatusView(item.status);
   return (
-    <div className="space-y-4 text-sm" data-testid="signals-detail">
+    <div className="space-y-block text-sm" data-testid="signals-detail">
       <h2 className="text-base font-semibold text-fg">{t("feedback.signals.detail.title")}</h2>
-      <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
+      <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-block gap-y-action text-xs">
         <dt className="text-fg-muted">{t("feedback.column.agent")}</dt>
         <dd className="break-words text-fg">{item.agent_name || t("feedback.agentDeleted")}</dd>
         <dt className="text-fg-muted">{t("feedback.column.user")}</dt>
@@ -423,13 +425,13 @@ function SignalDetail({ item }: { item: SignalItem }) {
         <dt className="text-fg-muted">{t("feedback.detail.run")}</dt>
         <dd className="break-all font-mono text-fg">{item.run_id}</dd>
       </dl>
-      <section className="space-y-2" data-testid="signals-detail-signals">
+      <section className="space-y-action" data-testid="signals-detail-signals">
         <h3 className="text-xs font-semibold text-fg-muted">{t("feedback.signals.column.signals")}</h3>
-        <ul className="space-y-2">
+        <ul className="space-y-action">
           {item.signals.map((kind) => {
             const detail = signalDetail(item, kind);
             return (
-              <li key={kind} className="space-y-1">
+              <li key={kind} className="space-y-text">
                 <SignalBadge kind={kind} />
                 <p className="text-xs text-fg">{signalHint(kind)}</p>
                 {detail ? <p className="text-xs text-fg-muted">{detail}</p> : null}
@@ -438,16 +440,16 @@ function SignalDetail({ item }: { item: SignalItem }) {
           })}
         </ul>
       </section>
-      <section className="space-y-1">
+      <section className="space-y-text">
         <h3 className="text-xs font-semibold text-fg-muted">{t("feedback.detail.question")}</h3>
-        <p data-surface-tint="accent" className="whitespace-pre-wrap break-words rounded-md bg-accent-subtle px-3 py-2 text-fg">
+        <p data-surface-tint="accent" className="whitespace-pre-wrap break-words rounded-md bg-accent-subtle px-frame py-action text-fg">
           {item.question}
         </p>
       </section>
       {item.answer ? (
-        <section className="space-y-1">
+        <section className="space-y-text">
           <h3 className="text-xs font-semibold text-fg-muted">{t("feedback.detail.answer")}</h3>
-          <div className="rounded-md border border-border p-3">
+          <div className="rounded-md border border-border p-frame">
             <AnswerBody text={item.answer} className="text-sm text-fg" />
           </div>
         </section>
@@ -475,9 +477,9 @@ function SignalDetail({ item }: { item: SignalItem }) {
 function RatingNote({ title, rating }: { title: string; rating: RunFeedback | null }) {
   if (!rating) return null;
   return (
-    <section className="space-y-1">
+    <section className="space-y-text">
       <h3 className="text-xs font-semibold text-fg-muted">{title}</h3>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-action">
         <StatusBadge
           variant={rating.rating === "helpful" ? "success" : "danger"}
           label={t(`feedback.rating.${rating.rating}` as I18nKey)}

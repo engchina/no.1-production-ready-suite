@@ -74,7 +74,7 @@ export function useNonPersistentStorageNoticeItem(): CombinedBannerItem | null {
       </ButtonLink>
     ) : undefined,
     children: (
-      <div className="space-y-1">
+      <div className="space-y-text">
         <p><MessageText text={t(storageReasonKey(data))} /></p>
         {canOpenRuntime ? null : <p>{t("storage.notice.askAdmin")}</p>}
       </div>

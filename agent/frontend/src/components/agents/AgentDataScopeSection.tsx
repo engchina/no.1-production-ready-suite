@@ -88,7 +88,7 @@ export function AgentDataScopeSection({
   return (
     <Section title={t("agent.dataScope.title")} description={t("agent.dataScope.description")}>
       {/* wide の画面では 2 つの接続を横に並べる（README §4）。 */}
-      <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+      <div className="grid min-w-0 gap-section xl:grid-cols-2">
         {DATA_SCOPE_CONNECTIONS.map((connection) => (
           <DataScopeCard
             key={connection}
@@ -176,7 +176,7 @@ function DataScopeCard({
   return (
     <Card className="min-w-0" data-testid={`agent-data-scope-${connection}`}>
       <CardHeader>
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-block">
           <CardTitle>{t(keys.title)}</CardTitle>
           {/* 状態は文字でも伝える（色だけに頼らない）。 */}
           <StatusBadge

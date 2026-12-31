@@ -74,11 +74,11 @@ export function AgentOutputFieldsSection({
           {value.length === 0 ? (
             <EmptyState title={t("agent.output.empty")} hint={t("agent.output.emptyHint")} />
           ) : (
-            <ol className="space-y-4">
+            <ol className="space-y-block">
               {value.map((field, index) => (
                 <li
                   key={index}
-                  className="grid min-w-0 gap-3 border-b border-border pb-4 last:border-b-0 last:pb-0 md:grid-cols-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto]"
+                  className="grid min-w-0 gap-block border-b border-border pb-block last:border-b-0 last:pb-0 md:grid-cols-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto]"
                   data-testid={`agent-output-field-${index}`}
                 >
                   <TextField
@@ -108,8 +108,8 @@ export function AgentOutputFieldsSection({
                     options={TYPES.map((type) => ({ value: type, label: t(`agent.output.type.${type}`) }))}
                     onValueChange={(type) => update(index, type === "text" ? { type } : { type, match: "exact" })}
                   />
-                  <div className="flex items-end gap-3">
-                    <label className="flex min-h-9 items-center gap-2 text-sm text-fg">
+                  <div className="flex items-end gap-block">
+                    <label className="flex min-h-9 items-center gap-action text-sm text-fg">
                       <Switch
                         checked={field.required}
                         aria-label={t("agent.output.requiredOf", { label: field.label || field.key })}

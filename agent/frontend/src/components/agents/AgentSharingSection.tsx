@@ -103,7 +103,7 @@ export function AgentSharingSection({
   if (mode === "admin") {
     if (request?.status === "approved") return (
       <div data-testid="agent-share-approved-admin"><Banner severity="info">
-        <div className="grid gap-3">
+        <div className="grid gap-block">
           <p><MessageText text={t("agent.share.approvedNeedsAssignment")} /></p>
           {hasPermission(MENU_PERMISSIONS.securityPermissions) && (
             <ButtonLink to={APP_ROUTES.securityPermissions} linkComponent={Link} icon={ShieldCheck}>
@@ -122,11 +122,11 @@ export function AgentSharingSection({
               {t("agent.share.reviewRequested", { name: ownerName, date: formatDate(request.requested_at) })}
             </p>
             {request.note ? (
-              <p className="whitespace-pre-wrap break-words rounded-md bg-surface-sunken px-3 py-2 text-sm text-fg">
+              <p className="whitespace-pre-wrap break-words rounded-md bg-surface-sunken px-frame py-action text-sm text-fg">
                 {request.note}
               </p>
             ) : null}
-            <div className="grid justify-items-start gap-2">
+            <div className="grid justify-items-start gap-action">
               <Button icon={Check} loading={approve.isPending} onClick={() => void confirmApprove()} data-testid="agent-share-approve">
                 {t("agent.share.approve")}
               </Button>
@@ -149,7 +149,7 @@ export function AgentSharingSection({
                 }}
               />
             </FormGrid>
-            <div className="grid justify-items-start gap-2">
+            <div className="grid justify-items-start gap-action">
               <Button
                 variant="secondary"
                 icon={X}
@@ -197,7 +197,7 @@ export function AgentSharingSection({
                   onValueChange={setNote}
                 />
               </FormGrid>
-              <div className="grid justify-items-start gap-2">
+              <div className="grid justify-items-start gap-action">
                 <Button
                   icon={Send}
                   loading={requestShare.isPending}

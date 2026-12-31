@@ -3,7 +3,7 @@ import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
-import { correctness, designRules } from "../../platform/docs/design-system/eslint.mjs";
+import { correctness, designRules, namedSpacingRules } from "../../platform/docs/design-system/eslint.mjs";
 
 export default tseslint.config(
   { ignores: ["dist", "node_modules", "playwright-report", "test-results"] },
@@ -34,4 +34,6 @@ export default tseslint.config(
     files: ["src/**/*.{ts,tsx}"],
     rules: designRules(),
   },
+  // 間隔と余白は段の名前で書く（D-7515）。
+  { files: ["src/**/*.{ts,tsx}"], ...namedSpacingRules },
 );

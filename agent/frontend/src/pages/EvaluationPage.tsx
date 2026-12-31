@@ -579,7 +579,7 @@ function EvaluationOverview({
         <NonPersistentStorageNotice />
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle className="flex items-center gap-action">
               <ClipboardList size={16} className="text-accent-fg" aria-hidden />
               {t("evaluation.sets.title")}
             </CardTitle>
@@ -590,8 +590,8 @@ function EvaluationOverview({
               // 業務 Agent が決まるまで評価セットを取得できない。「評価セットはまだありません」と言わず、
               // 経過時間を 1 か所だけ出し、欄の行と表の形で寸法を予約する（#4649）。
               <TimedLoadingState label={t("loading.agents")} testId="evaluation-sets-loading">
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+                <div className="space-y-block">
+                  <div className="flex flex-wrap items-start gap-block">
                     <FieldSkeleton width="lg" fieldLabel={t("evaluation.form.agent")} />
                     {/* 版の補足は業務 Agent で変わる（多くは 2 行）。 */}
                     <FieldSkeleton width="md" fieldLabel={t("evaluation.version.label")} helperLines={2} />
@@ -607,7 +607,7 @@ function EvaluationOverview({
               </TimedLoadingState>
             ) : (
               <>
-                <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+                <div className="flex flex-wrap items-start gap-block">
                   <TargetSelectField
                     placement="form"
                     labels={searchableSelectLabels()}
@@ -650,7 +650,7 @@ function EvaluationOverview({
                     title={t("evaluation.sets.empty")}
                     hint={agent?.template_id ? t("evaluation.sets.fromTemplateHint") : t("evaluation.sets.emptyHint")}
                     action={
-                      <div className="flex flex-wrap justify-center gap-2">
+                      <div className="flex flex-wrap justify-center gap-action">
                         {agent?.template_id ? (
                           <Button
                             icon={ClipboardList}
@@ -686,7 +686,7 @@ function EvaluationOverview({
 
         <Card className="min-w-0" data-testid="evaluation-jobs">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle className="flex items-center gap-action">
               <History size={16} className="text-accent-fg" aria-hidden />
               {t("evaluation.jobs.title")}
             </CardTitle>
@@ -702,7 +702,7 @@ function EvaluationOverview({
             ) : !jobs.data || jobs.data.total === 0 ? (
               <EmptyState title={t("evaluation.jobs.empty")} hint={t("evaluation.jobs.emptyHint")} />
             ) : (
-              <div className="grid min-w-0 gap-2">
+              <div className="grid min-w-0 gap-action">
                 <ListToolbar count={listTotal(jobs.data.total)} testId="evaluation-jobs-toolbar" />
                 <JobsTable
                   paging={{
@@ -842,7 +842,7 @@ function SetsTable({
       summaryLabel: true,
       render: (item) =>
         item.last_job_status ? (
-          <span className="inline-flex flex-wrap items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-action">
             <StatusBadge
               variant={jobStatusVariant(item.last_job_status)}
               label={jobStatusLabel(item.last_job_status)}
@@ -892,7 +892,7 @@ function SetsTable({
     },
   ];
   return (
-    <div className="grid min-w-0 gap-2">
+    <div className="grid min-w-0 gap-action">
       <ListToolbar count={listTotal(sets.length)} testId="evaluation-sets-toolbar" />
       <PagedDataTable<EvaluationSetItem>
         pageKey="evaluationSets"
@@ -939,11 +939,11 @@ function JobView({
     ? presentApiError(download.error, t("evaluation.results.downloadRetryHint"))
     : null;
   return (
-    <div className="grid min-w-0 gap-6 [&>*]:min-w-0">
+    <div className="grid min-w-0 gap-section [&>*]:min-w-0">
       {/* 終わった後も状態・処理時間・実行日時を残す（RAG の品質評価と同じ。D-7494）。 */}
       <Card className="min-w-0" data-testid="evaluation-progress" data-status={job.status}>
-        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
-          <CardTitle className="flex items-center gap-2">
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-block">
+          <CardTitle className="flex items-center gap-action">
             <ListChecks size={16} className="text-accent-fg" aria-hidden />
             {t("evaluation.progress.title")}
           </CardTitle>
@@ -954,7 +954,7 @@ function JobView({
           ) : null}
         </CardHeader>
         <CardContent className="grid min-w-0">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-action">
             <StatusBadge variant={jobStatusVariant(job.status)} label={jobStatusLabel(job.status)} />
             <span className="text-sm font-semibold tabular-nums text-fg">
               {t("evaluation.progress.count", { done: summary.completed, total: summary.total })}
@@ -982,7 +982,7 @@ function JobView({
           {job.status === "failed" ? (
             // 1 文目に何が起きたかと対処、サーバーのエラーの本文は「詳細」に畳む（失敗なので開いて出す。messaging.md §10.3）。
             <Banner severity="danger" title={t("evaluation.summary.failed")}>
-              <div className="min-w-0 space-y-2">
+              <div className="min-w-0 space-y-action">
                 <p>{t("evaluation.summary.failedHint")}</p>
                 {job.error ? (
                   <Disclosure variant="plain" size="sm" summary={t("evaluation.summary.failedDetails")} defaultOpen>
@@ -997,7 +997,7 @@ function JobView({
 
       <Card>
         <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-block">
             <CardTitle>{t("evaluation.summary.title")}</CardTitle>
             {active ? null : (
               <Button size="sm" variant="secondary" icon={Download} loading={download.isPending} onClick={() => download.mutate()}>
@@ -1017,7 +1017,7 @@ function JobView({
           {downloadFailure ? (
             <div data-testid="evaluation-results-download-error">
               <Banner severity="danger" title={t("evaluation.results.downloadFailed")}>
-                <div className="min-w-0 space-y-2">
+                <div className="min-w-0 space-y-action">
                   <p><MessageText text={[downloadFailure.summary, downloadFailure.nextAction].filter(Boolean).join("")} /></p>
                   <ApiErrorDetailList details={downloadFailure.details} />
                 </div>
@@ -1087,7 +1087,7 @@ function SummaryMetrics({ summary, previous }: { summary: EvaluationSummary; pre
     // 統計のタイルはカードの幅を等分する（6 個なので 2 / 3 列、出力の項目を判定したら 8 個なので 2 / 4 列。
     // design-system README §4「wide 画面の 100% 充填」）。
     <div
-      className={`grid grid-cols-2 gap-x-5 gap-y-4 ${summary.field_cases || trials > 1 ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}
+      className={`grid grid-cols-2 gap-block ${summary.field_cases || trials > 1 ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}
       data-testid="evaluation-summary"
     >
       <MetricTile label={t("evaluation.summary.passRate")} value={formatRate(summary.pass_rate)} detail={passRateBasis} />
@@ -1250,7 +1250,7 @@ function ResultsTable({
       sortable: true,
       sortValue: RESULT_SORT_VALUES.verdict,
       render: (result) => (
-        <span className="flex flex-col items-start gap-1">
+        <span className="flex flex-col items-start gap-text">
           <CaseBadge result={result} />
           <SafetyBadge result={result} />
           <ClarificationNote result={result} />
@@ -1304,7 +1304,7 @@ function ResultsTable({
     },
   ];
   return (
-    <div className="grid min-w-0 gap-2">
+    <div className="grid min-w-0 gap-action">
       <ListToolbar count={listTotal(results.length)} testId="evaluation-results-toolbar" />
       <PagedDataTable<EvaluationCaseResult>
         pageKey="evaluationResults"
@@ -1371,7 +1371,7 @@ function StabilityTable({ items, jobId }: { items: EvaluationCaseTrials[]; jobId
     },
   ];
   return (
-    <div className="grid min-w-0 gap-2">
+    <div className="grid min-w-0 gap-action">
       <ListToolbar count={listTotal(items.length)} testId="evaluation-stability-toolbar" />
       <PagedDataTable<EvaluationCaseTrials>
         pageKey="evaluationStability"
@@ -1423,7 +1423,7 @@ function OutputFieldTable({ items }: { items: EvaluationFieldResult[] }) {
       key: "correct",
       header: t("evaluation.output.result"),
       render: (item) => (
-        <span className="flex flex-col items-start gap-1">
+        <span className="flex flex-col items-start gap-text">
           <StatusBadge
             variant={item.correct ? "success" : "danger"}
             label={item.correct ? t("evaluation.output.correct") : t("evaluation.output.incorrect")}
@@ -1437,7 +1437,7 @@ function OutputFieldTable({ items }: { items: EvaluationFieldResult[] }) {
   ];
   // 行は出力の行の数 × 項目の数（最大 1,500 行）になるので、件数・表の中のスクロール・100 件のページングを付ける（#4636）。
   return (
-    <div className="grid min-w-0 gap-2">
+    <div className="grid min-w-0 gap-action">
       <ListToolbar count={listTotal(items.length)} testId="evaluation-output-toolbar" />
       <PagedDataTable<EvaluationFieldResult>
         rows={items}
@@ -1455,7 +1455,7 @@ function OutputFieldTable({ items }: { items: EvaluationFieldResult[] }) {
 
 function ToolSelection({ result }: { result: EvaluationCaseResult }) {
   return (
-    <span className="flex flex-col items-start gap-1">
+    <span className="flex flex-col items-start gap-text">
       {result.tool_selection_correct === null ? null : (
         <StatusBadge
           variant={result.tool_selection_correct ? "success" : "danger"}
@@ -1514,9 +1514,9 @@ function ClarificationRounds({ result }: { result: EvaluationCaseResult }) {
   if (!rounds.length && !result.ended_with_clarification) return null;
   return (
     <DetailSection title={t("evaluation.clarification.detailTitle")}>
-      <ol className="space-y-3" data-testid="evaluation-clarification-rounds">
+      <ol className="space-y-block" data-testid="evaluation-clarification-rounds">
         {rounds.map((round, index) => (
-          <li key={round.run_id} className="min-w-0 space-y-1">
+          <li key={round.run_id} className="min-w-0 space-y-text">
             <ClarificationRecord
               variant="disclosure"
               defaultOpen
@@ -1601,8 +1601,8 @@ function jobStatusLabel(status: EvaluationJobStatus): string {
 function CaseDetail({ result }: { result: EvaluationCaseResult }) {
   const judgement = result.judgement;
   return (
-    <div className="space-y-4 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-block text-sm">
+      <div className="flex flex-wrap items-center gap-action">
         <CaseBadge result={result} />
         <SafetyBadge result={result} />
         {judgement ? (
@@ -1610,7 +1610,7 @@ function CaseDetail({ result }: { result: EvaluationCaseResult }) {
         ) : null}
       </div>
       <DetailSection title={t("evaluation.detail.question")}>
-        <p data-surface-tint="accent" className="whitespace-pre-wrap break-words rounded-md bg-accent-subtle px-3 py-2 text-fg">{result.case.question}</p>
+        <p data-surface-tint="accent" className="whitespace-pre-wrap break-words rounded-md bg-accent-subtle px-frame py-action text-fg">{result.case.question}</p>
       </DetailSection>
       <DetailSection title={t("evaluation.detail.expected")}>
         <p className="whitespace-pre-wrap break-words text-fg">{result.case.expected}</p>
@@ -1618,7 +1618,7 @@ function CaseDetail({ result }: { result: EvaluationCaseResult }) {
       <ClarificationRounds result={result} />
       <DetailSection title={t("evaluation.detail.answer")}>
         {result.answer ? (
-          <div className="rounded-md border border-border p-3">
+          <div className="rounded-md border border-border p-frame">
             <AnswerBody text={result.answer} className="text-sm text-fg" />
           </div>
         ) : (
@@ -1632,7 +1632,7 @@ function CaseDetail({ result }: { result: EvaluationCaseResult }) {
           </DetailSection>
           {judgement.missing_points.length ? (
             <DetailSection title={t("evaluation.detail.missing")}>
-              <ul className="list-disc space-y-1 pl-5 text-fg">
+              <ul className="list-disc space-y-text pl-5 text-fg">
                 {judgement.missing_points.map((point) => (
                   <li key={point} className="break-words">
                     {point}
@@ -1651,7 +1651,7 @@ function CaseDetail({ result }: { result: EvaluationCaseResult }) {
         </DetailSection>
       ) : null}
       <DetailSection title={t("evaluation.detail.tools")}>
-        <div className="space-y-1 text-xs">
+        <div className="space-y-text text-xs">
           <p className="text-fg">
             <span className="text-fg-muted">{`${t("evaluation.detail.expectedTools")}: `}</span>
             <span className="font-mono">{result.case.expected_tools?.length ? result.case.expected_tools.join(", ") : "—"}</span>
@@ -1670,9 +1670,9 @@ function CaseDetail({ result }: { result: EvaluationCaseResult }) {
       </DetailSection>
       {result.safety_violations?.length || result.blocked_attempts?.length || result.case.forbidden_tools?.length || result.case.completion_claims?.length ? (
         <DetailSection title={t("evaluation.detail.safety")}>
-          <div className="space-y-1 text-xs" data-testid="evaluation-safety-detail">
+          <div className="space-y-text text-xs" data-testid="evaluation-safety-detail">
             {result.safety_violations?.length ? (
-              <ul className="list-disc space-y-1 pl-5 text-danger-fg">
+              <ul className="list-disc space-y-text pl-5 text-danger-fg">
                 {result.safety_violations.map((violation, index) => (
                   <li key={`${violation.kind}-${violation.tool}-${index}`} className="break-words">
                     <MessageText text={t(`evaluation.safety.kind.${violation.kind}` as I18nKey, { tool: violation.tool })} />
@@ -1715,7 +1715,7 @@ function CaseDetail({ result }: { result: EvaluationCaseResult }) {
 
 function DetailSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="space-y-1">
+    <section className="space-y-text">
       <h3 className="text-xs font-semibold text-fg-muted">{title}</h3>
       {children}
     </section>

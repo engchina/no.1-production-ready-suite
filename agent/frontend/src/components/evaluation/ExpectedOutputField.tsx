@@ -85,11 +85,11 @@ export function ExpectedOutputField({
       legend={t("evaluation.set.expectedOutput")}
       helper={t("evaluation.set.expectedOutputHelper")}
     >
-      <div className="space-y-3">
+      <div className="space-y-block">
         {rows.map((row, index) => (
           <div
             key={row.key}
-            className="grid min-w-0 gap-3 rounded-md border border-border p-3 sm:grid-cols-2 lg:grid-cols-3"
+            className="grid min-w-0 gap-block rounded-md border border-border p-frame sm:grid-cols-2 lg:grid-cols-3"
             data-testid={`evaluation-case-${caseNumber}-expected-output-row-${index + 1}`}
           >
             {fields.map((field) =>

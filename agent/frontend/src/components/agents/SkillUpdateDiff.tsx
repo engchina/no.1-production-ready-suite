@@ -17,9 +17,9 @@ const LINE_CLASS: Record<SkillDiffLine["kind"], string> = {
 function Changes({ label, added, removed }: { label: string; added: string[]; removed: string[] }) {
   if (!added.length && !removed.length) return null;
   return (
-    <div className="space-y-1">
+    <div className="space-y-text">
       <p className="text-xs font-semibold text-fg-muted">{label}</p>
-      <ul className="space-y-0.5 font-mono text-xs">
+      <ul className="space-y-text font-mono text-xs">
         {added.map((item) => (
           <li key={`+${item}`} className="break-all text-success-fg">{`+ ${item}`}</li>
         ))}
@@ -34,8 +34,8 @@ function Changes({ label, added, removed }: { label: string; added: string[]; re
 function SkillUpdateItem({ item }: { item: SkillUpdateDetail }) {
   const descriptionChanged = item.current !== null && item.pinned.description !== item.current.description;
   return (
-    <section className="min-w-0 space-y-3 rounded-md border border-border p-3" data-testid={`skill-update-${item.skill_id}`}>
-      <div className="flex flex-wrap items-center gap-2">
+    <section className="min-w-0 space-y-block rounded-md border border-border p-frame" data-testid={`skill-update-${item.skill_id}`}>
+      <div className="flex flex-wrap items-center gap-action">
         <h4 className="text-sm font-semibold text-fg">{item.current?.name ?? item.pinned.name}</h4>
         <StatusBadge
           variant={item.change === "removed" ? "danger" : "warning"}
@@ -43,7 +43,7 @@ function SkillUpdateItem({ item }: { item: SkillUpdateDetail }) {
         />
       </div>
       {descriptionChanged ? (
-        <div className="space-y-1 text-xs">
+        <div className="space-y-text text-xs">
           <p className="font-semibold text-fg-muted">{t("agent.skillUpdates.description")}</p>
           <p className="break-words text-danger-fg">{`− ${item.pinned.description || "—"}`}</p>
           <p className="break-words text-success-fg">{`+ ${item.current?.description || "—"}`}</p>
@@ -55,20 +55,20 @@ function SkillUpdateItem({ item }: { item: SkillUpdateDetail }) {
         added={[...item.references_added, ...item.references_changed.map((path) => t("agent.skillUpdates.referenceChanged", { path }))]}
         removed={item.references_removed}
       />
-      <div className="space-y-1">
+      <div className="space-y-text">
         <p className="text-xs font-semibold text-fg-muted">{t("agent.skillUpdates.instructions")}</p>
         {item.instructions_diff.length ? (
           // 指示の差分（固定した版 → 今のスキル）。横に長い行は折り返し、横スクロールにしない。
           // 差分のコードの表示で、データの一覧ではない（行の数の上限は backend の truncated。#4636）。
           // eslint-disable-next-line no-restricted-syntax -- 差分の表示（一覧ではない）
           <ol
-            className="max-h-80 overflow-y-auto rounded-md border border-border bg-surface-sunken py-1 font-mono text-xs"
+            className="max-h-80 overflow-y-auto rounded-md border border-border bg-surface-sunken py-text font-mono text-xs"
             aria-label={t("agent.skillUpdates.instructionsLabel", { name: item.current?.name ?? item.pinned.name })}
           >
             {item.instructions_diff.map((line, index) => (
               <li
                 key={`${index}-${line.kind}`}
-                className={`flex gap-2 px-2 ${LINE_CLASS[line.kind]}`}
+                className={`flex gap-action px-action ${LINE_CLASS[line.kind]}`}
                 data-surface-tint={surfaceTintFor(LINE_CLASS[line.kind])}
               >
                 <span aria-hidden className="w-3 shrink-0 select-none">
@@ -120,7 +120,7 @@ export function SkillUpdateDiff({ agentId }: { agentId: string }) {
   const items = updates.data?.items ?? [];
   if (!items.length) return <p className="text-xs text-fg-muted">{t("agent.skillUpdates.none")}</p>;
   return (
-    <div className="min-w-0 space-y-3" data-testid={`skill-update-diff-${agentId}`}>
+    <div className="min-w-0 space-y-block" data-testid={`skill-update-diff-${agentId}`}>
       {items.map((item) => (
         <SkillUpdateItem key={item.skill_id} item={item} />
       ))}

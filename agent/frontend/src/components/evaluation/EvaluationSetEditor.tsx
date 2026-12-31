@@ -415,8 +415,8 @@ export function EvaluationSetEditor({
       />
       <PageBody>
         <Card className="min-w-0">
-          <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-            <CardTitle className="flex items-center gap-2">
+          <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+            <CardTitle className="flex items-center gap-action">
               <FlaskConical size={20} aria-hidden />
               {t("evaluation.set.basic")}
             </CardTitle>
@@ -459,7 +459,7 @@ export function EvaluationSetEditor({
                   {agentName}
                 </p>
                 {/* 「評価を開始」（上の操作）で評価する業務 Agent（#1845）と版（#810）。 */}
-                <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+                <div className="flex flex-wrap items-start gap-block">
                   <TargetSelectField
                     placement="form"
                     labels={searchableSelectLabels()}
@@ -541,13 +541,13 @@ export function EvaluationSetEditor({
             // 一覧の高さで止めない（page-archetypes.md の例外「上限のある編集のフォームの繰り返し」）。
             <>
             <ListToolbar count={listTotal(draft.cases.length)} testId="evaluation-cases-toolbar" />
-            <div ref={casesRef} className="space-y-3">
+            <div ref={casesRef} className="space-y-section">
               {draft.cases.map((item, index) => {
                 const number = index + 1;
                 return (
                   <Card key={item.key} data-testid={`evaluation-case-${number}`}>
                     <CardContent>
-                      <div className="flex flex-wrap items-end justify-between gap-3">
+                      <div className="flex flex-wrap items-end justify-between gap-block">
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-fg">{t("evaluation.set.caseNumber", { number })}</p>
                           {item.sourceRunId ? (
@@ -556,7 +556,7 @@ export function EvaluationSetEditor({
                             </p>
                           ) : null}
                         </div>
-                        <div className="flex flex-wrap items-end gap-2">
+                        <div className="flex flex-wrap items-end gap-action">
                           <TextField
                             id={`${item.key}-id`}
                             label={t("evaluation.set.caseId")}
@@ -628,8 +628,8 @@ export function EvaluationSetEditor({
                         />
                       </FormGrid>
                       {/* 期待するツールの順（先頭が最初に呼ぶツール。#1845）。説明は aria-describedby で結ぶ。 */}
-                      <div className="space-y-1">
-                        <label className="inline-flex items-center gap-2 text-sm text-fg">
+                      <div className="space-y-text">
+                        <label className="inline-flex items-center gap-action text-sm text-fg">
                           <Switch
                             checked={item.toolsInOrder}
                             aria-describedby={`${item.key}-tools-order-helper`}
@@ -642,8 +642,8 @@ export function EvaluationSetEditor({
                           <MessageText text={t("evaluation.set.expectedToolsInOrderHelper")} />
                         </p>
                       </div>
-                      <div className="space-y-1">
-                        <label className="inline-flex items-center gap-2 text-sm text-fg">
+                      <div className="space-y-text">
+                        <label className="inline-flex items-center gap-action text-sm text-fg">
                           <Switch checked={item.expectedApproval} data-testid={`evaluation-case-${number}-expected-approval`}
                             aria-describedby={`${item.key}-approval-helper`}
                             onCheckedChange={(checked) => updateCase(item.key, { expectedApproval: checked })} />

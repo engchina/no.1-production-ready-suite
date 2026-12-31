@@ -74,13 +74,13 @@ export function ClarificationAnswersField({
       legend={t("evaluation.clarification.legend")}
       helper={t("evaluation.clarification.helper")}
     >
-      <div className="space-y-3" data-testid={`evaluation-case-${caseNumber}-clarification`}>
+      <div className="space-y-block" data-testid={`evaluation-case-${caseNumber}-clarification`}>
         {answers.map((item, index) => {
           const number = index + 1;
           const invalid = submitted && clarificationAnswerInvalid(item);
           return (
-            <div key={item.key} className="space-y-2 rounded-md border border-border p-3" data-testid={`evaluation-case-${caseNumber}-answer-${number}`}>
-              <div className="flex items-center justify-between gap-2">
+            <div key={item.key} className="space-y-action rounded-md border border-border p-frame" data-testid={`evaluation-case-${caseNumber}-answer-${number}`}>
+              <div className="flex items-center justify-between gap-action">
                 <p className="text-xs font-semibold text-fg-muted">{t("evaluation.clarification.answerNumber", { number })}</p>
                 <Button
                   variant="ghost"

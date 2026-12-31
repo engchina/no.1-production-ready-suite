@@ -162,12 +162,14 @@ export function AgentsPage() {
             </Banner></div>
           ) : shareApprovals.length > 1 ? (
             <div data-testid="agent-share-approved-notice"><Banner severity="info">
-              <p><MessageText text={t("agent.share.approvedNoticeMany", { count: shareApprovals.length })} /></p>
-              <ListScrollRegion label={listScrollLabel(t("agent.share.approvedList")) ?? ""} className="mt-2">
-                <ul className="list-disc space-y-1 pl-5">
-                  {shareApprovals.map((notice) => <li key={notice.agent_id} className="break-words">{notice.name}</li>)}
-                </ul>
-              </ListScrollRegion>
+              <div className="space-y-action">
+                <p><MessageText text={t("agent.share.approvedNoticeMany", { count: shareApprovals.length })} /></p>
+                <ListScrollRegion label={listScrollLabel(t("agent.share.approvedList")) ?? ""}>
+                  <ul className="list-disc space-y-text pl-5">
+                    {shareApprovals.map((notice) => <li key={notice.agent_id} className="break-words">{notice.name}</li>)}
+                  </ul>
+                </ListScrollRegion>
+              </div>
             </Banner></div>
           ) : null}
           {/* スキルの一覧の読み取りの失敗は領域の失敗の表示（「再試行」・閉じた「詳細」。messaging.md §3.6。#5937）。 */}
@@ -239,7 +241,7 @@ export function AgentsPage() {
           <QueryState query={agents} loadingLabel={t("loading.agents")} skeleton={<FormSkeleton fields={3} />}>
             {selectedApproval ? (
               <div data-testid="agent-share-approved-notice"><Banner severity="info">
-                <div className="grid gap-3">
+                <div className="grid gap-block">
                   <p><MessageText text={t("agent.share.approvedNotice", { name: selectedApproval.name })} /></p>
                   <Button variant="secondary" icon={ArrowLeft} onClick={() => editor.backToList()}>
                     {t("common.backToList")}
@@ -288,7 +290,7 @@ export function AgentsPage() {
 /** 公開の状態（公開中 vN / 未公開 / 公開していない変更あり。#770）。 */
 export function AgentVersionBadges({ agent }: { agent: AgentProfile }) {
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
+    <span className="inline-flex flex-wrap items-center gap-text">
       <AgentOwnershipBadges agent={agent} />
       <AgentPublishBadges agent={agent} />
       {/* 下書き・公開中の版が削除されたスキルを選んでいる（#5342）。選び直して公開するまで出す。 */}

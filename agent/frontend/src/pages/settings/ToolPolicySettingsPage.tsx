@@ -138,8 +138,8 @@ function ConnectionErrors({
           ) : undefined
         }
       >
-        <div className="space-y-2">
-          <ul className="space-y-1">
+        <div className="space-y-action">
+          <ul className="space-y-text">
             {connections.map((connection) => (
               <li key={connection.server_id} className="pr-break-anywhere">
                 {t("settings.toolPolicy.connectionError", { label: connection.label, error: connection.error ?? "" })}
@@ -243,7 +243,7 @@ export function ToolPolicySettingsPage() {
       sortValue: (tool) => tool.name,
       rowHeader: true,
       render: (tool) => (
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-text">
           <p className="break-all text-sm font-medium text-fg">{tool.name}</p>
           {tool.description ? (
             <p className="text-xs leading-5 text-fg-muted [overflow-wrap:anywhere]">{tool.description}</p>
@@ -349,7 +349,7 @@ export function ToolPolicySettingsPage() {
       <PageHeader title={t("nav.settingsToolPolicy")} subtitle={t("page.settings.toolPolicy.subtitle")} />
       <PageBody>
         <NonPersistentStorageNotice />
-        <div className="space-y-5">
+        <div className="space-y-section">
         {/* 既定の扱いとツールの一覧は同じ時に読み込む。経過時間は 1 か所で続けて数え、途中で文言を替えない（#4649）。 */}
         <QueryState
           query={{

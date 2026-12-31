@@ -391,8 +391,8 @@ function SkillEditor({
         {skill ? (
           // 見出しはタイトルと対象の操作だけにし、利用者が書いた説明は状態の下の本文に全文で出す（#4537）。
           <Card className="min-w-0">
-            <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-              <CardTitle className="flex items-center gap-2">
+            <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+              <CardTitle className="flex items-center gap-action">
                 <Blocks size={20} aria-hidden />
                 {t("editor.overview")}
               </CardTitle>
@@ -404,7 +404,7 @@ function SkillEditor({
               />
             </CardHeader>
             <CardContent className="grid min-w-0 grid-cols-1">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-action">
                 <StatusBadge variant={skillSourceVariant(skill.source)} label={skillSourceLabel(skill.source)} icon={false} />
                 <StatusBadge
                   variant={skill.enabled ? "success" : "neutral"}
@@ -424,7 +424,7 @@ function SkillEditor({
           <SkillReadOnlyDetail skill={skill} />
         ) : (
           // 保存の対象（基本・依存）を包み、その末尾に確定の行を置く（#1786）。
-          <div className="min-w-0 space-y-6">
+          <div className="min-w-0 space-y-section">
             <Section title={t("skills.basic")}>
               <Card className="min-w-0">
                 {/* 通常の欄は FormGrid の既定幅、指示だけ所属カードの全幅にする。 */}
@@ -488,7 +488,7 @@ function SkillEditor({
                     />
                   </FormGrid>
                   <FormGrid>
-                    <label className="col-span-full flex items-center gap-2 text-sm text-fg">
+                    <label className="col-span-full flex items-center gap-action text-sm text-fg">
                       <Switch
                         checked={form.enabled}
                         aria-label={t("skills.enabledLabel")}
@@ -681,7 +681,7 @@ function SkillReadOnlyDetail({ skill }: { skill: AgentSkill }) {
       <Section title={t("skills.dependencies")}>
         <Card className="min-w-0">
           <CardContent>
-            <div className="grid min-w-0 gap-4 md:grid-cols-2">
+            <div className="grid min-w-0 gap-block md:grid-cols-2">
               <JsonPanel title={t("skills.mcpRequirements")} value={skill.mcp_requirements} />
               {/* SKILL.md と同じディレクトリの references/ の参照文書（本文は Run のときだけ読む。#1803）。 */}
               <JsonPanel title={t("skills.references")} value={skill.references} />
