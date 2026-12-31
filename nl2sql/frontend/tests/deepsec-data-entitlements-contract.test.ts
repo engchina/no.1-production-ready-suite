@@ -195,7 +195,7 @@ test("DeepSec 許可列は一括選択バーと明示的な余白を持つ", () 
     entitlementsPanel,
     /data-testid=\{`security-deepsec-entitlement-columns-grid-\$\{index\}`\}/u
   );
-  assert.match(entitlementsPanel, /className="flex min-w-0 justify-start"/u);
+  assert.match(entitlementsPanel, /className="flex min-w-0 justify-start pt-text"/u);
   assert.match(entitlementsPanel, /className=\{`grid gap-action rounded-md border border-border bg-surface p-frame sm:grid-cols-2 xl:grid-cols-3 \$\{INFORMATION_LIST_SCROLL_CLASS\}`\}/u);
   assert.match(pageSource, /useLayoutEffect\(\(\) => \{[\s\S]*pendingEntitlementScrollPositionsRef/u);
   assert.match(pageSource, /data-entitlement-scroll-container/u);
