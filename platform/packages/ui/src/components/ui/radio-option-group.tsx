@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import { Fieldset } from "./field-label";
@@ -49,9 +49,16 @@ export interface RadioOptionGroupProps<T extends string = string> {
   testId?: string;
 }
 
-/** 選択肢の並び。列の数は置き場所の幅で決める（2 つの選択肢は広い画面で横に、375px では縦に並ぶ）。 */
+/**
+ * 選択肢の並び。列の数は決めず、1 枚の幅を 20〜40rem に収めて置き場所の幅から決める（#7523）。
+ * 群の最大幅は「40rem × 選択肢の数 + 間隔（gap-2 = 0.5rem）」で、選択肢が少ないときも 1 枚が広がりすぎない。
+ */
 const OPTION_GRID_CLASS =
-  "grid min-w-0 max-w-[60rem] grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-2";
+  "grid min-w-0 max-w-[calc(var(--radio-option-count)*40.5rem-0.5rem)] grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-2";
+
+function optionGridStyle(count: number) {
+  return { "--radio-option-count": count } as CSSProperties;
+}
 
 /**
  * 1 つを選ぶラジオの群（#5340）。選択肢ごとに名前と説明を持つ行を、`Fieldset role="radiogroup"` の中に
@@ -88,7 +95,12 @@ export function RadioOptionGroup<T extends string = string>({
       className={className}
     >
       {/* 行の幅は列で決まり、入力欄の幅の段（width）と補足の幅の e2e の検査（#1891）の対象外。 */}
-      <div className={OPTION_GRID_CLASS} data-testid={testId} data-field-width-exempt="">
+      <div
+        className={OPTION_GRID_CLASS}
+        style={optionGridStyle(options.length)}
+        data-testid={testId}
+        data-field-width-exempt=""
+      >
         {options.map((option) => {
           const optionId = `${baseId}-${option.value}`;
           const labelId = `${optionId}-label`;
@@ -198,7 +210,7 @@ export function RadioOptionGroupSkeleton({ legend, helper, count, className }: R
   return (
     <div aria-hidden="true" className={className}>
       <Fieldset legend={legend} helper={helper}>
-        <div className={OPTION_GRID_CLASS}>
+        <div className={OPTION_GRID_CLASS} style={optionGridStyle(count)}>
           {Array.from({ length: Math.max(0, count) }, (_, index) => (
             <Skeleton key={index} className="min-h-[var(--control-height-touch)]" />
           ))}

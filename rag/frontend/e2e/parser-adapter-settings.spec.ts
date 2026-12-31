@@ -168,7 +168,8 @@ for (const viewport of [
     await expect(page.getByRole("button", { name: /の設定$/ })).toHaveCount(0);
     await expect(page.getByText("運用診断", { exact: true })).toHaveCount(0);
     await expect(page.getByText("解析方式の稼働状況")).toHaveCount(0);
-    await expect(page.getByText("原本種別ごとの実行順")).toHaveCount(0);
+    // 選んだカードと同じ内容の箱（使用エンジン・実行順・設定元）は出さない（#7523）。
+    for (const label of ["実行順", "設定元"]) await expect(page.getByText(label, { exact: true })).toHaveCount(0);
     await expect(page.getByText("未導入", { exact: true })).toHaveCount(0);
     await expect(page.getByText("パッケージ未導入", { exact: true })).toHaveCount(0);
     // 準備中（ロードマップ。#3374）の Dots.OCR は灰色のカードで選べず、未設定の印も出さない。
@@ -770,6 +771,39 @@ test("文書解析設定取得に失敗したら再試行できる", async ({ pa
     "文書解析設定を取得できませんでした。"
   );
   await expect(page.getByRole("button", { name: "再試行" })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
+
+// 列の数は決めず、1 枚の幅を 20〜40rem に収めて画面の幅から決める（#7523）。
+test("使用エンジンのカードは画面の幅に合わせて並ぶ（issue 7523）", async ({ page }) => {
+  await mockParserAdapters(page);
+  await page.goto("/settings/parser-adapters");
+  const cards = page.getByRole("radiogroup", { name: "使用エンジン" }).locator("[data-option-value]");
+  await expect(cards).toHaveCount(5);
+  const layout = () =>
+    cards.evaluateAll((elements) => {
+      const boxes = elements.map((element) => element.getBoundingClientRect());
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+      return {
+        columns: boxes.filter((box) => Math.round(box.top) === Math.round(boxes[0].top)).length,
+        minRem: Math.min(...boxes.map((box) => box.width)) / rem,
+        maxRem: Math.max(...boxes.map((box) => box.width)) / rem,
+      };
+    });
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await expect.poll(async () => (await layout()).columns).toBe(5);
+  // 途中の幅の列の数はナビの出し方で変わるので、1 枚の幅の範囲だけを確かめる。
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(async () => (await layout()).columns).toBeLessThan(5);
+  for (const width of [1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const { minRem, maxRem } = await layout();
+    expect(minRem).toBeGreaterThanOrEqual(20);
+    expect(maxRem).toBeLessThanOrEqual(40.1);
+    await expectNoHorizontalOverflow(page);
+  }
+  await page.setViewportSize({ width: 375, height: 900 });
+  await expect.poll(async () => (await layout()).columns).toBe(1);
   await expectNoHorizontalOverflow(page);
 });
 

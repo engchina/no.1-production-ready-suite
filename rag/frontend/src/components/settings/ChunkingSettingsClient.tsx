@@ -230,7 +230,7 @@ export function ChunkingSettingsClient() {
 }
 
 /**
- * 方式の選択・区切りの線・方式ごとのパラメータ・摘要・操作を 1 枚に並べる（操作は 1 組だけ。#5451）。
+ * 方式の選択・区切りの線・方式ごとのパラメータ・操作を 1 枚に並べる（操作は 1 組だけ。#5451）。
  * 操作の順は 3 製品で共通の「保存 → 変更を破棄 → 既定に戻す」（`FormActionBar` の `restoreDefaultsAction`。#5458）。
  */
 function ChunkingCard({
@@ -300,20 +300,6 @@ function ChunkingCard({
           disabled={saving}
         />
         <ParamsSection form={form} saving={saving} errors={errors} onChange={onChange} />
-        <dl className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <RuntimeFact
-            label={t("settings.chunking.strategy")}
-            value={strategyLabel(form.strategy)}
-          />
-          <RuntimeFact
-            label={t("settings.chunking.params.active")}
-            value={paramSummary(form)}
-          />
-          <RuntimeFact
-            label={t("settings.chunking.source")}
-            value={t("settings.common.currentConfig")}
-          />
-        </dl>
         <FormActionBar
           ariaLabel={t("settings.chunking.actions.label")}
           primaryActions={[
@@ -526,15 +512,6 @@ function NumberField({
   );
 }
 
-function RuntimeFact({ label, value }: { label: string; value: string }) {
-  return (
-    <div data-surface-tint="neutral" className="rounded-md border border-border bg-surface-hover p-3">
-      <dt className="text-xs font-medium text-fg-muted">{label}</dt>
-      <dd className="mt-1 break-words text-sm font-semibold text-fg">{value}</dd>
-    </div>
-  );
-}
-
 /**
  * 分割方式ごとのアイコン（初学者の選択補助。lucide-react の 20px。手描きの SVG は使わない。#4560）。
  * 意味は方式の名前と説明が持つので aria-hidden。選んだ方式はアクセントの色にする。
@@ -576,42 +553,6 @@ function paramsDescription(strategy: ChunkingStrategyName) {
     return t("settings.chunking.params.smallToBigDescription");
   }
   return null;
-}
-
-function paramLabel(field: ChunkingParamField) {
-  const keyByField: Record<ChunkingParamField, I18nKey> = {
-    chunk_size: "settings.chunking.params.chunkSize",
-    overlap: "settings.chunking.params.overlap",
-    min_chars: "settings.chunking.params.minChars",
-    delimiter: "settings.chunking.params.delimiter",
-    ...Object.fromEntries(SMALL_TO_BIG_PARAMS.map((spec) => [spec.field, spec.labelKey])),
-  } as Record<ChunkingParamField, I18nKey>;
-  return t(keyByField[field]);
-}
-
-function paramValue(form: ChunkingForm, field: ChunkingParamField) {
-  const value = form[field];
-  if (Array.isArray(value)) {
-    return t("settings.chunking.params.delimiterCount", { count: value.length });
-  }
-  return typeof value === "number" ? value.toLocaleString("ja-JP") : String(value);
-}
-
-function paramSummary(form: ChunkingForm) {
-  if (isSemanticBoundaryStrategy(form.strategy)) {
-    return t("settings.chunking.params.semanticSummary", {
-      size: form.chunk_size.toLocaleString("ja-JP"),
-      overlap:
-        form.overlap === 0
-          ? t("settings.chunking.params.noOverlap")
-          : t("settings.chunking.params.withOverlap", {
-              overlap: form.overlap.toLocaleString("ja-JP"),
-            }),
-    });
-  }
-  return STRATEGY_PARAM_FIELDS[form.strategy]
-    .map((field) => `${paramLabel(field)}: ${paramValue(form, field)}`)
-    .join(" / ");
 }
 
 type ChunkingErrorField = ChunkingParamField | SmallToBigParamField;

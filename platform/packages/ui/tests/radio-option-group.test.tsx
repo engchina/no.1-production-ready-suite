@@ -162,6 +162,28 @@ describe("RadioOptionGroup（#5340）", () => {
     expect(changes).toEqual([]);
   });
 
+  it("群の最大幅は選択肢の数で決め、読み込み中も同じ並びにする（#7523）", () => {
+    act(() =>
+      root.render(
+        <>
+          <RadioOptionGroup<Mode>
+            legend="方法"
+            options={OPTIONS}
+            value="first"
+            onValueChange={() => undefined}
+            testId="grid"
+          />
+          <RadioOptionGroupSkeleton legend="方法" count={OPTIONS.length} />
+        </>
+      )
+    );
+    const grid = host.querySelector<HTMLElement>('[data-testid="grid"]');
+    const skeleton = host.querySelector<HTMLElement>('[aria-hidden="true"] .animate-pulse')?.parentElement;
+    expect(grid?.style.getPropertyValue("--radio-option-count")).toBe(String(OPTIONS.length));
+    expect(skeleton?.className).toBe(grid?.className);
+    expect(skeleton?.style.cssText).toBe(grid?.style.cssText);
+  });
+
   it("読み込み中の形は見出しと補足をそのまま出し、選択肢の数だけ場所を取って読み上げから外す（#5343）", () => {
     act(() => root.render(<RadioOptionGroupSkeleton legend="方法" helper="補足" count={2} />));
     const wrapper = host.firstElementChild;

@@ -60,7 +60,7 @@ test("検索インデックス設定は accurate 選択で索引再作成警告�
   await accurate.click();
   await expect(accurate).toBeChecked();
   // 実際の索引(32/500)と違う検索精度を選ぶと出る再作成警告(reprovision)を固有文言で検証する。
-  await expect(page.getByText("推奨ビルドを適用するには", { exact: false })).toBeVisible();
+  await expect(page.getByText("NEIGHBORS と EFCONSTRUCTION を反映するには", { exact: false })).toBeVisible();
 
   // 保存前(balanced = 実際の索引と一致)は再作成 SQL パネルは出ない。
   await expect(page.getByRole("heading", { name: "索引再作成 SQL" })).toHaveCount(0);
@@ -98,12 +98,14 @@ for (const viewport of [
       await expect(page.getByRole("radio", { name: /高精度/ })).toBeChecked();
       const currentIndex = page.getByText("現在の索引", { exact: true }).locator("..");
       await expect(currentIndex).toContainText("NEIGHBORS 48 / EFCONSTRUCTION 800");
-      await expect(page.getByText("推奨ビルドを適用するには", { exact: false })).toHaveCount(0);
+      // カードのバッジと同じ値の箱は出さず、ここにしか無い 2 つだけを出す（#7523）。
+      await expect(page.locator("main dl dt")).toHaveText(["距離計量", "現在の索引"]);
+      await expect(page.getByText("NEIGHBORS と EFCONSTRUCTION を反映するには", { exact: false })).toHaveCount(0);
       await expect(page.getByRole("heading", { name: "索引再作成 SQL" })).toHaveCount(0);
 
       // 実際の索引と違う検索精度を選ぶと、backend の判定(reprovision)で警告を出す。
       await page.getByRole("radio", { name: /高速/ }).click();
-      await expect(page.getByText("推奨ビルドを適用するには", { exact: false })).toBeVisible();
+      await expect(page.getByText("NEIGHBORS と EFCONSTRUCTION を反映するには", { exact: false })).toBeVisible();
       await expectNoHorizontalOverflow(page);
     });
   }
@@ -120,7 +122,7 @@ test("検索インデックス設定は現在の索引を確認できないと�
   const currentIndex = page.getByText("現在の索引", { exact: true }).locator("..");
   await expect(currentIndex).toContainText("確認できません");
   await expect(page.getByText("再作成が要るかを判断できません", { exact: false })).toBeVisible();
-  await expect(page.getByText("推奨ビルドを適用するには", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("NEIGHBORS と EFCONSTRUCTION を反映するには", { exact: false })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "索引再作成 SQL" })).toBeVisible();
 });
 
