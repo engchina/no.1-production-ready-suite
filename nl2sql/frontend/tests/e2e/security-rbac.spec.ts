@@ -4282,13 +4282,13 @@ test("DeepSec 実行計画の取得失敗は標準 ErrorState で余白と再試
     'section[aria-labelledby="security-deepsec-foundation-plan-title"]'
   );
   const planTitle = planSection.getByRole("heading", { name: "実行計画", exact: true });
-  const errorState = planSection.locator(':scope > [role="alert"]');
+  const errorState = planSection.locator(':scope > div > [role="alert"]');
   await expect(errorState).toHaveCount(1);
   await expect(errorState).toContainText(
     "アプリケーション認証/RBAC の schema migration が未適用です。"
   );
   await expect(errorState).toContainText("リクエスト ID: deepsec-plan-error-request");
-  // 見出しとエラーの間は区画の gap-4（1rem。14px ルートで 14px）。px で書かず rem から求める（#800）。
+  // 見出しとエラーの間は区画の gap-block（1rem。14px ルートで 14px）。px で書かず rem から求める（#800）。
   const sectionGap = (await remToPx(page, 1)) - SUBPIXEL_TOLERANCE;
   await expect
     .poll(async () => {
@@ -4303,7 +4303,8 @@ test("DeepSec 実行計画の取得失敗は標準 ErrorState で余白と再試
   const errorStateLayout = await errorState.evaluate((node) => {
     const style = window.getComputedStyle(node);
     return {
-      parentLabelledBy: node.parentElement?.getAttribute("aria-labelledby"),
+      // 見出しの次の並び（カードどうしの間隔を持つ div）の直下に置き、カードで包まない。
+      parentLabelledBy: node.parentElement?.parentElement?.getAttribute("aria-labelledby"),
       paddingTop: Number.parseFloat(style.paddingTop),
     };
   });
