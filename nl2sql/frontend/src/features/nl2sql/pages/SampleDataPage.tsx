@@ -4,6 +4,7 @@ import { useValuesChanged } from "@/lib/render-sync";
 import { Database, FileSpreadsheet, RefreshCw, Trash2 } from "lucide-react";
 
 import {
+  CodeBlock,
   MessageText,
   apiErrorMessage,
   Banner,
@@ -118,9 +119,7 @@ function SampleSqlPreview({ sql }: { sql: string }) {
   return (
     <section className="grid gap-2">
       <p className="font-semibold text-fg">{t("dataTools.sample.sqlPreview")}</p>
-      <pre tabIndex={0} role="region" aria-label={t("dataTools.sample.sqlPreview")} data-surface="code" className="max-h-80 overflow-auto rounded-md border border-border bg-surface p-3 text-sm leading-6 text-fg">
-        <code>{sql || "-"}</code>
-      </pre>
+      <CodeBlock language="sql" label={t("dataTools.sample.sqlPreview")}>{sql || "-"}</CodeBlock>
     </section>
   );
 }

@@ -3,6 +3,7 @@ import type { CallContent, CallBodyLoader } from "../../lib/call-body";
 import { useId, useMemo, useState } from "react";
 import { Tabs, TabPanel } from "../ui/tabs";
 import { formatRunDateTime, formatRunDuration } from "./run-history";
+import { CodeBlock } from "./code-block";
 import { DataTable } from "./data-table";
 import { Disclosure } from "../ui/disclosure";
 import { CopyButton } from "../ui/copy-button";
@@ -23,7 +24,7 @@ import { MessageText } from "../ui/message-text";
  *
  * - `fields`: 見出しと値（エンジン・行数・選んだ条件など）。
  * - `lines`: 補足の行（工程の記録の文など）。
- * - `code`: 長い値（SQL・ツールの引数と結果の JSON）。箱の中で縦横にスクロールし、ページを伸ばさない。
+ * - `code`: 長い値（SQL・ツールの引数と結果の JSON）。共有の `CodeBlock` で出し、長いときは箱の中で縦にスクロールする。
  * - `truncated`: 送る側で長さを切った（内容の一部だけ）。印を文字で出す。
  *
  * 秘密の値（token・API キー・パスワード）は送る側で入れない（backend の `pr_backend_core.chat_progress` の
@@ -285,16 +286,9 @@ function RunStepDetailsBody({ details, labels: labelsInput, className, testId }:
       {code.map((block, index) => (
         <div key={`${block.label ?? "code"}-${index}`} className="grid min-w-0 gap-1">
           {block.label ? <p className="text-fg-muted">{block.label}</p> : null}
-          {/* 長い SQL・JSON は箱の中でスクロールする（ページの横あふれを作らない）。focus を受けてキーで動かせる。 */}
-          <pre
-            className="max-h-64 w-full min-w-0 max-w-full overflow-auto rounded-md border border-border bg-surface p-2 font-mono text-xs leading-5 text-fg"
-            tabIndex={0}
-            role="region"
-            aria-label={block.ariaLabel ?? block.label ?? labels.raw}
-            data-language={block.language ?? "text"}
-          >
+          <CodeBlock surface="sunken" language={block.language ?? "text"} label={block.ariaLabel ?? block.label ?? labels.raw}>
             {block.text}
-          </pre>
+          </CodeBlock>
         </div>
       ))}
       {details.truncated ? (

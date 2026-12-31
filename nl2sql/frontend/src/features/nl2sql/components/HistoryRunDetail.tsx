@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import {
+  CodeBlock,
   MessageText,
   CopyButton,
   Banner,
@@ -57,22 +58,6 @@ import { ProgressLegacyNotice } from "./ProgressLegacyNotice";
  * 概要 → 処理の経過 → SQL と結果 → フィードバック → 技術的な詳細（畳む）を縦に 1 枚で読む（タブで隠さない）。
  * NL2SQL は回答の文を記録しないので「回答」の節は出さない。
  */
-
-function SqlBlock({ sql, label, testId }: { sql: string; label: string; testId: string }) {
-  return (
-    // スクロール領域はキーボードでも操作できるよう focus 可能にする（WCAG 2.1.1）。
-    <pre
-      data-surface="code"
-      tabIndex={0}
-      role="region"
-      aria-label={label}
-      className="max-h-96 overflow-auto rounded-md border border-border bg-surface p-4 font-mono text-sm leading-6 text-fg"
-      data-testid={testId}
-    >
-      <code>{sql}</code>
-    </pre>
-  );
-}
 
 function HistoryRunView({ item }: { item: HistoryItem }) {
   const { hasPermission } = useAuth();
@@ -215,7 +200,7 @@ function HistoryRunView({ item }: { item: HistoryItem }) {
                     failedMessage={t("history.copyFailed")}
                   />
                 </ContentActionBar>
-                <SqlBlock sql={sql} label={t("history.detail.sqlRegion")} testId="history-detail-sql-code" />
+                <CodeBlock language="sql" label={t("history.detail.sqlRegion")} testId="history-detail-sql-code">{sql}</CodeBlock>
               </>
             ) : (
               <p className="text-sm text-fg-muted">{t("history.detail.noSql")}</p>
