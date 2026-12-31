@@ -167,9 +167,9 @@ test.describe("一覧の件数と表示件数（#1891）", () => {
     const toolbar = page.getByTestId("agent-list-toolbar");
     await expect(toolbar.locator("[data-list-count]")).toHaveText("全 57 件");
     const pagination = page.getByTestId("agent-list-pagination");
-    // 既定は 100 件（#7208）。1 ページに収まるのでページ送りのボタンは出さない（範囲と表示件数だけ）。
+    // 既定は 100 件（#7208）。1 ページに収まるので、送りのボタンは押せない（D-7513）。
     await expect(pagination).toContainText("1–57 / 57 件");
-    await expect(pagination.getByRole("button", { name: "次へ" })).toHaveCount(0);
+    await expect(pagination.getByRole("button", { name: "次へ" })).toBeDisabled();
     const rows = page.getByRole("table", { name: "業務 Agent 一覧" }).locator("tbody tr");
     await expect(rows).toHaveCount(57);
 

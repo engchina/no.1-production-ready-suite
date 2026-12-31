@@ -39,6 +39,8 @@ import {
   type DataTableColumn,
   type DataTableSort,
   DISPLAY_DATE_TIME,
+  ServerPagedDataTable,
+  type ServerPagedDataTableProps,
 } from "@production-ready/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -61,7 +63,7 @@ import { FileDropzone, FileImportIssues } from "@production-ready/system-setting
 import { ApiError, apiDelete, apiFetch, apiGet, apiPost, apiPostForm } from "@/lib/api";
 import { downloadBlob, downloadFilename } from "@/lib/download";
 import { t } from "@/lib/i18n";
-import { listCountLabels, paginationLabels } from "@/lib/pagination-labels";
+import { listCountLabels } from "@/lib/pagination-labels";
 import { APP_ROUTES } from "@/lib/routes";
 import { useWorkspacePaging } from "@/lib/use-workspace-paging";
 import { useWorkspaceState } from "@/components/WorkspaceState";
@@ -769,25 +771,20 @@ export function EvaluationPage() {
                   }}
                 />
                 <JobTable
-                  jobs={recentJobs}
+                  paging={{
+                    page: { items: recentJobs, total: recentJobsTotal, limit: jobPages.pageSize, offset: jobPages.offset },
+                    onPageChange: jobPages.setPage,
+                    onPageSizeChange: jobPages.setPageSize,
+                    stale: recentJobsQuery.isPlaceholderData,
+                    paginationAriaLabel: t("qualityEvaluation.pagination.jobsLabel"),
+                    paginationTestId: "quality-evaluation-recent-jobs-pagination",
+                  }}
                   sort={jobPages.sort ?? DEFAULT_JOB_SORT}
                   onSortChange={jobPages.setSort}
                   currentJobId={currentJobId}
                   onSelect={openJob}
                   onDelete={(job) => void deleteJob(job)}
                   deletingJobId={deleteJobMutation.isPending ? deleteJobMutation.variables.job_id : null}
-                />
-                <OffsetPagination
-                  offset={jobPages.offset}
-                  limit={jobPages.pageSize}
-                  total={recentJobsTotal}
-                  count={recentJobs.length}
-                  onPageChange={(page) => jobPages.setPage(page)}
-                  onPageSizeChange={jobPages.setPageSize}
-                  disabled={recentJobsQuery.isPlaceholderData}
-                  labels={paginationLabels()}
-                  ariaLabel={t("qualityEvaluation.pagination.jobsLabel")}
-                  testId="quality-evaluation-recent-jobs-pagination"
                 />
               </>
             )}
@@ -946,7 +943,6 @@ export function EvaluationPage() {
                     onPageChange={(page) => resultPages.setPage(page)}
                     onPageSizeChange={resultPages.setPageSize}
                     disabled={resultsQuery.isPlaceholderData}
-                    labels={paginationLabels()}
                     ariaLabel={t("qualityEvaluation.pagination.resultsLabel")}
                     testId="quality-evaluation-results-pagination"
                   />
@@ -962,7 +958,7 @@ export function EvaluationPage() {
 
 /** 過去の評価の表。行を選ぶと、保存済みの結果を下に出す。 */
 function JobTable({
-  jobs,
+  paging,
   sort,
   onSortChange,
   currentJobId,
@@ -970,7 +966,11 @@ function JobTable({
   onDelete,
   deletingJobId,
 }: {
-  jobs: QualityEvaluationJobSummary[];
+  /** サーバーの 1 ページと、ページ送りの操作。 */
+  paging: Pick<
+    ServerPagedDataTableProps<QualityEvaluationJobSummary>,
+    "page" | "onPageChange" | "onPageSizeChange" | "stale" | "paginationAriaLabel" | "paginationTestId"
+  >;
   sort: DataTableSort;
   onSortChange: (sort: DataTableSort) => void;
   currentJobId: string;
@@ -979,20 +979,17 @@ function JobTable({
   deletingJobId: string | null;
 }) {
   return (
-    <DataTable<QualityEvaluationJobSummary>
+    <ServerPagedDataTable<QualityEvaluationJobSummary>
       ariaLabel={t("qualityEvaluation.recent.title")}
-      rows={jobs}
+      {...paging}
       getRowKey={(job) => job.job_id}
       sort={sort}
       onSortChange={onSortChange}
       onRowClick={(job) => onSelect(job.job_id)}
       selectedRowKey={currentJobId || null}
       rowProps={(job) => ({
-        className: INFORMATION_TABLE_ROW_CLASS,
         "data-testid": `quality-evaluation-recent-job-${job.job_id}`,
       })}
-      stickyHeader
-      visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
       scrollAriaLabel={t("qualityEvaluation.recent.scrollRegion")}
       scrollTestId="quality-evaluation-recent-jobs-scroll-region"
       tableClassName="w-full"

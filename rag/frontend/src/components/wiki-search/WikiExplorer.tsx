@@ -27,7 +27,6 @@ import {
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { ApiErrorState, EmptyState } from "@/components/StateViews";
 import { t } from "@/lib/i18n";
-import { paginationLabels } from "@/lib/pagination-labels";
 import { WIKI_GRAPH_SETTINGS, WIKI_PAGE_SIZE_OPTIONS } from "./wiki-graph-settings";
 import { moreId, remainingNeighbors, rootCounts, wikiGraphRows, type WikiGraphNode, type WikiGraphRow } from "./wiki-graph-model";
 import { documentRoots, hitRoots, unitNode } from "./wiki-graph-loaders";
@@ -475,7 +474,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
         ]}
       />
       <Pagination page={listPaging.page} totalPages={listPaging.totalPages} onPageChange={listPaging.setPage} range={listPaging.range}
-        pageSize={listSize} onPageSizeChange={setListSize} pageSizeOptions={[...WIKI_PAGE_SIZE_OPTIONS]} labels={paginationLabels()} ariaLabel={t("wiki.graph.nodesList")} />
+        pageSize={listSize} onPageSizeChange={setListSize} pageSizeOptions={[...WIKI_PAGE_SIZE_OPTIONS]} ariaLabel={t("wiki.graph.nodesList")} />
     </div>
   ));
 
@@ -541,7 +540,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
       </ListScrollRegion>
       <OffsetPagination offset={offset} limit={pageSize} total={hits.data.total} count={hitRows.length}
         onPageChange={(_, next) => changePage(next)} onPageSizeChange={(size) => { setPageSize(size); changePage(0); }}
-        pageSizeOptions={[...WIKI_PAGE_SIZE_OPTIONS]} labels={paginationLabels()} ariaLabel={t("wiki.search.resultsList")} />
+        pageSizeOptions={[...WIKI_PAGE_SIZE_OPTIONS]} ariaLabel={t("wiki.search.resultsList")} />
     </div>
   );
 

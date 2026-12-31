@@ -214,8 +214,8 @@ describe("ユーザー管理の一覧の件数とページ（#1891）", () => {
     await search("security-users-search", "利用者01");
     expect(byTestId("security-users-count")?.textContent).toBe("10 件（全 203 件）");
     expect(rowTitles("security-users-grid")[0]).toBe("利用者010");
-    // 1 ページに収まり、表示件数の段（10 件）を超えないときはページ送りを出さない。
-    expect(byTestId("security-users-pagination")).toBeNull();
+    // 1 ページに収まってもページ送りは残る（D-7513）。
+    expect(byTestId("security-users-pagination")?.textContent).toContain("1–10 / 10 件");
   });
 
   it("一覧 → エディタ → 一覧へ戻ると、前のページに戻り、開いていた行へフォーカスを戻す", async () => {

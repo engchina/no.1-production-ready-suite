@@ -1,4 +1,4 @@
-import { MessageText, Button, Card, CardContent, CardHeader, CardTitle, DataTable, Disclosure, FormSkeleton, FormStatus, INFORMATION_TABLE_ROW_CLASS, INFORMATION_TABLE_VISIBLE_ROWS, OffsetPagination, PAGE_SIZE_OPTIONS, StatusBadge, TimedLoadingState, type StatusVariant } from "@production-ready/ui";
+import { MessageText, Button, Card, CardContent, CardHeader, CardTitle, Disclosure, FormSkeleton, FormStatus, StatusBadge, TimedLoadingState, type StatusVariant, ServerPagedDataTable } from "@production-ready/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, CircleCheck, Clock, FileText, History, Hourglass, type LucideIcon } from "lucide-react";
 
@@ -9,7 +9,6 @@ import { formatDateTime } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useClientListPaging } from "@/lib/list-paging";
 import { operationErrorMessage } from "@/lib/operation-error";
-import { paginationLabels } from "@/lib/pagination-labels";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import { KnowledgeBaseGraphView } from "./KnowledgeBaseGraphView";
 
@@ -120,32 +119,20 @@ function WikiDocuments({ page, paging, expanded }: { page: Page<KnowledgeBaseWik
     meta={<span className="tnum text-xs text-fg-muted">{t("wiki.documents.count", { count: page.total })}</span>}
     data-testid="knowledge-base-wiki-documents"
   >
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
-      <DataTable<KnowledgeBaseWikiDocument>
-        stickyHeader
-        visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
-        rows={page.items}
-        getRowKey={(row) => row.document_id}
-        ariaLabel={t("wiki.documents.title")}
-        rowProps={() => ({ "data-testid": "knowledge-base-wiki-document", className: INFORMATION_TABLE_ROW_CLASS })}
-        columns={[
-          { key: "file_name", header: t("wiki.documents.column.file"), rowHeader: true, className: "min-w-[10rem] break-all font-medium text-fg", render: (row) => row.file_name || row.document_id },
-          { key: "status", header: t("wiki.documents.column.status"), className: "whitespace-nowrap", render: (row) => <WikiStatusBadge status={row.status} /> },
-          { key: "failure", header: t("wiki.documents.column.failure"), className: "min-w-[12rem] break-words text-xs text-fg-muted", render: (row) => failureReason(row.failure_code) },
-          { key: "updated_at", header: t("wiki.documents.column.updated"), className: "tnum whitespace-nowrap text-xs text-fg-muted", render: (row) => (row.updated_at ? formatDateTime(row.updated_at) : "—") },
-        ]}
-      />
-      <OffsetPagination
-        total={page.total}
-        offset={page.offset}
-        limit={page.limit}
-        count={page.items.length}
-        onPageChange={(next) => paging.onPageChange(next)}
-        onPageSizeChange={paging.onPageSizeChange}
-        pageSizeOptions={PAGE_SIZE_OPTIONS}
-        ariaLabel={t("wiki.documents.pagination")}
-        labels={paginationLabels()}
-      />
-    </div>
+    <ServerPagedDataTable<KnowledgeBaseWikiDocument>
+      page={page}
+      onPageChange={(next) => paging.onPageChange(next)}
+      onPageSizeChange={paging.onPageSizeChange}
+      getRowKey={(row) => row.document_id}
+      ariaLabel={t("wiki.documents.title")}
+      rowProps={() => ({ "data-testid": "knowledge-base-wiki-document" })}
+      columns={[
+        { key: "file_name", header: t("wiki.documents.column.file"), rowHeader: true, className: "min-w-[10rem] break-all font-medium text-fg", render: (row) => row.file_name || row.document_id },
+        { key: "status", header: t("wiki.documents.column.status"), className: "whitespace-nowrap", render: (row) => <WikiStatusBadge status={row.status} /> },
+        { key: "failure", header: t("wiki.documents.column.failure"), className: "min-w-[12rem] break-words text-xs text-fg-muted", render: (row) => failureReason(row.failure_code) },
+        { key: "updated_at", header: t("wiki.documents.column.updated"), className: "tnum whitespace-nowrap text-xs text-fg-muted", render: (row) => (row.updated_at ? formatDateTime(row.updated_at) : "—") },
+      ]}
+      paginationAriaLabel={t("wiki.documents.pagination")}
+    />
   </Disclosure>;
 }

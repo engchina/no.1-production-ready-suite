@@ -25,7 +25,6 @@ import type { DocumentRecipeView, RecipeVersionSummary } from "@/lib/api";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { listCountProps, useClientListPaging } from "@/lib/list-paging";
-import { paginationLabels } from "@/lib/pagination-labels";
 import {
   useActivateDocumentRecipeVersion,
   useDiscardDocumentRecipeVersion,
@@ -381,7 +380,6 @@ export function RecipeVersionHistory({
               testId="recipe-version-toolbar"
             />
             <PagedDataTable<RecipeVersionSummary>
-              paginationLabels={paginationLabels()}
               {...paging}
               pageSizeOptions={PAGE_SIZE_OPTIONS}
               paginationAriaLabel={t("documents.versions.paginationLabel")}

@@ -32,7 +32,6 @@ import { sectionPageLabel } from "@/lib/document-sections";
 import { formatDateTime } from "@/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { listCountProps, useClientListPaging } from "@/lib/list-paging";
-import { paginationLabels } from "@/lib/pagination-labels";
 import {
   useDocumentSectionRevisionDiff,
   useDocumentSectionRevisions,
@@ -210,7 +209,6 @@ export function SectionRevisionHistory({
               testId="section-revision-toolbar"
             />
             <PagedDataTable<DocumentSectionRevisionSummary>
-              paginationLabels={paginationLabels()}
               {...paging}
               pageSizeOptions={PAGE_SIZE_OPTIONS}
               paginationAriaLabel={t("sections.revisions.paginationLabel")}
@@ -376,7 +374,6 @@ function RevisionDiff({
               setPageSize(size);
               setPage(1);
             }}
-            labels={paginationLabels()}
             ariaLabel={t("sections.revisions.diffPaginationLabel")}
             testId="section-revision-diff-pagination"
           />
