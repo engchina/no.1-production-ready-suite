@@ -248,11 +248,13 @@ class EnterpriseAiClient(Protocol):
 class OciEnterpriseAiHttpClient:
     """Small synchronous HTTP client for OCI Enterprise AI LLM endpoint.
 
-    接続（endpoint / API key / project）は、呼ぶモデルの接続を使う（#533）。
+    接続（endpoint / API key / project）は、呼ぶモデルの接続を使う（#533）。`model_id` は利用者が
+    選んだ登録モデル（DB 管理チャット。D-7510）で、空なら既定のテキストモデル。
     """
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, model_id: str = "") -> None:
         self.settings = settings
+        self._model_id = model_id
 
     def is_configured(self) -> bool:
         model_id = self.model_id()
@@ -263,8 +265,8 @@ class OciEnterpriseAiHttpClient:
         return enterprise_ai_connection_for_model(self.settings, model_id)
 
     def model_id(self) -> str:
-        """画像を扱わない呼び出しのモデル（既定のテキストモデル、無ければ Vision）。"""
-        return enterprise_ai_default_model_id(self.settings)
+        """画像を扱わない呼び出しのモデル（選んだモデル、無ければ既定のテキストモデル・Vision）。"""
+        return self._model_id or enterprise_ai_default_model_id(self.settings)
 
     def generate(
         self,
@@ -286,8 +288,9 @@ class OciEnterpriseAiHttpClient:
         """
         if not self.is_configured():
             raise EnterpriseAiError("OCI Enterprise AI が未設定です。")
-        # 既定のテキストモデル（システム設定の「モデル」）とその接続で呼ぶ。業務プロファイルの
-        # LLM Model・Region は Select AI の AI profile 用で、ここでは使わない（#1684）。
+        # 選んだモデルか既定のテキストモデル（システム設定の「モデル」）と、その接続で呼ぶ。
+        # 業務プロファイルの LLM Model・Region は Select AI の AI profile 用で、ここでは使わない
+        # （#1684）。
         model_id = self.model_id()
         # 出力の上限はモデルの出力の上限と、入力の上限から prompt の見積もりを引いた残りの小さい方
         # （#1719）。オンラインは共有の要求予算を使い、明示した固定予算だけ別に保つ。

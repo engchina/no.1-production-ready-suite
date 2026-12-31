@@ -170,14 +170,18 @@ def test_store_round_trips_conversations_and_turns_on_oracle(
         store.update_turn("c-1", _turn("missing", "x", "SELECT 3 FROM DUAL"))
 
     mine, total = store.list_conversations(owner_user_uuid="u-1", offset=0, limit=1)
-    assert total == 2 and [item.id for item in mine] == ["c-3"]
+    # 最後の更新の順。続けて質問した会話が先頭になる（#7510）。
+    assert total == 2 and [(item.id, item.turn_count) for item in mine] == [("c-1", 2)]
     rest, _ = store.list_conversations(owner_user_uuid="u-1", offset=1, limit=1)
-    assert [item.id for item in rest] == ["c-1"]
+    assert [(item.id, item.turn_count) for item in rest] == [("c-3", 0)]
     everyone, total_all = store.list_conversations(owner_user_uuid=None, offset=0, limit=10)
-    assert total_all == 3 and [item.id for item in everyone] == ["c-3", "c-2", "c-1"]
+    assert total_all == 3 and [item.id for item in everyone] == ["c-1", "c-3", "c-2"]
 
-    renamed = store.rename_conversation("c-1", "新しい名前")
-    assert renamed is not None and renamed.title == "新しい名前"
+    # 名前の変更では最後の更新も並びも動かない。
+    before = store.get_conversation("c-2")
+    renamed = store.rename_conversation("c-2", "新しい名前")
+    assert before is not None and renamed is not None and renamed.title == "新しい名前"
+    assert renamed.updated_at == before.updated_at
     # 削除した会話はどの操作からも外れ、会話とターンの行は残る（D-7300）。
     assert store.is_deleted("c-1") is False
     assert store.delete_conversation("c-1") is True

@@ -47,9 +47,9 @@ def check_db_admin_chat_search(store: DbAdminChatStore) -> None:
         return store.search_conversations(query, owner_user_uuid=owner, offset=offset, limit=limit)
 
     items, total = search("索引")
-    assert ([item.id for item in items], total) == (["s-2", "s-1"], 2)
-    assert (items[0].match.title_ranges, items[0].match.item_id) == ([(0, 2)], None)
-    assert (items[1].match.item_id, items[1].match.excerpt) == ("st-1", "索引の一覧です。")
+    assert ([item.id for item in items], total) == (["s-1", "s-2"], 2)
+    assert (items[1].match.title_ranges, items[1].match.item_id) == ([(0, 2)], None)
+    assert (items[0].match.item_id, items[0].match.excerpt) == ("st-1", "索引の一覧です。")
     [found], _ = search("index_name")
     assert (found.id, found.match.item_id) == ("s-1", "st-2")
     assert [item.id for item in search("50%_")[0]] == ["s-1"]
