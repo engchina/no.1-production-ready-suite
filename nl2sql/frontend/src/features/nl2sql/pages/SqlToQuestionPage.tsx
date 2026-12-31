@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ArrowRightLeft, BookOpen, Database, FileText, RefreshCw } from "lucide-react";
 
 import {
+  CodeBlock,
   apiErrorMessage,
   toast,
   Button,
@@ -625,7 +626,7 @@ export function SqlToQuestionPage() {
                   <h3 className="font-semibold">{t("sqlToQuestion.regenerated.title")}</h3>
                   <p className="text-sm text-fg-muted">{t("sqlToQuestion.regenerated.at", { at: regenerated.at })}</p>
                   {regenerated.signature !== structureSignature && <FormStatus tone="warning" message={t("sqlToQuestion.regenerated.stale")} />}
-                  <pre tabIndex={0} role="region" aria-label={t("common.sqlText")} data-surface="code" className="max-h-96 overflow-auto rounded-md border border-border bg-surface p-4 text-sm leading-6 text-fg"><code>{regenerated.sql}</code></pre>
+                  <CodeBlock language="sql" label={t("common.sqlText")}>{regenerated.sql}</CodeBlock>
                   <p className="text-sm">{regenerated.explanation}</p>
                   <TextList label={t("sqlToQuestion.result.warnings")} items={regenerated.warnings ?? []} />
                 </section>
@@ -668,7 +669,7 @@ export function SqlToQuestionPage() {
                   <section className="grid min-w-0 gap-2" aria-label={t("sqlToQuestion.questionSql.title")}>
                     <h3 className="font-semibold">{t("sqlToQuestion.questionSql.title")}</h3>
                     <p className="text-sm text-fg-muted">{t("sqlToQuestion.regenerated.at", { at: questionSql.at })}</p>
-                    <pre tabIndex={0} role="region" aria-label={t("common.sqlText")} data-surface="code" className="max-h-96 overflow-auto rounded-md border border-border bg-surface p-4 text-sm leading-6 text-fg"><code>{questionSql.sql}</code></pre>
+                    <CodeBlock language="sql" label={t("common.sqlText")}>{questionSql.sql}</CodeBlock>
                     <p className="text-sm">{questionSql.explanation}</p>
                     <TextList label={t("sqlToQuestion.result.warnings")} items={questionSql.warnings ?? []} />
                   </section>

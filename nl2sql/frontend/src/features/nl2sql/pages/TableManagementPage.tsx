@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Code2, Download, Eye, RefreshCw, Table2, Trash2, Upload } from "lucide-react";
 
 import {
+  CodeBlock,
   apiErrorMessage,
   Button,
   toast,
@@ -125,9 +126,7 @@ function ImportResultPanel({ result }: { result: DbAdminImportTabularData }) {
         <StatusBadge icon={false} variant="neutral" label={importModeLabel(result.mode)} />
       </div>
       <WarningsBanner warnings={result.warnings} />
-      <pre tabIndex={0} role="region" aria-label={t("common.sqlText")} className="overflow-auto rounded-md border border-border bg-surface-sunken p-3 font-mono text-sm leading-6 text-fg">
-        <code>{`${result.ddl}\n\n${result.insert_sql}`}</code>
-      </pre>
+      <CodeBlock language="sql" label={t("common.sqlText")}>{`${result.ddl}\n\n${result.insert_sql}`}</CodeBlock>
       {result.sample_rows.length > 0 && (
         <QueryResultTable
           results={{

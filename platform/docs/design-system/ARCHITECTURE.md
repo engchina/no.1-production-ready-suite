@@ -205,6 +205,7 @@ ESLint での取り込み方は、`platform/AGENTS.md`「lint」節を参照し�
 - `focus-visible:outline-*` の無い `outline-none` → 外してグローバルの `:focus-visible` に任せる（同じ className か `cn` の引数に `focus-visible:outline-*` を書くか、`tabIndex={-1}` のプログラムでだけフォーカスを移す容器なら許す）
 - `text-lg`（型のスケールの外）→ `text-sm` / `text-base` / `text-xl`
 - 接尾辞なしの `rounded`（Tailwind の固定値でトークンを通らない）と `font-bold` 以上（太さ 700 以上）→ `rounded-sm` / `-md` / `-lg` / `-xl`、`font-normal` / `font-medium` / `font-semibold`（#6164）
+- 製品での `<pre>` の手書き（`CodeBlock` を使う。#7509）
 - スクロールする `<pre>`（`overflow-auto` / `-x-auto` / `-y-auto` / `-scroll`）で `tabIndex`・`role="region"`・`aria-label`（または `aria-labelledby`）のどれかが無い → 3 つを付ける。名前は中身を表す語にし、外側の region と同じにしない（WCAG 2.1.1。#6293）
 - inline style の生の px → 余白・寸法トークンか Tailwind のユーティリティを使う（Tailwind のレイアウト寸法 `min-w-[640px]` 等は画面固有のレイアウトとして許容）
 - デザインシステムに無い書体 → `var(--font-sans)` / `var(--font-mono)`

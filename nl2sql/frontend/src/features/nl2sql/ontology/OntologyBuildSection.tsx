@@ -5,6 +5,7 @@ import { PublishedOntologyDiagnostics } from "./PublishedOntologyDiagnostics";
 import { useWorkspaceState } from "@/components/WorkspaceState";
 import { useUnsavedChangesGuard } from "@/lib/useUnsavedChangesGuard";
 import {
+  CodeBlock,
   MessageText,
   apiErrorMessage,
   CopyButton,
@@ -1779,16 +1780,13 @@ export function OntologyBuildSection({
           >
             {publishedMarkdown.trim() ? (
               <>
-              <div
-                data-surface="code"
-                data-testid="ontology-markdown-published-viewer"
-                aria-label={t("profiles.ontologyBuild.markdownTabAria.published")}
-                className="max-h-[32rem] min-h-[22rem] max-w-full overflow-auto rounded-md border border-border bg-surface p-3 font-mono text-xs leading-6 text-fg"
+              <CodeBlock
+                language="markdown"
+                testId="ontology-markdown-published-viewer"
+                label={t("profiles.ontologyBuild.markdownTabAria.published")}
               >
-                <pre className="whitespace-pre-wrap break-words">
-                  <code>{publishedMarkdown}</code>
-                </pre>
-              </div>
+                {publishedMarkdown}
+              </CodeBlock>
               {markdownState && <PublishedOntologyDiagnostics state={markdownState} />}
               </>
             ) : (

@@ -714,12 +714,12 @@ function ToolOutput({
   name: string;
   testId: string;
 }) {
-  if (!table) return <JsonPreview value={output} />;
+  if (!table) return <JsonPreview value={output} label={t("run.rawJson")} />;
   return (
     <div className="mt-3 min-w-0 space-y-2">
       <ResultTable data={table} name={name} testId={testId} />
       <Disclosure variant="plain" size="sm" summary={t("run.rawJson")}>
-        <JsonPreview value={output} />
+        <JsonPreview value={output} label={t("run.rawJson")} />
       </Disclosure>
     </div>
   );

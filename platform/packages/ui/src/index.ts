@@ -821,6 +821,7 @@ export {
   type RowTitleButtonProps,
   type RowTitleButtonMaxLines,
 } from "./components/data/row-title-button";
+export { CodeBlock, type CodeBlockProps } from "./components/data/code-block";
 export {
   ClampedText,
   type ClampedTextProps,

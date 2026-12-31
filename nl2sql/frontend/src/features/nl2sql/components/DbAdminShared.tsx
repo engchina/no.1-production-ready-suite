@@ -1,5 +1,6 @@
 import { useWorkspaceState, useResetExecutionConsent } from "@/components/WorkspaceState";
 import {
+  CodeBlock,
   MessageText,
   apiErrorMessage,
   CopyButton,
@@ -532,7 +533,7 @@ function SqlRecoveryExamples({ examples }: { examples: { label: string; sql: str
               failedMessage={t("common.action.copyFailed")}
             />
           </ContentActionBar>
-          <pre className="min-w-0 whitespace-pre-wrap break-all text-xs leading-6 text-fg"><code>{example.sql}</code></pre>
+          <CodeBlock surface="sunken" language="sql" label={example.label}>{example.sql}</CodeBlock>
         </div>
       ))}
     </section>

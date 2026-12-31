@@ -703,6 +703,7 @@ function ServiceLogPanel({
           />
         </div>
       ) : content ? (
+        // eslint-disable-next-line no-restricted-syntax -- CodeBlock の例外（#7509）。見出しと操作を持つ暗い枠の中のログなので、枠を重ねない。
         <pre tabIndex={0} role="region" aria-label={t("settings.services.logs.title", { service: serviceLabel(service) })} className="max-h-80 overflow-auto whitespace-pre-wrap break-words px-3 py-3 font-mono text-xs leading-relaxed text-fg">
           {content}
         </pre>

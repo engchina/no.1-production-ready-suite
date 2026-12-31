@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeySquare } from "lucide-react";
 import {
+  CodeBlock,
   MessageText,
   ApiErrorState,
   Banner,
@@ -428,9 +429,9 @@ function McpEndpointsCard({
         ) : null}
         <Disclosure summary={t("apiKeys.endpoint.example")} surface="sunken">
           <div className="grid min-w-0 gap-2">
-            <pre tabIndex={0} role="region" aria-label={t("apiKeys.endpoint.example")} className="overflow-x-auto whitespace-pre font-mono text-xs leading-5 text-fg" data-testid="api-keys-example">
+            <CodeBlock surface="sunken" language="shell" label={t("apiKeys.endpoint.example")} testId="api-keys-example">
               {example}
-            </pre>
+            </CodeBlock>
             <div className="grid min-w-0 gap-1 break-words text-xs leading-5 text-fg-muted" data-testid="api-keys-example-note">
               <p><MessageText text={t("apiKeys.endpoint.exampleNote")} /></p>
               <p><MessageText text={t("apiKeys.endpoint.exampleTimeoutNote")} /></p>

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import {
+  CodeBlock,
   MessageText,
   compareNames,
   Button,
@@ -1496,9 +1497,7 @@ export function DbObjectDetailPanel({
               <span>{t("dbAdmin.detail.download")}</span>
             </Button>
           </ContentActionBar>
-          <pre tabIndex={0} role="region" aria-label={t("dbAdmin.detail.ddl")} data-surface="code" className="max-h-96 overflow-auto rounded-md border border-border bg-surface p-3 text-sm leading-6 text-fg">
-            <code>{detail.ddl || "-"}</code>
-          </pre>
+          <CodeBlock language="sql" label={t("dbAdmin.detail.ddl")}>{detail.ddl || "-"}</CodeBlock>
         </section>
       )}
     </section>
