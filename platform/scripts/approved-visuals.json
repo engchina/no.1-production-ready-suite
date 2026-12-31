@@ -123,5 +123,20 @@
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "395c2501ad542347577d03b2977ab1ca820bff9ee1fe293eaad6527943008ced",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "4a76097ad2a287e9eabd3f3ec2a8f0cf3c6cf1dbbd9cd78f60e2b764622dc7e4"
     }
+  },
+  {
+    "issue": 7515,
+    "date": "2027-01-01",
+    "scope": "NL2SQL の図の周りの間隔を共通の値にする（概念図・ER 図。明暗。desktop・mobile）",
+    "files": {
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-dark-desktop-linux.png": "da7b7a9185c61f4f94b58cd6fc55a5326663611747615d6bba824163a8e0fc11",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-dark-mobile-375-linux.png": "a10462270f2a369098a71a5d115d13659a903905d7bc016d0169658d8ab672a2",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-desktop-linux.png": "86829bf555ba78f861a0f53259517a1e114aa99f1fb801a6cb9daadd187652c2",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-mobile-375-linux.png": "0d16eb92d2ebce65c9271d6b33f36d5482791a0fb1fb5b47372c76f37c23c879",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-desktop-linux.png": "b1b1e99a29bdc2145f26aa6b00bc02c3230e17268df7ca0bdf3484141cd84beb",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-mobile-375-linux.png": "00b0e2d6dbe8bf2e09d0e5ee37c1656be97cc9281215fac27730b7620fdd2ac7",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-desktop-linux.png": "fb74e5b7d4f1b5802b35552c27a1ef206f71a7799394af8f1be2685f2a9bc03f",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-mobile-375-linux.png": "40f024a626aa2edf71130efd056d0433211caa7a6c86d0af8262649770d5ccad"
+    }
   }
 ]
