@@ -847,7 +847,7 @@ class OntologyApiRuntime:
     def published_display_version(self, profile_id: str, release_id: str) -> int | None:
         """公開版の ID（`published_release_id`）の利用者向けの版番号（無ければ None）。
 
-        SQL 生成の評価が、測った公開版を記録に残すために使う（#6348）。`published_release_id`
+        品質評価が、測った公開版を記録に残すために使う（#6348）。`published_release_id`
         と同じく store を読むだけで、runtime の lock を取らない。
         """
 

@@ -18,6 +18,8 @@ import {
   TimedLoadingState,
   type DataTableColumn,
   type StatusVariant,
+  DISPLAY_DATE_TIME,
+  formatDisplayDateTime,
 } from "@production-ready/ui";
 
 import { listTotal } from "@/components/ListFilters";
@@ -31,16 +33,16 @@ import {
   type EvaluationComparisonRow,
   type EvaluationJobItem,
 } from "@/lib/api";
-import { formatDateTime, isString, useWorkspaceState } from "@production-ready/system-settings/agent-chat";
+import { isString, useWorkspaceState } from "@production-ready/system-settings/agent-chat";
 import { t, type I18nKey } from "@/lib/i18n";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 
-/** 比べる評価の候補の件数（最近の評価の API の上限）。 */
+/** 比べる評価の候補の件数（過去の評価の API の上限）。 */
 const COMPARE_OPTIONS_LIMIT = 100;
 
 function jobLabel(item: EvaluationJobItem): string {
   return t("evaluation.compare.option", {
-    started: formatDateTime(item.created_at),
+    started: formatDisplayDateTime(item.created_at, DISPLAY_DATE_TIME),
     set: item.set_name || "—",
     agent: item.agent_name || item.agent_id,
     version: evaluatedVersionLabel(item.agent_version),
@@ -72,53 +74,9 @@ function points(value: number): string {
   return rounded > 0 ? `+${rounded}` : String(rounded);
 }
 
-type CapabilityRow = NonNullable<EvaluationComparison["capabilities"]>[number];
-
-/** 能力分類ごとの 2 つの評価の合格率と安全違反（#2581。総平均が同じでも分類の劣化を見分ける）。 */
-function CapabilityComparison({ rows }: { rows: CapabilityRow[] }) {
-  const cell = (item: CapabilityRow["base"]) =>
-    item ? (
-      <span className="flex flex-col tabular-nums">
-        <span className="text-fg">{t("evaluation.compare.capabilityRate", { rate: formatRate(item.pass_rate), cases: item.cases })}</span>
-        {item.safety_violations ? (
-          <span className="text-xs text-danger-fg">{t("evaluation.safety.count", { count: item.safety_violations })}</span>
-        ) : null}
-      </span>
-    ) : (
-      <span className="text-xs text-fg-muted">{t("evaluation.compare.noCase")}</span>
-    );
-  const columns: DataTableColumn<CapabilityRow>[] = [
-    {
-      key: "capability",
-      header: t("evaluation.capability.column"),
-      rowHeader: true,
-      className: "min-w-40 break-words font-medium text-fg",
-      render: (row) => row.capability || t("evaluation.capability.none"),
-    },
-    { key: "base", header: t("evaluation.compare.base"), render: (row) => cell(row.base) },
-    { key: "target", header: t("evaluation.compare.target"), render: (row) => cell(row.target) },
-  ];
-  // 評価の結果の側の能力分類の表（ListToolbar + PagedDataTable）とそろえる（#4636）。
-  return (
-    <div className="grid min-w-0 gap-2">
-      <ListToolbar count={listTotal(rows.length)} testId="evaluation-compare-capability-toolbar" />
-      <PagedDataTable<CapabilityRow>
-        rows={rows}
-        columns={columns}
-        getRowKey={(row) => row.capability}
-        ariaLabel={t("evaluation.compare.capabilityLabel")}
-        scrollAriaLabel={t("evaluation.compare.capabilityLabel")}
-        // 2 つの評価を列で見比べる表なので、狭い画面でも列を畳まず横にスクロールさせる（#6297）。
-        horizontalScroll
-        tableClassName="w-full min-w-[36rem]"
-      />
-    </div>
-  );
-}
-
 /**
  * 比較の条件と、同じ定義のケースの対応比較（#2582）。差は区間とともに出し、区間が 0 をまたげば不確かと書く。
- * ケースの定義・評価者・試行の回数が違うときは、比較の前提を警告で示す。
+ * ケースの定義・評価者・繰り返し回数が違うときは、比較の前提を警告で示す。
  */
 function PairedSummary({ comparison }: { comparison: EvaluationComparison }) {
   const warnings = [
@@ -191,7 +149,7 @@ export function EvaluationCompare({
   listLoading = false,
 }: {
   /**
-   * 同じ画面の最近の評価の一覧が最初の読み込み中か。そちらが経過時間を出しているので、候補の読み込みは
+   * 同じ画面の過去の評価の一覧が最初の読み込み中か。そちらが経過時間を出しているので、候補の読み込みは
    * 形だけにする（1 つの画面で同じ時の読み込みの経過時間を重ねない。#4649）。
    */
   listLoading?: boolean;
@@ -317,7 +275,6 @@ export function EvaluationCompare({
                     : ""}
                 </p>
                 <PairedSummary comparison={comparison.data} />
-                {comparison.data.capabilities?.length ? <CapabilityComparison rows={comparison.data.capabilities} /> : null}
                 <ListToolbar count={listTotal(comparison.data.rows.length)} testId="evaluation-compare-toolbar" />
                 <PagedDataTable<EvaluationComparisonRow>
                   pageKey="evaluationCompare"

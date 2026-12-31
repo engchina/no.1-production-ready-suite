@@ -142,7 +142,7 @@ async def test_cancelled_job_keeps_finished_cases(owner: AuditRequestContext) ->
         await _save_cases(service, "job-a", 1)
         saved.set()
         await asyncio.sleep(30)
-        raise AssertionError("取り消されるはず")
+        raise AssertionError("中止されるはず")
 
     job_id = await _submit(service, executor)
     await saved.wait()
@@ -253,14 +253,14 @@ async def test_case_result_save_failure_does_not_stop_the_evaluation(
 async def test_case_result_is_not_written_after_the_job_is_closed(
     owner: AuditRequestContext,
 ) -> None:
-    """自分の lease の RUNNING の job にだけ書く（取り消しの後に遅れて書かない）。"""
+    """自分の lease の RUNNING の job にだけ書く（中止の後に遅れて書かない）。"""
     store = MemoryEvaluationJobStore()
     service = _service(store)
     release = asyncio.Event()
 
     async def executor(_progress: Any) -> EvaluationJobOutcome:
         await release.wait()
-        raise AssertionError("取り消されるはず")
+        raise AssertionError("中止されるはず")
 
     job_id = await _submit(service, executor)
     await service.cancel(job_id)

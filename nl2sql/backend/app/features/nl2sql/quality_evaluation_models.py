@@ -1,10 +1,10 @@
-"""NL2SQL SQL 生成評価の公開契約と永続レコード。"""
+"""NL2SQL 品質評価の公開契約と永続レコード。"""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from pr_backend_core import Page
 from pydantic import BaseModel, Field, field_validator
@@ -211,6 +211,11 @@ class QualityEvaluationJobSummary(BaseModel):
     concurrency: int = 1
     # 結果の集計。終わった評価の詳細だけが持つ（結果の明細から数える）。
     result_summary: QualityEvaluationResultSummary | None = None
+    # 判定の正解率（正しい ÷ 結果のある全試行）。終わっていない・結果が無い評価は None。
+    correct_rate: float | None = None
+    # 実行した利用者の UUID は表示名を引くためだけに使い、応答には出さない。
+    actor_user_uuid: str = Field(default="", exclude=True)
+    actor_display_name: str | None = None
     error_message: str = ""
     heartbeat_at: str | None = None
     lease_expires_at: str | None = None
@@ -227,12 +232,19 @@ class QualityEvaluationJobSummary(BaseModel):
     updated_at: str
 
 
+class QualityEvaluationListedJob(NamedTuple):
+    """一覧の 1 件。正解率は結果の表から数えるので、job の記録には持たない。"""
+
+    job: QualityEvaluationJobRecord
+    correct_rate: float | None
+
+
 class QualityEvaluationJobPage(Page[QualityEvaluationJobSummary]):
-    """最近の SQL 生成評価 job のページ（任意のページへ移る offset 型。#1891）。"""
+    """過去の品質評価のページ（任意のページへ移る offset 型。#1891）。"""
 
 
 class QualityEvaluationResultPage(Page[QualityEvaluationResult]):
-    """SQL 生成評価の結果明細のページ（任意のページへ移る offset 型。#1891）。"""
+    """品質評価のケース別結果のページ（任意のページへ移る offset 型。#1891）。"""
 
 
 class QualityEvaluationGenerationCapability(BaseModel):
@@ -287,7 +299,9 @@ def _running_attempt_summaries(
     ]
 
 
-def job_summary(job: QualityEvaluationJobRecord) -> QualityEvaluationJobSummary:
+def job_summary(
+    job: QualityEvaluationJobRecord, *, correct_rate: float | None = None
+) -> QualityEvaluationJobSummary:
     running = _running_attempt_summaries(job)
     oldest = min(running, key=lambda attempt: attempt.started_at) if running else None
     return QualityEvaluationJobSummary(
@@ -308,6 +322,8 @@ def job_summary(job: QualityEvaluationJobRecord) -> QualityEvaluationJobSummary:
         current_attempt_deadline_at=oldest.deadline_at if oldest else None,
         running_attempts=running,
         concurrency=job.concurrency,
+        correct_rate=correct_rate,
+        actor_user_uuid=job.actor_user_uuid,
         error_message=job.error_message,
         heartbeat_at=job.heartbeat_at,
         lease_expires_at=job.lease_expires_at,

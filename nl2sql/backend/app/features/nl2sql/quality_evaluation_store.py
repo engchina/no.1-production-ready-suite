@@ -1,10 +1,11 @@
-"""SQL 生成評価 job/result の memory / Oracle repository。"""
+"""品質評価の job/result の memory / Oracle repository。"""
 
 from __future__ import annotations
 
 import json
 import logging
 import threading
+from collections import defaultdict
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime, timedelta
@@ -24,12 +25,15 @@ from pr_backend_core.oracle_name_order import natural_name_order_sql
 from .oracle_lob import configure_clob_fetch_as_text
 from .quality_evaluation_models import (
     QualityEvaluationJobRecord,
+    QualityEvaluationListedJob,
     QualityEvaluationResult,
     QualityEvaluationStatus,
+    QualityEvaluationVerdict,
 )
 
 logger = logging.getLogger(__name__)
 
+_ACTIVE_STATUSES = {QualityEvaluationStatus.PENDING, QualityEvaluationStatus.RUNNING}
 _UNFINISHED_STATUSES = {QualityEvaluationStatus.FAILED, QualityEvaluationStatus.CANCELLED}
 
 # lease が切れてからこの時間を過ぎた実行中の job は引き継がず、中断として終える（#7363）。
@@ -37,7 +41,7 @@ _UNFINISHED_STATUSES = {QualityEvaluationStatus.FAILED, QualityEvaluationStatus.
 # 設定の違う結果の混ざりは防がない。
 STALE_JOB_AFTER = timedelta(hours=24)
 STALE_JOB_MESSAGE = (
-    "SQL 生成評価の実行が長い間止まっていたため、中断しました。もう一度実行してください。"
+    "品質評価の実行が長い間止まっていたため、中断しました。もう一度実行してください。"
 )
 
 
@@ -87,6 +91,13 @@ def _with_result_counts(
     )
 
 
+def correct_rate(verdicts: list[QualityEvaluationVerdict]) -> float | None:
+    """判定の正解率（正しい ÷ 全試行）。結果が無ければ None。"""
+    if not verdicts:
+        return None
+    return verdicts.count(QualityEvaluationVerdict.CORRECT) / len(verdicts)
+
+
 def _canonical_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
@@ -132,7 +143,8 @@ class QualityEvaluationRepository(Protocol):
         offset: int,
         limit: int,
         profile_ids: set[str] | None = None,
-    ) -> tuple[list[QualityEvaluationJobRecord], int]: ...
+        sort: ListSort | None = None,
+    ) -> tuple[list[QualityEvaluationListedJob], int]: ...
 
     def delete_job(self, job_id: str) -> QualityEvaluationJobRecord | None: ...
 
@@ -158,7 +170,7 @@ class QualityEvaluationRepository(Protocol):
 
 
 _CASE_ID_SQL = "JSON_VALUE(PAYLOAD_JSON, '$.case_id' RETURNING VARCHAR2(4000) NULL ON ERROR)"
-# 結果明細の、列見出しでの並べ替え（#7461。`GET /quality-evaluations/{job_id}/results`）。
+# ケース別結果の、列見出しでの並べ替え（#7461。`GET /quality-evaluations/{job_id}/results`）。
 RESULT_SORT_SQL: dict[str, str | tuple[str, ...]] = {
     "case": (natural_name_order_sql(_CASE_ID_SQL), _CASE_ID_SQL),
     "repetition": "REPETITION_NO",
@@ -170,6 +182,35 @@ _RESULT_SORT_VALUES: dict[str, Callable[[QualityEvaluationResult], Any]] = {
     "repetition": lambda item: item.repetition_no,
     "judgement": lambda item: item.verdict.value,
     "elapsed": lambda item: item.total_elapsed_ms,
+}
+
+# 過去の評価の一覧の並べ替え（`GET /quality-evaluations`。D-7494）。`rates` は結果の表を評価ごとに
+# 1 回でまとめたもの。終わっていない評価は、途中の値を出さない。
+_CORRECT_RATE_SQL = (
+    "CASE WHEN jobs.STATUS NOT IN ('pending', 'running') THEN rates.CORRECT_RATE END"
+)
+_LISTED_JOBS_SQL = (
+    "NL2SQL_EVALUATION_JOBS jobs LEFT JOIN (SELECT JOB_ID, "
+    "AVG(CASE VERDICT WHEN 'correct' THEN 1 ELSE 0 END) CORRECT_RATE "
+    "FROM NL2SQL_EVALUATION_RESULTS GROUP BY JOB_ID) rates ON rates.JOB_ID = jobs.JOB_ID"
+)
+JOB_SORT_SQL: dict[str, str | tuple[str, ...]] = {
+    "created_at": "jobs.CREATED_AT",
+    "profile": natural_name_order_sql(
+        "JSON_VALUE(jobs.PAYLOAD_JSON, '$.profile_name' RETURNING VARCHAR2(4000) NULL ON ERROR)"
+    ),
+    "status": "jobs.STATUS",
+    "case_count": (
+        "JSON_VALUE(jobs.PAYLOAD_JSON, '$.cases.size()' RETURNING NUMBER NULL ON ERROR)"
+    ),
+    "correct_rate": _CORRECT_RATE_SQL,
+}
+_JOB_SORT_VALUES: dict[str, Callable[[QualityEvaluationListedJob], Any]] = {
+    "created_at": lambda item: item.job.created_at,
+    "profile": lambda item: natural_name_key(item.job.profile_name),
+    "status": lambda item: item.job.status.value,
+    "case_count": lambda item: len(item.job.cases),
+    "correct_rate": lambda item: item.correct_rate,
 }
 
 
@@ -238,7 +279,8 @@ class MemoryQualityEvaluationRepository:
         offset: int,
         limit: int,
         profile_ids: set[str] | None = None,
-    ) -> tuple[list[QualityEvaluationJobRecord], int]:
+        sort: ListSort | None = None,
+    ) -> tuple[list[QualityEvaluationListedJob], int]:
         with self._lock:
             jobs = sorted(
                 (
@@ -249,7 +291,26 @@ class MemoryQualityEvaluationRepository:
                 key=lambda item: (item.created_at, item.job_id),
                 reverse=True,
             )
-            return [item.model_copy(deep=True) for item in jobs[offset : offset + limit]], len(jobs)
+            verdicts: dict[str, list[QualityEvaluationVerdict]] = defaultdict(list)
+            for result in self._results.values():
+                verdicts[result.job_id].append(result.verdict)
+            listed = sort_rows(
+                (
+                    QualityEvaluationListedJob(
+                        item,
+                        correct_rate(verdicts[item.job_id])
+                        if item.status not in _ACTIVE_STATUSES
+                        else None,
+                    )
+                    for item in jobs
+                ),
+                sort,
+                _JOB_SORT_VALUES,
+            )
+            return [
+                item._replace(job=item.job.model_copy(deep=True))
+                for item in listed[offset : offset + limit]
+            ], len(listed)
 
     def delete_job(self, job_id: str) -> QualityEvaluationJobRecord | None:
         with self._lock:
@@ -508,7 +569,8 @@ class OracleQualityEvaluationRepository:
         offset: int,
         limit: int,
         profile_ids: set[str] | None = None,
-    ) -> tuple[list[QualityEvaluationJobRecord], int]:
+        sort: ListSort | None = None,
+    ) -> tuple[list[QualityEvaluationListedJob], int]:
         profile_values = sorted(profile_ids) if profile_ids is not None else None
         if profile_values == []:
             return [], 0
@@ -530,14 +592,23 @@ class OracleQualityEvaluationRepository:
                 filter_binds,
             )
             total = int(cursor.fetchone()[0])
+            order_by = sort_order_by_sql(
+                sort, JOB_SORT_SQL, default="jobs.CREATED_AT DESC, jobs.JOB_ID DESC"
+            )
             cursor.execute(
-                "SELECT PAYLOAD_JSON FROM NL2SQL_EVALUATION_JOBS " + where_sql + " "  # nosec B608
-                "ORDER BY CREATED_AT DESC, JOB_ID DESC " + offset_fetch_clause(),
+                # 並びと offset_fetch_clause は定数の文（利用者の入力は bind で渡す）。
+                f"SELECT jobs.PAYLOAD_JSON, {_CORRECT_RATE_SQL} "  # nosec B608
+                f"FROM {_LISTED_JOBS_SQL}{where_sql} ORDER BY {order_by} " + offset_fetch_clause(),
                 {**filter_binds, **offset_fetch_binds(offset=offset, limit=limit)},
             )
-            rows = cursor.fetchall()
-            raw_jobs = [_read_lob(row[0]) for row in rows]
-        jobs = [QualityEvaluationJobRecord.model_validate_json(raw) for raw in raw_jobs]
+            rows = [(_read_lob(row[0]), row[1]) for row in cursor.fetchall()]
+        jobs = [
+            QualityEvaluationListedJob(
+                QualityEvaluationJobRecord.model_validate_json(raw),
+                None if rate is None else float(rate),
+            )
+            for raw, rate in rows
+        ]
         return jobs, total
 
     def delete_job(self, job_id: str) -> QualityEvaluationJobRecord | None:

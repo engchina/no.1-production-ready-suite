@@ -3334,16 +3334,24 @@ async def list_evaluations(
     sort: Annotated[ListSort | None, Depends(_evaluation_jobs_sort)],
     set_id: str | None = Query(default=None, max_length=100),
 ) -> ApiResponse[EvaluationJobsData]:
-    """評価の履歴（既定は新しい順のページ。利用できる業務 Agent の評価だけ。無期限。#3235）。"""
-    return ApiResponse(
-        data=evaluation_store.page(
-            set_id=set_id or None,
-            allowed=lambda agent_id: _agent_allowed(request, agent_id),
-            offset=paging.offset,
-            limit=paging.limit,
-            sort=sort,
-        )
+    """評価の履歴（既定は新しい順のページ。利用できる業務 Agent の評価だけ。無期限。#3235）。
+
+    実行者の表示名を引けなくても、一覧は返す（名前は空。D-7494）。
+    """
+    page = evaluation_store.page(
+        set_id=set_id or None,
+        allowed=lambda agent_id: _agent_allowed(request, agent_id),
+        offset=paging.offset,
+        limit=paging.limit,
+        sort=sort,
     )
+    users = sorted({job.created_by_user_uuid for job in page.items if job.created_by_user_uuid})
+    names = await run_in_threadpool(user_display_names, users) if users else {}
+    items = [
+        job.model_copy(update={"actor_display_name": names.get(job.created_by_user_uuid or "")})
+        for job in page.items
+    ]
+    return ApiResponse(data=page.model_copy(update={"items": items}))
 
 
 def _evaluation_for_actor(request: Request, job_id: str) -> EvaluationJob:
@@ -3423,7 +3431,7 @@ async def export_evaluation_results(job_id: str, request: Request) -> Response:
 
 @router.post("/evaluations/{job_id}/cancel", response_model=ApiResponse[EvaluationJob])
 async def cancel_evaluation(job_id: str, request: Request) -> ApiResponse[EvaluationJob]:
-    """評価を取り消す（実行中のケースの Run も取り消し、残りのケースは実行しない）。"""
+    """評価を中止する（実行中のケースの Run も止め、残りのケースは実行しない）。"""
     job = _evaluation_for_actor(request, job_id)
     cancelled = evaluation_store.cancel(job.id)
     actor = _actor_login_id(request)
@@ -3444,7 +3452,7 @@ async def delete_evaluation(job_id: str, request: Request) -> ApiResponse[None]:
         evaluation_store.delete(job.id)
     except EvaluationJobActiveError as exc:
         raise HTTPException(
-            status_code=409, detail="実行中の評価は削除できません。取り消してから削除してください。"
+            status_code=409, detail="実行中の評価は削除できません。中止してから削除してください。"
         ) from exc
     return ApiResponse(data=None)
 

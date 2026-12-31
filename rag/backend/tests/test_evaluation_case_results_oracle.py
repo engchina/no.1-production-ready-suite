@@ -164,7 +164,7 @@ async def test_closing_job_counts_a_case_being_saved(job_ids: list[str], ending:
 
     async def close() -> bool:
         if ending == "cancel":
-            return await store.cancel(job_id, error_message="合成の取り消し")
+            return await store.cancel(job_id, error_message="合成の中止")
         return await store.finish(
             job_id,
             lease_owner=_LEASE,

@@ -42,12 +42,6 @@ function timestampMillis(value?: string | null): number | null {
   return operationTimestampMs(value);
 }
 
-export function qualityEvaluationLastHeartbeatMs(
-  job: Pick<QualityEvaluationJobSummary, "heartbeat_at">
-) {
-  return timestampMillis(job.heartbeat_at);
-}
-
 export function qualityEvaluationLeaseExpired(
   job: Pick<QualityEvaluationJobSummary, "status" | "lease_expires_at">,
   nowMs = Date.now()

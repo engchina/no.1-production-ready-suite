@@ -161,7 +161,7 @@ for (const viewport of VIEWPORTS) {
 
     test("品質評価のケース別結果のツール名は語の途中で折らない", async ({ page, mockApi }) => {
       seedEvaluation(mockApi);
-      await page.goto("/evaluation");
+      await page.goto("/evaluation?job=eval-identifier");
       const table = page.getByRole("table", { name: "ケース別結果" });
       await expect(table.getByRole("row")).toHaveCount(4);
       await table.scrollIntoViewIfNeeded();

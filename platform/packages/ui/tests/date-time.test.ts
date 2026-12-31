@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   DEFAULT_DISPLAY_TIME_ZONE,
+  DISPLAY_DATE_TIME,
   displayDateTimeFormat,
   displayDateTimeParts,
   displayFileTimestamp,
@@ -43,6 +44,10 @@ describe("表示の時間帯（#3265）", () => {
     setDisplayTimeZone("Asia/Tokyo");
     setDisplayTimeZone("");
     expect(displayTimeZone()).toBe("UTC");
+  });
+
+  it("画面の日時の既定の形は、年から分まで（D-7494）", () => {
+    expect(formatDisplayDateTime(MOMENT, DISPLAY_DATE_TIME)).toBe("2026/10/24 15:30");
   });
 
   it("読めない日時は invalid の文字", () => {

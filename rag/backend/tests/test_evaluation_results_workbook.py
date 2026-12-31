@@ -294,7 +294,9 @@ async def test_storage_failure_on_save_returns_no_id_and_does_not_log_the_name(
 
 
 async def test_unreferenced_workbooks_are_removed_after_the_retention(
-    owner: AuditRequestContext, workbooks: tuple[EvaluationSourceWorkbookService, _Storage]
+    owner: AuditRequestContext,
+    workbooks: tuple[EvaluationSourceWorkbookService, _Storage],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """評価に使われなかった検証だけのファイルは、期限の後で消す。job が使うものは残す。"""
     service, storage = workbooks
@@ -305,7 +307,11 @@ async def test_unreferenced_workbooks_are_removed_after_the_retention(
     used_book.save(output)
     used = await service.save("使用.xlsx", output.getvalue())
     assert unused and used
-    service.store.mark_used(used)  # type: ignore[attr-defined]
+    monkeypatch.setattr(
+        EvaluationJobService,
+        "memory_uses_source_workbook",
+        lambda _self, workbook_id: workbook_id == used,
+    )
 
     assert await service.purge_unreferenced(older_than_hours=0) == 1
     assert len(storage.objects) == 1

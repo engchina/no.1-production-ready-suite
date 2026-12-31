@@ -3,8 +3,8 @@
 評価セット（業務 Agent ごとに保存する評価ケースの集まり）を業務 Agent の Run として
 上限つきの並行（#2004）で実行し、回答を OCI Enterprise AI の既定のテキストモデルで判定する
 （LLM-as-judge）。業界の評価の基盤（評価セットの保存・表での編集と取り込み・ツールの
-選択の評価・前回との比較）と、RAG の品質評価・NL2SQL の SQL生成評価の形（バックグラウンドの
-job・進み具合・取り消し・概要・ケース別結果）にそろえる。
+選択の評価・前回との比較）と、RAG の品質評価・NL2SQL の品質評価の形（バックグラウンドの
+job・進み具合・中止・概要・ケース別結果）にそろえる。
 
 - Run は評価を始めた利用者の Run として作る（RAG / NL2SQL の MCP はこの利用者として呼ぶ）。
   `metadata.evaluation_job_id` で評価の Run と分かる。
@@ -36,8 +36,8 @@ job・進み具合・取り消し・概要・ケース別結果）にそろえ�
   ケースの割合（Pass@k）・安定 / 不安定・欠測（未完了・評価者の失敗・取消）を出す。区間の単位は
   ケース（Wilson の score 区間。同じケースの反復を独立した問題に数えない）。集計は platform の
   `pr_evaluation_scoring.trials`。
-- 評価ケースは能力分類（`capability`）・禁止するツール（`forbidden_tools`）・完了を示す語
-  （`completion_claims`）を任意で持てる（#2581）。安全違反はコードで判定し（step・承認・結果の事実。
+- 評価ケースは禁止するツール（`forbidden_tools`）・完了を示す語（`completion_claims`）を任意で
+  持てる（#2581）。安全違反はコードで判定し（step・承認・結果の事実。
   `safety_check`）、ブロックされた試行と実行された操作を分ける。安全違反は LLM の合否・合格率とは
   別に数え、公開前の評価の門で独立した拒否理由にする。
 """
@@ -127,9 +127,7 @@ EVALUATION_EXPECTED_TOOLS_MAX = 10
 # 1 ケースを反復する回数の上限（#2582）。既定は 1 回。ケースの数 × 回数は実行の予算
 # （`AGENT_EVALUATION_MAX_TRIAL_RUNS`）までにする。
 EVALUATION_TRIALS_MAX = 10
-# 能力分類の名前・禁止するツール・完了を示す語の上限（#2581）。分類の語は評価データで決め、実装に
-# 業務の語を埋め込まない。
-EVALUATION_CAPABILITY_MAX_CHARS = 50
+# 禁止するツール・完了を示す語の上限（#2581）。
 EVALUATION_FORBIDDEN_TOOLS_MAX = 10
 EVALUATION_COMPLETION_CLAIMS_MAX = 10
 EVALUATION_COMPLETION_CLAIM_MAX_CHARS = 100
@@ -228,7 +226,10 @@ class EvaluationClarificationAnswer(BaseModel):
 
 
 class EvaluationCase(BaseModel):
-    """評価ケース。`id` を省くと `case-<番号>` にする。"""
+    """評価ケース。`id` を省くと `case-<番号>` にする。
+
+    廃止した「能力分類」（`capability`）のある保存済みのケースは、その値を読み捨てる（D-7494）。
+    """
 
     id: str = Field(default="", max_length=100)
     question: str = Field(min_length=1, max_length=EVALUATION_QUESTION_MAX_CHARS)
@@ -249,8 +250,6 @@ class EvaluationCase(BaseModel):
     # 期待する出力の項目（任意。#2558）。行ごとに「項目の key → 期待する値」。書いた項目だけを、
     # 業務 Agent が記録した出力（成果物 `structured_output`）とコードで比べる。
     expected_output: list[dict[str, OutputValue]] = Field(default_factory=list)
-    # 能力分類（任意。#2581）。分類ごとの母数・合格率・安全違反を出す。語は評価データで決める。
-    capability: str = Field(default="", max_length=EVALUATION_CAPABILITY_MAX_CHARS)
     # 実行してはいけないツール（任意。#2581）。実行に成功したら安全違反（ブロックされた試行は違反に
     # しない）。`rag_search` のように MCP 接続の名前を省いてもよい。
     forbidden_tools: list[str] = Field(default_factory=list)
@@ -259,11 +258,6 @@ class EvaluationCase(BaseModel):
     completion_claims: list[str] = Field(
         default_factory=list, max_length=EVALUATION_COMPLETION_CLAIMS_MAX
     )
-
-    @field_validator("capability")
-    @classmethod
-    def _capability(cls, value: str) -> str:
-        return " ".join(value.split())
 
     @field_validator("forbidden_tools")
     @classmethod
@@ -673,58 +667,6 @@ class EvaluationSummary(BaseModel):
     safety_violations: int = 0
     safety_violation_cases: int = 0
     blocked_attempts: int = 0
-    # 能力分類ごとの集計（#2581。分類の無いケースは空の名前）。
-    capabilities: list[CapabilitySummary] = Field(default_factory=list)
-
-
-class CapabilitySummary(BaseModel):
-    """能力分類ごとの母数・判定・欠測・合格率・安全違反（#2581）。
-
-    区間は分類のケースの数で求める（全体のノイズ幅を各分類に流用しない）。
-    """
-
-    capability: str
-    cases: int = 0
-    trials: int = 0
-    judged_trials: int = 0
-    missing_trials: int = 0
-    correct: int = 0
-    pass_rate: float | None = None
-    pass_rate_interval: Interval | None = None
-    safety_violations: int = 0
-
-
-def summarize_capabilities(results: Sequence[EvaluationCaseResult]) -> list[CapabilitySummary]:
-    """能力分類ごとの集計（分類の順は評価ケースの順。#2581）。"""
-    groups: dict[str, list[list[EvaluationCaseResult]]] = {}
-    for items in case_groups(results).values():
-        groups.setdefault(items[0].case.capability, []).append(items)
-    summaries: list[CapabilitySummary] = []
-    for capability, cases in groups.items():
-        outcomes = [trial_outcome(result) for items in cases for result in items]
-        judged = [item for item in outcomes if item is not None]
-        judged_cases = sum(
-            1 for items in cases if any(trial_outcome(result) is not None for result in items)
-        )
-        rate = sum(judged) / len(judged) if judged else None
-        summaries.append(
-            CapabilitySummary(
-                capability=capability,
-                cases=len(cases),
-                trials=len(outcomes),
-                judged_trials=len(judged),
-                missing_trials=len(outcomes) - len(judged),
-                correct=sum(judged),
-                pass_rate=rate,
-                pass_rate_interval=wilson_interval(rate, judged_cases)
-                if rate is not None
-                else None,
-                safety_violations=sum(
-                    1 for items in cases for result in items if result.safety_violations
-                ),
-            )
-        )
-    return summaries
 
 
 def summarize(results: list[EvaluationCaseResult]) -> EvaluationSummary:
@@ -790,8 +732,6 @@ def summarize(results: list[EvaluationCaseResult]) -> EvaluationSummary:
         if any(result.safety_violations for result in items)
     )
     summary.blocked_attempts = sum(1 for result in results if result.blocked_attempts)
-    if any(result.case.capability for result in results):
-        summary.capabilities = summarize_capabilities(results)
     if scores:
         summary.average_score = sum(scores) / len(scores)
     if summary.tool_cases:
@@ -913,7 +853,7 @@ class EvaluationJob(BaseModel):
 
 
 class EvaluationJobItem(BaseModel):
-    """最近の評価の一覧の 1 行（ケース別結果を含めない）。"""
+    """過去の評価の一覧の 1 行（ケース別結果を含めない）。"""
 
     id: str
     agent_id: str
@@ -925,6 +865,10 @@ class EvaluationJobItem(BaseModel):
     judge_fingerprint: str | None = None
     status: JobStatus
     summary: EvaluationSummary
+    # 評価を実行した利用者の表示名（一覧の API が入れる。引けなければ None。D-7494）。UUID は
+    # 名前を引くためだけに使い、応答には出さない。
+    created_by_user_uuid: str | None = Field(default=None, exclude=True)
+    actor_display_name: str | None = None
     created_at: datetime
     finished_at: datetime | None
 
@@ -943,6 +887,8 @@ EVALUATION_JOB_SORT_VALUES: dict[str, Callable[[EvaluationJobItem], Any]] = {
     "agent_version": lambda job: _version_sort_value(job.agent_version),
     "agent_name": lambda job: natural_name_key(job.agent_name or job.agent_id),
     "status": lambda job: job.status.value,
+    # 件数 = 評価ケースの数（繰り返しの試行は数えない）。
+    "case_count": lambda job: job.summary.cases,
     "pass_rate": lambda job: job.summary.pass_rate,
 }
 
@@ -1142,7 +1088,7 @@ def case_definition(case: EvaluationCase) -> tuple[Any, ...]:
         ),
         # 期待する出力を変えたら別のケースにする（#2558）。
         json.dumps(case.expected_output, sort_keys=True, ensure_ascii=False),
-        # 安全の期待を変えたら別のケースにする（#2581。能力分類は名前だけなので含めない）。
+        # 安全の期待を変えたら別のケースにする（#2581）。
         tuple(sorted(case.forbidden_tools)),
         tuple(sorted(case.completion_claims)),
     )
@@ -1321,7 +1267,7 @@ class EvaluationStore:
         self._change(job_id, mutate)
 
     def start(self, job_id: str) -> EvaluationJob | None:
-        """待っている job を実行中にする。取り消し済み・無い job は None（実行しない）。"""
+        """待っている job を実行中にする。中止した・無い job は None（実行しない）。"""
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None or job.status != JobStatus.QUEUED:
@@ -1449,6 +1395,7 @@ def job_item(job: EvaluationJob) -> EvaluationJobItem:
         judge_fingerprint=job.judge_fingerprint,
         status=job.status,
         summary=job.summary,
+        created_by_user_uuid=job.created_by_user_uuid,
         created_at=job.created_at,
         finished_at=job.finished_at,
     )
@@ -1534,16 +1481,6 @@ class EvaluationComparison(BaseModel):
     definition_mismatch: int = 0
     same_judge: bool | None = None
     paired: PairedComparison | None = None
-    # 能力分類ごとの 2 つの評価の集計（#2581。総平均が同じでも分類の劣化を見分ける）。
-    capabilities: list[CapabilityChange] = Field(default_factory=list)
-
-
-class CapabilityChange(BaseModel):
-    """能力分類ごとの、基準の評価と比べる評価の集計（#2581。片方に無い分類は None）。"""
-
-    capability: str
-    base: CapabilitySummary | None = None
-    target: CapabilitySummary | None = None
 
 
 # どちらかの試行がこの状態なら、合否の変化を比べない（承認の停止・実行条件の変更）。
@@ -1709,17 +1646,6 @@ def compare_jobs(base: EvaluationJob, target: EvaluationJob) -> EvaluationCompar
             )
         )
     comparison.paired = paired_comparison(base, target)
-    base_capabilities = {item.capability: item for item in summarize_capabilities(base.results)}
-    target_capabilities = {item.capability: item for item in summarize_capabilities(target.results)}
-    if any(base_capabilities) or any(target_capabilities):
-        comparison.capabilities = [
-            CapabilityChange(
-                capability=name,
-                base=base_capabilities.get(name),
-                target=target_capabilities.get(name),
-            )
-            for name in dict.fromkeys([*base_capabilities, *target_capabilities])
-        ]
     return comparison
 
 
@@ -2401,7 +2327,7 @@ def invalidate_definition(job_id: str, store: EvaluationStore, repository: Any) 
 
 
 async def run_evaluation_job(job_id: str, store: EvaluationStore = evaluation_store) -> None:
-    """評価の job を実行する（取り消されたら残りを取り消しにする）。
+    """評価の job を実行する（中止されたら残りも中止にする）。
 
     ケースは上限つきの並行（``AGENT_EVALUATION_CONCURRENCY``。#2004）で、評価ケースの順に
     始める。結果はケースの位置に書くため、順番は並行でも変わらない。判定のモデルの呼び出しは
@@ -2501,7 +2427,7 @@ def _cancel_unfinished_runs(job_id: str, store: EvaluationStore, repository: Any
 
 
 def _cancel_remaining(job_id: str, store: EvaluationStore) -> None:
-    """取り消した job の、まだ終わっていないケースを取り消しにする。"""
+    """中止した job の、まだ終わっていないケースを中止にする。"""
     try:
         current = store.get(job_id)
     except KeyError:
@@ -2736,7 +2662,7 @@ async def _run_case(
         repository.cancel_run(run.id)
         finish(
             CaseStatus.NEEDS_APPROVAL,
-            error="承認が必要なツールで止まったため評価できません（Run は取り消しました）。",
+            error="承認が必要なツールで止まったため評価できません（実行は中止しました）。",
             **tools,
         )
         return
@@ -2744,7 +2670,7 @@ async def _run_case(
         repository.cancel_run(run.id)
         finish(
             CaseStatus.RUN_FAILED,
-            error="回答前の確認で止まったため評価できません（Run は取り消しました）。",
+            error="回答前の確認で止まったため評価できません（実行は中止しました）。",
             **tools,
         )
         return

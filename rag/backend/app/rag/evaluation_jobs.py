@@ -1,4 +1,4 @@
-"""品質評価の job（非同期の実行・進捗・取り消し。#390）。
+"""品質評価の job（非同期の実行・進捗・中止。#390）。
 
 golden set の評価（`/run`）は、ケースごとに回答生成（最長
 `rag_answer_timeout_seconds`）を行うため、同期の HTTP の待ちに収まらない。job にして、投入 →
@@ -10,12 +10,12 @@ golden set の評価（`/run`）は、ケースごとに回答生成（最長
   ため、投入した request の文脈をそのまま使う。job の表に質問・回答・根拠の本文は保存しない
   （#4107）。アップロードした Excel の本体は別に保存する（#4212。`evaluation_source_workbooks`）。
 - 状態は Oracle の `rag_evaluation_jobs` に保存する（Gunicorn の複数の worker のどれに状態の取得・
-  取り消しが届いても同じ結果にするため）。Oracle の接続設定が無い開発環境では、プロセスの中の
+  中止が届いても同じ結果にするため）。Oracle の接続設定が無い開発環境では、プロセスの中の
   memory に保存する。
 - 実行中のプロセスは `EVALUATION_JOB_HEARTBEAT_SECONDS` ごとに heartbeat を DB の時刻で書く。
   プロセスが止まって heartbeat が `EVALUATION_JOB_STALE_SECONDS` を超えて途絶えた job は、状態の
   取得・投入のときに失敗にする（別のプロセスは引き継がない。評価はやり直せばよいため）。
-- 取り消しは job の行を CANCELLED にする。実行中のプロセスは、次の heartbeat か進捗の更新で
+- 中止は job の行を CANCELLED にする。実行中のプロセスは、次の heartbeat か進捗の更新で
   RUNNING でなくなったことを知り、評価の task を止める（同じプロセスならすぐに止める）。
 - job 全体の時間の上限は、投入時のケースの数 ×
   `rag_answer_timeout_seconds` と `rag_evaluation_job_timeout_seconds`（最小値。既定 3600 秒）の
@@ -27,7 +27,7 @@ golden set の評価（`/run`）は、ケースごとに回答生成（最長
   heartbeat を続けたまま書き直し、それでも書けなければ理由を job の失敗として残す（#4103）。
   全ケースが終わった評価を、heartbeat の途絶（プロセスの停止）に見せない。
 - ケースが終わるたびに結果を `rag_evaluation_job_case_results` に 1 行ずつ保存する（#4208）。最後の
-  保存の失敗・致命的な失敗・取り消し・プロセスの停止でも、終わったケースは残り、`partial_result` で
+  保存の失敗・致命的な失敗・中止・プロセスの停止でも、終わったケースは残り、`partial_result` で
   返す。ケースの保存の失敗は評価を止めない（最後の結果には入る）。
 
 見え方（#4811）:
@@ -36,7 +36,8 @@ golden set の評価（`/run`）は、ケースごとに回答生成（最長
   品質評価と同じ。system_admin は対象範囲の制限が無いので全部）。見えない job は 404。
 - プロファイルの分からない job（プロファイルを使わない評価と、記録の無い古い行）は、実行した本人
   （tenant と user の hash の一致）と system_admin だけが見られる。
-- 取り消しは、見える job のうち実行した本人と system_admin だけ（ほかの利用者は 403）。
+- 中止と削除は、見える job のうち実行した本人と system_admin だけ（ほかの利用者は 403）。削除は
+  終わった job だけで、結果とケースの結果も消す（D-7494）。
 """
 
 from __future__ import annotations
@@ -88,7 +89,7 @@ _CASE_ID_MAX_CHARS = 200
 # lease_owner の列（VARCHAR2(128)）に収める。
 _WORKER_ID_HOST_MAX_CHARS = 80
 
-EVALUATION_JOB_CANCELLED_MESSAGE = "利用者の操作で品質評価を取り消しました。"
+EVALUATION_JOB_CANCELLED_MESSAGE = "利用者の操作で品質評価を中止しました。"
 EVALUATION_JOB_STALE_MESSAGE = (
     "品質評価を実行していたサービスが応答しなくなったため、評価を中断しました。"
     "もう一度実行してください。"
@@ -100,11 +101,12 @@ EVALUATION_JOB_LIMIT_MESSAGE = (
     "実行中の品質評価が上限の {limit} 件に達しています。"
     "実行中の評価が終わってから、もう一度実行してください。"
 )
-EVALUATION_JOB_NOT_FOUND_MESSAGE = "品質評価の job が見つかりません。"
-EVALUATION_JOB_CANCEL_FORBIDDEN_MESSAGE = (
-    "この品質評価は実行した利用者とシステム管理者だけが取り消せます。"
+EVALUATION_JOB_NOT_FOUND_MESSAGE = "品質評価が見つかりません。"
+EVALUATION_JOB_FORBIDDEN_MESSAGE = (
+    "この品質評価を中止・削除できるのは、実行した利用者とシステム管理者だけです。"
 )
-EVALUATION_JOB_ALREADY_FINISHED_MESSAGE = "この品質評価は既に終わっているため、取り消せません。"
+EVALUATION_JOB_ALREADY_FINISHED_MESSAGE = "この品質評価は既に終わっているため、中止できません。"
+EVALUATION_JOB_DELETE_RUNNING_MESSAGE = "実行中の品質評価は、中止してから削除してください。"
 
 
 def evaluation_job_time_limit_seconds(settings: Settings, *, case_count: int) -> int:
@@ -158,7 +160,7 @@ class EvaluationJobNotFoundError(LookupError):
 
 
 class EvaluationJobStateError(RuntimeError):
-    """終わった job を取り消そうとした。"""
+    """終わった job の中止か、実行中の job の削除をしようとした。"""
 
     safe_for_user = True
 
@@ -170,7 +172,7 @@ class EvaluationJobLimitError(RuntimeError):
 
 
 class EvaluationJobForbiddenError(PermissionError):
-    """見える job だが、実行した本人でも system_admin でもないので取り消せない。"""
+    """見える job だが、実行した本人でも system_admin でもないので中止・削除できない。"""
 
     safe_for_user = True
 
@@ -269,8 +271,8 @@ class EvaluationJobViewer:
             return True
         return record.search_answer_profile_id in allowed
 
-    def can_cancel(self, record: EvaluationJobRecord) -> bool:
-        """取り消せるか（見える job のうち、実行した本人と system_admin）。"""
+    def can_manage(self, record: EvaluationJobRecord) -> bool:
+        """中止・削除できるか（見える job のうち、実行した本人と system_admin）。"""
         return self.can_view(record) and (self.all_users_visible or self.owns(record))
 
 
@@ -340,6 +342,8 @@ class EvaluationJobStore(Protocol):
 
     async def cancel(self, job_id: str, *, error_message: str) -> bool: ...
 
+    async def delete(self, job_id: str) -> bool: ...
+
     async def fail_stale(
         self, *, stale_seconds: float, error_message: str, lease_owner: str | None = None
     ) -> int: ...
@@ -366,6 +370,10 @@ class MemoryEvaluationJobStore:
         self._jobs[record.job_id] = replace(
             record, status="RUNNING", created_at=now, started_at=now, heartbeat_at=now
         )
+
+    def uses_source_workbook(self, workbook_id: str) -> bool:
+        """アップロードした Excel を使う job が残っているか。"""
+        return any(job.source_workbook_id == workbook_id for job in self._jobs.values())
 
     async def get(self, job_id: str, *, viewer: EvaluationJobViewer) -> EvaluationJobRecord | None:
         record = self._jobs.get(job_id)
@@ -494,6 +502,14 @@ class MemoryEvaluationJobStore:
         if record is None or record.status != "RUNNING":
             return False
         self._close(record, "CANCELLED", error_message)
+        return True
+
+    async def delete(self, job_id: str) -> bool:
+        record = self._jobs.get(job_id)
+        if record is None or record.status == "RUNNING":
+            return False
+        del self._jobs[job_id]
+        self._case_rows.pop(job_id, None)
         return True
 
     async def fail_stale(
@@ -646,6 +662,9 @@ class OracleEvaluationJobStore:
     async def cancel(self, job_id: str, *, error_message: str) -> bool:
         return await self._client.cancel_evaluation_job(job_id, error_message=error_message)
 
+    async def delete(self, job_id: str) -> bool:
+        return await self._client.delete_evaluation_job(job_id)
+
     async def fail_stale(
         self, *, stale_seconds: float, error_message: str, lease_owner: str | None = None
     ) -> int:
@@ -727,9 +746,9 @@ def partial_evaluation_result(rows: Iterable[EvaluationJobCaseRow]) -> Evaluatio
 def evaluation_job_response(
     record: EvaluationJobRecord, viewer: EvaluationJobViewer | None = None
 ) -> EvaluationJob:
-    """API の応答に変換する。結果は成功のときだけ、途中までの結果は失敗・取り消しのときだけ返す。
+    """API の応答に変換する。結果は成功のときだけ、途中までの結果は失敗・中止のときだけ返す。
 
-    `owned` / `can_cancel` は見る利用者から決める（#4811。viewer が無ければ実行した本人とみなす）。
+    `owned` / `can_manage` は見る利用者から決める（#4811。viewer が無ければ実行した本人とみなす）。
     名前（プロファイル・実行した利用者）は API の層が足す。
     """
     run_result: EvaluationMetrics | None = None
@@ -761,7 +780,7 @@ def evaluation_job_response(
         answer_model_id=record.answer_model_id,
         actor_user_uuid=record.user_uuid,
         owned=viewer.owns(record) if viewer is not None else True,
-        can_cancel=viewer.can_cancel(record) if viewer is not None else True,
+        can_manage=viewer.can_manage(record) if viewer is not None else True,
     )
 
 
@@ -787,7 +806,7 @@ def evaluation_job_summary(
         answer_model_id=record.answer_model_id,
         actor_user_uuid=record.user_uuid,
         owned=viewer.owns(record),
-        can_cancel=viewer.can_cancel(record),
+        can_manage=viewer.can_manage(record),
     )
 
 
@@ -804,7 +823,7 @@ def _truncate(value: str | None, limit: int) -> str | None:
 
 
 class EvaluationJobService:
-    """品質評価の job の投入・状態の取得・取り消し・実行（プロセスの中の task）。"""
+    """品質評価の job の投入・状態の取得・中止・削除・実行（プロセスの中の task）。"""
 
     def __init__(
         self,
@@ -839,6 +858,13 @@ class EvaluationJobService:
             self._worker_id = new_evaluation_worker_id()
             self._worker_pid = os.getpid()
         return self._worker_id
+
+    def memory_uses_source_workbook(self, workbook_id: str) -> bool:
+        """memory の job がアップロードした Excel を使うか（Oracle では表の参照で確かめる）。"""
+        store = self._resolve_store()
+        return isinstance(store, MemoryEvaluationJobStore) and store.uses_source_workbook(
+            workbook_id
+        )
 
     def _resolve_store(self) -> EvaluationJobStore:
         if self._store is not None:
@@ -966,7 +992,7 @@ class EvaluationJobService:
         return await self._with_case_rows(store, record)
 
     async def cancel(self, job_id: str) -> EvaluationJob:
-        """実行中の job を取り消す。取り消し済みならそのまま返す。
+        """実行中の job を中止する。中止済みならそのまま返す。
 
         見えない job は 404、見えるが実行した本人でも system_admin でもなければ 403（#4811）。
         """
@@ -975,8 +1001,8 @@ class EvaluationJobService:
         record = await store.get(job_id, viewer=viewer)
         if record is None:
             raise EvaluationJobNotFoundError(EVALUATION_JOB_NOT_FOUND_MESSAGE)
-        if not viewer.can_cancel(record):
-            raise EvaluationJobForbiddenError(EVALUATION_JOB_CANCEL_FORBIDDEN_MESSAGE)
+        if not viewer.can_manage(record):
+            raise EvaluationJobForbiddenError(EVALUATION_JOB_FORBIDDEN_MESSAGE)
         cancelled = await store.cancel(job_id, error_message=EVALUATION_JOB_CANCELLED_MESSAGE)
         record = await store.get(job_id, viewer=viewer) or record
         if not cancelled and record.status != "CANCELLED":
@@ -989,11 +1015,28 @@ class EvaluationJobService:
             logger.info("evaluation_job_cancelled", extra={"job_id": job_id})
         return evaluation_job_response(await self._with_case_rows(store, record), viewer)
 
+    async def delete(self, job_id: str) -> EvaluationJobRecord:
+        """終わった job を結果ごと消し、消した job を返す（D-7494）。
+
+        見えない job は 404、見えるが実行した本人でも system_admin でもなければ 403、実行中は 409。
+        """
+        store = self._resolve_store()
+        viewer = current_evaluation_job_viewer()
+        record = await self._visible_record(job_id, viewer)
+        if not viewer.can_manage(record):
+            raise EvaluationJobForbiddenError(EVALUATION_JOB_FORBIDDEN_MESSAGE)
+        if not await store.delete(job_id):
+            if await store.get(job_id, viewer=viewer) is None:
+                raise EvaluationJobNotFoundError(EVALUATION_JOB_NOT_FOUND_MESSAGE)
+            raise EvaluationJobStateError(EVALUATION_JOB_DELETE_RUNNING_MESSAGE)
+        logger.info("evaluation_job_deleted", extra={"job_id": job_id})
+        return record
+
     @staticmethod
     async def _with_case_rows(
         store: EvaluationJobStore, record: EvaluationJobRecord
     ) -> EvaluationJobRecord:
-        """失敗・取り消しの job に、保存したケースの結果を足す。読めなくても job の状態は返す。
+        """失敗・中止の job に、保存したケースの結果を足す。読めなくても job の状態は返す。
 
         呼び出し元が job を見られることを確かめてから呼ぶ。
         """
@@ -1090,13 +1133,13 @@ class EvaluationJobService:
                 )
                 return
             if not updated:
-                # 取り消し・中断で RUNNING でなくなった。評価を止める。
+                # 中止・中断で RUNNING でなくなった。評価を止める。
                 raise asyncio.CancelledError
 
         try:
             outcome = await executor(progress)
         except asyncio.CancelledError:
-            # 取り消し（行は CANCELLED 済み）か backend の停止（`shutdown` が失敗にする）。
+            # 中止（行は CANCELLED 済み）か backend の停止（`shutdown` が失敗にする）。
             logger.info("evaluation_job_stopped", extra={"job_id": job_id})
         except Exception as exc:  # noqa: BLE001 - job の失敗として記録する
             logger.warning(
@@ -1217,7 +1260,7 @@ class EvaluationJobService:
                 )
                 continue
             if not alive:
-                # 取り消された（別のプロセスへの取り消しを含む）か、中断として失敗にされた。
+                # 中止された（別のプロセスへの中止を含む）か、中断として失敗にされた。
                 if run_task is not None:
                     run_task.cancel()
                 return

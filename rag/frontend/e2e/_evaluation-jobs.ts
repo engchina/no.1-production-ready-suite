@@ -13,10 +13,13 @@ export async function expectEvaluationCard(page: Page, panel: Locator) {
   };
   await expect(panel).toBeVisible();
   await expect(panel).toHaveAttribute("role", "region");
-  const actual = await panel.evaluate(frame);
-  expect(actual).toEqual(await page.getByTestId("evaluation-conditions").evaluate(frame));
-  expect(Number.parseFloat(actual.border)).toBeGreaterThan(0);
-  expect(Number.parseFloat(actual.radius)).toBeGreaterThan(0);
+  // 読み込み中のカードは job の取得の前後で入れ替わる。外れた要素の値は空なので、読み直して確かめる。
+  await expect(async () => {
+    const actual = await panel.evaluate(frame);
+    expect(actual).toEqual(await page.getByTestId("evaluation-conditions").evaluate(frame));
+    expect(Number.parseFloat(actual.border)).toBeGreaterThan(0);
+    expect(Number.parseFloat(actual.radius)).toBeGreaterThan(0);
+  }).toPass({ timeout: 5_000 });
 }
 
 type JobStatus = "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
@@ -34,7 +37,7 @@ interface MockJob {
 }
 
 /**
- * 品質評価の job の API（#390。投入・状態の取得・取り消し）の mock。画面は評価（run）だけを投入する（#2065）。
+ * 品質評価の job の API（#390。投入・状態の取得・中止）の mock。画面は評価（run）だけを投入する（#2065）。
  * `autoComplete` なら最初の状態の取得で完了にする。そうでなければ `complete` / `fail` を呼ぶまで実行中。
  */
 export async function mockEvaluationJobs(
@@ -79,7 +82,7 @@ export async function mockEvaluationJobs(
       answer_model_name: job.payload.generate_answer === false ? null : ((job.payload.answer_model_id as string | undefined) ?? null),
       actor_display_name: "ローカル利用者",
       owned: true,
-      can_cancel: true,
+      can_manage: true,
     };
   };
   const summary = (job: MockJob) => {
@@ -100,7 +103,7 @@ export async function mockEvaluationJobs(
       answer_model_name: detail.answer_model_name,
       actor_display_name: detail.actor_display_name,
       owned: true,
-      can_cancel: true,
+      can_manage: true,
     };
   };
   const finish = (job: MockJob, status: JobStatus, message: string | null = null) => {
@@ -144,13 +147,13 @@ export async function mockEvaluationJobs(
     if (!job) {
       await route.fulfill({
         status: 404,
-        json: { data: null, error_messages: ["品質評価の job が見つかりません。"] },
+        json: { data: null, error_messages: ["品質評価が見つかりません。"] },
       });
       return;
     }
     if (request.method() === "POST" && action === "cancel") {
       cancelled.push(jobId);
-      if (job.status === "RUNNING") finish(job, "CANCELLED", "利用者の操作で品質評価を取り消しました。");
+      if (job.status === "RUNNING") finish(job, "CANCELLED", "利用者の操作で品質評価を中止しました。");
       await route.fulfill({ json: envelope(view(job)) });
       return;
     }

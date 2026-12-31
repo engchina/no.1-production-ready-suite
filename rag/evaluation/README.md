@@ -5,7 +5,10 @@
 評価は job で動きます（#390）。投入すると `202` で job（`job_id`・`status=RUNNING`・`total_cases`）を返し、
 `GET /api/evaluation/jobs/{job_id}` で進捗（`completed_cases` / `total_cases`・実行中のケース `current_case_id`）と、
 終わったら結果（`run_result`）を返します。実行中の job は
-`POST /api/evaluation/jobs/{job_id}/cancel` で取り消せます。job は投入した利用者だけが見られます。
+`POST /api/evaluation/jobs/{job_id}/cancel` で中止でき、終わった job は
+`DELETE /api/evaluation/jobs/{job_id}` で消せます（どちらも投入した利用者と system_admin だけ）。job を見られるのは、
+その評価の検索・回答プロファイルを今使える利用者です（プロファイルの分からない古い job は、投入した利用者と
+system_admin だけ）。
 
 job 全体の時間の上限は、投入時のケースの数 × 回答生成の上限で、
 `RAG_EVALUATION_JOB_TIMEOUT_SECONDS`（既定 3600 秒）を最小値、86400 秒を最大値にします（#1430。例: 20 問なら

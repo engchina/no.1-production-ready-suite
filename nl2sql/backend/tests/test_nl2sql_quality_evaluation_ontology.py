@@ -1,4 +1,4 @@
-"""SQL 生成の評価が、本番の SQL の生成のジョブと同じ ontology の文脈を渡す（D-6347・#6348）。
+"""品質評価が、本番の SQL の生成のジョブと同じ ontology の文脈を渡す（D-6347・#6348）。
 
 評価は ontology の構築と渡し方を替えたときの比較の物差しになる（D-6347）。評価だけ ontology を
 渡さないと本番と違う条件で測ることになるため、評価の生成が本番と同じ組み立て
@@ -316,7 +316,8 @@ def test_evaluation_workbook_records_measured_ontology_release(
 ) -> None:
     """D-6347: 結果の Excel に、測った公開版と生成の設定が残る（新旧の比較に使う）。
 
-    投入した Excel に列を足す形（#4221）は「評価条件」の列、結果だけの形は「概要」のシートに書く。
+    投入した Excel に列を足す形（#4221）は「評価結果: 評価条件」の列、結果だけの形は
+    「概要」のシートに書く。
     """
 
     nl2sql, _calls = _nl2sql(monkeypatch)
@@ -334,7 +335,7 @@ def test_evaluation_workbook_records_measured_ontology_release(
 
     sheet = load_workbook(io.BytesIO(content)).active
     headers = [cell.value for cell in sheet[1]]
-    assert sheet.cell(2, headers.index("評価条件") + 1).value == (
+    assert sheet.cell(2, headers.index("評価結果: 評価条件") + 1).value == (
         "オントロジーの文脈: 渡す\n"
         "オントロジーの公開版ID: snapshot-synthetic-1\n"
         "オントロジーの公開版: 7\n"

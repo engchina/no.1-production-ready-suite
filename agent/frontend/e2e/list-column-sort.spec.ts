@@ -177,10 +177,10 @@ function seedEvaluations(mockApi: MockApi) {
   });
 }
 
-test("品質評価は結果を並べ替えた順に「次へ」で進み、最近の評価は並べ替えを API に送る", async ({ page, mockApi }, testInfo) => {
+test("品質評価は結果を並べ替えた順に「次へ」で進み、過去の評価は並べ替えを API に送る", async ({ page, mockApi }, testInfo) => {
   test.skip(page.viewportSize()!.width < 768, "スコアと合格率の見出しは広い画面だけに出る");
   seedEvaluations(mockApi);
-  await page.goto("/evaluation");
+  await page.goto("/evaluation?job=eval-1");
   const results = page.getByRole("table", { name: "ケース別結果" });
   await expect(results).toBeVisible();
   const questions = results.getByRole("button", { name: /合成の質問/ });
@@ -196,7 +196,7 @@ test("品質評価は結果を並べ替えた順に「次へ」で進み、最�
   await page.keyboard.press("Escape");
   await expect(detail).toBeHidden();
 
-  await sortBy(page.getByRole("table", { name: "最近の評価", exact: true }), "合格率", "昇順");
+  await sortBy(page.getByRole("table", { name: "過去の評価", exact: true }), "合格率", "昇順");
   await expect.poll(() => sortQuery(mockApi, "/api/evaluations")).toEqual(["pass_rate", "asc", "0"]);
   // 表示する評価（最新の評価）は、一覧の並べ替えで変えない。
   await expect(page.getByTestId("evaluation-summary")).toBeVisible();

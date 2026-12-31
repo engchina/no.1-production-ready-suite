@@ -5,7 +5,15 @@ import { withoutFields } from "./_fixture-fields";
  */
 import { expect, type Browser, type Page, test, type TestInfo } from "./fixtures/test";
 
-import { evaluationJobPage, isEvaluationJobListUrl, mockEvaluationProfiles } from "./_evaluation-jobs";
+import {
+  chooseEvaluationProfile,
+  evaluationImportResult,
+  evaluationJobPage,
+  isEvaluationJobListUrl,
+  mockEvaluationImport,
+  mockEvaluationProfiles,
+  uploadEvaluationExcel,
+} from "./_evaluation-jobs";
 import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 const envelope = (data: unknown) => ({ data, error_messages: [], warning_messages: [] });
@@ -83,7 +91,7 @@ function summary(job: SyntheticJob) {
     answer_model_name: { jobmine: "回答モデル A", jobrunning: "synthetic.answer-model-b" }[job.job_id] ?? null,
     actor_display_name: job.actor,
     owned: job.owned,
-    can_cancel: job.owned,
+    can_manage: job.owned,
   };
 }
 
@@ -128,7 +136,7 @@ async function mockEvaluationScreen(page: Page) {
     detailRequests.push(jobId);
     const job = JOBS.find((item) => item.job_id === jobId);
     if (!job) {
-      await route.fulfill({ status: 404, json: { data: null, error_messages: ["品質評価の job が見つかりません。"] } });
+      await route.fulfill({ status: 404, json: { data: null, error_messages: ["品質評価が見つかりません。"] } });
       return;
     }
     await route.fulfill({ json: envelope(detail(job)) });
@@ -163,10 +171,13 @@ for (const viewport of [
       await expect(rows).toHaveCount(5);
       if (viewport.name === "desktop") {
         const header = history.getByRole("row").first();
-        for (const column of ["実行日時", "検索・回答プロファイル", "拡張あり", "回答の生成", "回答するモデル", "状態", "件数", "全体の判定", "実行者"]) {
+        for (const column of ["実行日時", "検索・回答プロファイル", "拡張あり", "回答の生成", "回答するモデル", "状態", "件数", "全体の判定", "実行者", "操作"]) {
           await expect(header.getByRole("columnheader", { name: column })).toBeVisible();
         }
-        await expect(page.getByTestId("evaluation-history-row-jobother")).toContainText("要改善");
+        // 列の順は 3 製品でそろえる（D-7494）。
+        await expect(header.getByRole("columnheader").first()).toContainText("実行日時");
+        await expect(header.getByRole("columnheader").last()).toHaveText("操作");
+        await expect(page.getByTestId("evaluation-history-row-jobother")).toContainText("不合格");
         // 「拡張あり」「回答の生成」の順。
         for (const [job, values] of [["jobother", ["オン", "オフ"]], ["jobmine", ["オフ", "オン"]]] as const) {
           await expect(page.getByTestId(`evaluation-history-row-${job}`).getByRole("cell", { name: /^オ[ンフ]$/ })).toHaveText([...values]);
@@ -184,13 +195,21 @@ for (const viewport of [
       } else {
         // 375px は列を畳み、日時の下にプロファイル・状態・判定をまとめる。
         await expect(page.getByTestId("evaluation-history-row-jobother")).toContainText(
-          "プロファイル A · 拡張あり · 回答の生成なし · 完了 · 要改善"
+          "プロファイル A · 拡張あり · 回答の生成なし · 完了 · 不合格"
         );
         await expect(page.getByTestId("evaluation-history-row-jobmine")).toContainText("プロファイル A · 回答モデル A · 完了 · 合格");
       }
       await expectNoPageOverflow(page);
+      // 区画の順（D-7494）。評価を選ぶ前は、実行状況と結果の表を出さない。
+      const headings = page.locator("main").getByRole("heading", { level: 2 });
+      await expect(headings).toHaveText(["評価の基準", "評価の条件", "過去の評価"]);
+      await expect(page.getByText("まだ評価結果がありません。")).toBeVisible();
+      // 条件の欄と同じ入力（検索・回答プロファイル）を選ぶように案内する（#3597）。
+      await expect(
+        page.getByText("検索・回答プロファイルと Excel を選び、評価を実行してください。")
+      ).toBeVisible();
 
-      // 他の利用者の評価を選ぶ: URL が変わり、指標・全体の判定・ケース別の結果を出す。取り消しは出さない。
+      // 他の利用者の評価を選ぶ: URL が変わり、指標・全体の判定・ケース別の結果を出す。中止は出さない。
       await page.getByTestId("evaluation-history-row-jobother").getByRole("link").click();
       await expect(page).toHaveURL(/\/evaluation\?job=jobother$/);
       const panel = page.getByTestId("evaluation-run-job");
@@ -204,9 +223,9 @@ for (const viewport of [
       await expect(panel).toContainText("拡張あり: オン");
       await expect(panel).toContainText("回答の生成: オフ");
       await expect(panel).toContainText("回答するモデル: —");
-      await expect(page.getByRole("button", { name: "取り消し" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "中止" })).toHaveCount(0);
       const result = page.getByRole("region", { name: "評価結果", exact: true });
-      await expect(result.getByText("要改善", { exact: true })).toBeVisible();
+      await expect(result.getByText("不合格", { exact: true })).toBeVisible();
       const cases = page.getByTestId("evaluation-case-scroll-region");
       await expect(cases.getByText("2 行目")).toBeVisible();
       await expect(cases.getByText("3 行目")).toBeVisible();
@@ -214,12 +233,12 @@ for (const viewport of [
       await expectNoPageOverflow(page);
       await page.screenshot({ path: testInfo.outputPath(`history-selected-${viewport.name}.png`), fullPage: true });
 
-      // 他の利用者の実行中の評価も取り消しを出さない。
+      // 他の利用者の実行中の評価も中止を出さない。
       await page.getByTestId("evaluation-history-row-jobrunning").getByRole("link").click();
       await expect(page).toHaveURL(/job=jobrunning$/);
       await expect(page.getByTestId("evaluation-run-job")).toContainText("実行中");
       await expect(page.getByTestId("evaluation-run-job")).toContainText("回答するモデル: synthetic.answer-model-b");
-      await expect(page.getByRole("button", { name: "取り消し" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "中止" })).toHaveCount(0);
       await page.context().close();
 
       // 2 つ目の context: URL で直接開く（作業状態に job id は無い）。
@@ -232,8 +251,8 @@ for (const viewport of [
       ).toBeVisible();
       await expect(shared.getByTestId("evaluation-case-scroll-region").getByText("2 行目")).toBeVisible();
       await expect(shared.getByTestId("evaluation-history-row-jobmine").getByRole("link")).toHaveAttribute("aria-current", "true");
-      // 自分の評価の結果は取り消し済みでなく、完了なので取り消しは出ない（実行中だけ）。
-      await expect(shared.getByRole("button", { name: "取り消し" })).toHaveCount(0);
+      // 自分の評価の結果は中止でなく、完了なので中止は出ない（実行中だけ）。
+      await expect(shared.getByRole("button", { name: "中止" })).toHaveCount(0);
 
       // 見えない・無い ID: 「見つからない」だけを出し、結果を出さない。
       await shared.goto("/evaluation?job=jobhidden");
@@ -307,4 +326,175 @@ test("過去の評価とケース別の結果を列見出しで並べ替える�
   await expect(cases.getByRole("rowheader").first()).toContainText("2 行目");
   await question.getByRole("button").click();
   await expect(cases.getByRole("rowheader").first()).toContainText("3 行目");
+});
+
+test("過去の評価を確認してから削除し、表示中の評価を消したら結果を閉じる（D-7494）", async ({ page }) => {
+  await mockEvaluationScreen(page);
+  const deleted: string[] = [];
+  await page.route(isEvaluationJobListUrl, (route) =>
+    route.fulfill({
+      json: envelope(evaluationJobPage(JOBS.filter((job) => !deleted.includes(job.job_id)).map(summary))),
+    })
+  );
+  let readsAfterDelete = 0;
+  await page.route("**/api/evaluation/jobs/jobmine", async (route) => {
+    if (route.request().method() !== "DELETE") {
+      if (deleted.length) readsAfterDelete += 1;
+      return route.fallback();
+    }
+    deleted.push("jobmine");
+    return route.fulfill({ json: envelope({ deleted_source_workbook_id: null }) });
+  });
+  await page.goto("/evaluation?job=jobmine");
+  const history = page.getByTestId("evaluation-history");
+  await expect(page.getByTestId("evaluation-run-job")).toContainText("完了");
+  await expect(page.locator("main").getByRole("heading", { level: 2 })).toHaveText([
+    "評価の基準",
+    "評価の条件",
+    "過去の評価",
+    "実行状況",
+    "評価結果",
+  ]);
+  // 他の利用者の評価には、削除を出さない。
+  await expect(page.getByTestId("evaluation-history-actions-jobother")).toHaveCount(0);
+
+  const remove = async (button: string) => {
+    await page.getByTestId("evaluation-history-actions-jobmine-trigger").click();
+    await page.getByRole("menuitem", { name: "削除" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("この評価だけが使う Excel を削除します。");
+    await dialog.getByRole("button", { name: button }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await remove("キャンセル");
+  expect(deleted).toEqual([]);
+  await remove("削除");
+  await expect(history.getByRole("row")).toHaveCount(JOBS.length);
+  await expect(page).toHaveURL(/\/evaluation$/);
+  await expect(page.getByTestId("evaluation-run-job")).toHaveCount(0);
+  await expect(page.getByText("評価が見つかりません。")).toHaveCount(0);
+  // 消した評価を読みに行かない。
+  expect(readsAfterDelete).toBe(0);
+});
+
+test("別の評価を見ている間に消した評価は「戻る」で結果を出さず、一緒に消えた Excel は選び直す（D-7494）", async ({ page }) => {
+  await mockEvaluationScreen(page);
+  let deleted = false;
+  await page.route("**/api/evaluation/jobs/jobmine", (route) => {
+    if (route.request().method() === "DELETE") {
+      deleted = true;
+      return route.fulfill({ json: envelope({ deleted_source_workbook_id: "book-1" }) });
+    }
+    if (deleted) return route.fulfill({ status: 404, json: { data: null, error_messages: ["品質評価が見つかりません。"] } });
+    return route.fallback();
+  });
+  const imports = await mockEvaluationImport(page, () =>
+    evaluationImportResult({ source_workbook_id: deleted ? "book-2" : "book-1" })
+  );
+  await page.goto("/evaluation?job=jobmine");
+  await chooseEvaluationProfile(page);
+  await uploadEvaluationExcel(page);
+  await expect(page.getByTestId("evaluation-import-ready")).toBeVisible();
+  await expect(page.getByTestId("evaluation-run-job")).toContainText("完了");
+  await page.getByTestId("evaluation-history-row-jobother").getByRole("link").click();
+  await expect(page.getByTestId("evaluation-run-job")).toContainText("利用者 B");
+
+  const remove = async () => {
+    await page.getByTestId("evaluation-history-actions-jobmine-trigger").click();
+    await page.getByRole("menuitem", { name: "削除" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+  };
+  // 選んだファイルが手元にあれば、検証し直して新しい Excel で評価できる。
+  await remove();
+  await expect.poll(() => imports.requests.length).toBe(2);
+  await expect(page.getByTestId("evaluation-import-ready")).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/job=jobmine$/);
+  await expect(page.getByText("評価が見つかりません。")).toBeVisible();
+  await expect(page.getByTestId("evaluation-run-job")).toHaveCount(0);
+  await expect(page.getByTestId("evaluation-case-scroll-region")).toHaveCount(0);
+
+  // 再読込の後はファイルが無いので、検証の結果を外して選び直してもらう。
+  deleted = false;
+  await page.unroute("**/api/evaluation/jobs/jobmine");
+  await page.route("**/api/evaluation/jobs/jobmine", (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({ json: envelope({ deleted_source_workbook_id: "book-2" }) })
+      : route.fallback()
+  );
+  await page.goto("/evaluation?job=jobother");
+  await expect(page.getByTestId("evaluation-import-ready")).toBeVisible();
+  await remove();
+  await expect(page.getByText("評価と一緒に Excel を削除しました。もう一度アップロードしてください。")).toBeVisible();
+  await expect(page.getByTestId("evaluation-import-ready")).toHaveCount(0);
+});
+
+test("初めて開いたときは何も選ばず、別の画面から戻ると同じタブで見ていた評価を出し、消えていれば外す（D-7494）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "選択の持ち方は幅で変わらない");
+  await mockEvaluationScreen(page);
+  let deleted = false;
+  await page.route("**/api/evaluation/jobs/jobmine", (route) =>
+    deleted
+      ? route.fulfill({ status: 404, json: { data: null, error_messages: ["品質評価が見つかりません。"] } })
+      : route.fallback()
+  );
+  const leaveAndReturn = async () => {
+    for (const [name, url] of [["RAG 検索", /\/search/], ["品質評価", /\/evaluation$/]] as const) {
+      await page.getByRole("navigation").getByRole("link", { name, exact: true }).click();
+      await expect(page).toHaveURL(url);
+    }
+  };
+  await page.goto("/evaluation");
+  const empty = page.getByText("まだ評価結果がありません。");
+  await expect(empty).toBeVisible();
+
+  await page.getByTestId("evaluation-history-row-jobmine").getByRole("link").click();
+  await expect(page.getByTestId("evaluation-run-job")).toContainText("完了");
+  await leaveAndReturn();
+  await expect(page.getByTestId("evaluation-run-job")).toContainText("完了");
+
+  await page.getByRole("navigation").getByRole("link", { name: "RAG 検索", exact: true }).click();
+  await expect(page).toHaveURL(/\/search/);
+  deleted = true;
+  await page.reload();
+  await page.getByRole("navigation").getByRole("link", { name: "品質評価", exact: true }).click();
+  await expect(empty).toBeVisible();
+  await expect(page.getByText("評価が見つかりません。")).toHaveCount(0);
+  await expect(page.getByTestId("evaluation-run-job")).toHaveCount(0);
+});
+
+test("削除の応答を待つ間に開いた評価は閉じず、別の画面へ移っても引き戻さない（D-7494）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "選択の持ち方は幅で変わらない");
+  await mockEvaluationScreen(page);
+  let release = () => {};
+  await page.route("**/api/evaluation/jobs/jobmine", async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    await new Promise<void>((resolve) => { release = resolve; });
+    return route.fulfill({ json: envelope({ deleted_source_workbook_id: null }) });
+  });
+  const startDelete = async () => {
+    await page.goto("/evaluation?job=jobmine");
+    await expect(page.getByTestId("evaluation-run-job")).toContainText("完了");
+    await page.getByTestId("evaluation-history-actions-jobmine-trigger").click();
+    await page.getByRole("menuitem", { name: "削除" }).click();
+    const sent = page.waitForRequest((request) => request.method() === "DELETE");
+    await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+    await sent;
+  };
+  await startDelete();
+  const other = page.getByTestId("evaluation-history-row-jobother").getByRole("link");
+  await other.click();
+  await expect(other).toHaveAttribute("aria-current", "true");
+  release();
+  await expect(page.getByText("評価を削除しました")).toBeVisible();
+  await expect(page).toHaveURL(/job=jobother$/);
+  await expect(page.getByTestId("evaluation-run-job")).toContainText("利用者 B");
+
+  await startDelete();
+  await page.getByRole("navigation").getByRole("link", { name: "RAG 検索", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "RAG 検索" })).toBeVisible();
+  release();
+  await expect(page.getByText("評価を削除しました")).toBeVisible();
+  await expect(page).toHaveURL(/\/search/);
 });

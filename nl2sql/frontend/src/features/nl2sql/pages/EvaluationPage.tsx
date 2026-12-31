@@ -3,6 +3,11 @@ import {
   apiErrorMessage,
   Button,
   Banner,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
   DataTable,
   DEFAULT_PAGE_SIZE,
   Disclosure,
@@ -14,10 +19,11 @@ import {
   FormGrid,
   FormStatus,
   PageBody,
-  Section,
+  MetricTile,
   useConfirm,
   ProcessingIndicator,
   RowActionMenu,
+  RowTitleButton,
   ListSkeleton,
   ListToolbar,
   OffsetPagination,
@@ -26,18 +32,21 @@ import {
   SearchableSelectField,
   TextField,
   formatDisplayDateTime,
-  INFORMATION_LIST_SCROLL_CLASS,
-  INFORMATION_TABLE_FOCUS_CLASS,
+  INFORMATION_TABLE_ROW_CLASS,
+  INFORMATION_TABLE_VISIBLE_ROWS,
   CombinedBanner,
   type DataTableColumn,
   type DataTableSort,
+  DISPLAY_DATE_TIME,
 } from "@production-ready/ui";
-import { useEffect, useState } from "react";
-import { useValuesChanged } from "@/lib/render-sync";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CircleStop,
+  ClipboardCheck,
   Download,
+  History,
+  ListChecks,
   Play,
   Trash2,
 } from "lucide-react";
@@ -52,6 +61,7 @@ import { ApiError, apiDelete, apiFetch, apiGet, apiPost, apiPostForm } from "@/l
 import { downloadBlob, downloadFilename } from "@/lib/download";
 import { t } from "@/lib/i18n";
 import { listCountLabels, paginationLabels } from "@/lib/pagination-labels";
+import { APP_ROUTES } from "@/lib/routes";
 import { useWorkspacePaging } from "@/lib/use-workspace-paging";
 import { useWorkspaceState } from "@/components/WorkspaceState";
 import { XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
@@ -60,7 +70,6 @@ import { profileDisplayLabel, profileRecordDisplayLabel } from "../profileDispla
 import { QuestionText } from "../components/QuestionText";
 import {
   qualityEvaluationAttemptTimedOut,
-  qualityEvaluationLastHeartbeatMs,
   qualityEvaluationLeaseExpired,
   qualityEvaluationPollingInterval,
   validateQualityEvaluationInput,
@@ -85,18 +94,22 @@ const TERMINAL_STATUSES = new Set<QualityEvaluationStatus>([
   "cancelled",
 ]);
 const ACTIVE_STATUSES = new Set<QualityEvaluationStatus>(["pending", "running"]);
-// 節は共有の Section（見出し・説明・右の操作。見出しの横に印を置かない。#4558）を、カードの面にして並べる。
-const sectionClass = "grid min-w-0 gap-5 rounded-lg border border-border bg-surface p-4 shadow-[var(--shadow-card)] lg:p-5";
-
 /** 「評価を開始」の aria-describedby が指す、Select AI の Credential の事前条件（#1688）。 */
 const EVALUATION_CREDENTIAL_PRECONDITION_ID = "quality-evaluation-credential-precondition";
 
 type FormErrors = Partial<Record<"profile" | "file" | "repeat", string>>;
-/**
- * job の中止・削除の失敗（progress = 実行状況の「中止」の下、recent = 最近の job の一覧の上。#995）。
- * 文は共通の API の失敗の表示（messaging.md §10.3.1）で、backend の理由（他の利用者の job・状態の競合など）を出す。
- */
-type JobActionError = { origin: "progress" | "recent"; error: unknown; fallback: string } | null;
+/** 過去の評価の、並べ替えられる列（API の `sort` の値）と既定の並び（新しい順。D-7494）。 */
+const JOB_SORT_KEYS = ["created_at", "profile", "status", "case_count", "correct_rate"];
+const DEFAULT_JOB_SORT: DataTableSort = { key: "created_at", direction: "desc" };
+
+function sortQuery(sort: DataTableSort | null) {
+  return sort ? `&sort=${sort.key}&order=${sort.direction}` : "";
+}
+
+/** 評価を直接開く URL（共有・新しいタブで開ける）。 */
+function evaluationJobHref(jobId: string) {
+  return `${APP_ROUTES.evaluation}?${new URLSearchParams({ job: jobId })}`;
+}
 
 function qualityEvaluationQueryPollingInterval(
   status: QualityEvaluationStatus | undefined,
@@ -115,7 +128,10 @@ export function EvaluationPage() {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const [searchParams, setSearchParams] = useSearchParams();
-  const currentJobId = searchParams.get("job") ?? "";
+  // 表示する評価は URL の `job`、無ければ同じタブで見ていた評価（3 製品で同じ。D-7494）。
+  const [storedJobId, setStoredJobId] = useWorkspaceState("jobId", "");
+  const urlJobId = searchParams.get("job");
+  const currentJobId = urlJobId ?? storedJobId;
   // ダウンロードの失敗は押したボタンの直下に出す（template = テンプレート、results = 結果。messaging.md §10.1、#724）。
   const [downloadError, setDownloadError] = useState<{ origin: "template" | "results"; message: string } | null>(null);
   const [profileId, setProfileId] = useState("");
@@ -123,12 +139,11 @@ export function EvaluationPage() {
   const [repeatCount, setRepeatCount] = useState(1);
   const [formErrors, setFormErrors] = useState<FormErrors>({});
   const [startError, setStartError] = useState("");
-  // 最近の job と結果明細のページ番号・表示件数（offset 型。作業状態に残す。#1266 / #1891）。結果明細は並べ替えも残す（#7461）。
-  const jobPages = useWorkspacePaging("recentJobsPaging");
+  // 過去の評価とケース別結果のページ番号・表示件数（offset 型。作業状態に残す。#1266 / #1891）。並べ替えも残す（#7461）。
+  const jobPages = useWorkspacePaging("recentJobsPaging", DEFAULT_PAGE_SIZE, JOB_SORT_KEYS);
   const resultPages = useWorkspacePaging("resultsPaging", DEFAULT_PAGE_SIZE, RESULT_SORT_KEYS);
   // どのボタンが始めたダウンロードか。スピナーは押したボタンだけが出し、もう一方は無効にするだけ（#819）。
   const [downloading, setDownloading] = useState<"template" | "results" | null>(null);
-  const [jobActionError, setJobActionError] = useState<JobActionError>(null);
 
   const capabilitiesQuery = useQuery({
     queryKey: ["quality-evaluations", "capabilities", profileId],
@@ -148,10 +163,17 @@ export function EvaluationPage() {
       apiGet<ProfileSummaryPage>("/api/nl2sql/profiles/search?limit=100"),
   });
   const recentJobsQuery = useQuery({
-    queryKey: ["quality-evaluations", "jobs", jobPages.offset, jobPages.pageSize],
+    queryKey: [
+      "quality-evaluations",
+      "jobs",
+      jobPages.offset,
+      jobPages.pageSize,
+      jobPages.sort?.key,
+      jobPages.sort?.direction,
+    ],
     queryFn: () =>
       apiGet<QualityEvaluationJobPage>(
-        `/api/nl2sql/quality-evaluations?limit=${jobPages.pageSize}&offset=${jobPages.offset}`
+        `/api/nl2sql/quality-evaluations?limit=${jobPages.pageSize}&offset=${jobPages.offset}${sortQuery(jobPages.sort)}`
       ),
     // ページを移る間も前のページを出したままにする（ページ送りの位置が跳ねない）。
     placeholderData: keepPreviousData,
@@ -173,13 +195,18 @@ export function EvaluationPage() {
     refetchInterval: (query) =>
       qualityEvaluationQueryPollingInterval(query.state.data?.status, query.state.error),
   });
-  const currentJob = currentJobQuery.data ?? null;
+  // 見つからない評価（削除された・見えなくなった）は、手元に残る前の結果も出さない。
+  const jobGone = currentJobQuery.error instanceof ApiError && currentJobQuery.error.status === 404;
+  const currentJob = jobGone ? null : (currentJobQuery.data ?? null);
+  const loadedJobId = currentJob?.job_id ?? "";
+  // 同じタブで見ていた評価が消えていれば、何も選ばない状態に戻す（URL で開いた評価は案内を出す）。
+  const storedJobGone = urlJobId === null && jobGone;
+  useEffect(() => {
+    if (storedJobGone) setStoredJobId("");
+  }, [storedJobGone, setStoredJobId]);
   const recentJobs = recentJobsQuery.data?.items ?? [];
-  // 今のページが空でも、前のページがある（削除で減った）ならページ送りを出し、共通の部品が最後のページへ寄せる。
   const recentJobsTotal = recentJobsQuery.data?.total ?? 0;
-  const showRecentJobsPagination = Boolean(
-    recentJobsQuery.data && (recentJobs.length > 0 || jobPages.offset > 0)
-  );
+  const finishedJob = currentJob && TERMINAL_STATUSES.has(currentJob.status) ? currentJob : null;
   const resultsQuery = useQuery({
     queryKey: [
       "quality-evaluations",
@@ -194,11 +221,9 @@ export function EvaluationPage() {
       apiGet<QualityEvaluationResultPage>(
         `/api/nl2sql/quality-evaluations/${encodeURIComponent(
           currentJobId
-        )}/results?limit=${resultPages.pageSize}&offset=${resultPages.offset}${
-          resultPages.sort ? `&sort=${resultPages.sort.key}&order=${resultPages.sort.direction}` : ""
-        }`
+        )}/results?limit=${resultPages.pageSize}&offset=${resultPages.offset}${sortQuery(resultPages.sort)}`
       ),
-    enabled: Boolean(currentJob && TERMINAL_STATUSES.has(currentJob.status)),
+    enabled: Boolean(finishedJob?.result_summary),
     placeholderData: keepPreviousData,
   });
 
@@ -213,17 +238,29 @@ export function EvaluationPage() {
     setResultsJobId(currentJobId);
     resultPages.reset();
   }
-  const jobChanged = useValuesChanged([currentJobId]);
-  if (jobChanged) {
-    if (jobActionError?.origin === "progress") setJobActionError(null);
-  }
-
   const currentJobStatus = currentJob?.status;
   useEffect(() => {
     if (currentJobStatus && TERMINAL_STATUSES.has(currentJobStatus)) {
       void queryClient.invalidateQueries({ queryKey: ["quality-evaluations", "jobs"] });
     }
   }, [currentJobStatus, currentJobId, queryClient]);
+
+  // いま表示している評価と URL（画面を離れたら null）。開始・削除の応答が届いたときに見て、待つ間に開いた評価は
+  // 閉じず、別の画面へ移っていたら URL を変えない（引き戻さない）。
+  const shown = useRef<{ jobId: string; searchParams: URLSearchParams } | null>(null);
+  useLayoutEffect(() => {
+    shown.current = { jobId: currentJobId, searchParams };
+    return () => {
+      shown.current = null;
+    };
+  }, [currentJobId, searchParams]);
+  const showJobInUrl = (jobId: string | null) => {
+    if (!shown.current) return;
+    const next = new URLSearchParams(shown.current.searchParams);
+    if (jobId) next.set("job", jobId);
+    else next.delete("job");
+    setSearchParams(next, { replace: true });
+  };
 
   const startMutation = useMutation({
     mutationFn: async () => {
@@ -241,9 +278,8 @@ export function EvaluationPage() {
       setStartError("");
       queryClient.setQueryData(["quality-evaluations", "job", job.job_id], job);
       void queryClient.invalidateQueries({ queryKey: ["quality-evaluations", "jobs"] });
-      const next = new URLSearchParams(searchParams);
-      next.set("job", job.job_id);
-      setSearchParams(next, { replace: true });
+      setStoredJobId(job.job_id);
+      showJobInUrl(job.job_id);
       toast.success(t("qualityEvaluation.notice.started"));
     },
     onError: (cause) => {
@@ -263,15 +299,19 @@ export function EvaluationPage() {
       queryClient.removeQueries({
         queryKey: ["quality-evaluations", "results", deleted.job_id],
       });
-      if (deleted.job_id === currentJobId) {
-        const next = new URLSearchParams(searchParams);
-        next.delete("job");
-        setSearchParams(next, { replace: true });
+      if (deleted.job_id === (shown.current?.jobId ?? currentJobId)) {
+        setStoredJobId("");
+        showJobInUrl(null);
         resultPages.reset();
       }
       toast.success(t("qualityEvaluation.notice.deleted"));
     },
   });
+  // 開けた評価を、別の画面から戻ったときのために覚える。削除した評価は、URL から外れるまでの間に覚え直さない。
+  const removedJobId = deleteJobMutation.isError ? undefined : deleteJobMutation.variables?.job_id;
+  useEffect(() => {
+    if (urlJobId && loadedJobId === urlJobId && urlJobId !== removedJobId) setStoredJobId(urlJobId);
+  }, [urlJobId, loadedJobId, removedJobId, setStoredJobId]);
   const cancelJobMutation = useMutation({
     mutationFn: (job: QualityEvaluationJobSummary) =>
       apiPost<QualityEvaluationJobSummary>(
@@ -289,6 +329,7 @@ export function EvaluationPage() {
 
   const capabilities = capabilitiesQuery.data;
   const running = Boolean(currentJob && ACTIVE_STATUSES.has(currentJob.status));
+  const cancelling = cancelJobMutation.isPending && cancelJobMutation.variables.job_id === currentJobId;
   const conditionsLocked = running || startMutation.isPending;
   // 業務プロファイルの切り替えの取り直しの間（isPlaceholderData）は、前の profile の実行可否で開始させない。
   const capabilitiesRefreshing = capabilitiesQuery.isPlaceholderData;
@@ -328,7 +369,6 @@ export function EvaluationPage() {
     const next = new URLSearchParams(searchParams);
     next.set("job", jobId);
     setSearchParams(next);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const deleteJob = async (job: QualityEvaluationJobSummary) => {
@@ -336,22 +376,18 @@ export function EvaluationPage() {
     const confirmed = await confirm({
       title: t("qualityEvaluation.confirm.delete.title"),
       description: t("qualityEvaluation.confirm.delete.description", {
-        job: profileRecordDisplayLabel(job),
-        createdAt: formatDate(job.created_at),
+        time: formatDate(job.created_at),
       }),
       confirmLabel: t("qualityEvaluation.action.delete"),
       tone: "danger",
     });
     if (!confirmed) return;
-    setJobActionError(null);
-    deleteJobMutation.mutate(job, {
-      // 失敗は Toast ではなく最近の job の一覧の上に、backend の理由とともに残す（messaging.md §10。#995）。
-      onError: (cause) =>
-        setJobActionError({ origin: "recent", error: cause, fallback: t("qualityEvaluation.error.delete") }),
-    });
+    cancelJobMutation.reset();
+    // 失敗は Toast ではなく一覧の上に、backend の理由とともに残す（messaging.md §10。#995）。
+    deleteJobMutation.mutate(job);
   };
 
-  const cancelJob = async (job: QualityEvaluationJobSummary, origin: "progress" | "recent") => {
+  const cancelJob = async (job: QualityEvaluationJobSummary) => {
     if (!ACTIVE_STATUSES.has(job.status)) return;
     const confirmed = await confirm({
       title: t("qualityEvaluation.confirm.cancel.title"),
@@ -360,11 +396,8 @@ export function EvaluationPage() {
       tone: "danger",
     });
     if (!confirmed) return;
-    setJobActionError(null);
-    cancelJobMutation.mutate(job, {
-      onError: (cause) =>
-        setJobActionError({ origin, error: cause, fallback: t("qualityEvaluation.error.cancel") }),
-    });
+    deleteJobMutation.reset();
+    cancelJobMutation.mutate(job);
   };
 
   const downloadFile = async (path: string, fallbackName: string, origin: "template" | "results") => {
@@ -390,7 +423,7 @@ export function EvaluationPage() {
   return (
     <>
       <PageHeader wide title={t("nav.evaluation")} subtitle={t("qualityEvaluation.subtitle")} />
-      <PageBody wide className="grid min-w-0 gap-4 lg:gap-6">
+      <PageBody wide>
         {pageError ? (
           <ErrorState
             message={t("qualityEvaluation.error.load")}
@@ -401,11 +434,14 @@ export function EvaluationPage() {
           />
         ) : null}
 
-        <Section
-          className={sectionClass}
-          titleId="quality-evaluation-conditions"
-          title={t("qualityEvaluation.conditions.title")}
-        >
+        <Card className="min-w-0" role="region" aria-labelledby="quality-evaluation-conditions">
+          <CardHeader>
+            <CardTitle id="quality-evaluation-conditions" className="flex items-center gap-2">
+              <ClipboardCheck size={16} className="text-accent-fg" aria-hidden />
+              {t("qualityEvaluation.conditions.title")}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
           {pageLoading ? (
             // 読み込み中は条件のフォームの形の Skeleton で領域を予約する（messaging.md §3.6）。
             <TimedLoadingState
@@ -595,12 +631,11 @@ export function EvaluationPage() {
                 />
               </div>
               <div
-                className="grid min-w-0 justify-items-end gap-2 border-t border-border pt-4"
+                className="grid min-w-0 justify-items-start gap-2 border-t border-border pt-4"
                 data-testid="quality-evaluation-action-footer"
               >
                 <Button
                   type="submit"
-                  size="lg"
                   variant="primary"
                   loading={startMutation.isPending}
                   disabled={
@@ -637,21 +672,114 @@ export function EvaluationPage() {
               </div>
             </form>
           )}
-        </Section>
+          </CardContent>
+        </Card>
 
-        <div className="grid min-w-0 gap-4 lg:grid-cols-2 lg:items-start lg:gap-6">
-          <Section
-            className={sectionClass}
-            titleId="quality-evaluation-progress"
-            title={t("qualityEvaluation.progress.title")}
-          >
-            <div>
-              {!currentJobId ? (
-                <EmptyState
-                  title={t("qualityEvaluation.progress.emptyTitle")}
-                  hint={t("qualityEvaluation.progress.emptyHint")}
+        <Card className="min-w-0" role="region" aria-labelledby="quality-evaluation-recent">
+          <CardHeader>
+            <CardTitle id="quality-evaluation-recent" className="flex items-center gap-2">
+              <History size={16} className="text-accent-fg" aria-hidden />
+              {t("qualityEvaluation.recent.title")}
+            </CardTitle>
+            <CardDescription>{t("qualityEvaluation.recent.description")}</CardDescription>
+          </CardHeader>
+          <CardContent className="grid min-w-0 gap-3">
+            {deleteJobMutation.error ? (
+              <ApiErrorBanner
+                error={deleteJobMutation.error}
+                fallback={t("qualityEvaluation.error.delete")}
+                testId="quality-evaluation-recent-job-action-error"
+              />
+            ) : null}
+            {recentJobsQuery.isLoading ? (
+              <TimedLoadingState
+                label={t("qualityEvaluation.recent.loading")}
+                operationKey="quality-evaluation-recent-jobs"
+                placement="panel"
+                testId="quality-evaluation-recent-jobs-loading"
+              >
+                <TableSkeleton columns={4} />
+              </TimedLoadingState>
+            ) : recentJobsQuery.isError ? (
+              <ErrorState
+                message={t("qualityEvaluation.error.load")}
+                onRetry={() => void recentJobsQuery.refetch()}
+              />
+            ) : recentJobsTotal === 0 ? (
+              <EmptyState
+                title={t("qualityEvaluation.recent.emptyTitle")}
+                hint={t("qualityEvaluation.recent.emptyHint")}
+              />
+            ) : (
+              <>
+                <ListToolbar
+                  count={{
+                    total: recentJobsTotal,
+                    labels: listCountLabels(),
+                    testId: "quality-evaluation-recent-jobs-count",
+                  }}
                 />
-              ) : currentJobQuery.isLoading ? (
+                <JobTable
+                  jobs={recentJobs}
+                  sort={jobPages.sort ?? DEFAULT_JOB_SORT}
+                  onSortChange={jobPages.setSort}
+                  currentJobId={currentJobId}
+                  onSelect={openJob}
+                  onDelete={(job) => void deleteJob(job)}
+                  deletingJobId={deleteJobMutation.isPending ? deleteJobMutation.variables.job_id : null}
+                />
+                <OffsetPagination
+                  offset={jobPages.offset}
+                  limit={jobPages.pageSize}
+                  total={recentJobsTotal}
+                  count={recentJobs.length}
+                  onPageChange={(page) => jobPages.setPage(page)}
+                  onPageSizeChange={jobPages.setPageSize}
+                  disabled={recentJobsQuery.isPlaceholderData}
+                  labels={paginationLabels()}
+                  ariaLabel={t("qualityEvaluation.pagination.jobsLabel")}
+                  testId="quality-evaluation-recent-jobs-pagination"
+                />
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* 空の案内は画面に 1 つだけ: 評価が 1 件も無ければ「過去の評価」の案内、あれば選ぶまでこの案内（D-7494）。 */}
+        {!currentJobId && recentJobsTotal > 0 ? (
+          <Card className="min-w-0">
+            <CardContent className="pt-5">
+              <EmptyState
+                title={t("qualityEvaluation.summary.emptyTitle")}
+                hint={t("qualityEvaluation.summary.emptyHint")}
+              />
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {currentJobId ? (
+          <Card className="min-w-0" role="region" aria-labelledby="quality-evaluation-progress">
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+              <CardTitle id="quality-evaluation-progress" className="flex items-center gap-2">
+                <ListChecks size={16} className="text-accent-fg" aria-hidden />
+                {t("qualityEvaluation.progress.title")}
+              </CardTitle>
+              {currentJob && running ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  tone="danger"
+                  icon={CircleStop}
+                  loading={cancelling}
+                  disabled={cancelling}
+                  onClick={() => void cancelJob(currentJob)}
+                >
+                  {t("qualityEvaluation.action.cancel")}
+                </Button>
+              ) : null}
+            </CardHeader>
+            <CardContent>
+              {currentJobQuery.isLoading ? (
                 <LoadingState label={t("qualityEvaluation.progress.loading")} placement="job">
                   {/* 文言と経過時間の行の下を、進行の表示の形の Skeleton で覆う（#2510）。 */}
                   <ListSkeleton rows={2} />
@@ -664,310 +792,279 @@ export function EvaluationPage() {
               ) : (
                 <JobProgress
                   job={currentJob}
-                  onCancel={(job) => cancelJob(job, "progress")}
+                  cancelling={cancelling}
                   error={
-                    jobActionError?.origin === "progress"
-                      ? apiErrorMessage(jobActionError.error, jobActionError.fallback)
+                    cancelJobMutation.error && cancelJobMutation.variables?.job_id === currentJobId
+                      ? apiErrorMessage(cancelJobMutation.error, t("qualityEvaluation.error.cancel"))
                       : ""
                   }
-                  cancelling={
-                    cancelJobMutation.isPending &&
-                    cancelJobMutation.variables?.job_id === currentJob.job_id
-                  }
                 />
               )}
-            </div>
-          </Section>
+            </CardContent>
+          </Card>
+        ) : null}
 
-          <Section
-            className={sectionClass}
-            titleId="quality-evaluation-summary"
-            title={t("qualityEvaluation.summary.title")}
-            actions={
-              currentJob && TERMINAL_STATUSES.has(currentJob.status) ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  icon={Download}
-                  loading={downloading === "results"}
-                  disabled={downloading === "template"}
-                  onClick={() =>
-                    void downloadFile(
-                      `/api/nl2sql/quality-evaluations/${encodeURIComponent(currentJob.job_id)}/results.xlsx`,
-                      "nl2sql_quality_evaluation.xlsx",
-                      "results"
-                    )
-                  }
-                >
-                  {t("qualityEvaluation.action.download")}
-                </Button>
-              ) : null
-            }
-          >
-            {downloading === "results" ? (
-              // 結果の Excel は件数に比例して生成に数秒以上かかる。スピナーはボタンの loading が担う。
-              <ProcessingIndicator
-                active
-                label={t("qualityEvaluation.progress.downloading")}
-                operationKey="quality-evaluation-download"
-                placement="action"
-                activityIcon="none"
-                testId="quality-evaluation-download-processing"
-              />
-            ) : null}
-            {downloadError?.origin === "results" ? (
-              <Banner severity="danger">{downloadError.message}</Banner>
-            ) : null}
-            <div>
-              {!currentJob || !TERMINAL_STATUSES.has(currentJob.status) ? (
-                <EmptyState
-                  title={t("qualityEvaluation.summary.waitingTitle")}
-                  hint={t("qualityEvaluation.summary.waitingHint")}
+        {finishedJob ? (
+          <Card className="min-w-0" role="region" aria-labelledby="quality-evaluation-summary">
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+              <CardTitle id="quality-evaluation-summary">{t("qualityEvaluation.summary.title")}</CardTitle>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                icon={Download}
+                loading={downloading === "results"}
+                disabled={downloading === "template"}
+                onClick={() =>
+                  void downloadFile(
+                    `/api/nl2sql/quality-evaluations/${encodeURIComponent(finishedJob.job_id)}/results.xlsx`,
+                    "nl2sql_quality_evaluation.xlsx",
+                    "results"
+                  )
+                }
+              >
+                {t("qualityEvaluation.action.download")}
+              </Button>
+            </CardHeader>
+            <CardContent className="grid min-w-0 gap-4">
+              {downloading === "results" ? (
+                // 結果の Excel は件数に比例して生成に数秒以上かかる。スピナーはボタンの loading が担う。
+                <ProcessingIndicator
+                  active
+                  label={t("qualityEvaluation.progress.downloading")}
+                  operationKey="quality-evaluation-download"
+                  placement="action"
+                  activityIcon="none"
+                  testId="quality-evaluation-download-processing"
                 />
-              ) : !currentJob.result_summary ? (
-                <EmptyState
-                  title={t("qualityEvaluation.details.emptyTitle")}
-                  hint={currentJob.error_message || t("qualityEvaluation.details.emptyHint")}
-                />
+              ) : null}
+              {downloadError?.origin === "results" ? (
+                <Banner severity="danger">{downloadError.message}</Banner>
+              ) : null}
+              {finishedJob.result_summary ? (
+                <ResultSummary summary={finishedJob.result_summary} correctRate={finishedJob.correct_rate} />
               ) : (
-                <ResultSummary summary={currentJob.result_summary} />
+                <EmptyState
+                  title={t("qualityEvaluation.summary.emptyTitle")}
+                  hint={t("qualityEvaluation.summary.noAttemptsHint")}
+                />
               )}
-            </div>
-          </Section>
-        </div>
+            </CardContent>
+          </Card>
+        ) : null}
 
-        <Section
-          className={sectionClass}
-          titleId="quality-evaluation-details"
-          title={t("qualityEvaluation.details.title")}
-        >
-          {/* グリッドの子の最小幅を 0 にし、結果表（min-w 74rem）が枠と Pagination を横へ押し出さないようにする。 */}
-          <div className="min-w-0">
-            {!currentJob || !TERMINAL_STATUSES.has(currentJob.status) ? (
-              <EmptyState
-                title={t("qualityEvaluation.details.emptyTitle")}
-                hint={t("qualityEvaluation.details.emptyHint")}
-              />
-            ) : resultsQuery.isLoading ? (
-              <TimedLoadingState
-                label={t("qualityEvaluation.details.loading")}
-                operationKey={`quality-evaluation-results-${currentJobId}`}
-                placement="result"
-                testId="quality-evaluation-results-loading"
-              >
-                <TableSkeleton columns={6} className="hidden md:block" />
-                <ListSkeleton rowClassName="h-[7rem]" className="md:hidden" />
-              </TimedLoadingState>
-            ) : resultsQuery.isError ? (
-              <ErrorState
-                message={t("qualityEvaluation.error.load")}
-                onRetry={() => void resultsQuery.refetch()}
-              />
-            ) : !resultsQuery.data?.total ? (
-              <EmptyState
-                title={t("qualityEvaluation.details.emptyTitle")}
-                hint={currentJob.error_message || t("qualityEvaluation.details.emptyHint")}
-              />
-            ) : (
-              <div className="grid min-w-0 gap-3">
-                {/* 件数は一覧の上の 1 か所（ListCount。#1891）。 */}
-                <ListToolbar
-                  count={{
-                    total: resultsQuery.data.total,
-                    labels: listCountLabels(),
-                    testId: "quality-evaluation-results-count",
-                  }}
+        {finishedJob?.result_summary ? (
+          <Card className="min-w-0" role="region" aria-labelledby="quality-evaluation-details">
+            <CardHeader>
+              <CardTitle id="quality-evaluation-details">{t("qualityEvaluation.details.title")}</CardTitle>
+            </CardHeader>
+            <CardContent className="grid min-w-0 gap-3">
+              {resultsQuery.isError ? (
+                <ErrorState
+                  message={t("qualityEvaluation.error.load")}
+                  onRetry={() => void resultsQuery.refetch()}
                 />
-                <ResultTable
-                  results={resultsQuery.data.items}
-                  sort={resultPages.sort}
-                  onSortChange={resultPages.setSort}
-                />
-                <OffsetPagination
-                  offset={resultPages.offset}
-                  limit={resultPages.pageSize}
-                  total={resultsQuery.data.total}
-                  count={resultsQuery.data.items.length}
-                  onPageChange={(page) => resultPages.setPage(page)}
-                  onPageSizeChange={resultPages.setPageSize}
-                  disabled={resultsQuery.isPlaceholderData}
-                  labels={paginationLabels()}
-                  ariaLabel={t("qualityEvaluation.pagination.resultsLabel")}
-                  testId="quality-evaluation-results-pagination"
-                />
-              </div>
-            )}
-          </div>
-        </Section>
-
-        <Section
-          className={sectionClass}
-          titleId="quality-evaluation-recent"
-          title={t("qualityEvaluation.recent.title")}
-        >
-          {jobActionError?.origin === "recent" ? (
-            <ApiErrorBanner
-              error={jobActionError.error}
-              fallback={jobActionError.fallback}
-              testId="quality-evaluation-recent-job-action-error"
-            />
-          ) : null}
-          <div>
-            {recentJobsQuery.isLoading ? (
-              <TimedLoadingState
-                label={t("qualityEvaluation.recent.loading")}
-                operationKey="quality-evaluation-recent-jobs"
-                placement="panel"
-                testId="quality-evaluation-recent-jobs-loading"
-              >
-                <ListSkeleton rows={5} rowClassName="h-[5.5rem]" className="max-h-[17.5rem] overflow-hidden" />
-              </TimedLoadingState>
-            ) : recentJobsQuery.isError ? (
-              <ErrorState
-                message={t("qualityEvaluation.error.load")}
-                onRetry={() => void recentJobsQuery.refetch()}
-              />
-            ) : (
-              <div className="grid min-w-0 gap-3">
-                {recentJobsTotal > 0 ? (
+              ) : !resultsQuery.data ? (
+                <TimedLoadingState
+                  label={t("qualityEvaluation.details.loading")}
+                  operationKey={`quality-evaluation-results-${currentJobId}`}
+                  placement="result"
+                  testId="quality-evaluation-results-loading"
+                >
+                  <TableSkeleton columns={6} className="hidden md:block" />
+                  <ListSkeleton rowClassName="h-[7rem]" className="md:hidden" />
+                </TimedLoadingState>
+              ) : (
+                <>
+                  {/* 件数は一覧の上の 1 か所（ListCount。#1891）。 */}
                   <ListToolbar
                     count={{
-                      total: recentJobsTotal,
+                      total: resultsQuery.data.total,
                       labels: listCountLabels(),
-                      testId: "quality-evaluation-recent-jobs-count",
+                      testId: "quality-evaluation-results-count",
                     }}
                   />
-                ) : null}
-                {recentJobs.length === 0 ? (
-                  <EmptyState
-                    title={t("qualityEvaluation.recent.emptyTitle")}
-                    hint={t("qualityEvaluation.recent.emptyHint")}
+                  <ResultTable
+                    results={resultsQuery.data.items}
+                    sort={resultPages.sort}
+                    onSortChange={resultPages.setSort}
                   />
-                ) : (
-                  <div
-                    className={`grid min-w-0 gap-2 ${INFORMATION_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
-                    role="region"
-                    aria-label={t("qualityEvaluation.recent.scrollRegion")}
-                    tabIndex={0}
-                    data-testid="quality-evaluation-recent-jobs-scroll-region"
-                  >
-                    {recentJobs.map((job) => (
-                      <article
-                        key={job.job_id}
-                        data-surface-tint={job.job_id === currentJobId ? "accent" : undefined}
-                        className={`grid min-w-0 gap-3 rounded-lg border p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center ${
-                          job.job_id === currentJobId
-                            ? "border-accent-emphasis bg-accent-subtle"
-                            : "border-border bg-surface"
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="min-w-0 font-semibold text-fg [overflow-wrap:anywhere]">
-                              {profileRecordDisplayLabel(job)}
-                            </span>
-                            <StatusBadge
-                              variant={statusVariant(job.status)}
-                              label={statusLabel(job.status)}
-                            />
-                          </div>
-                          <p className="mt-1 break-words text-xs text-fg-muted">
-                            {formatDate(job.created_at)} ·{" "}
-                            {t("qualityEvaluation.recent.meta", {
-                              cases: job.case_count,
-                              attempts: job.total_attempts,
-                            })}
-                          </p>
-                        </div>
-                        <div className="flex shrink-0 flex-wrap justify-end gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => openJob(job.job_id)}
-                          >
-                            {t("qualityEvaluation.action.view")}
-                          </Button>
-                          {/* 中止・削除は行内に並べず、行メニューにまとめる（platform/docs/ux-contracts/buttons.md §5.1）。 */}
-                          <RowActionMenu
-                            ariaLabel={t("qualityEvaluation.action.rowActions", { job: profileRecordDisplayLabel(job) })}
-                            testId={`quality-evaluation-job-actions-${job.job_id}`}
-                            loading={
-                              (cancelJobMutation.isPending && cancelJobMutation.variables?.job_id === job.job_id) ||
-                              (deleteJobMutation.isPending && deleteJobMutation.variables?.job_id === job.job_id)
-                            }
-                            actions={[
-                              {
-                                id: "cancel",
-                                label: t("qualityEvaluation.action.cancel"),
-                                ariaLabel: t("qualityEvaluation.action.cancelJob", { job: profileRecordDisplayLabel(job) }),
-                                icon: CircleStop,
-                                tone: "danger",
-                                visible: ACTIVE_STATUSES.has(job.status),
-                                disabled: cancelJobMutation.isPending,
-                                onSelect: () => cancelJob(job, "recent"),
-                              },
-                              {
-                                id: "delete",
-                                label: t("qualityEvaluation.action.delete"),
-                                ariaLabel: TERMINAL_STATUSES.has(job.status)
-                                  ? t("qualityEvaluation.action.deleteJob", { job: profileRecordDisplayLabel(job) })
-                                  : t("qualityEvaluation.action.deleteDisabled"),
-                                icon: Trash2,
-                                tone: "danger",
-                                disabled: !TERMINAL_STATUSES.has(job.status) || deleteJobMutation.isPending,
-                                onSelect: () => deleteJob(job),
-                              },
-                            ]}
-                          />
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                )}
-                {showRecentJobsPagination && recentJobsQuery.data ? (
                   <OffsetPagination
-                    offset={jobPages.offset}
-                    limit={jobPages.pageSize}
-                    total={recentJobsTotal}
-                    count={recentJobs.length}
-                    onPageChange={(page) => jobPages.setPage(page)}
-                    onPageSizeChange={jobPages.setPageSize}
-                    disabled={recentJobsQuery.isPlaceholderData}
+                    offset={resultPages.offset}
+                    limit={resultPages.pageSize}
+                    total={resultsQuery.data.total}
+                    count={resultsQuery.data.items.length}
+                    onPageChange={(page) => resultPages.setPage(page)}
+                    onPageSizeChange={resultPages.setPageSize}
+                    disabled={resultsQuery.isPlaceholderData}
                     labels={paginationLabels()}
-                    ariaLabel={t("qualityEvaluation.pagination.jobsLabel")}
-                    testId="quality-evaluation-recent-jobs-pagination"
+                    ariaLabel={t("qualityEvaluation.pagination.resultsLabel")}
+                    testId="quality-evaluation-results-pagination"
                   />
-                ) : null}
-              </div>
-            )}
-          </div>
-        </Section>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        ) : null}
       </PageBody>
     </>
   );
 }
 
+/** 過去の評価の表。行を選ぶと、保存済みの結果を下に出す。 */
+function JobTable({
+  jobs,
+  sort,
+  onSortChange,
+  currentJobId,
+  onSelect,
+  onDelete,
+  deletingJobId,
+}: {
+  jobs: QualityEvaluationJobSummary[];
+  sort: DataTableSort;
+  onSortChange: (sort: DataTableSort) => void;
+  currentJobId: string;
+  onSelect: (jobId: string) => void;
+  onDelete: (job: QualityEvaluationJobSummary) => void;
+  deletingJobId: string | null;
+}) {
+  return (
+    <DataTable<QualityEvaluationJobSummary>
+      ariaLabel={t("qualityEvaluation.recent.title")}
+      rows={jobs}
+      getRowKey={(job) => job.job_id}
+      sort={sort}
+      onSortChange={onSortChange}
+      onRowClick={(job) => onSelect(job.job_id)}
+      selectedRowKey={currentJobId || null}
+      rowProps={(job) => ({
+        className: INFORMATION_TABLE_ROW_CLASS,
+        "data-testid": `quality-evaluation-recent-job-${job.job_id}`,
+      })}
+      stickyHeader
+      visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+      scrollAriaLabel={t("qualityEvaluation.recent.scrollRegion")}
+      scrollTestId="quality-evaluation-recent-jobs-scroll-region"
+      tableClassName="w-full"
+      columns={[
+        {
+          key: "created_at",
+          header: t("qualityEvaluation.recent.createdAt"),
+          sortable: true,
+          rowHeader: true,
+          render: (job) => (
+            <RowTitleButton
+              title={formatDate(job.created_at)}
+              // 狭い幅では列を畳み、業務プロファイル・状態・正解率を日時の下にまとめる。
+              subtitle={
+                <span className="lg:hidden">
+                  {profileRecordDisplayLabel(job)} · {statusLabel(job.status)}
+                  {job.correct_rate == null
+                    ? ""
+                    : ` · ${t("qualityEvaluation.summary.correctRate")} ${formatPercent(job.correct_rate)}`}
+                </span>
+              }
+              href={evaluationJobHref(job.job_id)}
+              current={job.job_id === currentJobId}
+              aria-label={t("qualityEvaluation.recent.open", { time: formatDate(job.created_at) })}
+              onClick={() => onSelect(job.job_id)}
+            />
+          ),
+        },
+        {
+          key: "profile",
+          header: t("qualityEvaluation.profile.label"),
+          sortable: true,
+          narrow: "hidden",
+          wideFrom: "lg",
+          className: "break-words",
+          render: (job) => profileRecordDisplayLabel(job),
+        },
+        {
+          key: "repeat_count",
+          header: t("qualityEvaluation.repeat.label"),
+          align: "right",
+          narrow: "hidden",
+          wideFrom: "lg",
+          className: "tnum whitespace-nowrap",
+          render: (job) => t("qualityEvaluation.recent.repeats", { count: job.repeat_count }),
+        },
+        {
+          key: "status",
+          header: t("qualityEvaluation.recent.status"),
+          sortable: true,
+          narrow: "hidden",
+          className: "whitespace-nowrap",
+          render: (job) => <StatusBadge variant={statusVariant(job.status)} label={statusLabel(job.status)} />,
+        },
+        {
+          key: "case_count",
+          header: t("qualityEvaluation.recent.cases"),
+          sortable: true,
+          align: "right",
+          narrow: "hidden",
+          className: "tnum whitespace-nowrap",
+          render: (job) => t("qualityEvaluation.recent.caseCount", { count: job.case_count }),
+        },
+        {
+          key: "correct_rate",
+          header: t("qualityEvaluation.summary.correctRate"),
+          sortable: true,
+          align: "right",
+          narrow: "hidden",
+          className: "tnum whitespace-nowrap",
+          render: (job) => formatPercent(job.correct_rate),
+        },
+        {
+          key: "actor",
+          header: t("qualityEvaluation.recent.actor"),
+          narrow: "hidden",
+          wideFrom: "lg",
+          className: "break-words",
+          render: (job) => job.actor_display_name || "—",
+        },
+        {
+          key: "actions",
+          header: t("qualityEvaluation.recent.actions"),
+          align: "right",
+          render: (job) => (
+            <RowActionMenu
+              ariaLabel={t("qualityEvaluation.action.rowActions", { time: formatDate(job.created_at) })}
+              testId={`quality-evaluation-job-actions-${job.job_id}`}
+              loading={deletingJobId === job.job_id}
+              actions={[
+                {
+                  id: "delete",
+                  label: t("qualityEvaluation.action.delete"),
+                  icon: Trash2,
+                  tone: "danger",
+                  disabledReason: ACTIVE_STATUSES.has(job.status)
+                    ? t("qualityEvaluation.action.deleteDisabled")
+                    : undefined,
+                  onSelect: () => onDelete(job),
+                },
+              ]}
+            />
+          ),
+        },
+      ]}
+    />
+  );
+}
+
 function JobProgress({
   job,
-  onCancel,
-  cancelling = false,
-  error = "",
+  cancelling,
+  error,
 }: {
   job: QualityEvaluationJobSummary;
-  onCancel?: (job: QualityEvaluationJobSummary) => void | Promise<void>;
-  cancelling?: boolean;
-  /** 「中止」の失敗。操作の行の直下に出す（messaging.md §10）。 */
-  error?: string;
+  cancelling: boolean;
+  /** 「中止」の失敗。見出しの行の直下に出す（messaging.md §10）。 */
+  error: string;
 }) {
   const active = ACTIVE_STATUSES.has(job.status);
   const attemptTimeoutSeconds = Math.round(Math.max(1, job.attempt_timeout_seconds || 0));
-  const lastHeartbeatMs = qualityEvaluationLastHeartbeatMs(job);
-  const lastHeartbeatLabel =
-    lastHeartbeatMs === null
-      ? t("qualityEvaluation.progress.heartbeatMissing")
-      : formatDate(job.heartbeat_at ?? "");
   const attemptTimedOut = qualityEvaluationAttemptTimedOut(job);
   const leaseExpired = qualityEvaluationLeaseExpired(job);
   const percentage = job.total_attempts
@@ -975,28 +1072,14 @@ function JobProgress({
     : 0;
   return (
     <div className="grid min-w-0 gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge variant={statusVariant(job.status)} label={statusLabel(job.status)} />
-          <span className="text-sm font-semibold tabular-nums text-fg">
-            {t("qualityEvaluation.progress.count", {
-              completed: job.completed_attempts,
-              total: job.total_attempts,
-            })}
-          </span>
-        </div>
-        {active && onCancel ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            tone="danger"
-            loading={cancelling}
-            disabled={cancelling}
-            onClick={() => void onCancel(job)} icon={CircleStop}>
-            {t("qualityEvaluation.action.cancel")}
-          </Button>
-        ) : null}
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <StatusBadge variant={statusVariant(job.status)} label={statusLabel(job.status)} />
+        <span className="text-sm font-semibold tabular-nums text-fg">
+          {t("qualityEvaluation.progress.count", {
+            completed: job.completed_attempts,
+            total: job.total_attempts,
+          })}
+        </span>
       </div>
       <FormStatus tone="danger" message={error} />
       <ProcessingIndicator
@@ -1015,31 +1098,26 @@ function JobProgress({
         className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted"
         data-testid="quality-evaluation-job-diagnostics"
       >
-        <span>
-          {t("qualityEvaluation.progress.lastHeartbeat")}{" "}
-          <span className="font-medium text-fg">{lastHeartbeatLabel}</span>
+        <span>{t("qualityEvaluation.progress.createdAt", { time: formatDate(job.created_at) })}</span>
+        <span className="break-words">
+          {t("qualityEvaluation.progress.profile", { profile: profileRecordDisplayLabel(job) })}
         </span>
-        {job.status === "running" ? (
-          <span data-testid="quality-evaluation-running-attempts">
-            {t("qualityEvaluation.progress.runningAttempts")}{" "}
-            <span className="font-medium tabular-nums text-fg">
-              {t("qualityEvaluation.progress.runningAttemptsValue", {
-                running: job.running_attempts?.length ?? 0,
-                limit: Math.max(1, job.concurrency ?? 1),
-              })}
-            </span>
+        {job.actor_display_name ? (
+          <span className="break-words">
+            {t("qualityEvaluation.progress.actor", { actor: job.actor_display_name })}
           </span>
         ) : null}
-        <span>
-          {t("qualityEvaluation.progress.attemptTimeout")}{" "}
-          <span className="font-medium text-fg">
-            {t("qualityEvaluation.progress.timeoutSeconds", {
-              seconds: attemptTimeoutSeconds,
+        <span>{t("qualityEvaluation.progress.attemptTimeout", { seconds: attemptTimeoutSeconds })}</span>
+        {job.status === "running" ? (
+          <span data-testid="quality-evaluation-running-attempts">
+            {t("qualityEvaluation.progress.runningAttempts", {
+              running: job.running_attempts?.length ?? 0,
+              limit: Math.max(1, job.concurrency ?? 1),
             })}
           </span>
-        </span>
+        ) : null}
       </div>
-      {/* 実行状況の案内（失敗・中止と、試行の時間切れ / lease の期限切れ）は 1 つの枠（messaging.md §3.4.3。#5192）。
+      {/* 実行状況の案内（失敗・中止と、試行の時間切れ・処理の停止）は 1 つの枠（messaging.md §3.4.3。#5192）。
           role は枠の 1 か所だけ（入れ物に重ねない）。 */}
       <CombinedBanner
         testId="quality-evaluation-progress-notice"
@@ -1083,53 +1161,30 @@ function JobProgress({
           style={{ width: `${percentage}%` }}
         />
       </div>
-      <dl className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <MetricTile
           label={t("qualityEvaluation.progress.currentCase")}
-          value={job.current_case_id || "-"}
-          mono={Boolean(job.current_case_id)}
+          // 評価ケースの ID は等幅（#5522）。
+          value={job.current_case_id ? <span className="break-all font-mono">{job.current_case_id}</span> : "—"}
         />
-        <Metric
+        <MetricTile
           label={t("qualityEvaluation.progress.currentRepeat")}
-          value={job.current_repetition ? `${job.current_repetition} / ${job.repeat_count}` : "-"}
+          value={job.current_repetition ? `${job.current_repetition} / ${job.repeat_count}` : "—"}
         />
-        <Metric
-          label={t("qualityEvaluation.progress.success")}
-          value={String(job.success_count)}
-        />
-        <Metric
-          label={t("qualityEvaluation.progress.errors")}
-          value={String(job.error_count)}
-          danger={job.error_count > 0}
-        />
-      </dl>
+        <MetricTile label={t("qualityEvaluation.progress.success")} value={job.success_count} />
+        <MetricTile label={t("qualityEvaluation.progress.errors")} value={job.error_count} />
+      </div>
     </div>
   );
 }
 
-function Metric({
-  label,
-  value,
-  danger = false,
-  mono = false,
+function ResultSummary({
+  summary,
+  correctRate,
 }: {
-  label: string;
-  value: string;
-  danger?: boolean;
-  /** ID など文字幅の整列が要る値は等幅にする。 */
-  mono?: boolean;
+  summary: QualityEvaluationResultSummary;
+  correctRate?: number | null;
 }) {
-  return (
-    <div data-surface-tint="neutral" className="min-w-0 rounded-lg border border-border bg-surface-hover p-3">
-      <dt className="text-xs text-fg-muted">{label}</dt>
-      <dd className={`mt-1 break-words text-sm font-semibold ${danger ? "text-danger-fg" : "text-fg"} ${mono ? "font-mono" : ""}`}>
-        {value}
-      </dd>
-    </div>
-  );
-}
-
-function ResultSummary({ summary }: { summary: QualityEvaluationResultSummary }) {
   return (
     <div className="grid min-w-0 gap-4" data-testid="quality-evaluation-result-summary">
       <StatusBadge
@@ -1137,16 +1192,17 @@ function ResultSummary({ summary }: { summary: QualityEvaluationResultSummary })
         label={t("qualityEvaluation.summary.errors", { count: summary.error_count })}
         className="justify-self-start"
       />
-      <dl className="grid grid-cols-2 gap-2">
-        <Metric
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <MetricTile label={t("qualityEvaluation.summary.correctRate")} value={formatPercent(correctRate)} />
+        <MetricTile
           label={t("qualityEvaluation.summary.successRate")}
           value={formatPercent(summary.generation_success_rate)}
         />
-        <Metric
+        <MetricTile
           label={t("qualityEvaluation.summary.consistency")}
           value={formatPercent(summary.normalized_sql_consistency)}
         />
-      </dl>
+      </div>
       <div>
         <div className="text-xs font-medium text-fg-muted">
           {t("qualityEvaluation.summary.verdicts")}
@@ -1163,7 +1219,7 @@ function ResultSummary({ summary }: { summary: QualityEvaluationResultSummary })
 }
 
 /**
- * 結果明細の列。並べ替えはサーバー側（#7461）。既定は評価の Excel の行の順で、どの列でも表せないので、見出しの矢印なしから
+ * ケース別結果の列。並べ替えはサーバー側（#7461）。既定は評価の Excel の行の順で、どの列でも表せないので、見出しの矢印なしから
  * 始める。
  */
 const RESULT_COLUMNS: Array<DataTableColumn<QualityEvaluationResult>> = [
@@ -1248,7 +1304,7 @@ function ResultTable({
         scrollTestId="quality-evaluation-results-table"
         stickyHeader
       />
-      {/* 結果明細の md 未満のカード（同じ例外の固定の高さ）。 */}
+      {/* ケース別結果の md 未満のカード（同じ例外の固定の高さ）。 */}
       {/* eslint-disable-next-line design-system/list-height -- 固定の高さの例外（LLM 判定の結果明細） */}
       <div
         className="grid max-h-[37.5rem] min-w-0 gap-3 overflow-auto pr-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring md:hidden"
@@ -1456,12 +1512,12 @@ function verdictVariant(verdict: QualityEvaluationVerdict) {
   return "neutral" as const;
 }
 
-function formatPercent(value: number) {
-  return `${Math.round(value * 100)}%`;
+function formatPercent(value: number | null | undefined) {
+  return value == null ? "—" : `${Math.round(value * 100)}%`;
 }
 
 function formatDate(value: string) {
-  return formatDisplayDateTime(value, { dateStyle: "medium", timeStyle: "short" }, value);
+  return formatDisplayDateTime(value, DISPLAY_DATE_TIME, value);
 }
 
 function validationMessage(

@@ -30,7 +30,7 @@ updated: 2026-12-30
 
 - **割当（フィードバック管理。#2283）**: 「アプリ内フィードバック」のタブ（フィードバック履歴 + 管理者レビュー）も同じ `ListDetailLayout`（`id="feedback-management"`）。一覧の列は見出し・`ListToolbar`（履歴検索・利用者評価・業務プロファイル。列は 28rem 未満なので「絞り込み（N）」のシート）・件数 → 質問（2 行まで）と補足 1 行（評価の日時・利用者評価・管理者レビュー）の 1 列の表 → 列の下の `OffsetPagination`、詳細の列は管理者レビューのフォーム（業務プロファイル・日時・処理時間・生成 SQL・評価・コメント・確定の行）。選択は URL の `?feedback=<履歴の ID>`（`useWorkspaceUrlSelection("feedback")`）で、先頭の行を自動で選ばない。編集欄の上の履歴の選択欄は持たない（一覧と前へ / 次へ で選ぶ）。未保存のレビューがあるときは、行・前へ / 次へ・1 ペインの「一覧へ戻る」の前に破棄を確認する（確認した編集は保存済みの扱いにしてから戻るので、戻る / 進むの確認を重ねない）。選んだ履歴が絞り込み・ページ送りで一覧から外れても別の行へ置き換えず、詳細に「選んだ履歴は今の一覧にありません」。
 - 「Select AI feedback」のタブ（Select AI の feedback のベクトル表の行 → 選んだ SQL の詳細と削除）は `FixedSplitPane`（`feedback-management-entries-split`）のまま。行に安定した ID が無く（`sql_id` は空のことがある）URL で選べないことと、一覧の内容（質問）と SQL を並べて見比べる技術の点検の画面であることから、一覧 + 詳細に移さない（#2283）。
-- 実行履歴は 3 製品共通の型（一覧 → `?id=<run_id>` の全幅の詳細。UX 契約 `platform/docs/ux-contracts/run-history.md`。#1955）に移した。A 型の一覧内詳細は本規約を流用可。種類の絞り込みの既定は「品質評価以外」（Agent の品質評価の Run が MCP で呼んだ実行を隠す。選択肢は 品質評価以外 / すべて / SQL 生成 / MCP / 品質評価、「条件をクリア」は既定へ戻す）。品質評価の実行だけがあるときは、絞り込みを出したまま表の空の状態に隠している件数と出し方を出す（#1986。`security-rbac-deepsec.md`「実行履歴の種類」）。
+- 実行履歴は 3 製品共通の型（一覧 → `?id=<run_id>` の全幅の詳細。UX 契約 `platform/docs/ux-contracts/run-history.md`。#1955）に移した。A 型の一覧内詳細は本規約を流用可。種類の絞り込みの既定は「品質評価以外」（Agent の品質評価の Run が MCP で呼んだ実行を隠す。選択肢は品質評価以外 / すべて / SQL 生成 / MCP / 品質評価、「条件をクリア」は既定へ戻す）。品質評価の実行だけがあるときは、絞り込みを出したまま表の空の状態に隠している件数と出し方を出す（#1986。`security-rbac-deepsec.md`「実行履歴の種類」）。
 
 ### C. ツール / ワークフロー
 
@@ -43,14 +43,14 @@ updated: 2026-12-30
 
 ### D. ダッシュボード / 状態
 
-- **割当**: SQL生成評価。
+- **割当**: 品質評価。区画は共有の `Card` / `CardTitle` / `MetricTile` で、3 製品共通の順（評価の条件 → 過去の評価 → 実行状況 → 評価結果 → ケース別結果）に縦に並べる。実行状況から下は評価を選んだとき（URL の `?job=`）だけ出し、空の案内は 1 つだけにする（[D-7494](../../docs/decisions/D-7494-evaluation-screens-same-shape.md)）。
 
 ## 3. 一覧 + 詳細と分割ペイン
 
 - `FixedSplitPane`（C 型の入力 | 結果と比較）は共有の `@production-ready/ui` の部品で、`DbObjectManagementPanelShell` の `splitId` に渡すと左右に並べる。保存 key の前置きは `FIXED_SPLIT_STORAGE_PREFIX`（`src/lib/ui-store.ts`）。
 - `ListDetailLayout` は、フィードバック管理（B 型の一覧 + 詳細）と、`DbObjectListDetail`（A 型の全幅の一覧 → 全幅の詳細。#4645）が使う。一覧の幅と開閉の保存 key の前置きは `LIST_DETAIL_STORAGE_PREFIX`（`production-ready-nl2sql.listDetail`。B 型だけが使う）。入れ物の `DbObjectManagementPanelShell` は、一覧 → 詳細の画面では枠を持たず（`framed={false}`）、枠は詳細の列が持つ。
 - 共通のユーザー管理・ロール管理・権限管理（`@production-ready/system-settings` の `UserManagementPage` / `RoleManagementPage` / `RolePermissionsPage`）は A 型の全幅の一覧 → 全幅のエディタ（#4635）。開いている対象は URL の `?user=` / `?role=`（`new` は新規作成）。ロール管理のエディタの「権限管理で設定」は `?role=` を付けて権限管理の同じロールのエディタを開き、権限管理のエディタの「ロール管理で開く」はその逆（製品のラッパー `features/security/Security*Page.tsx` が、ロール管理を開ける利用者にだけ `roleManagementPath` を渡す）。
-- **画面の本文は、灰色の地の上の白い箱に入れる**（#6241。箱を外した #6169 を戻した）。管理のパネルの入れ物（`ManagementPanelShell` / `DbObjectManagementPanelShell`）・SQL 生成の作業領域・オントロジー構築・管理 SQL / SELECT SQL の実行のフォーム・用語と共通ルールの本文・SQL生成評価の節は、外側に 1 つの白い箱（`rounded-md border border-border bg-surface p-4`）を持つ。一覧 → 詳細の画面だけは入れ物が箱を持たず（`framed={false}`）、一覧の表と詳細の列がそれぞれ箱になる。箱の中に灰色の箱を重ねない（オントロジー構築の設定と確認の間は 1 本の線、用語と共通ルールの本文は枠なし）。箱の中の部品の枠と地は、次の使い分けに従う。業務プロファイルの編集は、外側の箱の代わりに共有の `Card` が最初のブロックになる（入れ物は `framed={false}`。#4538）。
+- **画面の本文は、灰色の地の上の白い箱に入れる**（#6241。箱を外した #6169 を戻した）。管理のパネルの入れ物（`ManagementPanelShell` / `DbObjectManagementPanelShell`）・SQL 生成の作業領域・オントロジー構築・管理 SQL / SELECT SQL の実行のフォーム・用語と共通ルールの本文は、外側に 1 つの白い箱（`rounded-md border border-border bg-surface p-4`）を持つ。品質評価の区画は共有の `Card` を使う。一覧 → 詳細の画面だけは入れ物が箱を持たず（`framed={false}`）、一覧の表と詳細の列がそれぞれ箱になる。箱の中に灰色の箱を重ねない（オントロジー構築の設定と確認の間は 1 本の線、用語と共通ルールの本文は枠なし）。箱の中の部品の枠と地は、次の使い分けに従う。業務プロファイルの編集は、外側の箱の代わりに共有の `Card` が最初のブロックになる（入れ物は `framed={false}`。#4538）。
 - **灰色の地（`bg-surface-sunken`）は中身の窪みだけに使う**（#6182）。使い分け（操作をまとめる入れ物・繰り返す項目・中身の窪み）は 3 製品で同じで、正本は platform の [decisions-layout.md](../../platform/docs/design-system/decisions-layout.md)「灰色の地（`bg-surface-sunken`）の使い分け」（#6199）。NL2SQL の補足:
   - 一覧の上の帯は共有の `ListToolbar` をそのまま置く（`DbObjectSelectorToolbar` も枠を持たない）。横に並ぶ区画の区切りは、並ぶ幅で左の線にする。
   - 手書きの開閉できる区画（見出しの行を押して開く）は、共有の `Disclosure` の既定と同じ形（枠・`bg-surface`）。

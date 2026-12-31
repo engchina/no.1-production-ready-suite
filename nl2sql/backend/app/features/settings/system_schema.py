@@ -194,7 +194,7 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
         "034_evaluation_select_ai_only.sql",
         "keep only the Select AI results of the quality evaluation",
         destructive_note=(
-            "SQL の生成を Select AI だけにしたため、SQL 生成評価のうち、ほかの 2 つの方式で"
+            "SQL の生成を Select AI だけにしたため、品質評価のうち、ほかの 2 つの方式で"
             "測った結果を削除します。Select AI の結果は残ります。"
         ),
     ),
@@ -339,7 +339,7 @@ _MANAGED_FOREIGN_KEYS_BY_NAME = {constraint.name: constraint for constraint in M
 class SystemSchemaActiveJobsError(_SharedActiveJobsError):
     def __init__(self) -> None:
         super().__init__(
-            "実行中の schema refresh、Ontology、または SQL 生成評価 job があります。"
+            "実行中の schema refresh、Ontology、または品質評価の job があります。"
             "完了または停止してから再実行してください。"
         )
 
@@ -522,7 +522,7 @@ class SystemSchemaManager(SystemSchemaManagerBase):
     recreate_confirmation = RECREATE_CONFIRMATION
     log_prefix = "nl2sql"
     lock_timeout_guidance = (
-        "実行中の schema refresh、Ontology、SQL 生成評価 job を完了または停止してから、"
+        "実行中の schema refresh、Ontology、品質評価の job を完了または停止してから、"
     )
     ignored_drop_codes = _IGNORED_DROP_CODES
     logger = logger

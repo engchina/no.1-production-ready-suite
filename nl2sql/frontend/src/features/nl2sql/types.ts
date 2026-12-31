@@ -755,6 +755,10 @@ export interface QualityEvaluationJobSummary {
   concurrency?: number;
   /** 結果の集計。終わった評価の詳細だけが持つ。 */
   result_summary?: QualityEvaluationResultSummary | null;
+  /** 判定の正解率（正しい ÷ 全試行）。終わっていない・結果が無い評価は null。 */
+  correct_rate?: number | null;
+  /** 実行した利用者の表示名（引けなければ null）。 */
+  actor_display_name?: string | null;
   error_message: string;
   heartbeat_at?: string | null;
   lease_expires_at?: string | null;

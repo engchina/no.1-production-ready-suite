@@ -9,7 +9,7 @@ updated: 2026-12-30
 
 # SQL 生成のジョブ
 
-SQL 生成の画面（`/query`）・MCP の `nl2sql_query`・SQL 生成評価が共通で使う、生成と実行のジョブの設計。「AI 活用」の「チャット」（`/chat`）は 3 製品で同じ Agent のチャット（[D-7348](../../docs/decisions/D-7348-ai-use-one-set.md)）で、NL2SQL を MCP で呼ぶ。DB の管理の質問は「DB 管理チャット」（[db-admin-chat.md](./db-admin-chat.md)）。
+SQL 生成の画面（`/query`）・MCP の `nl2sql_query`・品質評価が共通で使う、生成と実行のジョブの設計。「AI 活用」の「チャット」（`/chat`）は 3 製品で同じ Agent のチャット（[D-7348](../../docs/decisions/D-7348-ai-use-one-set.md)）で、NL2SQL を MCP で呼ぶ。DB の管理の質問は「DB 管理チャット」（[db-admin-chat.md](./db-admin-chat.md)）。
 
 - `POST /api/nl2sql/jobs` は、生成 → 安全性の確認 → 実行 → 結果の整形を 1 つのジョブで行う（権限は `nl2sql.query.generate` と `nl2sql.sql.execute`）。停止は `POST /api/nl2sql/jobs/{job_id}/cancel`。
 - 正本は `NL2SQL_STATE_DOCUMENTS` の `jobs`。本人のジョブだけを見られ（ほかは 404）、system_admin は全員のジョブを見て停止できる。
@@ -19,7 +19,7 @@ SQL 生成の画面（`/query`）・MCP の `nl2sql_query`・SQL 生成評価が
 
 ## SQL の安全確認（#1523）
 
-ユーザーの決定（2026-10-12）: Select AI が生成する SQL は既定で SELECT 文なので、安全確認をしない。SQL 生成の画面・MCP（`nl2sql_query`）・SQL 生成評価で同じ（`Nl2SqlService.analyze_sql`）。
+ユーザーの決定（2026-10-12）: Select AI が生成する SQL は既定で SELECT 文なので、安全確認をしない。SQL 生成の画面・MCP（`nl2sql_query`）・品質評価で同じ（`Nl2SqlService.analyze_sql`）。
 
 | SQL の出どころ | 安全確認 | ジョブの工程 `safety_check` |
 |---|---|---|
@@ -29,7 +29,7 @@ SQL 生成の画面（`/query`）・MCP の `nl2sql_query`・SQL 生成評価が
 - 重複計数の検査（[D-6480](decisions/D-6480-fanout-check.md)）は安全確認とは別の層で、生成した SQL すべてに通す。一対多の結合のあとで一の側の値を重複して数える SQL は、理由を付けて 1 回だけ生成し直し、それでも違反なら実行しない（`SQL_BLOCKED`。工程 `safety_check` は失敗。SQL と理由は回答に出す）。強制されない一意制約だけで決まる形は警告、キーが分からない形は「未検査」として工程の詳細に出し、止めない。
 - **制約: 業務プロファイルの列の制限（許可した列）は、生成した SQL には効かない。** Select AI の profile の `object_list` は表の単位で、列の制限を表せない。業務プロファイルの表の範囲も、Select AI に渡す `object_list` で生成の対象を絞るだけで、生成した SQL を照合しない。列・行の単位で業務データを守るときは、DB 側の DeepSec の Data Grant を使う（非 system_admin の実行は DeepSec の context 付きの接続）。
 - 変えないもの: 実行の接続（読み取り専用。system_admin と非 system_admin で別の接続。#904）、行数の制限、空の条件の質問の遮断（`_apply_empty_filter_generation_guard`。質問の側の確認）、実行履歴の監査。
-- MCP（`nl2sql_query`）の応答の `safety_check` は `checked` / `skipped`。SQL 生成評価の Excel の「SELECTのみ」は、省略したとき「省略」。
+- MCP（`nl2sql_query`）の応答の `safety_check` は `checked` / `skipped`。品質評価の Excel の「SELECTのみ」は、省略したとき「省略」。
 
 ## 処理の経過（#3226）
 

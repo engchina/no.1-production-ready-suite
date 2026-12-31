@@ -131,7 +131,7 @@ for (const viewport of VIEWPORTS) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     useOutputFields(mockApi);
     seedJob(mockApi);
-    await page.goto("/evaluation");
+    await page.goto("/evaluation?job=eval-output");
 
     const summary = page.getByTestId("evaluation-summary");
     await expect(summary).toContainText("出力の項目の正答率");
@@ -168,7 +168,7 @@ test("期待する出力の無い評価では、出力の列と正答率を出�
   }));
   job.results = results;
   job.summary = evaluationSummary(results);
-  await page.goto("/evaluation");
+  await page.goto("/evaluation?job=eval-output");
   await expect(page.getByTestId("evaluation-summary")).not.toContainText("出力の項目の正答率");
   await expect(page.getByRole("table", { name: "ケース別結果" }).getByRole("columnheader", { name: "出力" })).toHaveCount(0);
 });

@@ -106,9 +106,7 @@ class _QualityEvaluationService:
     def peek_job(self, job_id: str) -> QualityEvaluationJobSummary:
         job = self.jobs.get(job_id)
         if job is None:
-            raise QualityEvaluationJobNotFoundError(
-                "指定された SQL 生成評価 job が見つかりません。"
-            )
+            raise QualityEvaluationJobNotFoundError("指定された品質評価が見つかりません。")
         return job
 
     def peek_job_record(self, job_id: str) -> SimpleNamespace:
@@ -129,6 +127,7 @@ class _QualityEvaluationService:
         offset: int = 0,
         limit: int,
         allowed_profile_ids: set[str] | None = None,
+        sort: object | None = None,
     ) -> QualityEvaluationJobPage:
         items = list(self.jobs.values())
         if allowed_profile_ids is not None:
@@ -201,7 +200,9 @@ def test_quality_evaluation_routes_enforce_profile_access(
     monkeypatch.setattr(nl2sql_router, "quality_evaluation_service", service)
     request = _request({"profile-a"})
 
-    listed = nl2sql_router.list_quality_evaluations(request, OffsetParams(limit=20, offset=0))
+    listed = nl2sql_router.list_quality_evaluations(
+        request, OffsetParams(limit=20, offset=0), sort=None
+    )
     assert [item.profile_id for item in listed.data.items] == ["profile-a"]  # type: ignore[union-attr]
     assert listed.data.total == 1  # type: ignore[union-attr]
 

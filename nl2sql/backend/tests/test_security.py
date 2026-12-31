@@ -3014,10 +3014,10 @@ def test_nl2sql_capability_boundaries_and_feedback_ownership(
         allowed_profile_ids={"default"},
         actor=admin,
     )
-    # SQL 生成評価は生成の権限を含み、実行の権限を含まない（#242）。
+    # 品質評価は生成の権限を含み、実行の権限を含まない（#242）。
     evaluation_role = service.create_role(
         role_code="EVALUATION_ONLY",
-        display_name="SQL 生成評価のみ",
+        display_name="品質評価のみ",
         description="",
         permissions={"menu.evaluation"},
         entitlements=[],
@@ -3051,7 +3051,7 @@ def test_nl2sql_capability_boundaries_and_feedback_ownership(
         service,
         admin,
         login_user_id="evaluation.only",
-        display_name="SQL 生成評価ユーザー",
+        display_name="品質評価ユーザー",
         role_ids=[evaluation_role.role_id],
         password="EvaluationOnlyPass!123",
     )
@@ -3191,7 +3191,7 @@ def test_nl2sql_capability_boundaries_and_feedback_ownership(
                 json={
                     "history_id": "other-history",
                     "rating": "good",
-                    "comment": "管理の権限でも他人の履歴は SQL 生成の評価で更新しない",
+                    "comment": "管理の権限でも他人の履歴は品質評価で更新しない",
                 },
             )
             assert manager_feedback.status_code == 404  # 「AI 活用」は本人だけ（#1889）
