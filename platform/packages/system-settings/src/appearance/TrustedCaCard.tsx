@@ -10,6 +10,7 @@ import {
   CardTitle,
   ClearActionButton,
   DataTable,
+  DISPLAY_DATE_TIME,
   displayDateTimeFormat,
   EmptyState,
   FIELD_WIDTH_CLASS,
@@ -59,13 +60,7 @@ export const TRUSTED_CA_QUERY_KEY = ["settings", "trusted-ca"] as const;
 
 // システムの設定の時間帯で書く（#3265）。
 const dateFormat = displayDateTimeFormat({ year: "numeric", month: "2-digit", day: "2-digit" });
-const dateTimeFormat = displayDateTimeFormat({
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const dateTimeFormat = displayDateTimeFormat(DISPLAY_DATE_TIME);
 
 function fill(template: string, values: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) => String(values[key] ?? match));

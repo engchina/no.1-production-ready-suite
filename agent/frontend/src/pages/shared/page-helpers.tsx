@@ -1,4 +1,4 @@
-import { formatDisplayDateTime } from "@production-ready/ui";
+import { DISPLAY_DATE_TIME, formatDisplayDateTime } from "@production-ready/ui";
 import { JsonPreview } from "@production-ready/system-settings/agent-chat";
 
 // 複数の画面で使う小さな表示の部品と helper（旧 AgentRuntimePages.tsx から分けた。#818）。
@@ -18,5 +18,5 @@ export function JsonPanel({ title, value }: { title: string; value: unknown }) {
 }
 
 export function formatDate(value: string) {
-  return formatDisplayDateTime(value, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return formatDisplayDateTime(value, DISPLAY_DATE_TIME);
 }

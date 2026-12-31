@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Trash2 } from "lucide-react";
 import {
+  DISPLAY_DATE_TIME,
   displayDateTimeFormat,
   PAGE_SIZE_OPTIONS,
   PagedDataTable,
@@ -17,13 +18,7 @@ import type { ApiKey } from "./types";
 type Translate = ReturnType<typeof apiKeysTranslator>;
 
 // システムの設定の時間帯で書く（#3265）。
-const dateTimeFormat = displayDateTimeFormat({
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const dateTimeFormat = displayDateTimeFormat(DISPLAY_DATE_TIME);
 
 /** ISO 文字列を「YYYY/MM/DD HH:mm」へ。無効値はダッシュ。 */
 export function formatApiKeyDateTime(iso: string | null | undefined): string {
