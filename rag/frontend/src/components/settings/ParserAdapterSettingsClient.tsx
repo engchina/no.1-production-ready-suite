@@ -369,20 +369,6 @@ function OverviewCard({
             <FormStatus tone="warning" size="xs" message={t("settings.parserAdapters.legacyBackendNotice")} />
           ) : null}
         </div>
-        <dl className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <RuntimeFact
-            label={t("settings.parserAdapters.backend")}
-            value={backendLabel(settings.adapter_backend)}
-          />
-          <RuntimeFact
-            label={t("settings.parserAdapters.effectiveOrder")}
-            value={formatEffectiveOrder(settings.effective_order)}
-          />
-          <RuntimeFact
-            label={t("settings.parserAdapters.source")}
-            value={configSourceLabel(settings.config_source)}
-          />
-        </dl>
         <FormActionBar
           ariaLabel={t("settings.parserAdapters.actions.label")}
           primaryActions={[
@@ -427,15 +413,6 @@ function OverviewCard({
   );
 }
 
-function RuntimeFact({ label, value }: { label: string; value: string }) {
-  return (
-    <div data-surface-tint="neutral" className="rounded-md border border-border bg-surface-hover p-3">
-      <dt className="text-xs font-medium text-fg-muted">{label}</dt>
-      <dd className="mt-1 break-words text-sm font-semibold text-fg">{value}</dd>
-    </div>
-  );
-}
-
 function adapterLabel(adapter: ParserAdapterBackendName) {
   if (adapter === "docling") return "Docling";
   if (adapter === "unstructured") return "Unstructured";
@@ -470,17 +447,8 @@ function serviceProfileForBackend(backend: ParserAdapterBackend): ServiceProfile
   return null;
 }
 
-function configSourceLabel(source: string) {
-  return source === "runtime" ? t("settings.common.currentConfig") : source;
-}
-
 function backendDescriptionKey(backend: ParserAdapterBackend): I18nKey {
   return `settings.parserAdapters.backend.${backend}.description` as I18nKey;
-}
-
-function formatEffectiveOrder(order: ParserAdapterBackendName[]) {
-  if (!order.length) return t("settings.parserAdapters.noEffectiveOrder");
-  return order.map(adapterLabel).join(" -> ");
 }
 
 function formFromSettings(settings: ParserAdapterSettingsData): ParserAdapterForm {
