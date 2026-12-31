@@ -48,6 +48,8 @@ const KIND_VARIANT: Record<UserImportKind, "success" | "info" | "warning"> = {
   disable: "warning",
   enable: "success",
 };
+/** backend の `USER_IMPORT_MAX_BYTES`（pr_system_settings/auth/user_import.py）と同じ値。 */
+const USER_IMPORT_MAX_BYTES = 5 * 1024 * 1024;
 const KIND_FILTERS = ["all", "add", "update", "disable", "enable"] as const;
 type KindFilter = (typeof KIND_FILTERS)[number];
 
@@ -285,9 +287,10 @@ export function UserImportView({
                 <FileDropzone
                   label={t("security.userImport.file")}
                   accept=".csv,text/csv"
-                  formatLabel="CSV"
+                  formatLabel=".csv"
+                  maxBytes={USER_IMPORT_MAX_BYTES}
+                  icon="spreadsheet"
                   required
-                  className="max-w-[60rem]"
                   selectedText={file?.name}
                   hint={t("security.userImport.fileHint", { columns: settings.data.columns.join("・") })}
                   errorText={fieldErrors.file}

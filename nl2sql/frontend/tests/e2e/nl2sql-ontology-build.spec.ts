@@ -938,14 +938,14 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
       content: "QUESTION,SQL\n受注件数は,SELECT COUNT(*) FROM ORDERS",
     },
   ]);
-  await expect(section.getByText("選択済み: qa_cases.csv")).toBeVisible();
+  await expect(section.getByText("qa_cases.csv を選択中")).toBeVisible();
   await expect(qaClear).toBeEnabled();
   await expectButtonLabelFits(qaClear);
   await qaClear.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("qa-file-deselect.png") });
   await qaClear.click();
-  await expect(section.getByText("選択済み: qa_cases.csv")).toHaveCount(0);
-  await expect(qaClear).toBeDisabled();
+  await expect(section.getByText("qa_cases.csv を選択中")).toHaveCount(0);
+  await expect(qaClear).toHaveCount(0);
   await dropFiles(page, page.getByTestId("ontology-build-qa-file-dropzone"), [
     {
       name: "qa_cases.csv",
@@ -953,7 +953,7 @@ test("AI オントロジー構築の実行 → 進捗 → Markdown 下書き編�
       content: "QUESTION,SQL\n受注件数は,SELECT COUNT(*) FROM ORDERS",
     },
   ]);
-  await expect(section.getByText("選択済み: qa_cases.csv")).toBeVisible();
+  await expect(section.getByText("qa_cases.csv を選択中")).toBeVisible();
   await expect(qaClear).toBeEnabled();
   await section.getByRole("button", { name: "AI 構築を実行" }).click();
   const steps = page.getByTestId("ontology-build-steps");

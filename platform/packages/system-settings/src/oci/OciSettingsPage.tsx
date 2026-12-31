@@ -1060,6 +1060,7 @@ function PrivateKeyDropzoneField({
     // FormGrid の行に 1 つの欄なので、補足・警告は行の幅で折り返す（外枠を行の幅まで広げる。#5817）。
     <div id={id} className={cn("min-w-0 space-y-2", FIELD_BOX_AUTO_TEXT_CLASS)}>
       <FileDropzone
+        variant="compact"
         // ドロップ領域とバッジの行だけ段の幅（lg）で止める。データベース設定の Wallet ZIP とほぼ同じ幅（#6255）。
         controlClassName={FIELD_WIDTH_CLASS.lg}
         disabled={disabled}
@@ -1070,7 +1071,7 @@ function PrivateKeyDropzoneField({
         selectedText={
           isConfigured ? t("settings.oci.privateKey.replaceCta") : ""
         }
-        status={
+        labelAside={
           <StatusBadge
             className="py-0"
             variant={isConfigured ? "success" : "neutral"}

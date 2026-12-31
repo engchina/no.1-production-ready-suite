@@ -110,6 +110,7 @@ export { OciSettingsPage, type OciSettingsPageProps } from "./oci/OciSettingsPag
 export { OCI_MESSAGES, type OciMessageKey } from "./oci/messages";
 // ファイルのドロップ領域（3 製品で 1 つの実装。製品の画面のファイルの選択も同じ部品で出す。#6296）
 export { FileDropzone, type FileDropzoneIcon, type FileDropzoneProps } from "./oci/FileDropzone";
+export { FileImportIssues, type FileImportIssue } from "./oci/FileImportIssues";
 export {
   fileMatchesAccept,
   mergeUniqueFiles,

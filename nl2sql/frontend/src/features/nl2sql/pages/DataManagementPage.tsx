@@ -1756,17 +1756,12 @@ function CsvUploadWorkspace({
           </div>
         </fieldset>
 
-        {/* ファイル選択とアップロードモードは FormGrid（最大 60rem・置き場所 42rem 以上で 2 列。#1891）。 */}
-        {/* モードの列は欄の幅（md）だけにし、残りをファイルの選択に使う（半分の幅ではファイル名が読めない）。 */}
-        <FormGrid className="@2xl:grid-cols-[minmax(0,1fr)_auto]">
         <FileDropzone
           label={t("dataMgmt.csv.file")}
           accept={CORE_TABULAR_FILE_FORMATS.accept}
-          selectedText={filename ? t("tableMgmt.importWizard.selectedFile", { filename }) : ""}
+          selectedText={filename}
           formatLabel={CORE_TABULAR_FILE_FORMATS.formatLabel}
           resetSignal={fileResetSignal}
-          actionText={t("common.fileDropzone.action")}
-          replaceText={t("dataMgmt.csv.fileReplace")}
           clearAriaLabel={t("dataMgmt.csv.clearFile")}
           icon="spreadsheet"
           required
@@ -1777,6 +1772,7 @@ function CsvUploadWorkspace({
           onClear={onFileClear}
         />
 
+        <FormGrid>
         <div className="min-w-0" data-testid="data-csv-mode-field">
           <SelectField<CsvMode>
             id="data-csv-mode"

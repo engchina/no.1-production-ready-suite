@@ -414,25 +414,12 @@ async function expectCsvUploadLayout(csvPanel: Locator) {
   const executionFieldset = csvPanel.getByTestId("data-csv-execution-fieldset");
 
   await expectSameVisualWidth(executionFieldset, tableSection);
-  const viewport = csvPanel.page().viewportSize();
-  if (viewport && viewport.width >= 1024) {
-    // 広い画面ではファイル選択とアップロードモードを FormGrid（最大 60rem・2 列）の同じ行に置き、
-    // モードは値の長さの md（20rem）にする（#575 / #1891）。
-    await expectTopToBottomOrder(tableSection, fileField, executionFieldset);
-    const modeCombobox = modeField.getByRole("combobox", { name: "アップロードモード" });
-    const [file, modeCell, mode] = await Promise.all([
-      fileField.boundingBox(),
-      modeField.boundingBox(),
-      modeCombobox.boundingBox(),
-    ]);
-    expect(Math.abs(file!.y - modeCell!.y)).toBeLessThanOrEqual(1);
-    expect(mode!.x).toBeGreaterThan(file!.x + file!.width);
+  // ファイルの選択は全幅の大きい枠、アップロードモードはその下（D-7500）。広い画面のモードは値の長さの md（20rem。#1891）。
+  await expectSameVisualWidth(tableSection, fileField);
+  await expectTopToBottomOrder(tableSection, fileField, modeField, executionFieldset);
+  if ((csvPanel.page().viewportSize()?.width ?? 0) >= 1024) {
+    const mode = await modeField.getByRole("combobox", { name: "アップロードモード" }).boundingBox();
     expect(Math.abs(mode!.width - 20 * 14)).toBeLessThanOrEqual(2);
-    expect(file!.width).toBeGreaterThan(mode!.width);
-  } else {
-    await expectSameVisualWidth(tableSection, fileField);
-    await expectSameVisualWidth(modeField, fileField);
-    await expectTopToBottomOrder(tableSection, fileField, modeField, executionFieldset);
   }
   const modeSelect = modeField.getByRole("combobox", { name: "アップロードモード" });
   await expect((await openSelectFieldOptions(modeSelect)).filter({ hasText: "DELETE & INSERT(全置換)" })).toHaveCount(1);
@@ -3169,7 +3156,7 @@ test("管理 SQL は SQL ファイルを読み込むと未入力のエラーを�
   await expect(sqlInput).toHaveAttribute("aria-invalid", "true");
 
   // 手入力と同じく、ファイルで SQL を入れたら未入力のエラーは残さない（#933）。
-  await adminSql.getByLabel("SQL ファイル読込 (.sql/.txt)").setInputFiles({
+  await adminSql.getByLabel("SQL ファイル").setInputFiles({
     name: "select-invoices.sql",
     mimeType: "text/plain",
     buffer: Buffer.from("SELECT CUSTOMER_NAME FROM INVOICES"),
@@ -8042,7 +8029,7 @@ test("データ準備の管理 SQL 画面は SELECT と確認済み更新 SQL �
 
   await adminSql.getByRole("button", { name: "SQL 入力・結果をリセット" }).click();
   await expect(rowLimitInput).toHaveValue("100");
-  await adminSql.getByLabel("SQL ファイル読込 (.sql/.txt)").setInputFiles({
+  await adminSql.getByLabel("SQL ファイル").setInputFiles({
     name: "review-invoices.sql",
     mimeType: "text/plain",
     buffer: Buffer.from("UPDATE INVOICES SET STATUS = 'REVIEWED' WHERE INVOICE_ID = 1"),
@@ -8527,7 +8514,7 @@ test("管理 SQL の案内から始めた再取得の失敗は、同じ場所に
   await expect(page.getByRole("alert").filter({ hasText: "DB 構造の再取得に失敗しました" })).toHaveCount(1);
 });
 
-test("SQL ファイル入力は入力欄と同じ高さのまま選択とドラッグ＆ドロップで読み込める", { tag: "@responsive" }, async ({ page }) => {
+test("SQL ファイルは大きい枠への選択とドラッグ＆ドロップで読み込める", { tag: "@responsive" }, async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await mockNl2SqlApi(page);
@@ -8536,12 +8523,12 @@ test("SQL ファイル入力は入力欄と同じ高さのまま選択とドラ�
 
   const adminSql = page.getByTestId("nl2sql-admin-sql");
   const sqlInput = adminSqlInput(adminSql);
-  const fileInput = adminSql.getByLabel("SQL ファイル読込 (.sql/.txt)");
+  const fileInput = adminSql.getByLabel("SQL ファイル");
   const dropzone = adminSql.getByTestId("sql-file-input-dropzone");
 
   await expect(dropzone).toHaveClass(/\bborder-dashed\b/);
   await expect(dropzone).toHaveAttribute("data-drag-active", "false");
-  await expect(dropzone.getByText(".SQL / .TXT", { exact: true })).toBeVisible();
+  await expect(dropzone.getByText(".sql / .txt・2MB まで", { exact: true })).toBeVisible();
   await expect
     .poll(() =>
       dropzone.evaluate((element) => {
@@ -8554,8 +8541,8 @@ test("SQL ファイル入力は入力欄と同じ高さのまま選択とドラ�
     .toBeLessThan(1);
   const desktopBox = await dropzone.boundingBox();
   expect(desktopBox).not.toBeNull();
-  // ファイルの選択は入力欄と同じ md（タッチ端末は 44px。#613）。
-  expect(desktopBox!.height).toBe(await expectedControlHeight(page));
+  // 大きい枠は、入力欄（タッチ端末は 44px）より高い（D-7500）。
+  expect(desktopBox!.height).toBeGreaterThan(await expectedControlHeight(page));
 
   await fileInput.focus();
   await expect(fileInput).toBeFocused();
@@ -8567,7 +8554,7 @@ test("SQL ファイル入力は入力欄と同じ高さのまま選択とドラ�
     buffer: Buffer.from("SELECT CUSTOMER_NAME FROM INVOICES"),
   });
   await expect(sqlInput).toHaveValue("SELECT CUSTOMER_NAME FROM INVOICES");
-  await expect(dropzone.getByText("selected-query.txt", { exact: true })).toBeVisible();
+  await expect(dropzone.getByText("selected-query.txt を選択中。", { exact: false })).toBeVisible();
 
   const activeTransfer = await createFileDataTransfer(page, [
     {
@@ -8594,7 +8581,7 @@ test("SQL ファイル入力は入力欄と同じ高さのまま選択とドラ�
   await dropzone.dispatchEvent("drop", { dataTransfer: validTransfer });
   await validTransfer.dispose();
   await expect(sqlInput).toHaveValue("SELECT TOTAL_AMOUNT FROM INVOICES");
-  await expect(dropzone.getByText("dragged-query.SQL", { exact: true })).toBeVisible();
+  await expect(dropzone.getByText("dragged-query.SQL を選択中。", { exact: false })).toBeVisible();
   await expect(adminSql.getByRole("alert")).toHaveCount(0);
 
   const invalidTransfer = await createFileDataTransfer(page, [
@@ -8681,14 +8668,13 @@ test("SQL ファイル入力は入力欄と同じ高さのまま選択とドラ�
 
   const selectedBox = await dropzone.boundingBox();
   expect(selectedBox).not.toBeNull();
-  expect(selectedBox!.height).toBe(await expectedControlHeight(page));
+  expect(selectedBox!.height).toBeCloseTo(desktopBox!.height, 0);
   await page.setViewportSize({ width: 375, height: 812 });
   const mobileBox = await dropzone.boundingBox();
   expect(mobileBox).not.toBeNull();
-  // 375px では文を切らず、1 行に入らなければ操作の表示を主な文の下へ回して高さを伸ばす（最小は入力欄と同じ。#6296）。
+  // 375px では文を切らず、枠の中で折り返して高さを伸ばす（#6296）。
   expect(mobileBox!.height).toBeGreaterThanOrEqual(await expectedControlHeight(page));
   expect(await findClippedFileDropzoneTexts(page)).toEqual([]);
-  await expect(dropzone.getByText(".SQL / .TXT", { exact: true })).toBeHidden();
   await expectNoHorizontalScroll(page);
 
   const lightBackground = await dropzone.evaluate(
@@ -8700,8 +8686,7 @@ test("SQL ファイル入力は入力欄と同じ高さのまま選択とドラ�
     .not.toBe(lightBackground);
 });
 
-// #6296: ドロップ領域の文（主な文と、形式・操作の表示）は切らない。1 行に入る幅は今までどおり 1 行で入力欄と同じ高さ、
-// 入らない幅（375px）は形式・操作の表示を主な文の下へ回し、高さを中身に合わせて伸ばす。
+// #6296: ドロップ領域の文（主な文と、形式・上限の表示）は切らない。狭い幅（375px）では枠の中で折り返し、高さを伸ばす。
 for (const target of [
   { path: "/direct-sql", scope: "nl2sql-direct-sql" },
   { path: "/admin-sql", scope: "nl2sql-admin-sql" },
@@ -8713,8 +8698,8 @@ for (const target of [
     await expect(scope.getByTestId("sql-file-input-dropzone")).toBeVisible();
 
     await expectFileDropzoneKeepsText(page, expect, "sql-file-input-dropzone", {
-      main: "ドラッグ＆ドロップまたは選択",
-      action: ".SQL / .TXT",
+      main: "ファイルをドラッグ＆ドロップするか、クリックして選択",
+      action: ".sql / .txt・2MB まで",
     });
 
     // 選んだファイルの名前も切らない（長い名前は枠の中で折り返す）。
@@ -8725,8 +8710,8 @@ for (const target of [
       buffer: Buffer.from("SELECT 1 FROM DUAL"),
     });
     await expectFileDropzoneKeepsText(page, expect, "sql-file-input-dropzone", {
-      main: "synthetic-monthly-summary-query.sql",
-      action: "クリックして差し替え",
+      main: "synthetic-monthly-summary-query.sql を選択中。別のファイルをドロップかクリックで置き換えます",
+      action: ".sql / .txt・2MB まで",
     });
   });
 }
@@ -10435,7 +10420,7 @@ test("glossary page manages global terms only", async ({ page }) => {
     "accept",
     ".xlsx"
   );
-  await expect(page.getByText(".XLSX", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^\.xlsx・/)).toBeVisible();
 
   await dropFiles(page, page.getByTestId("glossary-rules-panel-heading-file-dropzone"), [
     {
@@ -10444,7 +10429,7 @@ test("glossary page manages global terms only", async ({ page }) => {
       content: "TERM,DEFINITION\n粗利,INVOICES.PROFIT\n",
     },
   ]);
-  await expect(page.getByText(".XLSX ファイルを選択してください")).toBeVisible();
+  await expect(page.getByText(".xlsx ファイルを選択してください")).toBeVisible();
   await dropFiles(page, page.getByTestId("glossary-rules-panel-heading-file-dropzone"), [
     {
       name: "terms.xlsx",
@@ -12699,7 +12684,7 @@ test("glossary and global rules use an initial list skeleton and preserve fetche
     "accept",
     ".xlsx"
   );
-  await expect(page.getByText(".XLSX", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^\.xlsx・/)).toBeVisible();
   await expect(page.getByTestId("global-rules-list-skeleton")).toBeVisible();
   await expect(page.getByTestId("global-rules-preview")).toHaveCount(0);
   await expect(page.getByText("共通ルールがありません。")).toHaveCount(0);
@@ -12719,7 +12704,7 @@ test("glossary and global rules use an initial list skeleton and preserve fetche
       content: "RULE\n集計時は NULL を除外する\n",
     },
   ]);
-  await expect(page.getByText(".XLSX ファイルを選択してください")).toBeVisible();
+  await expect(page.getByText(".xlsx ファイルを選択してください")).toBeVisible();
   let ruleImports = 0;
   page.on("request", (request) => {
     if (request.url().includes("/legacy-learning-material/rules/import")) ruleImports += 1;
@@ -13389,7 +13374,7 @@ test("sample data and data management run imported workflows", { tag: "@responsi
   await expect(csvPanel.getByText("確認済み", { exact: true })).toHaveCount(1);
   const dataTabularInput = page.getByTestId("data-csv-file-field-input");
   await expect(dataTabularInput).toHaveAttribute("accept", ".csv,.xlsx,.xls");
-  await expect(page.getByText(".CSV / .XLSX / .XLS", { exact: true })).toBeVisible();
+  await expect(page.getByText(".csv / .xlsx / .xls", { exact: true })).toBeVisible();
   await dropFiles(page, page.getByTestId("data-csv-file-field-dropzone"), [
     {
       name: "invoices.XLS",
@@ -13397,7 +13382,7 @@ test("sample data and data management run imported workflows", { tag: "@responsi
       content: "legacy-xls",
     },
   ]);
-  await expect(page.getByText("選択中: invoices.XLS")).toBeVisible();
+  await expect(page.getByText("invoices.XLS を選択中")).toBeVisible();
   await expect(csvConfirmationInput).toHaveValue("");
   await csvConfirmationInput.fill("APP.PAYMENTS");
   await expect(csvUploadButton).toBeEnabled();
@@ -13411,7 +13396,7 @@ test("sample data and data management run imported workflows", { tag: "@responsi
   await expect(csvUploadClearButton).toBeEnabled();
   await csvUploadClearButton.click();
   await expect(csvConfirmationInput).toHaveValue("");
-  await expect(page.getByText("選択中: invoices.XLS")).toHaveCount(0);
+  await expect(page.getByText("invoices.XLS を選択中")).toHaveCount(0);
   await expect(page.getByText("UNKNOWN_COLUMN", { exact: false })).toHaveCount(0);
   await expect(csvPanel.getByRole("button", { name: "アップロード実行" })).toBeDisabled();
 
@@ -14233,7 +14218,7 @@ test("Excel/CSV取込の列幅エラーは取込フォーム内に表示して�
   await expect(importPanel.getByLabel("Oracle 表名")).toHaveValue("TEST_TABLE");
   await expect(importPanel.getByText("取込方法", { exact: true })).toHaveCount(0);
   await expect(importPanel.getByRole("combobox")).toHaveCount(0);
-  await expect(importPanel.getByText("選択中: oversized.csv")).toBeVisible();
+  await expect(importPanel.getByText("oversized.csv を選択中")).toBeVisible();
   await expect(importPanel.getByLabel("実行確認語")).toHaveValue("ADMIN_EXECUTE");
   await expect(executeButton).toBeEnabled();
 
@@ -14374,7 +14359,7 @@ test("Excel/CSV取込はSheet不一致をエラーで止め旧結果を残さな
   await expect(importPanel.getByText(/active または先頭 Sheet/)).toHaveCount(0);
   await expect(importPanel.getByLabel("Oracle 表名")).toHaveValue("TABLE_2026081301");
   await expect(importPanel.getByLabel("Sheet 名")).toHaveValue("Shell1");
-  await expect(importPanel.getByText("選択中: Book1.xlsx")).toBeVisible();
+  await expect(importPanel.getByText("Book1.xlsx を選択中")).toBeVisible();
   await expect(importPanel.getByLabel("実行確認語")).toHaveValue("ADMIN_EXECUTE");
   expect(schemaRefreshRequests).toBe(0);
   await page.setViewportSize({ width: 375, height: 900 });
@@ -15035,31 +15020,31 @@ test("table and view management pages run guarded DDL and AI workflows", { tag: 
   await expect(importPanel.locator('label[for="table-import-sheet-name"] span[aria-hidden="true"]')).toHaveText("必須");
   const importFileClearButton = importPanel.getByRole("button", { name: "取込ファイル選択を解除" });
   const importFileInput = importPanel.getByTestId("table-import-file-field-input");
-  await expect(importFileClearButton).toBeDisabled();
+  await expect(importFileClearButton).toHaveCount(0);
   await expect(importFileInput).toHaveAttribute("accept", ".csv,.xlsx,.xls");
   await expect(importFileInput).toHaveAttribute("required", "");
   await expect(importFileInput).toHaveAttribute("aria-required", "true");
   // 表名・シート名は共有の TextField（#631）。ネイティブ検証は使わず aria-required で伝える。
   await expect(importPanel.locator("#table-import-table-name")).toHaveAttribute("aria-required", "true");
   await expect(importPanel.locator("#table-import-sheet-name")).toHaveAttribute("aria-required", "true");
-  await expect(importPanel.getByText(".CSV / .XLSX / .XLS", { exact: true })).toHaveCount(1);
+  await expect(importPanel.getByText(".csv / .xlsx / .xls", { exact: true })).toHaveCount(1);
   await importPanel.getByLabel("CSV/XLSX/XLS 選択", { exact: true }).setInputFiles({
     name: "orders.csv",
     mimeType: "text/csv",
     buffer: Buffer.from("ORDER_ID,ORDER_NAME\n1,架空商事\n"),
   });
-  await expect(importPanel.getByText("選択中: orders.csv")).toBeVisible();
+  await expect(importPanel.getByText("orders.csv を選択中")).toBeVisible();
   await expect(importPanel.locator("#table-import-sheet-name")).not.toHaveAttribute("aria-required", "true");
   await expect(importFileClearButton).toBeEnabled();
   await importFileClearButton.click();
-  await expect(importPanel.getByText("ドラッグ＆ドロップまたは選択")).toBeVisible();
-  await expect(importFileClearButton).toBeDisabled();
+  await expect(importPanel.getByText("ファイルをドラッグ＆ドロップするか、クリックして選択")).toBeVisible();
+  await expect(importFileClearButton).toHaveCount(0);
   await importPanel.getByLabel("CSV/XLSX/XLS 選択").setInputFiles({
     name: "orders.XLS",
     mimeType: "application/vnd.ms-excel",
     buffer: Buffer.from("legacy-xls"),
   });
-  await expect(importPanel.getByText("選択中: orders.XLS")).toBeVisible();
+  await expect(importPanel.getByText("orders.XLS を選択中")).toBeVisible();
   await expect(importPanel.locator("#table-import-sheet-name")).toHaveAttribute("aria-required", "true");
   await dropFiles(page, importPanel.getByTestId("table-import-file-field-dropzone"), [
     {
@@ -15069,9 +15054,9 @@ test("table and view management pages run guarded DDL and AI workflows", { tag: 
     },
   ]);
   await expect(importPanel.getByRole("alert")).toContainText(
-    ".CSV / .XLSX / .XLS ファイルを選択してください"
+    ".csv / .xlsx / .xls ファイルを選択してください"
   );
-  await expect(importPanel.getByText("選択中: orders.XLS")).toBeVisible();
+  await expect(importPanel.getByText("orders.XLS を選択中")).toBeVisible();
   const importExecuteButtonBox = await importExecuteButton.boundingBox();
   const importConfirmationBox = await importPanel.getByLabel("実行確認語").boundingBox();
   expect(importExecuteButtonBox).not.toBeNull();
@@ -16881,7 +16866,7 @@ test("テーブル取込中は対象とファイルの変更を停止し失敗�
   const execute = panel.getByRole("button", { name: "取込を実行", exact: true });
   await table.fill("IMPORTED_ORDERS");
   await file.setInputFiles({ name: "orders.csv", mimeType: "text/csv", buffer: Buffer.from("ID\n1\n") });
-  await expect(panel.getByText("選択中: orders.csv")).toBeVisible();
+  await expect(panel.getByText("orders.csv を選択中")).toBeVisible();
   await consent.fill("ADMIN_EXECUTE");
   await mockTabularPreview(page);
   await panel.getByTestId("table-import-preview-button").click();
@@ -17290,7 +17275,7 @@ for (const kind of ["table", "data"] as const) {
     await expect(execute).toBeDisabled();
     await panel.getByRole("button", { name: "取込ファイル選択を解除", exact: true }).click();
     await releaseReviewFileRead(page);
-    await expect(panel.getByText("選択中: slow.csv")).toHaveCount(0);
+    await expect(panel.getByText("slow.csv を選択中")).toHaveCount(0);
     await expect(execute).toBeDisabled();
     await select("slow-again.csv", 3);
     await select("new.csv", 4);

@@ -1,11 +1,11 @@
 import { Download, FileSpreadsheet, Plus, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { FileDropzone } from "@production-ready/system-settings";
 import {
   MessageText,
   Button,
   EmptyState,
-  FieldLabel,
   FormActionBar,
   FormGrid,
   FormStatus,
@@ -42,6 +42,9 @@ import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { focusFirstInvalidField, requiredTextError } from "@/lib/required-fields";
 import { initialLoadError, useApprovedFaq, useApprovedFaqMutation } from "@/lib/queries";
+
+/** 取り込む Excel の上限（backend の `MAX_FAQ_EXCEL_BYTES` と同じ）。 */
+const FAQ_EXCEL_MAX_BYTES = 10 * 1024 * 1024;
 
 const IMPORT_MODE_OPTIONS: SelectFieldOption<ApprovedFaqImportMode>[] = [
   { value: "INSERT", label: t("searchAnswerProfiles.faq.importMode.INSERT") },
@@ -419,7 +422,6 @@ function ApprovedFaqImportSheet({ searchAnswerProfileId, open, onClose }: SheetP
     null,
   );
   const [previewError, setPreviewError] = useState("");
-  const fileInputRef = useRef<HTMLInputElement>(null);
   // 選び直した・閉じた後に、前のファイルの読み取りの結果を入れないための番号。
   const previewRequest = useRef(0);
   const selectFile = async (next: File | null) => {
@@ -444,7 +446,6 @@ function ApprovedFaqImportSheet({ searchAnswerProfileId, open, onClose }: SheetP
   const close = () => {
     session.current += 1;
     void selectFile(null);
-    if (fileInputRef.current) fileInputRef.current.value = "";
     setMode("INSERT");
     setTemplateError(null);
     importFaq.reset();
@@ -491,45 +492,38 @@ function ApprovedFaqImportSheet({ searchAnswerProfileId, open, onClose }: SheetP
       bodyClassName="gap-4"
       data-testid="approved-faq-import-sheet"
     >
-      <p className="text-xs leading-relaxed text-fg-muted" data-testid="approved-faq-import-help">
-        <MessageText text={t("searchAnswerProfiles.faq.importHelp")} />
-      </p>
-      {/* 品質評価の「テンプレートをダウンロード」と同じ部品・形（QUESTION・ANSWER の 2 列だけ。#5107）。 */}
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          icon={Download}
-          loading={templateDownloading}
-          onClick={() => void downloadTemplate()}
-          data-testid="approved-faq-template"
-        >
-          {t("searchAnswerProfiles.faq.template")}
-        </Button>
-        <span className="text-xs text-fg-muted">{t("searchAnswerProfiles.faq.templateHint")}</span>
-      </div>
-      {templateError ? <FormStatus tone="danger" message={templateError} /> : null}
-      {/* 取込はファイルを選ぶまで実行できない（取込モードは既定値があるので必須にしない） */}
-      <FieldLabel
-        htmlFor="approved-faq-import-file"
-        label={t("searchAnswerProfiles.faq.importFile")}
-        required
-        className="block"
-      />
-      <input
-        ref={fileInputRef}
+      {/* 品質評価の Excel と同じ欄（QUESTION・ANSWER の 2 列だけ。#5107・#7500）。 */}
+      <FileDropzone
         id="approved-faq-import-file"
-        type="file"
+        label={t("searchAnswerProfiles.faq.importFile")}
+        labelAside={
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            icon={Download}
+            loading={templateDownloading}
+            onClick={() => void downloadTemplate()}
+            data-testid="approved-faq-template"
+          >
+            {t("searchAnswerProfiles.faq.template")}
+          </Button>
+        }
+        hint={t("searchAnswerProfiles.faq.importHelp")}
         accept=".xlsx,.xls"
+        formatLabel=".xlsx / .xls"
+        maxBytes={FAQ_EXCEL_MAX_BYTES}
+        icon="spreadsheet"
+        // 取込はファイルを選ぶまで実行できない（取込モードは既定値があるので必須にしない）。
         required
         // 取り込み中は選び直せない（結果が新しいファイルのものに見える）。
         disabled={importFaq.isPending}
-        onChange={(event) =>
-          void selectFile(event.target.files?.[0] ?? null)
-        }
-        className="block w-full text-sm text-fg file:mr-3 file:rounded-md file:border file:border-border-control file:bg-surface file:px-3 file:py-1.5 file:text-sm"
+        selectedText={file?.name ?? ""}
+        errorText={previewError}
+        dataTestId="approved-faq-file"
+        onFiles={([next]) => void selectFile(next ?? null)}
       />
+      {templateError ? <FormStatus tone="danger" message={templateError} /> : null}
       <SelectField
         id="approved-faq-import-mode"
         label={t("searchAnswerProfiles.faq.importModeLabel")}
@@ -538,9 +532,6 @@ function ApprovedFaqImportSheet({ searchAnswerProfileId, open, onClose }: SheetP
         onValueChange={(value) => value && setMode(value)}
         width="md"
       />
-      {previewError ? (
-        <FormStatus tone="danger" message={previewError} />
-      ) : null}
       {preview ? (
         <div className="space-y-1 text-xs text-fg-muted">
           <p>

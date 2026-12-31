@@ -64,9 +64,8 @@ export const searchAnswerProfilesJa = {
   "searchAnswerProfiles.faq.importTitle": "Excel 取込",
   "searchAnswerProfiles.faq.importActionsLabel": "Excel 取込の操作",
   "searchAnswerProfiles.faq.importHelp":
-    "1 行目に QUESTION と ANSWER の列がある Excel（.xlsx / .xls）を選んでください。ほかの列は無視します。",
+    "1 行目に QUESTION と ANSWER の列がある Excel を選びます。ほかの列は無視します。",
   "searchAnswerProfiles.faq.template": "テンプレートをダウンロード",
-  "searchAnswerProfiles.faq.templateHint": "QUESTION・ANSWER の 2 列だけの Excel です。",
   "searchAnswerProfiles.faq.templateDone": "テンプレートをダウンロードしました。",
   "searchAnswerProfiles.faq.templateError":
     "テンプレートをダウンロードできませんでした。時間をおいて、もう一度試してください。",

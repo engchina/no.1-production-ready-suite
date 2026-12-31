@@ -1,11 +1,9 @@
 import { expect, test, type Locator, type Page, type Route } from "./_helpers/test";
 import { pickerOption } from "./_helpers/list-picker";
-import { expectedControlHeight } from "./_helpers/control-height";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { expectSingleSpinner } from "./_helpers/single-spinner";
 import { expectCompactSortHeaders } from "./_helpers/sort-header";
 import { chooseSelectFieldOption } from "./_helpers/select-field";
-import { remToPx, SUBPIXEL_TOLERANCE } from "./_helpers/spacing";
 import {
   closeListToolbarFilters,
   expectDbObjectToolbarLayout,
@@ -2922,31 +2920,18 @@ test("Excel/CSV 取込フォームは取込方法を表示せずファイル選�
 
   const fileFieldBox = await fileField.boundingBox();
   const filePickerBox = await fileField.getByTestId("table-import-file-field-dropzone").boundingBox();
-  const clearButtonBox = await fileField.getByRole("button", { name: "取込ファイル選択を解除" }).boundingBox();
-  const fillsAvailableWidth = await fileField.evaluate((element) => {
-    const parent = element.parentElement;
-    return Boolean(
-      parent &&
-        Math.abs(element.getBoundingClientRect().width - parent.getBoundingClientRect().width) <= 1
-    );
-  });
-
+  // 大きい枠は欄の幅いっぱい。クリアは、選んだときだけラベルの行の右に出す（D-7500）。
   expect(fileFieldBox).not.toBeNull();
   expect(filePickerBox).not.toBeNull();
-  expect(clearButtonBox).not.toBeNull();
-  expect(fillsAvailableWidth).toBe(true);
-  // ファイルの選択と、その横のクリアは同じ md の高さ（タッチ端末は 44px。#613）。
-  const expectedHeight = await expectedControlHeight(page);
-  expect(filePickerBox!.height).toBeGreaterThanOrEqual(expectedHeight);
-  expect(clearButtonBox!.height).toBeGreaterThanOrEqual(expectedHeight);
-  // ファイルの選択とクリアの間は gap-2（0.5rem。14px ルートで 7px）。px で書かず rem から求める（#800）。
-  const controlGap = (await remToPx(page, 0.5)) - SUBPIXEL_TOLERANCE;
-  if ((page.viewportSize()?.width ?? 0) < 640) {
-    expect(clearButtonBox!.y).toBeGreaterThanOrEqual(filePickerBox!.y + filePickerBox!.height + controlGap);
-    expect(filePickerBox!.width).toBeGreaterThanOrEqual(fileFieldBox!.width - 1);
-  } else {
-    expect(clearButtonBox!.x).toBeGreaterThanOrEqual(filePickerBox!.x + filePickerBox!.width + controlGap);
-  }
+  expect(filePickerBox!.width).toBeGreaterThanOrEqual(fileFieldBox!.width - 1);
+  const clear = fileField.getByRole("button", { name: "取込ファイル選択を解除" });
+  await expect(clear).toHaveCount(0);
+  await importPanel.getByTestId("table-import-file-field-input").setInputFiles({
+    name: "synthetic.csv", mimeType: "text/csv", buffer: Buffer.from("ID\n1"),
+  });
+  await expect(clear).toBeVisible();
+  await clear.click();
+  await expect(clear).toHaveCount(0);
   await expectNoHorizontalScroll(page);
 });
 

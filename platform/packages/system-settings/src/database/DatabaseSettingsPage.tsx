@@ -1404,6 +1404,7 @@ function WalletUploadField({
   return (
     <div className="space-y-2">
       <FileDropzone
+        variant="compact"
         label={t("settings.database.wallet.title")}
         ariaLabel={t("settings.database.walletInput.aria")}
         accept=".zip,application/zip,application/x-zip-compressed,application/octet-stream"
@@ -1414,7 +1415,7 @@ function WalletUploadField({
             : ""
         }
         // 状態は色だけで表さず、ラベルの行の右端の StatusBadge（アイコン + 文言）で出す（#722・#6255）。
-        status={
+        labelAside={
           <StatusBadge
             className="py-0"
             variant={settings.wallet_uploaded ? "success" : "neutral"}

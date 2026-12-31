@@ -692,6 +692,20 @@ export type QualityEvaluationVerdict =
   | "uncertain"
   | "not_analyzed";
 
+/** 評価ケースの Excel の検証の結果（誤りがあれば cases は空）。 */
+export interface QualityEvaluationImportResult {
+  file_name: string;
+  cases: {
+    case_no: number;
+    case_id: string;
+    excel_row: number;
+    question: string;
+    expected_sql: string;
+  }[];
+  error_count: number;
+  errors: { row: number | null; column: string; message: string }[];
+}
+
 export interface QualityEvaluationCapabilities {
   generation: {
     available: boolean;

@@ -499,8 +499,10 @@ test("Excel から評価ケースを取り込み（確認して置き換え）�
   await page.goto("/evaluation?id=evset-seeded");
   await expect(page.getByRole("heading", { name: "経理の評価", level: 1 })).toBeVisible();
   await expect(page.getByTestId("evaluation-cases-toolbar")).toContainText("全 3 件");
+  // 形式と上限を枠の中に出す (D-7500)。
+  await expect(page.getByTestId("evaluation-set-file-dropzone")).toContainText(".xlsx・50 行・2MB まで");
 
-  await page.getByTestId("evaluation-set-file").setInputFiles({
+  await page.getByTestId("evaluation-set-file-input").setInputFiles({
     name: "cases.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: Buffer.from("PK-mock"),
@@ -569,7 +571,7 @@ test("取り込んだ評価ケースが上限を超えたら、操作の行の�
     expected_tools: [],
   }));
   await page.goto("/evaluation?id=evset-seeded");
-  await page.getByTestId("evaluation-set-file").setInputFiles({
+  await page.getByTestId("evaluation-set-file-input").setInputFiles({
     name: "cases.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: Buffer.from("PK-mock"),

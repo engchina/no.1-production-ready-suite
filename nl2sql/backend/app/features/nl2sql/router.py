@@ -209,6 +209,7 @@ from .profile_access import (
 )
 from .quality_evaluation_models import (
     QualityEvaluationCapabilities,
+    QualityEvaluationImportResult,
     QualityEvaluationJobPage,
     QualityEvaluationJobSummary,
     QualityEvaluationResultPage,
@@ -2016,6 +2017,23 @@ def quality_evaluation_template() -> Response:
                 'attachment; filename="nl2sql_quality_evaluation_template.xlsx"'
             )
         },
+    )
+
+
+@router.post(
+    "/quality-evaluations/cases/import",
+    response_model=ApiResponse[QualityEvaluationImportResult],
+)
+async def import_quality_evaluation_cases(
+    file: Annotated[UploadFile, File()],
+) -> ApiResponse[QualityEvaluationImportResult]:
+    """評価ケースの Excel を検証し、誤りの行・列か読み込んだケースを返す（保存しない。D-7500）。"""
+    maximum = get_settings().nl2sql_quality_evaluation_max_file_bytes
+    content = await file.read(maximum + 1)
+    return ApiResponse(
+        data=await run_sync_io(
+            quality_evaluation_service.check_cases, content, file.filename or "evaluation.xlsx"
+        )
     )
 
 

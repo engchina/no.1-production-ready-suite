@@ -291,7 +291,9 @@ const agentJa = {
   "evaluation.set.casesDescription": "質問と期待する回答の要点は必須です（50 件まで）。",
   "evaluation.set.addCase": "ケースを追加",
   "evaluation.set.import": "Excel から取り込む",
-  "evaluation.set.importFailed": "Excel を取り込めませんでした",
+  "evaluation.set.importFailed": "Excel を取り込めませんでした。時間をおいて、もう一度選んでください。",
+  "evaluation.set.importGuide":
+    "必須は「質問」と「期待する回答の要点」です。ほかの列は空欄でもかまいません。記入例はテンプレートにあります。",
   "evaluation.set.importReplaceTitle": "評価ケースを置き換えますか?",
   "evaluation.set.importReplaceDescription": "現在の評価ケースを Excel の {count} 件で置き換えます。保存後に反映されます。",
   "evaluation.set.importReplace": "置き換える",

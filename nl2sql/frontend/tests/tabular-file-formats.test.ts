@@ -24,11 +24,11 @@ function file(
 test("tabular formats always expose CSV, XLSX, and XLS in the shared order", () => {
   assert.deepEqual(CORE_TABULAR_FILE_FORMATS, {
     accept: ".csv,.xlsx,.xls",
-    formatLabel: ".CSV / .XLSX / .XLS",
+    formatLabel: ".csv / .xlsx / .xls",
   });
   assert.deepEqual(tabularFileFormatConfig([".XLSM", "txt", ".xls"]), {
     accept: ".csv,.xlsx,.xls,.xlsm,.txt",
-    formatLabel: ".CSV / .XLSX / .XLS / .XLSM / .TXT",
+    formatLabel: ".csv / .xlsx / .xls / .xlsm / .txt",
   });
   assert.equal(
     fileMatchesAccept(file("legacy-data.XLS", "application/vnd.ms-excel"), CORE_TABULAR_FILE_FORMATS.accept),
@@ -39,7 +39,7 @@ test("tabular formats always expose CSV, XLSX, and XLS in the shared order", () 
 test("template workbook format only exposes XLSX", () => {
   assert.deepEqual(XLSX_TEMPLATE_FILE_FORMATS, {
     accept: ".xlsx",
-    formatLabel: ".XLSX",
+    formatLabel: ".xlsx",
   });
   assert.equal(
     fileMatchesAccept(file("template.xlsx", "application/octet-stream"), XLSX_TEMPLATE_FILE_FORMATS.accept),

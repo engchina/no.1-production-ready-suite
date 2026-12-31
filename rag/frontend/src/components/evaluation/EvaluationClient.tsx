@@ -118,7 +118,6 @@ import { EvaluationHistory } from "./EvaluationHistory";
 import {
   EVALUATION_UPLOAD_ID,
   EvaluationRequestUpload,
-  evaluationUploadSelectionError,
 } from "./EvaluationRequestUpload";
 
 const ResultExportContext = createContext<{
@@ -253,14 +252,7 @@ export function EvaluationClient() {
     );
   };
 
-  const selectFiles = (files: File[]) => {
-    const selectionError = evaluationUploadSelectionError(files);
-    if (selectionError) {
-      setUploadError(selectionError);
-      return;
-    }
-    const [selected] = files;
-    if (!selected) return;
+  const selectFile = (selected: File) => {
     setFile(selected);
     setFileName(selected.name);
     setImportResult(null);
@@ -432,7 +424,8 @@ export function EvaluationClient() {
                 maxMegabytes={EVALUATION_EXCEL_MAX_MEGABYTES}
                 templateDownloading={templateDownloading}
                 templateError={templateError}
-                onFiles={selectFiles}
+                onFile={selectFile}
+                onReject={setUploadError}
                 onDownloadTemplate={() => void downloadTemplate()}
               />
               {/* 並び・部品は「RAG 検索」の入力欄の上の設定と同じ（#7469）。 */}

@@ -418,7 +418,7 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 | 図の全画面（#6500） | 図を広げて探索する | 検索し直しても残る外枠に `useGraphFullscreen` の attributes と accessible name を渡し、右上に action を置く。通常の画布はデスクトップで 720px 以上、スマートフォンの縦向きで 65svh（360px 以上）。全画面では上の操作を除いた残りを使う。ブラウザーが全画面を許可しない場合もページ内で広げる。 |
 | `GraphExplorer`（#6492） | 配置の切り替え・位置の固定 | `layouts` 指定時に共通の `SelectField` で力学・階層・放射状・円形を選ぶ。放射状はいつでも選べる。中心のノードが 1 点に決まるまでは今の並びのまま、選択欄のすぐ右の説明（`needsCenter`）で待ち、1 点選ぶと並べる（中心を替えるときは、選んでから「放射状」を選び直す。#7176）。経路順は呼び出し元が渡した順序付きの経路の辺がすべて見える場合だけ。位置を固定する操作と解除はノードのメニューに置く。展開時は既存の位置を保ち、再配置でも固定点を動かさない。保存するのは利用者・製品・画面ごとの配置名だけ。経路と中心の ID は保存しない。 |
 | `GraphCanvasControls`・`GraphExplorer` | ノードの位置を動かす | 位置は内容・保存の結果を変えない見え方の調整なので、配置し直す（`relayout` / `reset`）と選択を中心に表示で代える（位置そのものを決める操作は持たない） |
-| `FileDropzone`・`ChatComposerAttachmentArea`・RAG の `Dropzone`・`EvaluationRequestUpload` | ファイルを置く | 領域（またはボタン）を押してファイルの選択を開く |
+| `FileDropzone`・`ChatComposerAttachmentArea` | ファイルを置く | 領域（またはボタン）を押してファイルの選択を開く |
 | 文書のプレビュー（`PreviewViewer`） | 拡大した頁をつかんで動かす | 表示の領域のスクロールバー・ホイール・拡大 / 縮小のボタン |
 
 - 分割線の案内（`hint` / `resizeHint`）は `Tooltip` で出し、説明として結び付ける（クリックで切り替えられることを見える文で知らせる）。

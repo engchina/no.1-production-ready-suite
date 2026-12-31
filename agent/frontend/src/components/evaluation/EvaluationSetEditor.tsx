@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Download, FlaskConical, Plus, RotateCcw, Save, Trash2, Upload } from "lucide-react";
+import { Download, FlaskConical, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import {
   MessageText,
   Button,
@@ -27,6 +27,7 @@ import {
   apiErrorMessage,
   ListToolbar,
 } from "@production-ready/ui";
+import { FileDropzone } from "@production-ready/system-settings";
 import { downloadBlob } from "@production-ready/system-settings/agent-chat";
 
 import {
@@ -63,6 +64,8 @@ import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 import { listTotal } from "@/components/ListFilters";
 
 export const EVALUATION_MAX_CASES = 50;
+/** 取り込む Excel の上限（backend の `EXCEL_MAX_BYTES` と同じ）。 */
+const EVALUATION_EXCEL_MAX_BYTES = 2 * 1024 * 1024;
 
 /** 画面で編集するケース（期待するツールはカンマ区切りの文字で持つ）。 */
 interface CaseDraft {
@@ -240,7 +243,6 @@ export function EvaluationSetEditor({
 }) {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
-  const fileInput = useRef<HTMLInputElement | null>(null);
   const [baseline, setBaseline] = useState<SetDraft>(() => draftOf(evaluationSet, defaultAgentId));
   const [draft, setDraft] = useState<SetDraft>(baseline);
   const [submitted, setSubmitted] = useState(false);
@@ -265,7 +267,6 @@ export function EvaluationSetEditor({
   });
   const importCases = useMutation({
     mutationFn: (file: File) => agentApi.parseEvaluationCasesXlsx(file),
-    onError: (error) => toast.error(t("evaluation.set.importFailed"), { description: apiErrorMessage(error, t("common.error.retryLater")) }),
   });
   const remove = useMutation({
     mutationFn: (id: string) => agentApi.deleteEvaluationSet(id),
@@ -323,10 +324,8 @@ export function EvaluationSetEditor({
     save.mutate(toPayload(draft, outputFieldsOf(agents, evaluatedAgentId ?? draft.agentId)));
   }
 
-  async function onFile(file: File | undefined) {
-    if (!file) return;
+  async function onFile(file: File) {
     const parsed = await importCases.mutateAsync(file).catch(() => null);
-    if (fileInput.current) fileInput.current.value = "";
     if (!parsed) return;
     const hasContent = draft.cases.some((item) => item.question.trim() || item.expected.trim());
     if (hasContent) {
@@ -503,32 +502,31 @@ export function EvaluationSetEditor({
         </Card>
 
         <Section title={t("evaluation.set.cases")} description={t("evaluation.set.casesDescription")}>
-          <div className="flex flex-wrap gap-2">
+          {/* Excel の取り込みは 3 製品で同じ欄（D-7500）。選ぶと評価ケースへ読み込む（保存するまで反映しない）。 */}
+          <FileDropzone
+            label={t("evaluation.set.import")}
+            labelAside={
+              <Button size="sm" variant="secondary" icon={Download} onClick={() => void downloadTemplate()}>
+                {t("evaluation.set.template")}
+              </Button>
+            }
+            accept=".xlsx"
+            formatLabel=".xlsx"
+            maxRows={EVALUATION_MAX_CASES}
+            maxBytes={EVALUATION_EXCEL_MAX_BYTES}
+            icon="spreadsheet"
+            loading={importCases.isPending}
+            errorText={
+              importCases.isError ? apiErrorMessage(importCases.error, t("evaluation.set.importFailed")) : undefined
+            }
+            guide={<MessageText text={t("evaluation.set.importGuide")} />}
+            dataTestId="evaluation-set-file"
+            onFiles={([file]) => void onFile(file)}
+          />
+          <div>
             <Button variant="secondary" icon={Plus} onClick={addCase} disabled={draft.cases.length >= EVALUATION_MAX_CASES}>
               {t("evaluation.set.addCase")}
             </Button>
-            <Button
-              variant="secondary"
-              icon={Upload}
-              loading={importCases.isPending}
-              onClick={() => fileInput.current?.click()}
-              data-testid="evaluation-set-import"
-            >
-              {t("evaluation.set.import")}
-            </Button>
-            <Button variant="secondary" icon={Download} onClick={() => void downloadTemplate()}>
-              {t("evaluation.set.template")}
-            </Button>
-            {/* Excel の取り込み（ネイティブの file の入力。ボタンから開く）。 */}
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              className="sr-only"
-              aria-label={t("evaluation.set.import")}
-              data-testid="evaluation-set-file"
-              onChange={(event) => void onFile(event.target.files?.[0])}
-            />
           </div>
           {/* 件数の上限を超えたことは、追加・取り込みの操作の行の直下に共有の FormStatus で出す（messaging.md §3.3。#6183）。 */}
           <FormStatus tone="danger" message={tooMany ? t("evaluation.form.tooMany") : null} />
