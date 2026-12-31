@@ -1,6 +1,6 @@
 ---
 title: "共有 UI の部品の参照: ページの骨格"
-version: 1.4.0
+version: 1.5.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -98,14 +98,15 @@ Playwright では、`data-testid` の `nav-drawer-bar` / `nav-drawer-trigger` / 
 ページより小さい単位（ペイン・カードの中）で同じ対象の見方を切り替えるときも `Tabs` + `TabPanel` を使います。枠の中にボタンを並べたセグメントコントロールは作りません（理由は README §4「`Tabs`」）。`TabItem` に `disabledReason` を足しました。ほかの props・id・aria・キー操作は変えていません。
 
 ```tsx
-<div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+<div className="flex min-h-0 flex-col gap-action"> {/* 見出し・タブ・中身の間隔は親が持つ */}
+<div className="flex flex-wrap items-center justify-between gap-action">
   <h3 className="text-sm font-semibold text-fg">{t("flow.preview")}</h3>
   {/* 選んだ見方に効く操作（ダウンロード等）は見出しの行に置く */}
 </div>
 <Tabs
   idPrefix="preview"                       // 同じ画面の別の Tabs と分ける
   ariaLabel={t("flow.preview")}
-  className="mb-2 shrink-0"
+  className="shrink-0"
   value={variant}
   onChange={(id) => setVariant(id === "prepared" ? "prepared" : "original")}
   items={[
@@ -121,6 +122,7 @@ Playwright では、`data-testid` の `nav-drawer-bar` / `nav-drawer-trigger` / 
 <TabPanel id={variant} value={variant} idPrefix="preview" className="flex min-h-0 flex-1 flex-col">
   <DocumentPreview … />
 </TabPanel>
+</div>
 ```
 
 | 決めたこと | 理由 |
@@ -188,7 +190,7 @@ export declare const DEFAULT_TAB_INVALID_LABEL: string;
 詳細・作成・編集の画面の確定（作成・保存と変更を破棄）の行。フォームの末尾に置き、画面の下端に貼り付けない（内容と一緒にスクロールする）。規則は README §4「詳細・作成・編集の画面の操作」。
 
 ```tsx
-<form ref={formRef} onSubmit={handleSubmit} noValidate className="grid gap-4">
+<form ref={formRef} onSubmit={handleSubmit} noValidate className="grid gap-block">
   {/* 欄 … */}
   <SaveErrorBanner message={saveError} attemptKey={mutation.submittedAt} testId="…-save-error" />
   <FormActionBar
@@ -391,6 +393,7 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 - 状態は `data-list-detail-layout="split" \| "single"`・`data-list-detail-view="both" \| "list" \| "detail"`・`data-list-collapsed`。列の上・下の帯は `data-list-detail-header` / `data-list-detail-footer`。
 - **一覧の列の高さ（2 ペイン。#2330）**: 列の高さ = 本文のスクロール領域（`AppShell` の main）の見える高さ − 列の上端（本文の中の位置。スクロールに依らない）− 置き場所の下の余白（祖先の `padding-bottom`・`border-bottom`。`PageBody` の 1.5rem）。最小 `LIST_DETAIL_MIN_LIST_HEIGHT_REM`（20rem）。貼り付く位置は上端に貼り付く `PageHeader`（`[data-page-header]`）の下 + `LIST_DETAIL_STICKY_GAP_REM`（1rem）。最初の描画の前（layout effect）と、祖先・見出し・本文の大きさが変わったとき（`ResizeObserver`・window の resize）に測り、`--list-detail-list-height` / `--list-detail-list-top`（rem）で渡す。本文のスクロールでは測り直さない（詳細が長くても列は伸びない）。計算は純粋関数 `fitListColumn`（`lib/list-detail.ts`）。詳細が短ければ本文に縦のスクロールは出ず、列の下の帯は本文をスクロールせずに見える。**置き場所の末尾に置く**（後ろに兄弟の要素を置くと、その分だけ本文がスクロールする）。1 ペインは `top: 1rem`・高さは画面 − 2rem（md 未満は − 5.5rem）のまま。
 - `useUrlSelection({ param, searchParams, setSearchParams, singlePane })` は `{ selectedId, select, clear, replace }`。`select` は 1 ペインで未選択から選ぶときだけ push、それ以外は replace。`clear` はこの画面で push して入ったなら `history.back()`、URL から直接開いたなら検索パラメータを消して replace。`replace(null)` は削除の後に選択を外す。`packages/ui` は router に依存しないので、`searchParams` / `setSearchParams` は製品が `useSearchParams()` から渡す。
+- 応答を待ってから URL を変える処理（始めた対象を開く・消した対象を閉じる）は、`onSuccess` で直接 `select` / `clear` を呼ばず、`useAfterNavigation`（移動の描画が終わってから、その画面にいるときだけ動く）と `useRemovedTarget(selectedId, close)`（削除した対象が表示中のときだけ閉じる）を使う（#7499・#7531）。`onSuccess` は画面を離れた後も動き、その時点の値は URL より古いことがあるので、利用者が移った先の画面を閉じてしまう。
 - `ListDetailPager`（`onPrevious` / `onNext` は無ければ `null`、`testId` で `-previous` / `-next`）と `adjacentListItems(items, selectedKey, getKey)` は、詳細の上端の行と `SideSheet` の `pager` で共有する。
 - 共通のユーザー・ロール・権限管理（`@production-ready/system-settings`）はこの部品を使わず、全幅の一覧 → 全幅のエディタ（A 型。#4635）。開いている対象は `useSecurityEditorSelection`（`users-roles/shared.tsx`。共有の `useUrlSelection` を 1 ペインで使い、`?user=` / `?role=`、`new` は新規作成。「一覧へ戻る」の履歴の戻りは router の `navigate(-1)`）。
 - NL2SQL のテーブル・ビューの管理とデータの表示（`DbObjectListDetail`）は `layout="single"` / `listVariant="table"` の全幅の一覧 → 全幅の詳細（A 型。#4645）。前へ / 次へは詳細の操作の行の右端（640px 未満は操作の上の行の右端。#7529）（`detail` を関数で渡す）。
@@ -428,7 +431,7 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 - `Stack` の既定は `block`、`Row` の既定は `action`。`Row` は入りきらないと折り返す。
 - 列の並びを持つカードは、`CardContent` の中に grid の `div` を置く（`CardContent` を grid にして `gap` を渡すと、縦の間隔と足し合わさる）。
 - 図の中（Graph・Wiki・ER 図の描画領域）とチャットの会話の流れは対象外。図の周りのタブ・絞り込み・横のパネルは 4 段にそろえる。図の `TabPanel` は `gap="none"` で部品の間隔を消し、中身が持つ（`space-y-0` では、カードの中の既定が残る）。
-- 確かめ方: U（`packages/ui/tests/spacing.test.tsx`・`disclosure.test.tsx`）。画面側の数値は lint（`design-system/spacing`。`scripts/frontend-rules.test.mjs`）が止める。画面を直し終わった package から有効にし、今は `system-settings` だけ。
+- 確かめ方: U（`packages/ui/tests/spacing.test.tsx`・`disclosure.test.tsx`）。画面側の数値は lint（`design-system/spacing`。`scripts/frontend-rules.test.mjs`）が止める。画面を直し終わった package から有効にし、今は `system-settings` と Agent（NL2SQL・RAG は #7515 の続きで直す。直す前の画面も、触る所は段の名前で書く）。
 
 ## CodeBlock — **新規**（#7509）
 

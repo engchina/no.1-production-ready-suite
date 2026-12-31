@@ -1,6 +1,6 @@
 ---
 title: "部品ごとの決定: ボタン・入力欄・選択欄などの操作部品（README §4）"
-version: 1.3.0
+version: 1.4.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -267,7 +267,7 @@ import { Ellipsis, RefreshCw, Upload } from "lucide-react";
 | 見た目 | `Tooltip` と同じ暗い吹き出し（`data-surface="inverted"`・`--color-surface-overlay`・`--shadow-popover`）、12px / **400**・`leading-relaxed`、最大幅 **20rem**（狭い画面は画面幅 − 1rem）。位置・反転・Portal・重なり順も `Tooltip` と同じ | 文で読む説明なので、名前の吹き出し（500・16rem）より広く、行間を空ける |
 
 ```tsx
-<span className="inline-flex items-center gap-0.5">
+<span className="inline-flex items-center gap-text">
   <span className="text-xs font-medium text-fg-muted">{t("chat.compare.label")}</span>
   <InfoTip label={t("chat.compare.infoLabel")} content={t("chat.compare.default")} />
 </span>

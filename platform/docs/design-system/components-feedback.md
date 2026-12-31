@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: 通知・エラー・読み込み中"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # 共有 UI の部品の参照: 通知・エラー・読み込み中
@@ -253,7 +253,7 @@ export function ChatSkeleton({ turns = 2, className, testId }: ChatSkeletonProps
     <TableSkeleton columns={5} />
   </TimedLoadingState>
 ) : (
-  <div className="grid gap-2">
+  <div className="grid gap-action">
     <DataTable
       rows={pageItems}
       rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}

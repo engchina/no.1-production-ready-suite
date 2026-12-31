@@ -1,6 +1,6 @@
 ---
 title: "共有 UI の部品の参照: 入力欄・選択欄"
-version: 1.5.0
+version: 1.6.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -143,6 +143,7 @@ export declare function SecretField(props: SecretFieldProps): JSX.Element;
 | `disabled` はボタンのネイティブの `disabled`（`aria-disabled` ではない）。押しても・矢印キー・Enter / Space・typeahead でも開かない。開いているときに無効になったら一覧を閉じる | 無効な選択欄は操作できないので Tab で止めない（ネイティブの select と同じ）。`Button` の `loading` と違い、フォーカス中に無効になる流れ（押した直後の処理中）が無い |
 | 無効の地・文字は `--color-surface-disabled` / `--color-fg-disabled`、シェブロンも `--color-fg-disabled`、カーソルは `not-allowed`。ホバーの地は有効なときだけ（`enabled:hover:`）。枠線は残す | `TextField` の無効と同じ見た目にし、押せそうに見せない。欄の形は残して、並んだ欄と位置がそろう |
 | `labelHidden` はラベルを `sr-only` にし、`aria-labelledby` で読み上げ名は残す | 表の行・一覧のツールバーのように周りで目的が分かる所だけに使う（`TextField` の `labelHidden` と同じ）。フォームの欄では使わない |
+| 同じ欄が行ごとに並ぶときは、画面のラベルに番号を付けず（「接続」）、どの行かは `aria-label`（「モデル 1 の接続」）だけで伝える（#7432） | 番号は並びで分かり、行を消すと変わる。読み上げでは行の区別が要る |
 | ボタンと選択肢（`role=option`）に値の `data-value` を出す | e2e が値で選び（`selectOption` の代わり）、選択中の値を確かめられる（`toHaveValue` の代わり）。表示には使わない |
 | `SearchableSelectField` の無効も同じ見た目・動き（ホバーは有効なときだけ、シェブロンと文字の色、開いているときに無効になったら閉じる）にそろえた | 2 つの選択欄で無効の見え方が違わないように |
 
@@ -324,7 +325,7 @@ import { Search } from "lucide-react";
 />
 
 // lg の Button と同じ行に並べる質問欄
-<div className="flex flex-col gap-2 sm:flex-row">
+<div className="flex flex-col gap-action sm:flex-row">
   <TextField id="search-query" label={t("nav.search")} labelHidden size="lg" leadingIcon={Search}
     value={query} onValueChange={setQuery} className="min-w-0 flex-1" />
   <Button size="lg" icon={Search} loading={busy}>{t("search.button")}</Button>
@@ -332,7 +333,7 @@ import { Search } from "lucide-react";
 
 // 単位・件数などの後置
 <TextField id="limit" label="取得件数上限" inputMode="numeric" value={limit} onValueChange={setLimit}
-  trailing={<span className="px-3 text-sm text-fg-muted">件</span>} />
+  trailing={<span className="px-frame text-sm text-fg-muted">件</span>} />
 ```
 
 ### TextField の props（追加分）
