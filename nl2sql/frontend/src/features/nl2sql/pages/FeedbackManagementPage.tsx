@@ -39,6 +39,7 @@ import {
   PageBody,
   useConfirm,
   SearchableSelectField,
+  targetOptions,
   SelectField,
   ProcessingIndicator,
   TimedLoadingState,
@@ -91,7 +92,7 @@ import { DbObjectName } from "../components/DbObjectName";
 import type { DbObjectNameSource } from "../dbObjectIdentity";
 import { HistoryRowListSkeleton } from "../components/HistoryRowList";
 import { QuestionText } from "../components/QuestionText";
-import { profileDisplayLabel, profileRecordDisplayLabel } from "../profileDisplay";
+import { profileRecordDisplayLabel, profileTarget } from "../profileDisplay";
 import { BUSINESS_SELECT_AI_DB_PROFILES_URL } from "../selectAiProfileUrls";
 import {
   adminFeedbackReviewBadgeLabel,
@@ -1238,13 +1239,13 @@ export function FeedbackManagementPage() {
                             value={appProfileFilter}
                             options={[
                               { value: "", label: t("feedbackManagement.appFeedback.profileAll") },
-                              ...appProfiles
-                                .filter((profile) => !profile.archived)
-                                .map((profile) => ({ value: profile.id, label: profileDisplayLabel(profile) })),
+                              ...targetOptions(
+                                appProfiles.filter((profile) => !profile.archived).map(profileTarget)
+                              ),
                             ]}
                             onValueChange={(profileId) => applyAppFeedbackFilters({ profileId })}
-                            // 業務プロファイル（対象の選択）は lg（#1891 の幅の段）。
-                            width="lg"
+                            // 一覧の絞り込みの対象は md（#7501 の幅の決まり）。
+                            width="md"
                           />
                         </>
                       }

@@ -23,6 +23,33 @@ test.beforeEach(async ({ page }) => {
   await mockEvaluationJobList(page);
 });
 
+test("検索・回答プロファイルは説明と件数を見て、説明の文字で絞り込んで選べる（#7501）", { tag: "@responsive" }, async ({ page }) => {
+  const profile = (id: string, name: string, description: string | null, count: number) => ({
+    id, name, description, status: "ACTIVE", knowledge_base_count: count,
+    created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", archived_at: null,
+  });
+  const items = [
+    profile("synthetic-b", "合成プロファイル B", "手順書を調べる", 2),
+    profile("synthetic-a", "合成プロファイル A", null, 1),
+    profile("synthetic-default", "DEFAULT", null, 3),
+  ];
+  await page.route("**/api/search-answer-profiles**", (route) =>
+    route.fulfill({ json: { data: { items, offset: 0, limit: 100, total: items.length, has_next: false }, error_messages: [], warning_messages: [] } })
+  );
+  await page.goto("/evaluation");
+  const field = page.locator("#evaluation-profile");
+  await field.click();
+  const options = page.getByRole("listbox").getByRole("option");
+  await expect(options).toHaveText([/DEFAULT/, /合成プロファイル A/, /合成プロファイル B/]);
+  await expect(options.nth(2)).toContainText("手順書を調べる");
+  await expect(options.nth(2)).toContainText("2 件");
+  await page.getByRole("dialog").getByRole("combobox").fill("手順書");
+  await expect(options).toHaveCount(1);
+  await options.click();
+  await expect(field).toContainText("合成プロファイル B");
+  await expectNoPageOverflow(page);
+});
+
 test("候補の後続ページの失敗から再試行し、末尾を選べる", { tag: "@responsive" }, async ({ page }, info) => {
   test.setTimeout(60_000);
   const items = Array.from({ length: 52 }, (_, index) => ({

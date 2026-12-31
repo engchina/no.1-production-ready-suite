@@ -9,7 +9,7 @@ import {
   SearchableMultiSelect,
   Section,
   FormStatus,
-  SelectField,
+  TargetSelectField,
   StatusBadge,
   TimedLoadingState,
   type SearchableSelectOption,
@@ -24,6 +24,7 @@ import {
 } from "@/lib/api";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { t, type I18nKey } from "@/lib/i18n";
+import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 
 /** データの範囲を持てる接続（画面に出す順）。 */
 export const DATA_SCOPE_CONNECTIONS: readonly AgentDataScopeConnection[] = ["nl2sql", "rag"];
@@ -233,17 +234,18 @@ function DataScopeCard({
               </div>
             ) : null}
             {ids.length > 1 && scope ? (
-              <SelectField
+              <TargetSelectField
+                placement="form"
+                labels={searchableSelectLabels()}
                 id={`${fieldId}-default`}
                 label={t(keys.defaultLabel)}
                 helper={t("agent.dataScope.defaultHint")}
-                width="lg"
                 required
                 disabled={disabled || readOnly}
                 value={scope.default_profile_id}
-                options={selectedOptions.map((option) => ({ value: option.value, label: option.label }))}
+                // 候補に無い選択済みは ID を名前にする。
+                targets={ids.map((id) => known.get(id) ?? { id, name: id })}
                 onValueChange={(next) => onChange({ ...scope, default_profile_id: next })}
-                data-testid={`${fieldId}-default`}
               />
             ) : null}
           </>

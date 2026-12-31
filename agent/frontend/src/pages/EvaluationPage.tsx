@@ -31,7 +31,8 @@ import {
   ProcessingIndicator,
   RowActionMenu,
   RowTitleButton,
-  SearchableSelectField,
+  TargetSelectField,
+  type SelectTarget,
   SelectField,
   SideSheet,
   StatusBadge,
@@ -78,6 +79,7 @@ import {
   useCanEvaluateDraft,
 } from "@/components/evaluation/EvaluationVersionField";
 import {
+  agentTarget,
   oldestCreated,
   agentApi,
   type AgentProfile,
@@ -315,7 +317,7 @@ export function EvaluationPage() {
       trials={trials}
       onTrialsChange={setTrials}
       onAgentChange={setAgentId}
-      agentOptions={usableAgents.map((agent) => ({ value: agent.id, label: agent.name }))}
+      agentTargets={usableAgents.map(agentTarget)}
       urlJobId={urlJobId}
       storedJobId={storedJobId}
       onJobOpen={changeJob}
@@ -341,7 +343,7 @@ function EvaluationOverview({
   trials,
   onTrialsChange,
   onAgentChange,
-  agentOptions,
+  agentTargets,
   urlJobId,
   storedJobId,
   onJobOpen,
@@ -365,7 +367,7 @@ function EvaluationOverview({
   trials: number;
   onTrialsChange: (trials: number) => void;
   onAgentChange: (agentId: string) => void;
-  agentOptions: { value: string; label: string }[];
+  agentTargets: SelectTarget[];
   /** URL の `job`（表示する評価の正本）。無ければ null。 */
   urlJobId: string | null;
   /** 同じタブで見ていた評価（URL に無いときに使う）。 */
@@ -585,7 +587,7 @@ function EvaluationOverview({
               <TimedLoadingState label={t("loading.agents")} testId="evaluation-sets-loading">
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-                    <FieldSkeleton width="md" fieldLabel={t("evaluation.form.agent")} />
+                    <FieldSkeleton width="lg" fieldLabel={t("evaluation.form.agent")} />
                     {/* 版の補足は業務 Agent で変わる（多くは 2 行）。 */}
                     <FieldSkeleton width="md" fieldLabel={t("evaluation.version.label")} helperLines={2} />
                     {/* 補足を持つ欄の外枠は md の幅（SelectField と同じ）。 */}
@@ -601,15 +603,15 @@ function EvaluationOverview({
             ) : (
               <>
                 <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-                  <SearchableSelectField
+                  <TargetSelectField
+                    placement="form"
                     labels={searchableSelectLabels()}
                     id="evaluation-agent"
                     label={t("evaluation.form.agent")}
-                    width="md"
                     value={agentId}
-                    options={agentOptions}
+                    targets={agentTargets}
                     onValueChange={onAgentChange}
-                    disabled={agentOptions.length === 0}
+                    disabled={agentTargets.length === 0}
                   />
                   <EvaluationVersionField id="evaluation-version" agent={agent} value={version} onChange={onVersionChange} />
                   <SelectField<string>

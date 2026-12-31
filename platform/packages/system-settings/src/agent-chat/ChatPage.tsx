@@ -53,7 +53,7 @@ import {
   EmptyState,
   PageBody,
   PageHeader,
-  SearchableSelectField,
+  TargetSelectField,
   StatusBadge,
   TimedLoadingState,
   createOptimisticChatMessage,
@@ -87,6 +87,7 @@ import {
 } from "../index";
 import { chatSharingApi, questionTemplatesApi } from "./api-clients";
 import {
+  agentTarget,
   oldestCreated,
   ApiError,
   agentApi,
@@ -1106,27 +1107,21 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
             ) : usableAgents.length === 0 ? (
               <EmptyState title={t("chat.agent.empty")} />
             ) : (
-              // 画面の対象を決める主な選択欄（RAG の検索・回答プロファイルと同じく full）。
-              <SearchableSelectField
+              // 画面の対象を決める主な選択欄（RAG の検索・回答プロファイルと同じ形）。
+              <TargetSelectField
                 id="chat-agent"
-                labelPlacement="compact"
-                size="sm"
+                placement="composer"
                 required
                 label={t("chat.agent.label")}
                 value={selectedAgentId}
                 // 開いている会話の業務 Agent が使えず、選んでいないとき（#3356）に出す。
                 placeholder={t("chat.agent.placeholder")}
-                options={usableAgents.map((agent) => ({
-                  value: agent.id,
-                  label: agent.name,
-                  description: agent.description || undefined,
-                }))}
+                targets={usableAgents.map(agentTarget)}
                 onValueChange={(value) => {
                   leaveThread();
                   setAgentId(value);
                   setThreadId(null);
                 }}
-                width="full"
               />
             )}
 

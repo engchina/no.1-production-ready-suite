@@ -90,6 +90,7 @@ export {
   type ApiErrorDetails,
   ApiError,
   oldestCreated,
+  agentTarget,
   request,
   requestBlob,
   type RunTraceData,

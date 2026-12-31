@@ -37,6 +37,7 @@ import {
   SourceVersionStaleNotice,
   isSourceVersionStale,
   MetricTile,
+  targetOptions,
 } from "@production-ready/ui";
 import {
   BookmarkPlus,
@@ -51,6 +52,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
+import { searchAnswerProfileTarget } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
 import { CitationSourceSheet } from "@/components/search/CitationSourceSheet";
 import { EVIDENCE_LABELS } from "@/components/search/citation-evidence";
 import { OperationErrorBanner } from "@/components/OperationErrorBanner";
@@ -214,7 +216,7 @@ export function FeedbackClient() {
   ];
   const searchAnswerProfileOptions: SelectFieldOption[] = [
     { value: "", label: t("feedback.filters.allSearchAnswerProfiles") },
-    ...(searchAnswerProfilesQuery.data?.items ?? []).map((view) => ({ value: view.id, label: view.name })),
+    ...targetOptions((searchAnswerProfilesQuery.data?.items ?? []).map(searchAnswerProfileTarget)),
   ];
   const ratingOptions: SelectFieldOption[] = [
     { value: "", label: t("feedback.filters.allRatings") },
