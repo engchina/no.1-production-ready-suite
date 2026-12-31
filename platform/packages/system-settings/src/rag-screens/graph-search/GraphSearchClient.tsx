@@ -123,7 +123,7 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
   // 全画面の間に対象が失効したら、選ぶ欄と理由を全画面の中に出す。
   const setup = !screen.full || !workspace;
   const submit = () => { if (required.check()) search.current?.submit(); };
-  return <section {...screen.attributes} aria-label={t("nav.graphSearch")} className={`min-w-0 ${guide && face === "start" && !screen.full ? "space-y-section" : "space-y-block"}`}>
+  return <section {...screen.attributes} aria-label={t("nav.graphSearch")} className={`min-w-0 ${guide && face === "start" && !screen.full ? "space-y-section" : "space-y-action"}`}>
     {screen.full && <div className="pr-graph-screen-bar">
       <strong className="truncate">{workspace?.scope.name}</strong>
       <Button size="sm" variant="secondary" aria-expanded={showForm} onClick={() => setShowForm(!showForm)}>{t("wiki.search.questionToggle")}</Button>
@@ -155,7 +155,7 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
 /** ナレッジベースの公開中の Graph の図。開いたらすぐ全体を読み、中は名前で探す（D-7176）。 */
 export function GraphFigure({ id, name }: { id: string; name: string }) {
   const screen = useGraphFullscreen();
-  return <section {...screen.attributes} aria-label={t("graph.figure")} className="min-w-0 space-y-block">
+  return <section {...screen.attributes} aria-label={t("graph.figure")} className="min-w-0 space-y-action">
     {screen.full && <div className="pr-graph-screen-bar">
       <strong className="truncate">{name}</strong>
       {screen.action}

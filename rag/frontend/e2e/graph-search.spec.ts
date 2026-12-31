@@ -1474,7 +1474,7 @@ test("検索結果の案内は間隔を空けた 1 つの枠にまとめ、検�
   const run = page.getByRole("button", { name: "検索", exact: true });
   await run.click();
   const card = page.locator('[role="tablist"][aria-label="エンティティと関係"]').locator("xpath=ancestor::*[@aria-busy][1]");
-  const frames = card.locator(":scope > [data-surface-tint]");
+  const frames = card.locator(":scope > div > [data-surface-tint]");
   // 一部だけの範囲・読み切れなかった分の 2 件が同じ枠に入る。
   await expect(frames).toHaveCount(1);
   await expect(frames.getByRole("listitem")).toHaveCount(2);

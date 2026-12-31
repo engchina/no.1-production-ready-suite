@@ -1053,7 +1053,7 @@ function OntologyFlow({
       {/* ツールバーはキャンバス外(上部)に置き、フィット時にノードと重ならないようにする。
           高さはツールバーの全部品を lg（40px、タッチ端末は 44px）にそろえる（画面幅ではなく入力方式で決める。#613）。 */}
       <div className="pr-graph-tools flex flex-wrap items-end gap-action" data-testid="ontology-graph-toolbar">
-        <label className="grid min-w-0 max-w-full gap-text text-xs text-fg-muted max-sm:w-full">{t("markdownOntology.kindFilter")}
+        <label className="grid min-w-0 gap-text text-xs text-fg-muted max-sm:w-full sm:max-w-[var(--field-width-md)] sm:flex-[1_1_var(--field-width-sm)]">{t("markdownOntology.kindFilter")}
           {/* eslint-disable-next-line design-system/restricted-syntax -- #631: グラフに無い種類を選べない選択肢（<option disabled>）で示すため、SelectField で表せない */}
           <select aria-label={t("markdownOntology.kindFilter")} className={fieldControlClassName({ size: "lg", width: "md", className: "min-w-0" })} value={conceptKind} onChange={e=>setConceptKind(e.target.value)}>
             <option value="">{t("markdownOntology.allConcepts")}</option>

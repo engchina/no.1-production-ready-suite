@@ -299,7 +299,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
     return <SearchAnswerProfileRequired />;
   }
   return (
-    <section {...screen.attributes} aria-label={t("nav.wikiSearch")} className={manual && !showResults && !screen.full ? "space-y-section" : "space-y-block"}>
+    <section {...screen.attributes} aria-label={t("nav.wikiSearch")} className={manual && !showResults && !screen.full ? "space-y-section" : "space-y-action"}>
       {screen.full && (
         <div className="pr-graph-screen-bar">
           <strong className="truncate">{scopeName}</strong>
@@ -334,7 +334,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
           </CardContent>
         </Card>
       ) : showResults && limits ? (
-        <div ref={resultsRef} className="wiki-screen-results scroll-mt-24 space-y-block">
+        <div ref={resultsRef} className="wiki-screen-results scroll-mt-24 space-y-action">
           {/* 処理の経過は、RAG 検索と同じく結果の上の同じ場所に、実行中も終わった後も出す（#6247）。 */}
           {(!screen.full || showQuestion || processRunning) && processView}
           <WikiExplorer
