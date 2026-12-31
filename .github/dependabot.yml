@@ -278,6 +278,10 @@ updates:
       # docs/agents/ci.md）。この上限は、別名をやめて普通の typescript に戻したときの備え（#5569）。
       - dependency-name: typescript
         versions: [">=7.0.0"]
+      # 6.0.0〜6.0.2 は package の版だけが上がり、中の書体は 7.001（5.3.3）から 6.001 に戻る（#7539）。字形と幅が変わり、
+      # 3 製品の画像確認が失敗する。6.x の woff2 の name table の版が 7.001 以上になったら外す。
+      - dependency-name: "@fontsource/google-sans-code"
+        versions: ["6.x"]
 
   # platform の frontend の workspace（packages/ui・packages/system-settings。#1588）。3 製品の package-lock.json が
   # file: で入れて依存を書き写しているので、lock だけを上げる（lockfile-only。冒頭の「対象範囲」）。monthly の理由は上と同じで、

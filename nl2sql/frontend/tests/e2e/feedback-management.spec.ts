@@ -727,12 +727,30 @@ for (const tab of ["アプリ内フィードバック", "Select AI feedback"]) {
   });
 }
 
-test("縦に並ぶ幅の Select AI feedback は、一覧を伸ばさず、下の詳細を画面の中に残す（#7524）", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "1280px 未満の広い画面だけを見る");
-  await page.setViewportSize({ width: 1024, height: 1366 });
-  await mockFeedbackApi(page, { selectAiEntryCount: 40 });
-  await page.goto("/feedback-management?tab=entries");
-  await page.getByTestId("feedback-management-entries-scroll-region").locator("tbody tr").first().waitFor();
-  await expect(page.getByTestId("feedback-management-entries-scroll-region")).toHaveAttribute("data-table-height", "rows");
-  await expect(page.getByTestId("feedback-management-entry-detail")).toBeInViewport();
-});
+// 1280px は画面の幅だけなら左右に並ぶ境目だが、サイドバーを除いた置き場所が足りず縦に並ぶ（#7533）。
+for (const width of [1024, 1280]) {
+  test(`縦に並ぶ幅（${width}px）の Select AI feedback は、一覧を伸ばさず、下の詳細を画面の中に残す（#7524・#7533）`, async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "広い画面だけを見る");
+    await page.setViewportSize({ width, height: 1366 });
+    await mockFeedbackApi(page, { selectAiEntryCount: 40 });
+    await page.goto("/feedback-management?tab=entries");
+    const split = page.getByTestId("fixed-split-pane-feedback-management-entries-split");
+    const list = page.getByTestId("feedback-management-entries-scroll-region");
+    const detail = page.getByTestId("feedback-management-entry-detail");
+    await list.locator("tbody tr").first().waitFor();
+    await page.screenshot({ path: testInfo.outputPath("stacked.png") });
+    await expect(split).toHaveAttribute("data-split-layout", "stacked");
+    await expect(list).toHaveAttribute("data-table-height", "rows");
+    // 上端の数十 px だけでなく、詳細の中身が見える。
+    await expect(detail).toBeInViewport({ ratio: 0.5 });
+
+    // 左右に並ぶ幅へ広げると下端まで伸び、戻すと 10 行に戻る。
+    await page.setViewportSize({ width: 1440, height: 1366 });
+    await expect(split).toHaveAttribute("data-split-layout", "split");
+    await expect(list).toHaveAttribute("data-table-height", "viewport");
+    await page.screenshot({ path: testInfo.outputPath("split.png") });
+    await page.setViewportSize({ width, height: 1366 });
+    await expect(split).toHaveAttribute("data-split-layout", "stacked");
+    await expect(list).toHaveAttribute("data-table-height", "rows");
+  });
+}
