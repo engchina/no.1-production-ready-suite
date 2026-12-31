@@ -92,8 +92,8 @@ test("generated SQL summary renders ontology grounding and show prompt artifact 
   assert.doesNotMatch(generatedSqlPanelSource, /nl2sql\.interpretation\.inputTitle/);
   assert.doesNotMatch(generatedSqlPanelSource, /nl2sql\.interpretation\.sqlTitle/);
   assert.match(generatedSqlPanelSource, /data-testid="nl2sql-show-prompt-panel"/);
-  assert.match(generatedSqlPanelSource, /artifact\.prompt/);
-  assert.match(generatedSqlPanelSource, /whitespace-pre-wrap/);
+  assert.match(generatedSqlPanelSource, /<CodeBlock[^>]*>\{artifact\.prompt\}<\/CodeBlock>/);
+  // 折り返し・高さ・キーボードの操作は共有の CodeBlock が持つ（#7509）。
 });
 
 test("処理手順は業務者向け説明と技術詳細を併記し、旧文字列手順へ縮退できる", () => {
