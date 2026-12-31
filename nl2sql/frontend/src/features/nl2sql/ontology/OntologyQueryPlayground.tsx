@@ -147,7 +147,7 @@ function QuestionMatchedSpans({
           <mark
             key={index}
             data-surface-tint="accent"
-            className="rounded-sm bg-accent-muted px-0.5 font-medium text-fg underline decoration-accent-fg decoration-2 underline-offset-2"
+            className="rounded-sm bg-accent-muted px-text font-medium text-fg underline decoration-accent-fg decoration-2 underline-offset-2"
           >
             {part.text}
           </mark>
@@ -187,19 +187,19 @@ function ServerSearchResultPanel({
   );
   return (
     <section
-      className="grid gap-3 rounded-md border border-border bg-surface p-3"
+      className="grid gap-block rounded-md border border-border bg-surface p-frame"
       aria-label={t("ontologyPlayground.serverSearch.title")}
       data-testid="ontology-playground-server-result"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
+      <div className="flex flex-wrap items-center justify-between gap-action">
+        <h3 className="flex items-center gap-action text-sm font-semibold text-fg">
           <ServerCog size={16} className="text-accent-fg" aria-hidden="true" />
           {t("ontologyPlayground.serverSearch.title")}
         </h3>
       </div>
       {comparison ? (
-        <div className="grid gap-2" data-testid="ontology-playground-grounding-comparison">
-          <div className="flex flex-wrap gap-2">
+        <div className="grid gap-action" data-testid="ontology-playground-grounding-comparison">
+          <div className="flex flex-wrap gap-action">
             <StatusBadge
               variant="success"
               label={t("ontologyPlayground.serverSearch.compareBoth", {
@@ -235,7 +235,7 @@ function ServerSearchResultPanel({
         <ListToolbar count={{ total: result.hits.length, labels: listCountLabels() }} testId="ontology-playground-server-hits-toolbar" />
         <ListScrollRegion label={listScrollLabel(t("ontologyPlayground.serverSearch.title"))}>
         <ol
-          className="grid gap-1.5"
+          className="grid gap-action"
           data-testid="ontology-playground-server-hits"
         >
           {result.hits.map((hit, index) => {
@@ -246,12 +246,12 @@ function ServerSearchResultPanel({
               <li key={hit.node.id}>
                 <button
                   type="button"
-                  className="grid w-full cursor-pointer gap-1 rounded-md border border-border bg-surface px-3 py-2 text-left transition-colors hover:border-accent-emphasis motion-reduce:transition-none disabled:cursor-default"
+                  className="grid w-full cursor-pointer gap-text rounded-md border border-border bg-surface px-frame py-action text-left transition-colors hover:border-accent-emphasis motion-reduce:transition-none disabled:cursor-default"
                   onClick={() => inGraph && onSelectNode(hit.node.id)}
                   disabled={!inGraph}
                   data-testid={`ontology-server-hit-${hit.node.id}`}
                 >
-                  <span className="flex flex-wrap items-center gap-2">
+                  <span className="flex flex-wrap items-center gap-action">
                     <span className="text-xs font-semibold tabular-nums text-fg-muted">
                       {index + 1}.
                     </span>
@@ -260,7 +260,7 @@ function ServerSearchResultPanel({
                     </span>
                     <span className="text-xs text-fg-muted">{display.kindLabel}</span>
                   </span>
-                  <span className="flex items-center gap-2">
+                  <span className="flex items-center gap-action">
                     <span
                       data-surface-tint="neutral"
                       className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-hover"
@@ -313,13 +313,13 @@ function RelationshipCard({
       type="button"
       aria-pressed={selected}
       data-surface-tint={selected ? "accent" : undefined}
-      className={`grid w-full cursor-pointer gap-2 rounded-md border px-3 py-2 text-left transition-colors motion-reduce:transition-none ${
+      className={`grid w-full cursor-pointer gap-action rounded-md border px-frame py-action text-left transition-colors motion-reduce:transition-none ${
         selected ? "border-accent-emphasis bg-accent-subtle" : "border-border bg-surface hover:border-accent-emphasis"
       }`}
       onClick={() => onSelect?.(row.edge_id)}
       data-testid={`ontology-inspector-relationship-${row.edge_id}`}
     >
-      <span className="flex flex-wrap items-center gap-2">
+      <span className="flex flex-wrap items-center gap-action">
         <span className="min-w-0 flex-1 break-words text-sm font-semibold text-fg">
           {row.relationship_label}
         </span>
@@ -333,11 +333,11 @@ function RelationshipCard({
         {row.source_label} → {row.target_label}
       </span>
       {row.detail_kind === "none" ? null : (
-        <span className="grid gap-0.5">
+        <span className="grid gap-text">
           <span className="text-xs leading-4 text-fg-muted">{relationshipDetailLabel(row.detail_kind)}</span>
           {row.detail_kind === "join" ? (
             <code
-              className="break-all rounded-sm bg-surface px-2 py-1 font-mono text-xs leading-5 text-fg"
+              className="break-all rounded-sm bg-surface px-action py-text font-mono text-xs leading-5 text-fg"
               data-testid="ontology-inspector-relationship-detail"
             >
               {row.detail_text}
@@ -380,8 +380,8 @@ function OntologyGroundingPathPanel({
     [nodeById, result]
   );
   return (
-    <section className="grid min-w-0 gap-3" data-testid="ontology-grounding-path-panel">
-      <div className="flex items-center gap-2">
+    <section className="grid min-w-0 gap-block" data-testid="ontology-grounding-path-panel">
+      <div className="flex items-center gap-action">
         <Route size={16} className="text-accent-fg" aria-hidden="true" />
         <h3 className="text-sm font-semibold text-fg">
           {t("ontologyPlayground.inspector.groundingPath")}
@@ -392,8 +392,8 @@ function OntologyGroundingPathPanel({
       ) : highlightedNodes.length === 0 && rows.length === 0 ? (
         <Banner severity="info">{t("ontologyPlayground.inspector.groundingNoMatch")}</Banner>
       ) : (
-        <div className="grid gap-3">
-          <div className="flex flex-wrap gap-2">
+        <div className="grid gap-block">
+          <div className="flex flex-wrap gap-action">
             <StatusBadge icon={false} variant="info" label={stageLabel(result)} />
             <StatusBadge
               icon={false}
@@ -405,13 +405,13 @@ function OntologyGroundingPathPanel({
             />
           </div>
           {highlightedNodes.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-action">
               {highlightedNodes.map((node) => {
                 const display = ontologyNodeDisplay(node);
                 return (
                   <button type="button" onClick={() => onSelectNode(node.id)}
                     key={node.id}
-                    className="rounded-md border border-border bg-surface px-2 py-1 text-xs leading-5 text-fg"
+                    className="rounded-md border border-border bg-surface px-action py-text text-xs leading-5 text-fg"
                     title={display.ariaLabel}
                   >
                     {display.kindLabel}: {display.primaryLabel}
@@ -421,11 +421,11 @@ function OntologyGroundingPathPanel({
             </div>
           ) : null}
           {rows.length > 0 ? (
-            <div className="grid gap-2">
+            <div className="grid gap-action">
               {rows.map((row) => (
-                <button type="button" onClick={() => onSelectEdge(row.edge_id)} key={row.edge_id} className="text-left rounded-md border border-border bg-surface px-3 py-2">
+                <button type="button" onClick={() => onSelectEdge(row.edge_id)} key={row.edge_id} className="space-y-text rounded-md border border-border bg-surface px-frame py-action text-left">
                   <strong className="block text-sm">{row.relationship_label}</strong>
-                  <span className="mt-1 block text-xs leading-5 text-fg-muted">
+                  <span className="block text-xs leading-5 text-fg-muted">
                     {row.source_label} → {row.target_label}
                   </span>
                 </button>
@@ -468,16 +468,16 @@ function OntologyDetailsPanel({
       members={members}
       onSelectEdge={onSelectEdge}
       emptyContent={
-        <div className="grid gap-3">
+        <div className="grid gap-block">
           <p className="text-sm leading-6 text-fg-muted">{t("ontologyPlayground.inspector.nodeEmpty")}</p>
-          <div className="grid gap-2" data-testid="ontology-inspector-node-picker">
+          <div className="grid gap-action" data-testid="ontology-inspector-node-picker">
             <p className="text-xs font-semibold text-fg-muted">
               {t("ontologyPlayground.inspector.nodePicker")}
             </p>
             {/* 行の track は中身の高さにする（auto-rows-max）。高さの上限がある grid の auto の行は、行に指定した
                 最小の高さまで縮み、折り返した名前の 2 行目が行の下端で切れる（#5962）。 */}
             <div
-              className={`grid min-w-0 auto-rows-max content-start gap-1.5 pr-1 ${INFORMATION_TABLE_FOCUS_CLASS}`}
+              className={`grid min-w-0 auto-rows-max content-start gap-action pr-text ${INFORMATION_TABLE_FOCUS_CLASS}`}
               role="region"
               aria-label={t("ontologyPlayground.inspector.nodePicker")}
               tabIndex={0}
@@ -489,7 +489,7 @@ function OntologyDetailsPanel({
                   <button
                     key={item.id}
                     type="button"
-                    className={`grid min-w-0 cursor-pointer gap-0.5 rounded-md border border-border bg-surface px-3 py-2 text-left transition-colors hover:border-accent-emphasis motion-reduce:transition-none ${INFORMATION_LIST_ROW_CLASS}`}
+                    className={`grid min-w-0 cursor-pointer gap-text rounded-md border border-border bg-surface px-frame py-action text-left transition-colors hover:border-accent-emphasis motion-reduce:transition-none ${INFORMATION_LIST_ROW_CLASS}`}
                     onClick={() => onSelectNode(item.id)}
                     data-testid={`ontology-inspector-node-${item.id}`}
                   >
@@ -518,11 +518,11 @@ function OntologyRelationshipListPanel({
   onSelectEdge: (edgeId: string) => void;
 }) {
   return (
-    <section className="grid min-w-0 gap-3" data-testid="ontology-inspector-relationships">
+    <section className="grid min-w-0 gap-block" data-testid="ontology-inspector-relationships">
       {rows.length === 0 ? (
         <Banner severity="info">{t("ontologyPlayground.inspector.relationshipsEmpty")}</Banner>
       ) : (
-        <div className="grid min-w-0 gap-2" data-testid="ontology-inspector-relationship-list">
+        <div className="grid min-w-0 gap-action" data-testid="ontology-inspector-relationship-list">
           {rows.map((row) => (
             <RelationshipCard
               key={row.edge_id}
@@ -819,9 +819,9 @@ export function OntologyQueryPlayground({
           ]} />
         <div ref={inspectorBody} data-testid="ontology-inspector-scroll" tabIndex={-1} className="pr-graph-inspector-body">
           <TabPanel gap="none" idPrefix={tabsId} id="details" value={tab}>
-            <div className="space-y-3">
+            <div className="space-y-block">
               {selectedEdge && !selectedNode && !edgeVisible && <p className="text-sm text-fg-muted">{t("ontologyPlayground.inspector.outside")}</p>}
-              <div className="flex flex-wrap gap-2 empty:hidden">
+              <div className="flex flex-wrap gap-action empty:hidden">
                 {returnTab && <Button type="button" size="sm" variant="secondary" onClick={() => {
                   switchTab(returnTab);
                   document.getElementById(tabsId + "-tab-" + returnTab)?.focus({ preventScroll: true });
@@ -843,9 +843,9 @@ export function OntologyQueryPlayground({
             </div>
           </TabPanel>
           <TabPanel gap="none" idPrefix={tabsId} id="relationships" value={tab}>
-            <div className="grid gap-2 pb-3 text-sm">
+            <div className="grid gap-action pb-block text-sm">
               <p role="status">{t("ontologyPlayground.inspector.scope", { total: browseRows.length, count: shownRows.length })}</p>
-              {anchorNode && <label className="flex items-center gap-2">
+              {anchorNode && <label className="flex items-center gap-action">
                 <input type="checkbox" checked={filtered} onChange={(event) => {
                   setFiltered(event.target.checked);
                   inspectorBody.current?.scrollTo(0, 0);
@@ -880,9 +880,9 @@ export function OntologyQueryPlayground({
         schemaSync.requiredResolved ? (
           <div data-testid="profile-ontology-unresolved">
             <Banner severity="warning" title={t("profiles.ontology.unresolvedTitle")}>
-              <div className="min-w-0 space-y-2">
+              <div className="min-w-0 space-y-action">
                 <p><MessageText text={t("profiles.ontology.unresolvedAfterRefreshHint")} /></p>
-                <ul className="grid gap-1 pl-4">
+                <ul className="grid gap-text pl-5">
               {warningsJa.map((warning) => (
                 <li key={warning} className="list-disc break-words">
                   <MessageText text={warning} />
@@ -898,7 +898,7 @@ export function OntologyQueryPlayground({
             testId="profile-ontology-unresolved"
             processingTestId="ontology-playground-schema-refresh-processing"
           >
-            <ul className="grid gap-1 pl-4">
+            <ul className="grid gap-text pl-5">
               {warningsJa.map((warning) => (
                 <li key={warning} className="list-disc break-words">
                   <MessageText text={warning} />
@@ -932,7 +932,7 @@ export function OntologyQueryPlayground({
           hint={t("ontologyPlayground.emptyHint")}
         />
       ) : (
-        <div {...screen.attributes} aria-label={t("ontologyPlayground.title")} className="grid min-w-0 gap-3">
+        <div {...screen.attributes} aria-label={t("ontologyPlayground.title")} className="grid min-w-0 gap-block">
           <div className="pr-graph-screen-bar">
             {screen.full && <strong className="truncate">{profileName}</strong>}
             {screen.full && <Button type="button" size="sm" variant="secondary" aria-expanded={showQuestion} onClick={() => setShowQuestion(!showQuestion)}>{t("ontologyPlayground.questionLabel")}</Button>}
@@ -941,7 +941,7 @@ export function OntologyQueryPlayground({
           </div>
           <div className="pr-graph-question" hidden={screen.full && !showQuestion}>
           <form
-            className="space-y-1.5"
+            className="space-y-action"
             onSubmit={(event) => {
               event.preventDefault();
               runQuestion();
@@ -1012,7 +1012,7 @@ export function OntologyQueryPlayground({
           {!result ? (
             <div
               data-surface-tint="neutral"
-              className="rounded-md border border-border bg-surface-hover px-3 py-2"
+              className="rounded-md border border-border bg-surface-hover px-frame py-action"
               data-testid="ontology-playground-ready-state"
             >
               <p className="text-sm leading-6 text-fg">
@@ -1022,7 +1022,7 @@ export function OntologyQueryPlayground({
           ) : null}
           {result ? (
             <div
-              className="grid gap-1 rounded-md border border-border bg-surface p-3"
+              className="grid gap-text rounded-md border border-border bg-surface p-frame"
               aria-live="polite"
               data-testid="ontology-playground-result"
             >
@@ -1051,9 +1051,9 @@ export function OntologyQueryPlayground({
           ) : null}
           </div>
           {graph ? (
-            <div data-collapsed={collapsed || undefined} className="pr-graph-workspace grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
-              <section className="grid min-w-0 content-start gap-2" aria-label={t("ontologyPlayground.graphSection")}>
-                <div className="flex items-center justify-between gap-2 xl:hidden">
+            <div data-collapsed={collapsed || undefined} className="pr-graph-workspace grid min-w-0 gap-block xl:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
+              <section className="grid min-w-0 content-start gap-action" aria-label={t("ontologyPlayground.graphSection")}>
+                <div className="flex items-center justify-between gap-action xl:hidden">
                   <Button type="button" size="sm" variant="secondary" onClick={() => setSheet(true)} data-testid="ontology-open-inspector">
                     {t("ontologyPlayground.inspector.open")}
                   </Button>

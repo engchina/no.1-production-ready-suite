@@ -411,7 +411,7 @@ function ProfileList({
   onRetryLoadMore: () => void;
 }) {
   return (
-    <section className="grid min-w-0 content-start gap-3" aria-labelledby="profile-list-heading">
+    <section className="grid min-w-0 content-start gap-block" aria-labelledby="profile-list-heading">
       <DbObjectPanelHeader
         headingId="profile-list-heading"
         icon={UserCog}
@@ -452,7 +452,7 @@ function ProfileList({
           <TableSkeleton columns={3} testId="profile-list-skeleton" />
         )
       ) : loadFailed && profiles.length === 0 ? (
-        <p className="p-3 text-sm text-fg-muted" data-testid="profile-list-load-failed">{t("common.list.loadUnavailable")}</p>
+        <p className="p-frame text-sm text-fg-muted" data-testid="profile-list-load-failed">{t("common.list.loadUnavailable")}</p>
       ) : profiles.length === 0 ? (
         <EmptyState
           title={search.trim() ? t("profiles.list.noResultsTitle") : t("profiles.empty.title")}
@@ -557,7 +557,7 @@ function SelectAiConfigFields({
   return (
     <section
       id="profile-select-ai"
-      className="grid scroll-mt-4 gap-3"
+      className="grid scroll-mt-4 gap-block"
       aria-labelledby="profile-select-ai-heading"
       tabIndex={-1}
     >
@@ -635,14 +635,14 @@ function SelectAiConfigFields({
           className="min-w-0"
         />
       </FormGrid>
-      <div className="grid gap-2 md:grid-cols-4">
+      <div className="grid gap-action md:grid-cols-4">
         {([
           ["enforce_object_list", "profiles.field.enforceObjectList"],
           ["comments", "profiles.field.comments"],
           ["annotations", "profiles.field.annotations"],
           ["constraints", "profiles.field.constraints"],
         ] as const).map(([key, labelKey]) => (
-          <label key={key} className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-surface p-3 text-sm text-fg">
+          <label key={key} className="flex min-h-11 items-center gap-action rounded-md border border-border bg-surface p-frame text-sm text-fg">
             <input
               type="checkbox"
               checked={Boolean(form.selectAiConfig[key])}
@@ -767,7 +767,7 @@ function SchemaGroupedSelectionPanel({
     return {
       key: owner,
       label: (
-        <span className="rounded-sm border border-border bg-surface px-2 py-0.5 font-mono text-xs font-semibold text-fg">
+        <span className="rounded-sm border border-border bg-surface px-action py-text font-mono text-xs font-semibold text-fg">
           {ownerLabel}
         </span>
       ),
@@ -965,8 +965,8 @@ function ProfileEditor({
     <fieldset disabled={busy} className="contents" aria-labelledby="profile-editor-heading">
       <div data-fieldset-body className="min-w-0">
         <Card className="min-w-0">
-          <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-            <CardTitle id="profile-editor-heading" className="flex items-center gap-2">
+          <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+            <CardTitle id="profile-editor-heading" className="flex items-center gap-action">
               <FileJson size={20} aria-hidden />
               {selectedProfile
                 ? t("profiles.editor.editNamed", { name: selectedProfile.name })
@@ -1000,7 +1000,7 @@ function ProfileEditor({
               testId="profile-delete-error"
             />
 
-            <section className="grid gap-3">
+            <section className="grid gap-block">
               <h3 className="text-sm font-semibold text-fg">{t("profiles.editor.basic")}</h3>
               {/* フォームの本文は FormGrid（最大 60rem・置き場所 42rem 以上で 2 列。#1891）。 */}
               <FormGrid>
@@ -1045,14 +1045,14 @@ function ProfileEditor({
             {/* 回答前の確認（#1839。3 製品で業務の単位に置く設定）。Agent のチャットと MCP の問い合わせに効く。 */}
             <section
               aria-labelledby="profile-clarification-title"
-              className="grid gap-3"
+              className="grid gap-block"
               data-testid="profile-clarification-settings"
             >
-              <div>
+              <div className="space-y-text">
                 <h3 id="profile-clarification-title" className="text-sm font-semibold text-fg">
                   {t("profiles.clarification.title")}
                 </h3>
-                <p className="mt-1 text-sm text-fg-muted">{t("profiles.clarification.description")}</p>
+                <p className="text-sm text-fg-muted">{t("profiles.clarification.description")}</p>
               </div>
               <FormGrid>
                 <SelectField
@@ -1090,7 +1090,7 @@ function ProfileEditor({
             </section>
 
             {selectedProfile && profileAccessProfile ? (
-              <section className="grid gap-2">
+              <section className="grid gap-action">
                 <h3 className="text-sm font-semibold text-fg">{t("profiles.access.title")}</h3>
                 <p className="text-sm text-fg-muted">{t("profiles.access.hint")}</p>
                 {profileAccessProfile.allowed_roles.length > 0 ? (
@@ -1100,17 +1100,17 @@ function ProfileEditor({
                     ariaLabel={t("profiles.access.title")}
                   />
                 ) : (
-                  <p className="rounded-md border border-dashed border-border p-3 text-sm text-fg-muted">
+                  <p className="rounded-md border border-dashed border-border p-frame text-sm text-fg-muted">
                     {t("profiles.access.none")}
                   </p>
                 )}
               </section>
             ) : null}
 
-            <section data-testid="profile-allowed-object-list" className="grid gap-3">
-              <div>
+            <section data-testid="profile-allowed-object-list" className="grid gap-block">
+              <div className="space-y-text">
                 <h3 className="text-sm font-semibold text-fg">{t("profiles.editor.objects")}</h3>
-                <p className="mt-1 text-sm text-fg-muted">{t("profiles.field.allowedObjects")}</p>
+                <p className="text-sm text-fg-muted">{t("profiles.field.allowedObjects")}</p>
               </div>
               <DbObjectSelectorToolbar
                 searchLabel={t("profiles.objects.filter")}
@@ -1124,7 +1124,7 @@ function ProfileEditor({
                 })}
                 dataTestId="profile-object-search-toolbar"
               />
-              <div className="grid gap-3 xl:grid-cols-2">
+              <div className="grid gap-block xl:grid-cols-2">
                 <SchemaGroupedSelectionPanel
                   title={t("profiles.objects.tablesTitle")}
                   objects={tableObjects}
@@ -1228,7 +1228,7 @@ function ProfileEditor({
             {/* 保存ボタンはフォームの中（確認語と並ぶ）なので、欄に結び付かない保存の失敗はボタンの直下の
                 FormStatus の 1 か所だけに出す（Toast に重ねない。messaging.md §3.3.1。#585）。 */}
             {saveError ? (
-              <div data-testid="profile-save-error" className="grid justify-items-start gap-2">
+              <div data-testid="profile-save-error" className="grid justify-items-start gap-action">
                 <FormStatus tone="danger" message={saveError} />
                 {saveConflict ? (
                   <Button
@@ -1277,7 +1277,7 @@ function ProfileSaveResultRegion({
     return null;
   }
   return (
-    <section className="min-w-0" data-testid="profile-save-result-region">
+    <section className="grid min-w-0 gap-block" data-testid="profile-save-result-region">
       <ProfileSaveProgress
         job={oracleSyncJob}
         submissionError={oracleSyncSubmissionError}
@@ -1289,7 +1289,6 @@ function ProfileSaveResultRegion({
           案内の「DB Profile 一覧を再取得」の進行は、そのボタンの直下に出す（messaging §10.2、#2034）。 */}
       <DbProfileListSyncNotice
         sync={dbProfileListSync}
-        className="mt-3"
         testId="profile-db-profile-sync-notice"
         actionTestId="profile-db-profile-sync-refresh"
         processingTestId="profile-db-profile-sync-processing"

@@ -126,7 +126,7 @@ export function SyntheticRunPanel({ run, runs, onSelect, error, onRefresh, submi
       setRefresh({ scope, pending: false, failed: true, message: t("syntheticRun.refreshFailed") });
     }
   };
-  return <section aria-label={t("syntheticRun.title")} className="grid min-w-0 gap-3 rounded-md border border-border bg-surface-sunken p-4" data-testid="synthetic-run-panel">
+  return <section aria-label={t("syntheticRun.title")} className="grid min-w-0 gap-block rounded-md border border-border bg-surface-sunken p-frame" data-testid="synthetic-run-panel">
     <h3 className="font-semibold">{t("syntheticRun.title")}</h3>
     {submitting && <ProcessingIndicator active label={t("syntheticRun.submitting")} activityIcon="none" placement="action" surface="plain" testId="synthetic-submitting" />}
     {error && !feedback?.failed && <Banner severity="warning">{t("syntheticRun.stale") + (run?.checked_at ? ` ${formatDateTime(run.checked_at)}` : "")}</Banner>}
@@ -160,11 +160,11 @@ export function SyntheticRunPanel({ run, runs, onSelect, error, onRefresh, submi
         role="region"
         aria-label={t("syntheticRun.targets")}
         tabIndex={0}
-        className={`min-w-0 pr-1 ${INFORMATION_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
+        className={`min-w-0 pr-text ${INFORMATION_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
         data-testid="synthetic-run-targets"
       >
-        <ul className="grid min-w-0 content-start gap-2">
-          {run.targets.map((target) => <li key={target.table_name} className="grid min-w-0 gap-1 rounded-sm border border-border bg-surface p-3 text-sm [overflow-wrap:anywhere]">
+        <ul className="grid min-w-0 content-start gap-action">
+          {run.targets.map((target) => <li key={target.table_name} className="grid min-w-0 gap-text rounded-sm border border-border bg-surface p-frame text-sm [overflow-wrap:anywhere]">
             <DbObjectName value={target.table_name} size="sm" />
             <span>{t(run.preview ? "syntheticPreview.count" : "syntheticRun.count", { requested: target.requested_rows, loaded: target.loaded_rows ?? t("syntheticRun.unverified") })}</span>
             <span>{t("syntheticRun.targetStatus", { status: targetStatusLabel(run.status === "unknown" && target.status === "pending" ? "unknown" : target.status) })}</span>
@@ -190,7 +190,7 @@ export function SyntheticRunPanel({ run, runs, onSelect, error, onRefresh, submi
       className="min-w-0"
     />}
     {(!run || run.preview) && <p className="text-xs text-fg-muted"><MessageText text={t("syntheticPreview.retention")} /></p>}
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-action">
       <Button type="button" variant="secondary" size="sm" loading={feedback?.pending} icon={RefreshCw} onClick={() => void refreshStatus()}>{t("syntheticRun.refresh")}</Button>
     </div>
     {feedback?.failed && <FormStatus tone="danger" message={feedback.message} />}

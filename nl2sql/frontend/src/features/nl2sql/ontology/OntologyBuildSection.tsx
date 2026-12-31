@@ -232,7 +232,7 @@ function BuildEventRows({ events }: { events: BuildEventAssignment[] }) {
       {events.map(({ event, index }) => (
         <li
           key={`${event.at}-${index}`}
-          className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 text-xs leading-5"
+          className="grid grid-cols-[auto_minmax(0,1fr)] gap-action text-xs leading-5"
         >
           <span className="tabular-nums text-fg-muted">
             {formatEventTime(event.at)}
@@ -339,11 +339,11 @@ function SavedSourceDocumentsList({
 }) {
   return (
     <section
-      className="grid min-w-0 gap-2 rounded-md border border-border bg-surface px-3 py-2"
+      className="grid min-w-0 gap-action rounded-md border border-border bg-surface px-frame py-action"
       aria-label={t("profiles.ontologyBuild.savedFiles")}
       data-testid="ontology-build-saved-files"
     >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-action">
         <div className="min-w-0">
           <h4 className="text-sm font-semibold text-fg">
             {t("profiles.ontologyBuild.savedFiles")}
@@ -365,10 +365,10 @@ function SavedSourceDocumentsList({
         <>
         <ListToolbar count={{ total: documents.length, labels: listCountLabels() }} testId="ontology-build-saved-files-toolbar" />
         <ListScrollRegion label={listScrollLabel(t("profiles.ontologyBuild.savedFilesList"))}>
-        <ul className="grid gap-1" aria-label={t("profiles.ontologyBuild.savedFilesList")}>
+        <ul className="grid gap-text" aria-label={t("profiles.ontologyBuild.savedFilesList")}>
           {documents.map((source) => (
-            <li key={source.id} className="rounded-md border border-border bg-surface px-3 py-2 text-sm">
-              <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <li key={source.id} className="rounded-md border border-border bg-surface px-frame py-action text-sm">
+              <div className="grid min-w-0 gap-action sm:grid-cols-[minmax(0,1fr)_auto]">
                 <span className="min-w-0">
                   <span className="block break-all font-semibold text-fg">
                     {source.filename}
@@ -377,7 +377,7 @@ function SavedSourceDocumentsList({
                     {sourceDocumentMeta(source)}
                   </span>
                 </span>
-                <span className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+                <span className="flex min-w-0 flex-wrap items-center gap-action sm:justify-end">
                   <StatusBadge
                     icon={false}
                     variant="neutral"
@@ -1124,7 +1124,7 @@ export function OntologyBuildSection({
   if (!profileId) {
     return (
       <section
-        className="grid gap-3 rounded-md border border-border bg-surface p-3"
+        className="grid gap-block rounded-md border border-border bg-surface p-frame"
         aria-label={t("profiles.ontologyBuild.title")}
         data-testid="profile-ontology-build"
       >
@@ -1318,7 +1318,7 @@ export function OntologyBuildSection({
     }
     for (const [stage, events] of assignments) {
       // 経過のイベント（最大 100 件）は行リストの高さで止める（#4636）。
-      stageEvents[stage as keyof typeof stageEvents] = <ListScrollRegion label={listScrollLabel(t("profiles.ontologyBuild.stepEventsLabel"))}><ol className="grid gap-1 text-xs text-fg-muted" aria-label={t("profiles.ontologyBuild.stepEventsLabel")}><BuildEventRows events={events} /></ol></ListScrollRegion>;
+      stageEvents[stage as keyof typeof stageEvents] = <ListScrollRegion label={listScrollLabel(t("profiles.ontologyBuild.stepEventsLabel"))}><ol className="grid gap-text text-xs text-fg-muted" aria-label={t("profiles.ontologyBuild.stepEventsLabel")}><BuildEventRows events={events} /></ol></ListScrollRegion>;
     }
   }
   const buildProgress = job
@@ -1334,7 +1334,7 @@ export function OntologyBuildSection({
         tone="warning"
         summary={`${t("profiles.ontologyBuild.warningsTitle")} (${buildWarnings.length})`}
       >
-        <ul className="grid gap-1 pl-4">
+        <ul className="grid gap-text pl-5">
           {buildWarnings.map((warning) => (
             <li key={warning} className="list-disc">
               <MessageText text={warning} />
@@ -1362,14 +1362,14 @@ export function OntologyBuildSection({
 
   return (
     <section
-      className="grid min-w-0 gap-4 rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-card)]"
+      className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-card shadow-[var(--shadow-card)]"
       aria-label={t("profiles.ontologyBuild.title")}
       data-testid="profile-ontology-build"
     >
       <SectionHeading profileLabel={profileLabel} />
       <PageNotice notice={notice} />
       <section
-        className="grid w-full min-w-0 content-start gap-4"
+        className="grid w-full min-w-0 content-start gap-block"
         aria-label={t("profiles.ontologyBuild.setupTitle")}
         data-testid="ontology-build-setup-panel"
       >
@@ -1389,7 +1389,7 @@ export function OntologyBuildSection({
             placeholder={t("profiles.ontologyBuild.businessTextPlaceholder")}
             onChange={(event) => setBusinessText(event.currentTarget.value)}
           />
-          <div className="grid min-w-0 content-start gap-3">
+          <div className="grid min-w-0 content-start gap-block">
             <FileDropzone
               label={t("profiles.ontologyBuild.qaFile")}
               accept={ONTOLOGY_QA_FILE_FORMATS.accept}
@@ -1424,7 +1424,7 @@ export function OntologyBuildSection({
           </div>
         </FormGrid>
 
-        <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+        <div className="flex flex-wrap items-center gap-block border-t border-border pt-block">
           <Button
             type="button"
             variant="primary"
@@ -1455,7 +1455,7 @@ export function OntologyBuildSection({
 
       <section
         // 設定と確認は白い箱の中で、灰色の箱を重ねず線で区切る（#6182・#6241）。
-        className="grid w-full min-w-0 content-start gap-4 border-t border-border pt-4"
+        className="grid w-full min-w-0 content-start gap-block border-t border-border pt-block"
         aria-label={t("profiles.ontologyBuild.reviewTitle")}
         data-testid="ontology-build-review-panel"
       >
@@ -1533,7 +1533,7 @@ export function OntologyBuildSection({
             markdownDraftStale ||
             buildWarnings.length > 0 ||
             (job.sources?.length ?? 0) > 0 ? (
-              <div className="mx-4 mb-4 grid gap-2">
+              <div className="grid gap-action px-card pb-card">
                 {visibleRetryError && (schemaScopeFailure || unscopedBuildError) ? (
                   <ApiErrorBanner
                     error={visibleRetryError}
@@ -1562,7 +1562,7 @@ export function OntologyBuildSection({
                         title: t("profiles.ontologyBuild.schemaRecoveredTitle"),
                         action: retryBuildButton,
                         children: (
-                          <div className="min-w-0 space-y-2">
+                          <div className="min-w-0 space-y-action">
                             <p>{t("profiles.ontologyBuild.schemaRecoveredHint")}</p>
                             {buildWarningsDisclosure(false)}
                           </div>
@@ -1586,14 +1586,14 @@ export function OntologyBuildSection({
                 {(job.sources?.length ?? 0) > 0 ? (
                   // 資料の数だけ増えるので、行リストの高さで止める（#4636）。
                   <ListScrollRegion label={listScrollLabel(t("profiles.ontologyBuild.sourceProgress"))}>
-                  <ul className="grid gap-1" aria-label={t("profiles.ontologyBuild.sourceProgress")}>
+                  <ul className="grid gap-text" aria-label={t("profiles.ontologyBuild.sourceProgress")}>
                     {(job.sources ?? []).map((source) => (
                       <li
                         key={source.source_document_id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2 text-sm"
+                        className="flex flex-wrap items-center justify-between gap-action rounded-md border border-border bg-surface px-frame py-action text-sm"
                       >
                         <span className="min-w-0 break-all text-fg">{source.filename}</span>
-                        <span className="flex items-center gap-2">
+                        <span className="flex items-center gap-action">
                           <span className="text-xs tabular-nums text-fg-muted">
                             {source.extracted_chunk_count ?? 0} chunks
                           </span>
@@ -1626,14 +1626,14 @@ export function OntologyBuildSection({
       />
 
       <section
-        className="grid min-w-0 gap-3"
+        className="grid min-w-0 gap-block"
         aria-label={t("profiles.ontologyBuild.markdownTitle")}
         data-testid="ontology-build-markdown"
       >
         <ContentActionBar
           ariaLabel={t("profiles.ontologyBuild.markdownActions")}
           title={
-            <span className="flex min-w-0 items-center gap-2">
+            <span className="flex min-w-0 items-center gap-action">
               <FileText size={16} className="shrink-0 text-accent-fg" aria-hidden="true" />
               <span>{t("profiles.ontologyBuild.markdownTitle")}</span>
               {draftDirty && <StatusBadge variant="warning" label={t("profiles.ontologyBuild.markdownUnsaved")} />}
@@ -1682,7 +1682,7 @@ export function OntologyBuildSection({
 
         {activeMarkdownTab === "published" && publishedAtMeta ? (
           <div
-            className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted"
+            className="flex min-w-0 flex-wrap items-center gap-x-block gap-y-text text-xs text-fg-muted"
             role="status"
             aria-live="polite"
             data-testid="ontology-markdown-published-meta"
@@ -1723,14 +1723,14 @@ export function OntologyBuildSection({
             id="ontology-markdown-panel-draft"
             role="tabpanel"
             aria-labelledby="ontology-markdown-tab-draft"
-            className="grid min-w-0 gap-2"
+            className="grid min-w-0 gap-action"
           >
             {!canEditDraftRevision && !draftMarkdown.trim() ? (
               // Draft 未生成時は巨大なコードエディタ枠を出さず、簡潔な空状態にする
               <div
                 data-surface-tint="neutral"
                 data-testid="ontology-markdown-draft-empty"
-                className="grid min-h-28 place-items-center rounded-md border border-dashed border-border bg-surface-hover px-4 py-6"
+                className="grid min-h-28 place-items-center rounded-md border border-dashed border-border bg-surface-hover p-frame"
               >
                 <p className="text-sm leading-6 text-fg-muted">
                   {t("profiles.ontologyBuild.markdownDraftPlaceholder")}
@@ -1776,7 +1776,7 @@ export function OntologyBuildSection({
             id="ontology-markdown-panel-published"
             role="tabpanel"
             aria-labelledby="ontology-markdown-tab-published"
-            className="grid min-w-0 gap-2"
+            className="grid min-w-0 gap-action"
           >
             {publishedMarkdown.trim() ? (
               <>
@@ -1795,7 +1795,7 @@ export function OntologyBuildSection({
                 data-surface-tint="neutral"
                 data-testid="ontology-markdown-published-viewer"
                 aria-label={t("profiles.ontologyBuild.markdownTabAria.published")}
-                className="grid min-h-28 place-items-center rounded-md border border-dashed border-border bg-surface-hover px-4 py-6"
+                className="grid min-h-28 place-items-center rounded-md border border-dashed border-border bg-surface-hover p-frame"
               >
                 <p className="text-sm leading-6 text-fg-muted">
                   {t("profiles.ontologyBuild.markdownPublishedEmpty")}

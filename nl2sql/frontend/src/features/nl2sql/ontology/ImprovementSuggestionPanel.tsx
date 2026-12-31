@@ -16,12 +16,12 @@ export function ImprovementSuggestionPanel({ suggestions, businessText, onAppend
   const pending = pendingSuggestions(suggestions, businessText);
   if (!pending.length) return null;
   const text = pending.map(item => item.text).join("\n");
-  return <section className="grid min-w-0 gap-3 rounded-md border border-border bg-surface p-4" aria-label={t("markdownOntology.suggestion.title")} data-testid="ontology-improvement-suggestion">
-    <div className="grid min-w-0 gap-1">
+  return <section className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-card" aria-label={t("markdownOntology.suggestion.title")} data-testid="ontology-improvement-suggestion">
+    <div className="grid min-w-0 gap-text">
       <h4 className="text-sm font-semibold">{t("markdownOntology.suggestion.title")}</h4>
       <p className="text-xs leading-relaxed text-fg-muted">{t("markdownOntology.suggestion.hint")}</p>
     </div>
-    <div tabIndex={0} role="region" aria-label={t("markdownOntology.suggestion.body")} className="max-h-60 min-w-0 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words rounded-md border border-border bg-surface-sunken p-3 text-sm" data-testid="ontology-improvement-suggestion-text">
+    <div tabIndex={0} role="region" aria-label={t("markdownOntology.suggestion.body")} className="max-h-60 min-w-0 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words rounded-md border border-border bg-surface-sunken p-frame text-sm" data-testid="ontology-improvement-suggestion-text">
       {text}
     </div>
     <ContentActionBar ariaLabel={t("markdownOntology.suggestion.title")}>

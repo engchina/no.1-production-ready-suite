@@ -777,7 +777,7 @@ function MetadataTargetGrid({
   const targetOf = (key: string) => items.find((item) => item.key === key) ?? targetFromKey(key);
 
   return (
-    <section className="grid min-w-0 content-start gap-3" aria-labelledby={`${pageId}-targets-heading`}>
+    <section className="grid min-w-0 content-start gap-block" aria-labelledby={`${pageId}-targets-heading`}>
       <DbObjectPanelHeader
         headingId={`${pageId}-targets-heading`}
         icon={Table2}
@@ -981,7 +981,7 @@ function MetadataInputPanel({
   onGenerate: () => void;
 }) {
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-block">
       <DbObjectPanelHeader
         icon={FileText}
         title={t("metadataSql.input.title")}
@@ -1009,7 +1009,7 @@ function MetadataInputPanel({
             <EmptyState title={t("metadataSql.input.emptyTitle")} hint={t("metadataSql.input.emptyHint")} />
           )}
 
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-action sm:flex-row sm:items-end sm:justify-between">
             {domain ? (
               <DbManagementSelectField
                 label={t("metadataSql.domain.operation")}
@@ -1136,7 +1136,7 @@ function MetadataExecutePanel({
   onExecuted: (result: DbAdminExecuteData) => void | Promise<void>;
 }) {
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-block">
       <DbObjectPanelHeader
         icon={Code2}
         title={t("metadataSql.execute.title")}
@@ -1243,7 +1243,7 @@ function metadataFallbackItem(pageId: string, generated: MetadataSqlGenerateData
     severity: "danger",
     title: objects.length > 0 ? t("metadataSql.fallback.partialTitle") : t("metadataSql.fallback.title"),
     children: (
-      <div className="min-w-0 space-y-2">
+      <div className="min-w-0 space-y-action">
         <p><MessageText text={t("metadataSql.fallback.body")} /></p>
         {objects.length > 0 ? (
           <p>{t("metadataSql.fallback.objects", { objects: objects.join(", ") })}</p>
@@ -1319,8 +1319,8 @@ function SamplingRulesTable({
     },
   ];
   return (
-    <section className="grid min-w-0 gap-2" aria-labelledby={`${pageId}-sampling-heading`}>
-      <div className="grid gap-1">
+    <section className="grid min-w-0 gap-action" aria-labelledby={`${pageId}-sampling-heading`}>
+      <div className="grid gap-text">
         <h3 id={`${pageId}-sampling-heading`} className="text-sm font-semibold text-fg">
           {t("metadataSql.sampling.title")}
         </h3>
@@ -1347,7 +1347,7 @@ function SamplingStatusBadge({ row }: { row: SamplingRow }) {
   const variant =
     status === "sampled" ? "success" : status === "pii" || status === "excluded" ? "warning" : "neutral";
   return (
-    <span className="flex flex-wrap gap-1">
+    <span className="flex flex-wrap gap-text">
       <StatusBadge icon={false} variant={variant} label={t(`metadataSql.sampling.status.${status}`)} />
       {profile?.complete_values ? (
         <StatusBadge icon={false} variant="info" label={t("metadataSql.sampling.allValues")} />
@@ -1394,7 +1394,7 @@ function annotationOverwritesItem(pageId: string, overwrites: AnnotationOverwrit
     severity: "warning",
     title: t("metadataSql.overwrites.title", { count: overwrites.length }),
     children: (
-      <div className="grid min-w-0 gap-2">
+      <div className="grid min-w-0 gap-action">
         <p><MessageText text={t("metadataSql.overwrites.body")} /></p>
         <DataTable
           columns={columns}

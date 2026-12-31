@@ -25,10 +25,10 @@ function groupFindings(findings: OntologyFinding[]): FindingGroup[] {
 function FindingTargets({ items, names }: { items: OntologyFinding[]; names?: Map<string, string> }) {
   const targets = [...new Set(items.map(item => findingName(item, names)).filter(Boolean))];
   const technical = [...new Set(items.map(item => findingTarget(item)).filter(Boolean))];
-  return <div className="grid min-w-0 gap-2">
+  return <div className="grid min-w-0 gap-action">
     {targets.length > 0 && <p className="break-words text-xs text-fg-muted">{t("markdownOntology.findingTargetsLabel", { names: targets.join("、") })}</p>}
     {technical.length > 0 && <Disclosure variant="plain" size="sm" summary={t("ontologyUi.technicalDetails")}>
-      <ul className="grid min-w-0 gap-1">
+      <ul className="grid min-w-0 gap-text">
         {technical.map(target => <li key={target} className="break-all font-mono text-xs text-fg-muted">{target}</li>)}
       </ul>
     </Disclosure>}
@@ -50,13 +50,13 @@ export function OntologyFindings({ findings, label, names }: {
   const groups = groupFindings([...blocking, ...warnings, ...others]);
   const improvementGroups = groupFindings(improvements);
   if (!groups.length && !improvementGroups.length) return null;
-  return <div className="grid min-w-0 gap-3">
+  return <div className="grid min-w-0 gap-block">
     {/* 診断の数だけ増えるので、高い行の一覧の高さで止める（手書きの max-h にしない。#4636）。 */}
     {groups.length > 0 && <ListScrollRegion size="card" label={label}
-      className="rounded-md border border-border bg-surface p-4">
-      <ul className="grid min-w-0 gap-4">
-        {groups.map(group => <li key={`${group.severity}:${group.message}`} className="grid min-w-0 gap-2 border-b border-border pb-4 last:border-b-0 last:pb-0">
-          <div className="flex flex-wrap items-center gap-2">
+      className="rounded-md border border-border bg-surface p-card">
+      <ul className="grid min-w-0 gap-block">
+        {groups.map(group => <li key={`${group.severity}:${group.message}`} className="grid min-w-0 gap-action border-b border-border pb-block last:border-b-0 last:pb-0">
+          <div className="flex flex-wrap items-center gap-action">
             <StatusBadge variant={group.severity === "error" ? "danger" : "warning"}
               label={t(group.severity === "error" ? "markdownOntology.blockingError" : "markdownOntology.warning")} />
             <span className="text-xs text-fg-muted">{t("markdownOntology.occurrences", { count: group.items.length })}</span>
@@ -72,11 +72,11 @@ export function OntologyFindings({ findings, label, names }: {
       summaryClassName="font-medium">
       <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={t("markdownOntology.improvementsHint")} /></p>
       <ListScrollRegion size="card" label={listScrollLabel(t("markdownOntology.improvements"))}>
-      <ul className="grid min-w-0 gap-3">
-        {improvementGroups.map(group => <li key={group.message} className="grid min-w-0 gap-1">
+      <ul className="grid min-w-0 gap-block">
+        {improvementGroups.map(group => <li key={group.message} className="grid min-w-0 gap-text">
           <p className="whitespace-pre-wrap break-words text-sm">
-            {group.message}
-            <span className="ml-2 text-xs text-fg-muted">{t("markdownOntology.occurrences", { count: group.items.length })}</span>
+            {group.message}{" "}
+            <span className="text-xs text-fg-muted">{t("markdownOntology.occurrences", { count: group.items.length })}</span>
           </p>
           <FindingTargets items={group.items} names={names} />
         </li>)}

@@ -33,7 +33,7 @@ const objectPicker = sliceBetween(
 test("DeepSec 対象ロール list は 5 行相当の固定高 scroll container を使う", () => {
   assert.match(entitlementsPanel, /data-testid="security-deepsec-entitlement-roles"/u);
   // 高さは共通の行リストの定数（手書きの max-h にしない。#4636）。
-  assert.match(entitlementsPanel, /className=\{`grid gap-1\.5 \$\{INFORMATION_LIST_SCROLL_CLASS\}`\}[\s\S]*data-testid="security-deepsec-entitlement-roles"/u);
+  assert.match(entitlementsPanel, /className=\{`grid gap-action \$\{INFORMATION_LIST_SCROLL_CLASS\}`\}[\s\S]*data-testid="security-deepsec-entitlement-roles"/u);
   assert.doesNotMatch(entitlementsPanel, /max-h-\[30rem\]/u);
 });
 
@@ -44,7 +44,7 @@ test("DeepSec 検証結果は 5 件相当の最大高で縦スクロールする
   );
   assert.match(
     entitlementsPanel,
-    /className=\{`grid gap-2 \$\{INFORMATION_LIST_SCROLL_CLASS\} \$\{INFORMATION_TABLE_FOCUS_CLASS\}`\}[\s\S]*data-testid="security-deepsec-verification-results"/u
+    /className=\{`grid gap-action \$\{INFORMATION_LIST_SCROLL_CLASS\} \$\{INFORMATION_TABLE_FOCUS_CLASS\}`\}[\s\S]*data-testid="security-deepsec-verification-results"/u
   );
   assert.match(entitlementsPanel, /className="flex min-h-\[4\.25rem\] items-start/u);
 });
@@ -52,7 +52,7 @@ test("DeepSec 検証結果は 5 件相当の最大高で縦スクロールする
 test("DeepSec Data Grant editor は preview と独立した固定高 workspace を持つ", () => {
   assert.match(
     entitlementsPanel,
-    /className="grid min-w-0 gap-3"[\s\S]*data-testid="security-deepsec-entitlement-form"/u
+    /className="grid min-w-0 gap-block"[\s\S]*data-testid="security-deepsec-entitlement-form"/u
   );
   assert.doesNotMatch(
     entitlementsPanel,
@@ -72,7 +72,7 @@ test("DeepSec Data Grant editor は preview と独立した固定高 workspace �
   );
   assert.match(
     entitlementsPanel,
-    /className="min-h-0 overflow-y-auto pr-1"[\s\S]*ref=\{entitlementEditorScrollRef\}[\s\S]*security-deepsec-entitlement-rule-\$\{selectedEntitlementDraftIndex\}/u
+    /className="min-h-0 overflow-y-auto pr-text"[\s\S]*ref=\{entitlementEditorScrollRef\}[\s\S]*security-deepsec-entitlement-rule-\$\{selectedEntitlementDraftIndex\}/u
   );
   assert.match(
     entitlementsPanel,
@@ -180,7 +180,7 @@ test("DeepSec Data Grant editor は必須表示を共有の SelectField / FieldL
   );
   assert.doesNotMatch(pageSource, /<select\b|<input\s+id="deepsec-data-user-password"/u);
   assert.match(entitlementsPanel, /<FieldLegend[\s\S]*required[\s\S]*security\.deepsec\.entitlements\.columns/u);
-  assert.match(entitlementsPanel, /<fieldset className="grid gap-2"/u);
+  assert.match(entitlementsPanel, /<fieldset className="grid gap-action"/u);
 });
 
 test("DeepSec 許可列は一括選択バーと明示的な余白を持つ", () => {
@@ -195,8 +195,8 @@ test("DeepSec 許可列は一括選択バーと明示的な余白を持つ", () 
     entitlementsPanel,
     /data-testid=\{`security-deepsec-entitlement-columns-grid-\$\{index\}`\}/u
   );
-  assert.match(entitlementsPanel, /className="mt-1 flex min-w-0 justify-start"/u);
-  assert.match(entitlementsPanel, /className=\{`mt-1 grid gap-2 rounded-md border border-border bg-surface p-2 sm:grid-cols-2 xl:grid-cols-3 \$\{INFORMATION_LIST_SCROLL_CLASS\}`\}/u);
+  assert.match(entitlementsPanel, /className="flex min-w-0 justify-start"/u);
+  assert.match(entitlementsPanel, /className=\{`grid gap-action rounded-md border border-border bg-surface p-frame sm:grid-cols-2 xl:grid-cols-3 \$\{INFORMATION_LIST_SCROLL_CLASS\}`\}/u);
   assert.match(pageSource, /useLayoutEffect\(\(\) => \{[\s\S]*pendingEntitlementScrollPositionsRef/u);
   assert.match(pageSource, /data-entitlement-scroll-container/u);
   assert.match(

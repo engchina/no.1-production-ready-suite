@@ -753,7 +753,7 @@ function DbAdminChatTurn({
         )}
       </>}>
         <ChatAnswerBody
-          className="flex flex-col gap-3 space-y-0"
+          className="flex flex-col gap-block space-y-0"
           actions={
             readOnly ? undefined : (
               <Nl2SqlChatDownload
@@ -780,10 +780,10 @@ function DbAdminChatTurn({
           {total > 1 ? (
             <section
               aria-label={t("dbAdminChat.runAll.region")}
-              className="min-w-0 space-y-3"
+              className="min-w-0 space-y-block"
               data-testid={`${TEST_ID}-run-all-region`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-action">
                 <p className="min-w-0 text-sm text-fg-muted"><MessageText text={t("dbAdminChat.runAll.hint", { count: total })} /></p>
                 {/* 確認語の要る「すべて実行」のボタンは確認語の欄の横に出す。 */}
                 {readOnly || (plan.requires_confirmation && !plan.blocked) ? null : runAllButton}
@@ -797,8 +797,10 @@ function DbAdminChatTurn({
               {plan.requires_confirmation && !plan.blocked && !readOnly ? (
                 <>
                   <Banner severity="warning">
-                    <p><MessageText text={t("dbAdminChat.runAll.transaction")} /></p>
-                    {plan.implicit_commit ? <p className="mt-1">{t("dbAdminChat.warning.implicitCommit")}</p> : null}
+                    <div className="space-y-text">
+                      <p><MessageText text={t("dbAdminChat.runAll.transaction")} /></p>
+                      {plan.implicit_commit ? <p>{t("dbAdminChat.warning.implicitCommit")}</p> : null}
+                    </div>
                   </Banner>
                   <ExecutionConfirmationField
                     id={`${TEST_ID}-run-all-confirmation-${turn.turn_id}`}
@@ -890,13 +892,13 @@ function RunAllSummary({ runAll, turnId }: { runAll: DbAdminChatRunAll; turnId: 
   const warnings = data ? data.warnings : (saved?.warnings ?? []);
   const ok = runAll.status === "done";
   return (
-    <div className="grid gap-2" data-testid={`${TEST_ID}-run-all-summary`}>
+    <div className="grid gap-action" data-testid={`${TEST_ID}-run-all-summary`}>
       {saved && !data ? (
         <p className="text-xs text-fg-muted">
           {t("dbAdminChat.runAll.last", { at: formatLastExecutedAt(saved.executed_at) })}
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-action">
         {/* バッジは短い語にし（375px でも 1 行に収める）、数の内訳は下の文に書く。 */}
         <StatusBadge
           variant={ok ? "success" : "danger"}
@@ -1017,7 +1019,7 @@ function DbAdminChatStatement({
   return (
     <section
       aria-label={t("dbAdminChat.statement.region", { index: statement.index, total })}
-      className={total > 1 ? "min-w-0 space-y-3 rounded-md border border-border p-3" : "min-w-0 space-y-3"}
+      className={total > 1 ? "min-w-0 space-y-block rounded-md border border-border p-frame" : "min-w-0 space-y-block"}
       data-testid={`${TEST_ID}-statement`}
     >
       <ChatSqlBlock
@@ -1040,12 +1042,12 @@ function DbAdminChatStatement({
                 severity: "danger",
                 title: t("dbAdminChat.blocked.title"),
                 children: (
-                  <>
+                  <div className="space-y-action">
                     <p className="break-words">{statement.blocked_reason}</p>
-                    <p className="mt-2 text-xs">
+                    <p className="text-xs">
                       <MessageText text={t(unknownColumns ? "dbAdminChat.blocked.unknownColumnHint" : "dbAdminChat.blocked.hint")} />
                     </p>
-                  </>
+                  </div>
                 ),
               }
             : null,
@@ -1054,10 +1056,10 @@ function DbAdminChatStatement({
                 id: "mutation",
                 severity: "warning",
                 children: (
-                  <>
+                  <div className="space-y-text">
                     <p><MessageText text={t("dbAdminChat.warning.mutation")} /></p>
-                    {statement.implicit_commit ? <p className="mt-1">{t("dbAdminChat.warning.implicitCommit")}</p> : null}
-                  </>
+                    {statement.implicit_commit ? <p>{t("dbAdminChat.warning.implicitCommit")}</p> : null}
+                  </div>
                 ),
               }
             : null,
@@ -1084,7 +1086,7 @@ function DbAdminChatStatement({
       {execution ? (
         <section
           aria-label={t("chat.execute.region")}
-          className="min-w-0 space-y-3 border-t border-border pt-3"
+          className="min-w-0 space-y-block border-t border-border pt-block"
           data-testid={`${TEST_ID}-execution`}
         >
           {running ? (
@@ -1099,7 +1101,7 @@ function DbAdminChatStatement({
             />
           ) : null}
           {execution.status === "not_run" ? (
-            <div className="flex flex-wrap items-center gap-2" data-testid={`${TEST_ID}-not-run`}>
+            <div className="flex flex-wrap items-center gap-action" data-testid={`${TEST_ID}-not-run`}>
               <StatusBadge variant="neutral" label={t("dbAdminChat.statement.notRun")} />
               <p className="text-sm text-fg-muted">{t("dbAdminChat.statement.notRunHint")}</p>
             </div>
@@ -1142,7 +1144,7 @@ function DbAdminChatStatement({
         </section>
       ) : null}
       {(failed || unknownColumns) && !running && !readOnly ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-action">
           <Button
             type="button"
             variant="secondary"
@@ -1192,7 +1194,7 @@ function AnalysisPanel({
   return (
     <section
       aria-label={t("dbAdminChat.analyze.title")}
-      className="min-w-0 space-y-3 border-t border-border pt-3"
+      className="min-w-0 space-y-block border-t border-border pt-block"
       data-testid={`${TEST_ID}-analysis`}
     >
       {analysis.status === "running" ? (
@@ -1212,16 +1214,16 @@ function AnalysisPanel({
         <>
           <p className="text-sm font-medium text-fg">{t("dbAdminChat.analyze.title")}</p>
           {(["cause", "fix", "conclusion"] as const).map((part) => (
-            <section key={part} className="grid min-w-0 gap-2" aria-label={t(`dbAdminChat.analyze.${part}`)}>
+            <section key={part} className="grid min-w-0 gap-action" aria-label={t(`dbAdminChat.analyze.${part}`)}>
               <h3 className="text-sm font-medium text-fg">{t(`dbAdminChat.analyze.${part}`)}</h3>
               <MarkdownText text={analysis.data[part]} />
             </section>
           ))}
           {(analysis.data.previous_attempts?.length ?? 0) > 0 ? (
             <Disclosure summary={t("dbAdminChat.analyze.history", { count: analysis.data.previous_attempts.length })}>
-              <div className="min-w-0 space-y-3">
+              <div className="min-w-0 space-y-block">
                 {analysis.data.previous_attempts.map((attempt) => (
-                  <div key={`${attempt.statement_index}-${attempt.revision}`} className="min-w-0 space-y-2">
+                  <div key={`${attempt.statement_index}-${attempt.revision}`} className="min-w-0 space-y-action">
                     <p className="text-sm font-medium">{t("dbAdminChat.analyze.revision", { revision: attempt.revision })}</p>
                     <p className="break-words text-sm text-fg-muted">{attempt.error_summary}</p>
                     <ChatSqlBlock labels={SQL_BLOCK_LABELS} sql={attempt.sql} badges={null} />

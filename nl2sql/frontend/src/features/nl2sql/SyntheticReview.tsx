@@ -70,8 +70,8 @@ export function SyntheticReview({ run, previews, stale, onUpdated }: {
       setError(apiErrorMessage(err, t("syntheticPreview.error")));
     } finally { setPending(false); }
   };
-  return <section aria-label={t("syntheticPreview.title")} className="grid min-w-0 gap-3 rounded-md border border-border bg-surface p-4" data-testid="synthetic-review">
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+  return <section aria-label={t("syntheticPreview.title")} className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-card" data-testid="synthetic-review">
+    <div className="flex flex-wrap items-center gap-x-block gap-y-text">
       <h3 className="font-semibold">{t("syntheticPreview.title")}</h3>
       {/* 適用済みは状態なので、常設の緑の枠ではなく見出しのバッジで出す（messaging.md §10.2。#7068）。 */}
       {run.review_status === "applied" && <StatusBadge variant="success" label={t("syntheticPreview.appliedStatus")} />}
@@ -95,7 +95,7 @@ export function SyntheticReview({ run, previews, stale, onUpdated }: {
       </>}
       {/* 適用と破棄は同じ確認データへの二者択一。1 つの操作行の反対の端に置き、隣り合わせない（破棄は確認語が不要なので確認語欄の外）。 */}
       {(canApply || canDiscard) && (
-        <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center" data-testid="synthetic-review-actions">
+        <div className="flex flex-col gap-action border-t border-border pt-block sm:flex-row sm:items-center" data-testid="synthetic-review-actions">
           {canApply && (
             <Button type="button" size="lg" icon={Check} className="w-full sm:w-auto" disabled={pending || stale || !allViewed || confirmation.trim() !== expected} loading={pending && pendingAction === "apply"} onClick={() => void apply(false)}>{t("syntheticPreview.apply")}</Button>
           )}

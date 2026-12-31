@@ -129,25 +129,25 @@ function ViewJoinWherePanel({
           : t("viewMgmt.joinWhere.ddlStatus.missing");
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-block">
       <section
         aria-label={t("viewMgmt.joinWhere.advancedSettings")}
-        className="grid gap-3"
+        className="grid gap-block"
         data-testid="view-join-where-advanced-settings"
       >
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-block">
           <h3 className="min-w-0 text-sm font-semibold text-fg">
             {t("viewMgmt.joinWhere.advancedSettings")}
           </h3>
           <StatusBadge icon={false} variant="info" label={joinWherePromptProfileLabel()} />
         </div>
-        <div className="grid gap-2 rounded-md border border-border bg-surface p-3">
+        <div className="grid gap-action rounded-md border border-border bg-surface p-frame">
           <p className="text-sm font-medium text-fg">
             {t("viewMgmt.joinWhere.profileLabel")}
           </p>
           <div
             role="list"
-            className="flex flex-wrap gap-2"
+            className="flex flex-wrap gap-action"
             aria-label={t("viewMgmt.joinWhere.outputScope")}
           >
             {JOIN_WHERE_OUTPUT_SCOPE_KEYS.map((scope) => (
@@ -155,7 +155,7 @@ function ViewJoinWherePanel({
                 key={scope}
                 data-surface-tint="info"
                 role="listitem"
-                className="inline-flex min-h-8 items-center rounded-full border border-info-border bg-info-subtle px-3 text-xs font-medium text-info-fg"
+                className="inline-flex min-h-8 items-center rounded-full border border-info-border bg-info-subtle px-frame text-xs font-medium text-info-fg"
               >
                 {t(`viewMgmt.joinWhere.outputScope.${scope}`)}
               </span>
@@ -212,11 +212,11 @@ function ViewJoinWherePanel({
           placement="result"
           testId="view-join-where-result-detail-skeleton"
         >
-          <div className="grid gap-3" aria-hidden="true">
+          <div className="grid gap-block" aria-hidden="true">
             <Skeleton className="h-6 w-64 max-w-full" />
-            <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid gap-block lg:grid-cols-2">
               {[0, 1].map((field) => (
-                <div key={field} className="grid gap-1.5">
+                <div key={field} className="grid gap-action">
                   <Skeleton className="h-5 w-32" />
                   <Skeleton className="h-34" />
                 </div>
@@ -226,8 +226,8 @@ function ViewJoinWherePanel({
           </div>
         </TimedLoadingState>
       ) : result ? (
-        <section className="grid gap-3 border-t border-border pt-4 text-sm" aria-label={t("viewMgmt.joinWhere.result")}>
-          <div className="flex flex-wrap gap-2">
+        <section className="grid gap-block border-t border-border pt-block text-sm" aria-label={t("viewMgmt.joinWhere.result")}>
+          <div className="flex flex-wrap gap-action">
             {/* 抽出の方式は API の内部値（oci_enterprise_ai / deterministic）を出さず、文言で出す（#934）。 */}
             <StatusBadge
               icon={false}
@@ -241,7 +241,7 @@ function ViewJoinWherePanel({
             />
           </div>
           <WarningsBanner warnings={result.warnings} />
-          <div className="grid gap-3 lg:grid-cols-2">
+          <div className="grid gap-block lg:grid-cols-2">
             <TextareaField
               id="view-join-where-join-result"
               label={t("viewMgmt.joinWhere.join")}

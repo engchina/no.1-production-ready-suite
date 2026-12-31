@@ -30,8 +30,8 @@ function ChangeItem({ row }: { row: ChangeRow }) {
       : row.fields.length
         ? t("markdownOntology.changes.changedText", { fields: fieldNames(row.fields) })
         : t("markdownOntology.changes.changedNoField");
-  return <li className="grid min-w-0 gap-2 border-b border-border pb-3 last:border-b-0 last:pb-0" data-testid="ontology-publication-difference">
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
+  return <li className="grid min-w-0 gap-action border-b border-border pb-block last:border-b-0 last:pb-0" data-testid="ontology-publication-difference">
+    <div className="flex min-w-0 flex-wrap items-center gap-action">
       <span className="break-words text-sm font-medium">{row.name}</span>
       <span className="text-xs text-fg-muted">{conceptLabel(row.kind)}</span>
       <StatusBadge variant={STATUS_VARIANT[row.status]} label={t(`markdownOntology.changes.${row.status}`)} />
@@ -42,11 +42,11 @@ function ChangeItem({ row }: { row: ChangeRow }) {
     </p>)}
     {row.status === "removed" && <p className="break-words text-sm text-fg-muted">{t("markdownOntology.changes.removedAction")}</p>}
     <TechnicalDetails>
-      <div className="grid min-w-0 gap-3 text-xs">
+      <div className="grid min-w-0 gap-block text-xs">
         <p className="break-all font-mono text-fg-muted">{[row.apiName, row.id, ...row.issues.map(issue => [issue.field, issue.code].filter(Boolean).join(" / "))].filter(Boolean).join(" ・ ")}</p>
-        <div className="grid min-w-0 gap-4 md:grid-cols-2">
-          <div className="min-w-0 space-y-2"><h5 className="text-xs font-semibold text-fg-muted">{t("markdownOntology.changes.before")}</h5><DefinitionFields definition={row.before ?? {}} /></div>
-          <div className="min-w-0 space-y-2"><h5 className="text-xs font-semibold text-fg-muted">{t("markdownOntology.changes.after")}</h5><DefinitionFields definition={row.after ?? {}} /></div>
+        <div className="grid min-w-0 gap-block md:grid-cols-2">
+          <div className="min-w-0 space-y-action"><h5 className="text-xs font-semibold text-fg-muted">{t("markdownOntology.changes.before")}</h5><DefinitionFields definition={row.before ?? {}} /></div>
+          <div className="min-w-0 space-y-action"><h5 className="text-xs font-semibold text-fg-muted">{t("markdownOntology.changes.after")}</h5><DefinitionFields definition={row.after ?? {}} /></div>
         </div>
       </div>
     </TechnicalDetails>
@@ -65,7 +65,7 @@ export function PublicationChanges({ differences, findings, definitions }: {
   definitions: PublicationDefinition[];
 }) {
   const summary = summarizeChanges(differences, findings, definitions);
-  return <section className="grid min-w-0 gap-3 rounded-md border border-border bg-surface p-4" aria-label={t("markdownOntology.changes.title")} data-testid="ontology-publication-differences">
+  return <section className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-card" aria-label={t("markdownOntology.changes.title")} data-testid="ontology-publication-differences">
     <h4 className="text-sm font-semibold">{t("markdownOntology.changes.title")}</h4>
     <p className="tnum break-words text-sm" data-testid="ontology-publication-change-summary">
       <MessageText text={summary.total === 0
@@ -74,14 +74,14 @@ export function PublicationChanges({ differences, findings, definitions }: {
           ? t("markdownOntology.changes.first", { count: summary.total })
           : t("markdownOntology.changes.summary", summary.counts)} />
     </p>
-    {summary.total > 0 && <div className="grid min-w-0 gap-2">
+    {summary.total > 0 && <div className="grid min-w-0 gap-action">
       <h5 className="text-sm font-semibold">{t("markdownOntology.changes.review")}</h5>
       {/* 定義の差分の数だけ増えるので、件数はツールバー、一覧は高い行の一覧の高さで止める（#4636）。 */}
       {summary.review.length
         ? <>
           <ListToolbar count={{ total: summary.review.length, labels: listCountLabels() }} testId="ontology-publication-review-toolbar" />
           <ListScrollRegion size="card" label={listScrollLabel(t("markdownOntology.changes.review"))}>
-            <ul className="grid min-w-0 gap-3" aria-label={t("markdownOntology.changes.review")}>{summary.review.map(row => <ChangeItem key={row.id} row={row} />)}</ul>
+            <ul className="grid min-w-0 gap-block" aria-label={t("markdownOntology.changes.review")}>{summary.review.map(row => <ChangeItem key={row.id} row={row} />)}</ul>
           </ListScrollRegion>
         </>
         : <p className="text-sm text-fg-muted"><MessageText text={t("markdownOntology.changes.noReview")} /></p>}
@@ -91,7 +91,7 @@ export function PublicationChanges({ differences, findings, definitions }: {
       meta={<span className="tnum text-xs text-fg-muted">{t("markdownOntology.occurrences", { count: summary.others.length })}</span>}
       summaryClassName="font-medium">
       <ListScrollRegion size="card" label={listScrollLabel(t("markdownOntology.changes.ok"))}>
-        <ul className="grid min-w-0 gap-3">{summary.others.map(row => <ChangeItem key={row.id} row={row} />)}</ul>
+        <ul className="grid min-w-0 gap-block">{summary.others.map(row => <ChangeItem key={row.id} row={row} />)}</ul>
       </ListScrollRegion>
     </Disclosure>}
   </section>;

@@ -49,20 +49,20 @@ test("Drop object dialog does not wrap the confirmation field in a second danger
     "export function DropDbObjectDialog",
   );
 
-  assert.doesNotMatch(sourceText, /fieldset className="grid gap-3 rounded-md border border-danger-border bg-danger-subtle\/70 p-3"/u);
-  assert.match(component, /<DialogOverlayPortal className="p-3 sm:items-center">/u);
+  assert.doesNotMatch(sourceText, /fieldset className="grid gap-block rounded-md border border-danger-border bg-danger-subtle\/70 p-frame"/u);
+  assert.match(component, /<DialogOverlayPortal className="p-frame sm:items-center">/u);
   assert.match(overlaySource, /createPortal/u);
   assert.match(overlaySource, /document\.body/u);
   assert.match(overlaySource, /fixed inset-0 z-\[var\(--z-dialog\)\]/u);
   assert.match(overlaySource, /bg-\[var\(--scrim\)\]/u);
   assert.match(component, /border border-border bg-surface-overlay shadow-\[var\(--shadow-dialog\)\]/u);
   assert.match(component, /border-b border-border bg-surface-overlay/u);
-  assert.match(component, /border border-border bg-surface-sunken px-3 py-2/u);
+  assert.match(component, /border border-border bg-surface-sunken px-frame py-action/u);
   assert.match(component, /text-xs font-semibold text-fg/u);
   // 確認語の欄をまとめる fieldset は枠・地・余白を持たない（操作をまとめる入れ物。#6182）。対象の名前の表示は窪みのまま。
-  assert.match(component, /fieldset className="grid gap-3"/u);
+  assert.match(component, /fieldset className="grid gap-block"/u);
   // legend は fieldset の grid の項目にならず gap が効かないので、下の余白を legend が持つ。
-  assert.match(component, /legend className="mb-3 text-sm font-semibold text-fg"/u);
+  assert.match(component, /legend className="pb-block text-sm font-semibold text-fg"/u);
   assert.doesNotMatch(component, /border-l-4 border-l-danger/u);
   assert.doesNotMatch(component, /bg-danger-subtle/u);
 });

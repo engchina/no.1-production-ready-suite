@@ -13,7 +13,7 @@ export function warningsBannerItem(warnings: Warnings): CombinedBannerItem | nul
       items.length === 1 ? (
         items[0]
       ) : (
-        <ul className="grid list-disc gap-1 pl-5">
+        <ul className="grid list-disc gap-text pl-5">
           {items.map((warning) => (
             <li key={warning} className="pr-break-anywhere">
               <MessageText text={warning} />

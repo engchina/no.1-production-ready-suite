@@ -184,37 +184,37 @@ export function WorkflowProgressStrip({
       data-job-status={dataJobStatus}
     >
       <div
-        className={`flex flex-col gap-3 bg-surface-sunken px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
+        className={`flex flex-col gap-block bg-surface-sunken px-card py-frame sm:flex-row sm:items-center sm:justify-between ${
           collapsed ? "" : "border-b border-border"
         }`}
       >
-        <div className="flex min-w-0 items-start gap-3">
+        <div className="flex min-w-0 items-start gap-block">
           {/* 見出しと説明の 2 行のまとまりの横の印の箱（文字の 1 行目にそろえる規則の例外。#2371）。 */}
           <span
             data-surface-tint={surfaceTintFor(toneIconClass(tone))}
-            className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${toneIconClass(tone)}`}
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${toneIconClass(tone)}`}
             aria-hidden="true"
             data-icon-align-skip=""
           >
             {/* eslint-disable-next-line design-system/restricted-syntax -- 帯の見出しの状態の印（経過時間は帯の ProcessingIndicator が出す）。 */}
             {spinnerTarget === "header" ? <Spinner size={20} /> : toneIcon(tone)}
           </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 space-y-text">
+            <div className="flex flex-wrap items-center gap-action">
               <h2 id={titleId} className="font-semibold text-fg">
                 {title}
               </h2>
               <StatusBadge variant={statusVariant} label={statusLabel} />
               {headerExtra}
             </div>
-            <p className="mt-1 text-sm text-fg" aria-live="polite">
+            <p className="text-sm text-fg" aria-live="polite">
               <MessageText text={message} />
             </p>
           </div>
         </div>
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-2 text-xs text-fg-muted sm:justify-end">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-block gap-y-action text-xs text-fg-muted sm:justify-end">
           {meta}
-          <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5 font-sans tabular-nums">
+          <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-action font-sans tabular-nums">
             <Clock3 size={14} className="shrink-0" aria-hidden="true" />
             <span>{timerKind}</span>
             <span
@@ -249,21 +249,21 @@ export function WorkflowProgressStrip({
       </div>
 
       <div id={bodyId} hidden={collapsed}>
-        <ol className="grid gap-0 px-4 py-2" aria-label={stepsAriaLabel}>
+        <ol className="grid gap-0 px-card py-action" aria-label={stepsAriaLabel}>
           {steps.map((step, index) => {
             const running = step.status === "running";
             const done = step.status === "done";
             return (
               <li
                 key={step.id}
-                className="relative grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] gap-2 py-2 sm:gap-3"
+                className="relative grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] gap-action py-action sm:gap-block"
                 aria-current={running ? "step" : undefined}
                 data-testid={step.testId}
                 data-step-status={step.dataStatus ?? step.status}
               >
                 {index < steps.length - 1 && (
-                  // 線は丸の下端から（丸は見出しの 1 行目の中心の高さ。li の上の余白 0.5rem + 見出しの上の余白 + 1 行の半分 +
-                  // 丸の半分 = 3rem）。
+                  // 線は丸の下端から（丸は見出しの 1 行目の中心の高さ。li の上の余白 0.5rem + 見出しの上の余白 1rem + 1 行の半分 +
+                  // 丸の半分）。
                   <span
                     className={`absolute bottom-[-0.5rem] left-[0.84375rem] top-12 w-px ${
                       done ? "bg-success-emphasis" : "bg-border"
@@ -271,9 +271,9 @@ export function WorkflowProgressStrip({
                     aria-hidden="true"
                   />
                 )}
-                {/* 丸の中心を工程の見出しの 1 行目の中心にそろえる（見出しの上の余白の分だけ下げ、見出しと同じ文字の
+                {/* 丸の中心を工程の見出しの 1 行目の中心にそろえる（見出しの上の余白 1rem の分だけ下げ、見出しと同じ文字の
                     大きさの行の高さの箱の中央に置く。#2371）。 */}
-                <span className="flex justify-center pt-[calc(0.25rem+(2.75rem-var(--line-height-sm))/2)] text-sm">
+                <span className="flex justify-center pt-block text-sm">
                   <span className="pr-icon-line">
                     <span
                       data-surface-tint={surfaceTintFor(stepCircleClass(step.status))}
@@ -289,14 +289,14 @@ export function WorkflowProgressStrip({
                   中の Disclosure（オントロジー構築の工程）は自分の状態で Chevron を回すので、入れ子でも向きは混ざらない。
                 */}
                 {/* 開いた枠は ring で描く（枠線の幅で見出しの位置をずらさない）。見出しは 1 行目に合わせて上から並べ、
-                    1 行のときは最小の高さの中央に来るよう上下の余白を行の高さから決める（#2371）。 */}
+                    上の余白（枠の py-text + 見出しの py-frame = 1rem）は、左の丸の pt-block と同じにする（#2371）。 */}
                 {/* eslint-disable-next-line design-system/restricted-syntax -- 上の説明のとおり工程表の行。 */}
                 <details
-                  className="group/disclosure min-w-0 rounded-md px-1 py-1 ring-1 ring-transparent open:bg-surface-sunken open:ring-border sm:px-2"
+                  className="group/disclosure min-w-0 rounded-md px-text py-text ring-1 ring-transparent open:bg-surface-sunken open:ring-border sm:px-action"
                   open={step.open}
                 >
-                  <summary className="flex min-h-11 min-w-0 max-w-full cursor-pointer list-none flex-wrap items-start justify-between gap-2 overflow-hidden rounded-sm py-[calc((2.75rem-1lh)/2)] text-sm sm:gap-3 [&::-webkit-details-marker]:hidden">
-                    <span className="flex min-w-0 max-w-full flex-1 basis-full items-start gap-2 font-semibold text-fg sm:basis-0">
+                  <summary className="flex min-h-11 min-w-0 max-w-full cursor-pointer list-none flex-wrap items-start justify-between gap-action overflow-hidden rounded-sm py-frame text-sm sm:gap-block [&::-webkit-details-marker]:hidden">
+                    <span className="flex min-w-0 max-w-full flex-1 basis-full items-start gap-action font-semibold text-fg sm:basis-0">
                       <span className="min-w-0 break-words sm:truncate">{step.label}</span>
                       <span className="pr-icon-line text-fg-muted">
                         <DisclosureChevron expanded="group" size={14} />
@@ -309,12 +309,14 @@ export function WorkflowProgressStrip({
                       {step.elapsedLabel ? ` · ${step.elapsedLabel}` : ""}
                     </span>
                   </summary>
-                  {step.description ? (
-                    <p className="mt-2 border-l border-border pl-3 text-xs leading-5 text-fg-muted">
-                      <MessageText text={step.description} />
-                    </p>
-                  ) : null}
-                  {step.content}
+                  <div className="space-y-action">
+                    {step.description ? (
+                      <p className="border-l border-border pl-frame text-xs leading-5 text-fg-muted">
+                        <MessageText text={step.description} />
+                      </p>
+                    ) : null}
+                    {step.content}
+                  </div>
                 </details>
               </li>
             );

@@ -276,7 +276,7 @@ export function DbManagementLoadingSkeleton({
         testId={testId ?? `${idPrefix}-list-skeleton`}
         activityIcon={activityIcon}
       >
-        <div className="grid gap-2">
+        <div className="grid gap-action">
           <Skeleton className="h-11" testId={SKELETON_BLOCK_TEST_ID} />
           {Array.from({ length: rows }, (_, index) => (
             <Skeleton key={index} className="h-14" testId={SKELETON_BLOCK_TEST_ID} />
@@ -297,7 +297,7 @@ export function DbManagementLoadingSkeleton({
         activityIcon={activityIcon}
       >
         {/* 選択欄 1 つと、同じ行（狭い幅では下）の取得のボタン（#7341）。 */}
-        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-block sm:flex-row sm:items-end sm:justify-between">
           <FieldSkeleton width="lg" searchable className="min-w-0" />
           <Skeleton className="h-[var(--button-height-lg)] w-full sm:w-40" testId={SKELETON_BLOCK_TEST_ID} />
         </div>
@@ -427,7 +427,7 @@ export function DbObjectSelectorFooter({
   loadMoreError = "",
   loadMoreLabel = t("objectSelector.loadMore"),
   dataTestId,
-  className = "min-h-10 rounded-md border border-border bg-surface px-3 py-2",
+  className = "min-h-10 rounded-md border border-border bg-surface px-frame py-action",
   onLoadMore,
   onRetryLoadMore,
 }: {
@@ -481,7 +481,7 @@ export function DbObjectSelectionSummary({
 }) {
   if (!value) return null;
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-accent-emphasis bg-surface px-3 py-2 text-sm text-fg">
+    <div className="flex min-w-0 flex-wrap items-center gap-action rounded-md border border-accent-emphasis bg-surface px-frame py-action text-sm text-fg">
       <span className="font-medium text-fg">{label}</span>
       <DbObjectName value={value} size="xs" />
       {badge}
@@ -576,7 +576,7 @@ export function DbSingleObjectPickerList({
   const commentIdPrefix = useId();
   if (items.length === 0) {
     return (
-      <div className="rounded-md border border-border bg-surface p-4" data-testid={dataTestId}>
+      <div className="rounded-md border border-border bg-surface p-card" data-testid={dataTestId}>
         <EmptyState
           title={hasActiveFilter ? noResultsTitle : emptyTitle}
           hint={hasActiveFilter ? noResultsHint : emptyHint}
@@ -601,7 +601,7 @@ export function DbSingleObjectPickerList({
         const selected = item === selectedItem;
         const selectionDisabled = Boolean(selectDisabled?.(item));
         return (
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 gap-text">
             <RowTitleButton
               title={<DbObjectName value={item.name} size="xs" />}
               subtitle={<DbObjectCommentText id={commentId} comment={item.comment} />}
@@ -611,7 +611,7 @@ export function DbSingleObjectPickerList({
               disabled={selectionDisabled}
               onClick={() => onSelect(item)}
             />
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted md:hidden" data-testid="db-object-picker-row-meta">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-action gap-y-text text-xs text-fg-muted md:hidden" data-testid="db-object-picker-row-meta">
               {item.kindLabel ? <StatusBadge icon={false} variant={item.kindVariant ?? "neutral"} label={item.kindLabel} /> : null}
               <span className="whitespace-nowrap font-sans text-fg">{item.rowCountLabel || "-"}</span>
               <IdentifierText value={item.owner || "-"} />
@@ -885,7 +885,7 @@ export function DbObjectListDetail({
       detailLabel={detailLabel}
       storagePrefix={LIST_DETAIL_STORAGE_PREFIX}
       listHeader={
-        <div className="grid gap-3">
+        <div className="grid gap-block">
           <h2 id={headingId} className="sr-only">
             <Icon size={16} aria-hidden="true" />
             {labels.title}
@@ -936,7 +936,7 @@ export function DbObjectListDetail({
           </div>
         ) : (
           // 全幅の表。表頭を固定し、md 未満 5 行・md 以上 10 行（画面の高さまで伸ばす）の中で縦にスクロールする（#4645）。
-          <div className="grid min-w-0 gap-2">
+          <div className="grid min-w-0 gap-action">
             {refreshIndicator}
             {actionResult}
             <DataTable
@@ -1093,7 +1093,7 @@ export function DbObjectListDetail({
 export function DbObjectHeaderBadges({ detail }: { detail: DbAdminObjectDetail }) {
   const showRowCountBadge = detail.object_type === "table" || detail.row_count != null;
   return (
-    <span className="flex flex-wrap items-center gap-2" data-testid="db-object-header-badges">
+    <span className="flex flex-wrap items-center gap-action" data-testid="db-object-header-badges">
       <StatusBadge icon={false} variant="neutral" label={detail.object_type} />
       <StatusBadge icon={false} variant="neutral" label={t("dbAdmin.detail.columnCount", { count: detail.columns.length })} />
       {showRowCountBadge && (
@@ -1127,9 +1127,9 @@ export function DbObjectDetailActionRow({
   const pagerBox = pager ? <div className="ml-auto shrink-0">{pager}</div> : null;
   return (
     // 見た目の順と DOM の順をそろえるため、CSS で並べ替えずに置く場所を変える。
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start" data-testid={testId}>
+    <div className="flex flex-col gap-block sm:flex-row sm:items-start" data-testid={testId}>
       {wide ? null : pagerBox}
-      {actions ? <div className="flex min-w-0 flex-wrap items-center justify-end gap-3 sm:flex-1">{actions}</div> : null}
+      {actions ? <div className="flex min-w-0 flex-wrap items-center justify-end gap-block sm:flex-1">{actions}</div> : null}
       {wide ? pagerBox : null}
     </div>
   );
@@ -1213,7 +1213,7 @@ export function DbObjectDetailPanel({
 
   if (loading) {
     return (
-      <div className="grid min-w-0 gap-3">
+      <div className="grid min-w-0 gap-block">
         {pagerRow}
         <DbManagementLoadingSkeleton
           idPrefix={idPrefix}
@@ -1229,7 +1229,7 @@ export function DbObjectDetailPanel({
 
   if (error) {
     return (
-      <section className="grid min-w-0 content-start gap-3" data-testid={`${idPrefix}-detail-error`}>
+      <section className="grid min-w-0 content-start gap-block" data-testid={`${idPrefix}-detail-error`}>
         {pagerRow}
         <ErrorState message={error} onRetry={onRetry} />
       </section>
@@ -1278,7 +1278,7 @@ export function DbObjectDetailPanel({
   ];
   return (
     // 枠は全幅の詳細（ListDetailLayout）の詳細の列が持つ（カードの入れ子を作らない）。見出しは PageHeader の対象名。
-    <section className="grid min-w-0 content-start gap-3" aria-labelledby={headingId} data-testid={`${idPrefix}-detail`}>
+    <section className="grid min-w-0 content-start gap-block" aria-labelledby={headingId} data-testid={`${idPrefix}-detail`}>
       {/* 見える見出しは PageHeader の対象名。詳細の領域の名前だけを読み上げる。 */}
       <h2 id={headingId} className="sr-only">
         {detailQualifiedName}
@@ -1358,7 +1358,7 @@ export function DbObjectDetailPanel({
           id={`${idPrefix}-detail-panel-ddl`}
           role="tabpanel"
           aria-labelledby={`${idPrefix}-detail-tab-ddl`}
-          className="rounded-md border border-border bg-surface p-3"
+          className="rounded-md border border-border bg-surface p-frame"
           data-testid={`${idPrefix}-ddl-error`}
         >
           <ErrorState message={ddlError} onRetry={onRetryDdl} />
@@ -1368,7 +1368,7 @@ export function DbObjectDetailPanel({
           id={`${idPrefix}-detail-panel-ddl`}
           role="tabpanel"
           aria-labelledby={`${idPrefix}-detail-tab-ddl`}
-          className="grid gap-3 rounded-md border border-border bg-surface p-3"
+          className="grid gap-block rounded-md border border-border bg-surface p-frame"
         >
           <ContentActionBar
             ariaLabel={`${labels.ddl}: ${labels.actions}`}
@@ -1431,28 +1431,28 @@ export function DropDbObjectDialog({
     if (!loading) onClose();
   };
   return (
-    <DialogOverlayPortal className="p-3 sm:items-center">
+    <DialogOverlayPortal className="p-frame sm:items-center">
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="drop-db-object-dialog-title"
         className="max-h-[90dvh] w-full max-w-3xl overflow-auto rounded-md border border-border bg-surface-overlay shadow-[var(--shadow-dialog)]"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-border bg-surface-overlay px-4 py-3">
-          <div>
+        <div className="flex items-start justify-between gap-block border-b border-border bg-surface-overlay px-card py-frame">
+          <div className="space-y-text">
             <h2 id="drop-db-object-dialog-title" className="text-base font-semibold text-danger-fg">
               {labels.title}
             </h2>
-            <p className="mt-1 text-sm text-fg-muted"><MessageText text={labels.subtitle} /></p>
+            <p className="text-sm text-fg-muted"><MessageText text={labels.subtitle} /></p>
           </div>
           <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={close} icon={X}>
             <span>{labels.close}</span>
           </Button>
         </div>
-        <div className="grid gap-4 p-4">
-          <div className="rounded-md border border-border bg-surface-sunken px-3 py-2">
+        <div className="grid gap-block p-card">
+          <div className="space-y-text rounded-md border border-border bg-surface-sunken px-frame py-action">
             <p className="text-xs font-semibold text-fg">{labels.target}</p>
-            <p className="mt-1">
+            <p>
               <DbObjectName value={objectName} size="sm" />
             </p>
           </div>
@@ -1461,9 +1461,9 @@ export function DropDbObjectDialog({
               {error}
             </Banner>
           )}
-          <fieldset className="grid gap-3">
+          <fieldset className="grid gap-block">
             {/* legend は fieldset の grid の項目にならず gap が効かないので、下の余白を legend が持つ。 */}
-            <legend className="mb-3 text-sm font-semibold text-fg">{labels.executeTitle}</legend>
+            <legend className="pb-block text-sm font-semibold text-fg">{labels.executeTitle}</legend>
             <ExecutionConfirmationField
               value={confirmation}
               onChange={onConfirmationChange}
@@ -1491,7 +1491,7 @@ export function DropDbObjectDialog({
 
 
 const PREVIEW_TEXT_CLASS =
-  "max-h-[15rem] min-w-0 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] pr-2 leading-6";
+  "max-h-[15rem] min-w-0 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] pr-action leading-6";
 
 
 /**

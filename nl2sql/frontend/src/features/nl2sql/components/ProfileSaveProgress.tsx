@@ -139,40 +139,41 @@ export function ProfileSaveProgress({
       }))}
       footer={
         failed ? (
-          <Banner
-            severity="danger"
-            className="mx-4 mb-4"
-            action={
-              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-                {credentialMissing ? (
-                  <ButtonLink
-                    // 前提の案内（PreconditionBanner）と同じ導線: 運用設定の「Select AI Credential」（#1688）。
-                    to={APP_ROUTES.settingsSelectAiCredential}
-                    linkComponent={Link}
+          <div className="px-card pb-card">
+            <Banner
+              severity="danger"
+              action={
+                <div className="flex w-full flex-col gap-action sm:w-auto sm:flex-row">
+                  {credentialMissing ? (
+                    <ButtonLink
+                      // 前提の案内（PreconditionBanner）と同じ導線: 運用設定の「Select AI Credential」（#1688）。
+                      to={APP_ROUTES.settingsSelectAiCredential}
+                      linkComponent={Link}
+                      variant="secondary"
+                      size="sm"
+                      icon={FileKey}
+                      trailingIcon={ArrowRight}
+                      className="w-full sm:w-auto"
+                      testId="profile-save-progress-open-credential"
+                    >
+                      {t("selectAiCredential.precondition.open")}
+                    </ButtonLink>
+                  ) : null}
+                  <Button
+                    type="button"
                     variant="secondary"
                     size="sm"
-                    icon={FileKey}
-                    trailingIcon={ArrowRight}
                     className="w-full sm:w-auto"
-                    testId="profile-save-progress-open-credential"
-                  >
-                    {t("selectAiCredential.precondition.open")}
-                  </ButtonLink>
-                ) : null}
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="w-full sm:w-auto"
-                  loading={retrying}
-                  onClick={onRetry} icon={RefreshCw}>
-                  <span>{t("profiles.oracle.sync.retry")}</span>
-                </Button>
-              </div>
-            }
-          >
-            {failureMessage(job, submissionError, failedStep, credentialMissing)}
-          </Banner>
+                    loading={retrying}
+                    onClick={onRetry} icon={RefreshCw}>
+                    <span>{t("profiles.oracle.sync.retry")}</span>
+                  </Button>
+                </div>
+              }
+            >
+              {failureMessage(job, submissionError, failedStep, credentialMissing)}
+            </Banner>
+          </div>
         ) : undefined
       }
     />

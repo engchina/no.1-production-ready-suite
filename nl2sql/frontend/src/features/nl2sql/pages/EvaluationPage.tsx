@@ -450,7 +450,7 @@ export function EvaluationPage() {
 
         <Card className="min-w-0" role="region" aria-labelledby="quality-evaluation-conditions">
           <CardHeader>
-            <CardTitle id="quality-evaluation-conditions" className="flex items-center gap-2">
+            <CardTitle id="quality-evaluation-conditions" className="flex items-center gap-action">
               <ClipboardCheck size={16} className="text-accent-fg" aria-hidden />
               {t("qualityEvaluation.conditions.title")}
             </CardTitle>
@@ -468,7 +468,7 @@ export function EvaluationPage() {
             </TimedLoadingState>
           ) : pageError ? null : (
             <form
-              className="grid min-w-0 gap-5"
+              className="grid min-w-0 gap-block"
               aria-label={t("qualityEvaluation.conditions.title")}
               noValidate
               onSubmit={(event) => {
@@ -500,7 +500,7 @@ export function EvaluationPage() {
                 </div>
               </FormGrid>
 
-              <div className="grid min-w-0 gap-2.5">
+              <div className="grid min-w-0 gap-action">
                 <FileDropzone
                   id={EVALUATION_FILE_ID}
                   label={t("qualityEvaluation.file.label")}
@@ -585,7 +585,7 @@ export function EvaluationPage() {
               </div>
 
               <div
-                className="grid min-w-0 gap-3 border-t border-border pt-4 lg:grid-cols-[minmax(13rem,20rem)_minmax(0,1fr)] lg:items-start"
+                className="grid min-w-0 gap-block border-t border-border pt-block lg:grid-cols-[minmax(13rem,20rem)_minmax(0,1fr)] lg:items-start"
                 data-testid="quality-evaluation-run-summary"
               >
                 <div className="min-w-0" data-testid="quality-evaluation-repeat-field">
@@ -610,7 +610,7 @@ export function EvaluationPage() {
                   />
                 </div>
                 <div
-                  className="grid min-w-0 content-start gap-1.5 text-sm"
+                  className="grid min-w-0 content-start gap-action text-sm"
                   data-testid="quality-evaluation-estimate-summary"
                 >
                   <div
@@ -676,7 +676,7 @@ export function EvaluationPage() {
                 />
               </div>
               <div
-                className="grid min-w-0 justify-items-start gap-2 border-t border-border pt-4"
+                className="grid min-w-0 justify-items-start gap-action border-t border-border pt-block"
                 data-testid="quality-evaluation-action-footer"
               >
                 <Button
@@ -723,7 +723,7 @@ export function EvaluationPage() {
 
         <Card className="min-w-0" role="region" aria-labelledby="quality-evaluation-recent">
           <CardHeader>
-            <CardTitle id="quality-evaluation-recent" className="flex items-center gap-2">
+            <CardTitle id="quality-evaluation-recent" className="flex items-center gap-action">
               <History size={16} className="text-accent-fg" aria-hidden />
               {t("qualityEvaluation.recent.title")}
             </CardTitle>
@@ -800,8 +800,8 @@ export function EvaluationPage() {
 
         {currentJobId ? (
           <Card className="min-w-0" role="region" aria-labelledby="quality-evaluation-progress">
-            <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
-              <CardTitle id="quality-evaluation-progress" className="flex items-center gap-2">
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-block">
+              <CardTitle id="quality-evaluation-progress" className="flex items-center gap-action">
                 <ListChecks size={16} className="text-accent-fg" aria-hidden />
                 {t("qualityEvaluation.progress.title")}
               </CardTitle>
@@ -847,7 +847,7 @@ export function EvaluationPage() {
 
         {finishedJob ? (
           <Card className="min-w-0" role="region" aria-labelledby="quality-evaluation-summary">
-            <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-block">
               <CardTitle id="quality-evaluation-summary">{t("qualityEvaluation.summary.title")}</CardTitle>
               <Button
                 type="button"
@@ -1112,8 +1112,8 @@ function JobProgress({
     ? Math.round((job.completed_attempts / job.total_attempts) * 100)
     : 0;
   return (
-    <div className="grid min-w-0 gap-4">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+    <div className="grid min-w-0 gap-block">
+      <div className="flex min-w-0 flex-wrap items-center gap-action">
         <StatusBadge variant={statusVariant(job.status)} label={statusLabel(job.status)} />
         <span className="text-sm font-semibold tabular-nums text-fg">
           {t("qualityEvaluation.progress.count", {
@@ -1136,7 +1136,7 @@ function JobProgress({
         activityIcon={cancelling ? "none" : "spinner"}
       />
       <div
-        className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted"
+        className="flex flex-wrap gap-x-block gap-y-text text-xs text-fg-muted"
         data-testid="quality-evaluation-job-diagnostics"
       >
         <span>{t("qualityEvaluation.progress.createdAt", { time: formatDate(job.created_at) })}</span>
@@ -1202,7 +1202,7 @@ function JobProgress({
           style={{ width: `${percentage}%` }}
         />
       </div>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-block lg:grid-cols-4">
         <MetricTile
           label={t("qualityEvaluation.progress.currentCase")}
           // 評価ケースの ID は等幅（#5522）。
@@ -1227,13 +1227,13 @@ function ResultSummary({
   correctRate?: number | null;
 }) {
   return (
-    <div className="grid min-w-0 gap-4" data-testid="quality-evaluation-result-summary">
+    <div className="grid min-w-0 gap-block" data-testid="quality-evaluation-result-summary">
       <StatusBadge
         variant={summary.error_count ? "warning" : "success"}
         label={t("qualityEvaluation.summary.errors", { count: summary.error_count })}
         className="justify-self-start"
       />
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-block lg:grid-cols-4">
         <MetricTile label={t("qualityEvaluation.summary.correctRate")} value={formatPercent(correctRate)} />
         <MetricTile
           label={t("qualityEvaluation.summary.successRate")}
@@ -1244,11 +1244,11 @@ function ResultSummary({
           value={formatPercent(summary.normalized_sql_consistency)}
         />
       </div>
-      <div>
+      <div className="space-y-action">
         <div className="text-xs font-medium text-fg-muted">
           {t("qualityEvaluation.summary.verdicts")}
         </div>
-        <div className="mt-2 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-action">
           <VerdictBadge verdict="correct" count={summary.correct} />
           <VerdictBadge verdict="incorrect" count={summary.incorrect} />
           <VerdictBadge verdict="uncertain" count={summary.uncertain} />
@@ -1268,46 +1268,46 @@ const RESULT_COLUMNS: Array<DataTableColumn<QualityEvaluationResult>> = [
     key: "case",
     header: t("qualityEvaluation.details.case"),
     sortable: true,
-    className: "max-w-56 py-3 align-top",
+    className: "max-w-56 py-frame align-top",
     render: (result) => (
-      <>
+      <div className="space-y-text">
         <div className="break-all font-mono font-semibold text-fg">{result.case_id}</div>
         {/* 結果の行には詳細が無いので、質問は省略せずに折り返す（decisions-lists-chat.md。#6320）。 */}
-        <QuestionText value={result.question} variant="compact" maxLines={0} className="mt-1 text-fg-muted" />
-      </>
+        <QuestionText value={result.question} variant="compact" maxLines={0} className="text-fg-muted" />
+      </div>
     ),
   },
   {
     key: "repetition",
     header: t("qualityEvaluation.details.repetition"),
     sortable: true,
-    className: "whitespace-nowrap py-3 align-top text-fg-muted",
+    className: "whitespace-nowrap py-frame align-top text-fg-muted",
     render: (result) => `#${result.repetition_no}`,
   },
   {
     key: "expectedSql",
     header: t("qualityEvaluation.details.expectedSql"),
-    className: "max-w-72 py-3 align-top",
+    className: "max-w-72 py-frame align-top",
     render: (result) => <SqlBlock sql={result.expected_sql} label={t("qualityEvaluation.details.expectedSql")} />,
   },
   {
     key: "generatedSql",
     header: t("qualityEvaluation.details.generatedSql"),
-    className: "max-w-72 py-3 align-top",
+    className: "max-w-72 py-frame align-top",
     render: (result) => <SqlBlock sql={result.generated_sql} error={result.generation_error} label={t("qualityEvaluation.details.generatedSql")} />,
   },
   {
     key: "judgement",
     header: t("qualityEvaluation.details.judgement"),
     sortable: true,
-    className: "max-w-64 py-3 align-top",
+    className: "max-w-64 py-frame align-top",
     render: (result) => <ResultJudgement result={result} showAnalysis={false} />,
   },
   {
     key: "elapsed",
     header: t("qualityEvaluation.details.elapsed"),
     sortable: true,
-    className: "whitespace-nowrap py-3 align-top text-fg-muted",
+    className: "whitespace-nowrap py-frame align-top text-fg-muted",
     render: (result) => `${result.total_elapsed_ms} ms`,
   },
 ];
@@ -1334,7 +1334,7 @@ function ResultTable({
         getRowKey={(result) => result.result_id}
         renderRowDetail={(result) =>
           hasResultAnalysis(result) ? (
-            <div className="pb-2">
+            <div className="pb-action">
               <ResultAnalysisDetails result={result} />
             </div>
           ) : null
@@ -1348,33 +1348,33 @@ function ResultTable({
       {/* ケース別結果の md 未満のカード（同じ例外の固定の高さ）。 */}
       {/* eslint-disable-next-line design-system/list-height -- 固定の高さの例外（LLM 判定の結果明細） */}
       <div
-        className="grid max-h-[37.5rem] min-w-0 gap-3 overflow-auto pr-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring md:hidden"
+        className="grid max-h-[37.5rem] min-w-0 gap-block overflow-auto pr-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring md:hidden"
         role="region"
         aria-label={t("qualityEvaluation.details.scrollRegion")}
         tabIndex={0}
         data-testid="quality-evaluation-results-cards-scroll-region"
       >
         {results.map((result) => (
-          <article key={result.result_id} className="grid min-w-0 gap-3 rounded-lg border border-border p-4">
-            <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0">
+          <article key={result.result_id} className="grid min-w-0 gap-block rounded-lg border border-border p-frame">
+            <div className="flex min-w-0 flex-wrap items-start justify-between gap-action">
+              <div className="min-w-0 space-y-text">
                 <h3 className="break-all font-mono font-semibold text-fg">{result.case_id}</h3>
                 {/* 表と同じく、詳細が無いので質問は省略せずに折り返す（#6320）。 */}
-                <QuestionText value={result.question} variant="compact" maxLines={0} className="mt-1 text-fg-muted" />
+                <QuestionText value={result.question} variant="compact" maxLines={0} className="text-fg-muted" />
               </div>
               <VerdictBadge verdict={result.verdict} />
             </div>
             <div className="text-xs font-medium text-fg-muted">
               #{result.repetition_no} / {result.total_elapsed_ms} ms
             </div>
-            <div>
-              <div className="mb-1 text-xs font-medium text-fg-muted">
+            <div className="space-y-text">
+              <div className="text-xs font-medium text-fg-muted">
                 {t("qualityEvaluation.details.expectedSql")}
               </div>
               <SqlBlock sql={result.expected_sql} label={t("qualityEvaluation.details.expectedSql")} />
             </div>
-            <div>
-              <div className="mb-1 text-xs font-medium text-fg-muted">
+            <div className="space-y-text">
+              <div className="text-xs font-medium text-fg-muted">
                 {t("qualityEvaluation.details.generatedSql")}
               </div>
               <SqlBlock sql={result.generated_sql} error={result.generation_error} label={t("qualityEvaluation.details.generatedSql")} />
@@ -1396,7 +1396,7 @@ function ResultJudgement({
 }) {
   const hasAnalysis = hasResultAnalysis(result);
   return (
-    <div className="grid min-w-0 gap-2">
+    <div className="grid min-w-0 gap-action">
       <ResultJudgementSummary result={result} />
       {showAnalysis && hasAnalysis ? <ResultAnalysisDetails result={result} /> : null}
     </div>
@@ -1406,7 +1406,7 @@ function ResultJudgement({
 function ResultJudgementSummary({ result }: { result: QualityEvaluationResult }) {
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-action">
         <VerdictBadge verdict={result.verdict} />
         {result.judge ? (
           <span className="text-xs tabular-nums text-fg-muted">
@@ -1441,7 +1441,7 @@ function ResultAnalysisDetails({ result }: { result: QualityEvaluationResult }) 
     >
       <div
         data-surface-tint="neutral"
-        className="grid min-w-0 gap-2 rounded-md bg-surface-hover p-3 text-fg-muted"
+        className="grid min-w-0 gap-action rounded-md bg-surface-hover p-frame text-fg-muted"
         data-testid="quality-evaluation-analysis-detail"
       >
         <AnalysisList
@@ -1453,11 +1453,11 @@ function ResultAnalysisDetails({ result }: { result: QualityEvaluationResult }) 
           items={[...(result.judge?.risks ?? []), ...result.deterministic_analysis.risk_findings]}
         />
         {result.judge?.correction_suggestion ? (
-          <div>
+          <div className="space-y-text">
             <div className="font-medium text-fg">
               {t("qualityEvaluation.details.suggestion")}
             </div>
-            <p className="mt-1 break-words">{result.judge.correction_suggestion}</p>
+            <p className="break-words">{result.judge.correction_suggestion}</p>
           </div>
         ) : null}
         <AnalysisList label={t("qualityEvaluation.details.error")} items={errors} danger />
@@ -1486,9 +1486,9 @@ function AnalysisList({
 }) {
   if (!items.length) return null;
   return (
-    <div>
+    <div className="space-y-text">
       <div className={`font-medium ${danger ? "text-danger-fg" : "text-fg"}`}>{label}</div>
-      <ul className="mt-1 list-disc space-y-1 pl-4">
+      <ul className="list-disc space-y-text pl-5">
         {items.map((item, index) => (
           <li key={`${index}-${item}`} className="break-words">
             {item}
@@ -1510,7 +1510,7 @@ function SqlBlock({ sql, error, label }: { sql: string; error?: string; label: s
   }
   return (
     // eslint-disable-next-line design-system/restricted-syntax -- CodeBlock の例外（#7509）。表のセルの中の短い SQL なので、行が高くならない低い枠にする。
-    <pre tabIndex={0} role="region" aria-label={label} data-surface-tint="neutral" className="max-h-32 min-w-0 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-hover p-2 font-mono text-xs leading-5 text-fg">
+    <pre tabIndex={0} role="region" aria-label={label} data-surface-tint="neutral" className="max-h-32 min-w-0 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-hover p-action font-mono text-xs leading-5 text-fg">
       {sql}
     </pre>
   );
@@ -1566,7 +1566,7 @@ function formatDate(value: string) {
 function ImportedCases({ result }: { result: QualityEvaluationImportResult }) {
   if (result.error_count > 0) {
     return (
-      <div className="grid min-w-0 gap-2" data-testid="quality-evaluation-import-errors">
+      <div className="grid min-w-0 gap-action" data-testid="quality-evaluation-import-errors">
         <FileImportIssues
           fileName={result.file_name}
           issues={result.errors.map((issue) => ({ location: importIssueLocation(issue), message: issue.message }))}
@@ -1577,7 +1577,7 @@ function ImportedCases({ result }: { result: QualityEvaluationImportResult }) {
     );
   }
   return (
-    <div className="grid min-w-0 gap-2" data-testid="quality-evaluation-import-ready">
+    <div className="grid min-w-0 gap-action" data-testid="quality-evaluation-import-ready">
       <FormStatus
         tone="success"
         message={t("qualityEvaluation.import.ready", { file: result.file_name, total: result.cases.length })}

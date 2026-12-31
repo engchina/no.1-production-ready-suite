@@ -150,7 +150,7 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
     catch(e) {setDataError(e);}
     finally {setBusy("");}
   }
-  return <div className="grid min-w-0 gap-3 border-t border-border pt-4" data-testid="ontology-publish-actions">
+  return <div className="grid min-w-0 gap-block border-t border-border pt-block" data-testid="ontology-publish-actions">
     <ContentActionBar ariaLabel={t("markdownOntology.actions")}>
       <Button icon={Upload} type="button" variant="primary" size="lg" disabled={disabled || Boolean(busy) || running || Boolean(execution.key)} loading={busy === "prepare" || running} onClick={() => void prepare()}>{t("profiles.ontologyBuild.publish")}</Button>
     </ContentActionBar>
@@ -161,8 +161,8 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
     {execution.key && <Button icon={RefreshCw} type="button" size="sm" variant="secondary" disabled={Boolean(busy)} onClick={() => void recover()}>{t("markdownOntology.checkOutcome")}</Button>}
     <OperationErrorBanner error={recoverError} operation={t("markdownOntology.error.recover")} testId="markdown-recover-error" />
     {notPublished && <Banner severity="danger">{t("markdownOntology.notPublished")}</Banner>}
-    {value && <section className="grid min-w-0 gap-3" aria-label={t("markdownOntology.check")}>
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+    {value && <section className="grid min-w-0 gap-block" aria-label={t("markdownOntology.check")}>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-block">
       <h3 className="text-sm font-semibold">{t("markdownOntology.check")}</h3>
       <StatusBadge variant={hasErrors || dataValidationFailed || value.status === "failed" ? "danger" : value.status === "ready" ? hasWarnings ? "warning" : "success" : "info"} label={t(`markdownOntology.status.${hasErrors || dataValidationFailed ? "failed" : value.status}`)} />
       </div>
@@ -184,7 +184,7 @@ export function MarkdownPublication({ profileId, profileLabel, signature, disabl
             </ContentActionBar>
             {busy === "data" && <ProcessingIndicator active label={t("markdownOntology.progress.validatingData")} operationKey="markdown-data-validation" placement="action" activityIcon="none" testId="markdown-data-validation-processing" />}
             <OperationErrorBanner error={dataError} operation={t("markdownOntology.error.dataValidation")} testId="markdown-data-validation-error" />
-            {value.data_report && <div className="grid min-w-0 gap-3 border-t border-border pt-4">
+            {value.data_report && <div className="grid min-w-0 gap-block border-t border-border pt-block">
               <DefinitionFields definition={Object.fromEntries(["checked_at", "sample_limit", "instance_count", "errors", "acceptance_cases"].filter(key => key in value.data_report!).map(key => [key, value.data_report![key]]))} />
               <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={t("markdownOntology.sampledOnly")} /></p>
               <TechnicalDetails value={value.data_report} />

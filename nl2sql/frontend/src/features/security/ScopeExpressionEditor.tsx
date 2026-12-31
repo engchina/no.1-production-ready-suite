@@ -84,11 +84,11 @@ function ConditionEditor({
     "aria-describedby": error ? id + "-error" : undefined,
   };
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-action">
       {/* 条件の欄の並び。幅は値の種類（列名・値・ログインユーザー ID の選択は md、演算子は sm、値リストは lg。#1891）。
           FormGrid（container query）にしない: 入れ子の fieldset の中で値を変えると、Chromium が container の中を
           描き直さず欄の幅・高さが 0 のままになった（e2e の「未選択へ戻す」で確認）。 */}
-      <div className="grid min-w-0 gap-2 md:grid-cols-2">
+      <div className="grid min-w-0 gap-action md:grid-cols-2">
         <SearchableSelectField
           labels={searchableSelectLabels()}
           id={`deepsec-scope-filter-column-${suffix}`}
@@ -253,13 +253,14 @@ function GroupEditor({
         container.current?.querySelector<HTMLElement>(SELECT_FIELD_SELECTOR)?.focus();
     });
   };
+  // 枠は入れ子になるので、狭い画面だけ余白を減らして入力欄の幅を残す（D-7515 の例外。下の条件の枠も同じ）。
   return (
     <fieldset
       ref={container}
-      className="grid min-w-0 gap-3 rounded-md border border-border bg-surface p-1 sm:p-3"
+      className="grid min-w-0 gap-block rounded-md border border-border bg-surface p-text sm:p-frame"
       data-testid={`scope-group-${path}`}
     >
-      <legend className="max-w-full break-words px-1 text-sm font-medium">
+      <legend className="max-w-full break-words px-text text-sm font-medium">
         {text("expression.group")}
       </legend>
       <SelectField<"AND" | "OR">
@@ -284,7 +285,7 @@ function GroupEditor({
               : undefined
           }
           data-scope-child
-          className="grid min-w-0 gap-2 border-l-2 border-border pl-0 sm:pl-2"
+          className="grid min-w-0 gap-action border-l-2 border-border pl-0 sm:pl-action"
         >
           {node.kind === "condition" ? (
             <ConditionEditor
@@ -365,7 +366,7 @@ function GroupEditor({
             </Button>
         </div>
       ))}
-      <div className="flex min-w-0 flex-wrap gap-2">
+      <div className="flex min-w-0 flex-wrap gap-action">
         <Button
           size="sm"
           variant="secondary"
@@ -544,10 +545,10 @@ function RelatedEditor({
   );
   return (
     <fieldset
-      className="grid min-w-0 gap-3 rounded-md border border-border p-1 sm:p-3"
+      className="grid min-w-0 gap-block rounded-md border border-border p-text sm:p-frame"
       data-testid={`scope-related-${path}`}
     >
-      <legend className="max-w-full break-words px-1 text-sm font-medium">
+      <legend className="max-w-full break-words px-text text-sm font-medium">
         {text("expression.exists")}
       </legend>
       <p className="text-xs text-fg-muted">{text("expression.sameRecord")}</p>
@@ -702,7 +703,7 @@ function RelatedEditor({
             <div
               key={index}
               // 列名の選択欄（md）・「=」・列名の選択欄（md）・削除を左に寄せて並べる（欄をセルいっぱいに伸ばさない。#1891）。
-              className="grid min-w-0 gap-2 md:grid-cols-[minmax(0,auto)_auto_minmax(0,auto)_auto] md:items-end md:justify-start"
+              className="grid min-w-0 gap-action md:grid-cols-[minmax(0,auto)_auto_minmax(0,auto)_auto] md:items-end md:justify-start"
             >
               <SearchableSelectField
                 labels={searchableSelectLabels()}
@@ -835,7 +836,7 @@ export function ScopeExpressionEditor({
   return (
     <fieldset
       disabled={disabled}
-      className="grid min-w-0 gap-3"
+      className="grid min-w-0 gap-block"
       aria-describedby={id}
       data-testid={`security-deepsec-scope-filters-${index}`}
     >

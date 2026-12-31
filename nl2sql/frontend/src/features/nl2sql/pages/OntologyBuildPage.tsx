@@ -312,8 +312,8 @@ export function OntologyBuildPage() {
           ) : activeProfiles.length === 0 ? (
             <EmptyState title={t("ontologyBuild.empty.title")} hint={t("ontologyBuild.empty.hint")} />
           ) : (
-            <div className="grid min-w-0 gap-3">
-              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="grid min-w-0 gap-block">
+              <div className="flex min-w-0 flex-col gap-block sm:flex-row sm:items-end">
                 <TargetSelectField
                   placement="form"
                   labels={searchableSelectLabels()}

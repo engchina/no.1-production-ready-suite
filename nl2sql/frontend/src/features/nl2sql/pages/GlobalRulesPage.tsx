@@ -198,7 +198,7 @@ export function GlobalRulesPage() {
             ) : undefined
           }
         >
-          <section className="grid min-w-0 content-start gap-3">
+          <section className="grid min-w-0 content-start gap-block">
             <DbObjectPanelHeader
               headingId="global-rules-panel-heading"
               title={t("globalRules.title")}
@@ -250,7 +250,7 @@ export function GlobalRulesPage() {
               />
             ) : unavailable ? (
               // 取得の失敗を「共通ルールがありません」（空）と取り違えさせない。再試行はヘッダーの「最新情報を取得」（#953）。
-              <div className="rounded-md border border-border bg-surface p-4" data-testid="global-rules-unavailable">
+              <div className="rounded-md border border-border bg-surface p-card" data-testid="global-rules-unavailable">
                 <EmptyState title={t("globalRules.unavailable.title")} hint={t("globalRules.unavailable.hint")} />
               </div>
             ) : (
@@ -302,14 +302,14 @@ function RulesPreviewTable({ rules }: { rules: string[] }) {
 
   if (rules.length === 0) {
     return (
-      <div className="rounded-md border border-border bg-surface p-4">
+      <div className="rounded-md border border-border bg-surface p-card">
         <EmptyState title={t("globalRules.empty")} hint={t("globalRules.emptyHint")} />
       </div>
     );
   }
 
   return (
-    <div className="grid gap-2" data-testid="global-rules-preview">
+    <div className="grid gap-action" data-testid="global-rules-preview">
       {/* 件数はツールバーの ListCount 1 か所（見出しのバッジに出さない。#1891）。 */}
       <ListToolbar count={{ total: rules.length, labels: listCountLabels() }} testId="global-rules-toolbar" />
       <PagedDataTable
