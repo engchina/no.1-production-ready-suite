@@ -29,6 +29,7 @@ import { AskChatButton } from "../search/AskChatButton";
 import { CategoryFilterButton } from "../search/CategoryFilter";
 import { useCategoryScope, type ActiveCategoryFilters } from "../search/category-filter";
 import { FileScopeBar } from "../search/FileScopeBar";
+import { SearchAnswerProfileRequired } from "../search/SearchAnswerProfileRequired";
 import { useRequiredSearchInputs } from "../search/useRequiredSearchInputs";
 import { useRagAdminScreen } from "../lib/admin-screens";
 import { ApiError, request } from "../lib/api";
@@ -85,7 +86,7 @@ export function GraphSearchClient() {
     <PageHeader title={t("nav.graphSearch")} subtitle={t("graph.subtitle")} />
     <PageBody>
       {profiles.isSuccess && !profiles.data.items.length ?
-        <Card><CardContent className="pt-5"><EmptyState title={t("search.searchAnswerProfileRequired.title")} hint={t("search.searchAnswerProfileRequired.hint")} /></CardContent></Card> :
+        <SearchAnswerProfileRequired /> :
         <GraphScreen picker={picker} notes={notes} saved={input} onSave={patch} required={required} waiting={!profiles.isSuccess || !!profile}
           guide={!profiles.isError && !scope.isError && !unavailable && !(profile && scope.isSuccess && !kbs.length)}
           workspace={valid ? {

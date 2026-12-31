@@ -117,8 +117,8 @@ test.describe("サイドナビのセクション折りたたみ", { tag: "@respo
     await sidebar.getByRole("link", { name: "チャット", exact: true }).hover();
     const tooltip = page.getByRole("tooltip", { includeHidden: true }).filter({ hasText: /^チャット$/ });
     await expect(tooltip).toBeVisible();
-    // 吹き出しの中心で一番上にある要素が吹き出し自身（見出しの下に潜らない）。
-    const topmost = await tooltip.evaluate((el: HTMLElement) => {
+    // 吹き出しの中心で一番上にある要素が吹き出し自身（見出しの下に潜らない）。サイドバーが縮む動きの間は見出しの左端が動くので、止まるまで待つ。
+    const topmost = () => tooltip.evaluate((el: HTMLElement) => {
       const rect = el.getBoundingClientRect();
       // 吹き出しは pointer-events: none（elementFromPoint が飛ばす）なので、判定の間だけ当たるようにする。
       el.style.pointerEvents = "auto";
@@ -127,7 +127,7 @@ test.describe("サイドナビのセクション折りたたみ", { tag: "@respo
       const header = document.querySelector("#pr-main header")!.getBoundingClientRect();
       return { onTop: el === hit || el.contains(hit), overHeader: rect.top < header.bottom && rect.right > header.left };
     });
-    expect(topmost).toEqual({ onTop: true, overHeader: true });
+    await expect.poll(topmost).toEqual({ onTop: true, overHeader: true });
     await expect(tooltip).toHaveCSS("border-top-width", "1px");
     await page.screenshot({ path: testInfo.outputPath("collapsed-sidebar-tooltip.png"), clip: { x: 0, y: 0, width: 640, height: 240 } });
   });

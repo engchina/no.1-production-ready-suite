@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { useRagAdminScreen } from "../lib/admin-screens";
 import { t } from "../lib/i18n";
 
-/** 使える検索・回答プロファイルが 1 件も無いときの案内（RAG 検索・Wiki 検索。#6243）。 */
+/** 使える検索・回答プロファイルが 1 件も無いときの案内（RAG 検索・Wiki 検索・Graph 検索。#6243）。 */
 export function SearchAnswerProfileRequired() {
   const navigate = useNavigate();
   const profiles = useRagAdminScreen("searchAnswerProfiles");

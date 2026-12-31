@@ -34,6 +34,12 @@ def frontend_i18n_files() -> list[Path]:
     return files
 
 
+def shared_screens_i18n_text() -> str:
+    """platform の共通の画面の文言だけをつないだ文字列。画面はこの中のキーだけを引く。"""
+    modules = sorted(SHARED_I18N_MODULES.glob("*.ts"))
+    return "\n".join(path.read_text(encoding="utf-8") for path in modules)
+
+
 def frontend_i18n_text() -> str:
     """文言の定義のファイルをつないだ文字列。"""
     return "\n".join(path.read_text(encoding="utf-8") for path in frontend_i18n_files())
