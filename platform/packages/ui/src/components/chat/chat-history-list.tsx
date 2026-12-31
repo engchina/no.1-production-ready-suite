@@ -128,7 +128,7 @@ function HistoryPagination({ pagination, testId }: { pagination: ChatHistoryPagi
   if (pagination.type === "cursor") {
     return <CursorPagination {...pagination} testId={testId} className={HISTORY_PAGINATION_CLASS} />;
   }
-  return <OffsetPagination {...pagination} testId={testId} className={HISTORY_PAGINATION_CLASS} />;
+  return <OffsetPagination {...pagination} hideSinglePage testId={testId} className={HISTORY_PAGINATION_CLASS} />;
 }
 
 export function ChatHistoryList(props: ChatHistoryListProps) {

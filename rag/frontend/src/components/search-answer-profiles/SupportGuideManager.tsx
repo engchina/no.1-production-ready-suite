@@ -23,7 +23,6 @@ import { ApiError, type SupportGuideSummary } from "@/lib/api";
 import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
-import { paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { initialLoadError, useDeleteSupportGuide, useSupportGuides } from "@/lib/queries";
 import { SUPPORT_GUIDE_STATE_VARIANT, supportGuideState } from "@/lib/support-guide-form";
 
@@ -111,8 +110,7 @@ function SupportGuideList({
       ) : (
         <PagedDataTable<SupportGuideSummary>
           // 0 件・1 ページでもページ送りを出す例外（#3719。page-archetypes.md「基準から外す例外」）。
-          showSinglePagePagination
-          paginationLabels={paginationLabels()}
+          showPaginationWhenEmpty
           {...paging}
           defaultSort={{ key: "title", direction: "asc" }}
           pageSizeOptions={PAGE_SIZE_OPTIONS}

@@ -52,7 +52,6 @@ import { t, type I18nKey } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 import { operationErrorMessage } from "@/lib/operation-error";
-import { paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import {
   initialLoadError,
   useSaveSupportGuide,
@@ -930,7 +929,6 @@ function SupportGuideHistory({
         testId="support-guide-history-toolbar"
       />
       <PagedDataTable<SupportGuideRevisionSummary>
-        paginationLabels={paginationLabels()}
         {...paging}
         pageSizeOptions={PAGE_SIZE_OPTIONS}
         paginationAriaLabel={t("supportGuides.history.paginationLabel")}

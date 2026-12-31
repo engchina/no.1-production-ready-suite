@@ -191,7 +191,7 @@ test.describe("API キー", { tag: "@responsive" }, () => {
 });
 
 // 一覧の件数とページ送り（#1891）: 件数は検索欄と同じ行の右の ListCount 1 か所（高さ・中心をそろえる）、
-// ページ送りは表の直下の advanced（範囲・表示件数・最初へ・前へ・ページ番号・次へ・最後へ）で 1 ページなら出さない。
+// ページ送りは表の直下の advanced（範囲・表示件数・最初へ・前へ・ページ番号・次へ・最後へ）で 1 ページでも出す。
 // ページ番号と表示件数は作業状態（sessionStorage）に残る。
 function manyKeys(count: number): KeyPayload[] {
   return Array.from({ length: count }, (_, index) => {
@@ -219,12 +219,12 @@ for (const theme of ["light", "dark"] as const) {
     await mockAuthUser(page, { permissions: ["menu.search", "menu.security_api_keys"] });
     const wide = (page.viewportSize()?.width ?? 0) >= 640;
 
-    // 1 件: 件数は「全 1 件」、ページ送りは出さない。件数は検索欄と同じ行で、縦の中心がそろう。
+    // 1 件: 件数は「全 1 件」、ページ送りは 1 ページでも出す（D-7513）。件数は検索欄と同じ行で、縦の中心がそろう。
     await page.goto("/settings/security/api-keys");
     const toolbar = page.getByTestId("api-key-list-toolbar");
     const count = toolbar.locator("[data-list-count]");
     await expect(count).toHaveText("全 1 件");
-    await expect(page.getByTestId("api-keys-admin-pagination")).toHaveCount(0);
+    await expect(page.getByTestId("api-keys-admin-pagination")).toContainText("1–1 / 1 件");
     if (wide) {
       const searchBox = await page.locator("#api-key-search").boundingBox();
       const countBox = await count.boundingBox();
@@ -258,11 +258,11 @@ for (const theme of ["light", "dark"] as const) {
     expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath(`api-keys-admin-210-${theme}.png`), fullPage: true });
 
-    // 自分のキー（アカウントの画面）: 1 件はページ送りなし、102 件は表の直下にページ送り。
+    // 自分のキー（アカウントの画面）: 1 件でも 102 件でも、表の直下にページ送り。
     await page.goto("/account?tab=api-keys");
     const myCount = page.getByTestId("my-api-key-list-toolbar").locator("[data-list-count]");
     await expect(myCount).toHaveText("全 1 件");
-    await expect(page.getByTestId("my-api-keys-pagination")).toHaveCount(0);
+    await expect(page.getByTestId("my-api-keys-pagination")).toContainText("1–1 / 1 件");
     myKeys = manyKeys(102);
     await page.reload();
     await expect(myCount).toHaveText("全 102 件");

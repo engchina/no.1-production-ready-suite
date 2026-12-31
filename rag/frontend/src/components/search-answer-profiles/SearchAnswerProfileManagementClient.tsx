@@ -10,7 +10,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  DataTable,
+  ServerPagedDataTable,
   type DataTableColumn,
   type DataTableSort,
   type EntityAction,
@@ -33,9 +33,6 @@ import {
   isDataTableSort,
   isFilterActive,
   DEFAULT_PAGE_SIZE,
-  INFORMATION_TABLE_ROW_CLASS,
-  INFORMATION_TABLE_VISIBLE_ROWS,
-  OffsetPagination,
   RowTitleButton,
   ClearActionButton,
   SearchField,
@@ -92,7 +89,7 @@ import { confirmPendingLeave } from "@/lib/leave-guard";
 import { t } from "@/lib/i18n";
 import { searchableSelectLabels } from "@production-ready/system-settings/rag-screens/lib/searchable-select-labels";
 import { isPageSize, listCountProps, listSortParams } from "@production-ready/system-settings/rag-screens/lib/list-paging";
-import { listToolbarLabels, paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
+import { listToolbarLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import {
   firstInvalidFieldId,
@@ -496,51 +493,32 @@ function SearchAnswerProfileList({
             )}
           </Card>
         ) : (
-          <div className="grid gap-2">
-            <DataTable<SearchAnswerProfileSummary>
-              columns={searchAnswerProfileColumns({ onOpen, itemHref, actionsFor })}
-              sort={sort}
-              onSortChange={(next) => setView((current) => ({ ...current, sort: next, offset: 0 }))}
-              rows={items}
-              // アーカイブなどで件数が減り、保存したページが範囲外になったら OffsetPagination が最後のページへ戻す
-              // （ナレッジベースの一覧と同じ）。戻る間は「検索・回答プロファイルがありません」を出さず、
-              // 表の形の読み込み中にする。
-              loading={items.length === 0}
-              getRowKey={(item) => item.id}
-              // 行の操作以外の領域のクリックでエディタを開く（page-archetypes.md §0-7）。
-              // アーカイブ済みは編集できないため開かない。
-              onRowClick={(item) => {
-                if (item.status !== "ARCHIVED") onOpen(item.id);
-              }}
-              rowProps={(item) => ({
-                className: cn(
-                  INFORMATION_TABLE_ROW_CLASS,
-                  "align-top",
-                  item.status === "ARCHIVED" && "cursor-default"
-                ),
-                "data-testid": `search-answer-profile-row-${item.id}`,
-              })}
-              stickyHeader
-              visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
-              growToViewport
-              scrollAriaLabel={t("searchAnswerProfiles.list.scrollLabel")}
-              scrollTestId="search-answer-profiles-scroll-region"
-              // 狭い画面は名前・状態・操作だけを列で出し、ほかは名前の下の補足に畳む（#6297）。
-              tableClassName="w-full text-sm md:min-w-[51.43rem]"
-              ariaLabel={t("searchAnswerProfiles.list.aria")}
-            />
-            <OffsetPagination
-              offset={offset}
-              limit={limit}
-              total={page?.total ?? 0}
-              count={items.length}
-              onPageChange={(_page, nextOffset) => setOffset(nextOffset)}
-              onPageSizeChange={(nextLimit) => setView((current) => ({ ...current, limit: nextLimit, offset: 0 }))}
-              labels={paginationLabels()}
-              ariaLabel={t("searchAnswerProfiles.paginationLabel")}
-              testId="search-answer-profiles-pagination"
-            />
-          </div>
+          <ServerPagedDataTable<SearchAnswerProfileSummary>
+            page={{ items, total: page?.total ?? 0, limit, offset }}
+            onPageChange={(_page, nextOffset) => setOffset(nextOffset)}
+            onPageSizeChange={(nextLimit) => setView((current) => ({ ...current, limit: nextLimit, offset: 0 }))}
+            columns={searchAnswerProfileColumns({ onOpen, itemHref, actionsFor })}
+            sort={sort}
+            onSortChange={(next) => setView((current) => ({ ...current, sort: next, offset: 0 }))}
+            getRowKey={(item) => item.id}
+            // 行の操作以外の領域のクリックでエディタを開く（page-archetypes.md §0-7）。
+            // アーカイブ済みは編集できないため開かない。
+            onRowClick={(item) => {
+              if (item.status !== "ARCHIVED") onOpen(item.id);
+            }}
+            rowProps={(item) => ({
+              className: cn("align-top", item.status === "ARCHIVED" && "cursor-default"),
+              "data-testid": `search-answer-profile-row-${item.id}`,
+            })}
+            growToViewport
+            scrollAriaLabel={t("searchAnswerProfiles.list.scrollLabel")}
+            scrollTestId="search-answer-profiles-scroll-region"
+            // 狭い画面は名前・状態・操作だけを列で出し、ほかは名前の下の補足に畳む（#6297）。
+            tableClassName="w-full text-sm md:min-w-[51.43rem]"
+            ariaLabel={t("searchAnswerProfiles.list.aria")}
+            paginationAriaLabel={t("searchAnswerProfiles.paginationLabel")}
+            paginationTestId="search-answer-profiles-pagination"
+          />
         )}
       </PageBody>
     </div>

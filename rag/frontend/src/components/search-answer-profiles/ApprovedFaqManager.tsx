@@ -35,7 +35,6 @@ import {
 } from "@/lib/api";
 import { saveDownloadedFile } from "@/lib/download";
 import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
-import { paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { t } from "@/lib/i18n";
@@ -183,8 +182,7 @@ export function ApprovedFaqManager({
       ) : (
       <PagedDataTable<ApprovedFaqRecordData>
         // 0 件・1 ページでもページ送りを出す例外（#3719。page-archetypes.md「基準から外す例外」）。
-        showSinglePagePagination
-        paginationLabels={paginationLabels()}
+        showPaginationWhenEmpty
         {...paging}
         pageSizeOptions={PAGE_SIZE_OPTIONS}
         paginationAriaLabel={t("searchAnswerProfiles.faq.paginationLabel")}

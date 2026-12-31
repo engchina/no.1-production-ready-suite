@@ -9,19 +9,16 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  DataTable,
+  ServerPagedDataTable,
   DateRangeFilter,
   displayDateTimeFormat,
   displayDateTimeParts,
   EmptyState,
   FilterSelect,
   IdentifierText,
-  INFORMATION_TABLE_VISIBLE_ROWS,
   isDataTableSort,
   isFilterActive,
   ListToolbar,
-  OffsetPagination,
-  PAGE_SIZE_OPTIONS,
   PageBody,
   PageHeader,
   SearchField,
@@ -561,35 +558,22 @@ export function AuditLogPage({ api, runHref }: AuditLogPageProps) {
                   onRetry={() => void logs.refetch()}
                 />
               ) : (
-                <>
-                  <DataTable
-                    columns={columns(category, { runHref, onOpenDetail: setDetailItem })}
-                    sort={sort}
-                    onSortChange={paging.setSort}
-                    rows={periodInvalid ? [] : (logs.data?.items ?? [])}
-                    getRowKey={(item) => item.log_id}
-                    empty={empty}
-                    stickyHeader
-                    visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
-                    growToViewport
-                    tableClassName="w-full md:min-w-[60rem]"
-                    scrollAriaLabel={LIST_LABELS[category]}
-                    testId="audit-log-table"
-                  />
-                  {periodInvalid ? null : (
-                    <OffsetPagination
-                      offset={offset}
-                      limit={pageSize}
-                      total={total}
-                      count={logs.data?.items.length ?? 0}
-                      onPageChange={setPage}
-                      onPageSizeChange={setPageSize}
-                      pageSizeOptions={PAGE_SIZE_OPTIONS}
-                      ariaLabel={m.pagerLabel}
-                      testId="audit-log-pagination"
-                    />
-                  )}
-                </>
+                <ServerPagedDataTable
+                  page={{ items: periodInvalid ? [] : (logs.data?.items ?? []), total: periodInvalid ? 0 : total, limit: pageSize, offset }}
+                  onPageChange={setPage}
+                  onPageSizeChange={setPageSize}
+                  columns={columns(category, { runHref, onOpenDetail: setDetailItem })}
+                  sort={sort}
+                  onSortChange={paging.setSort}
+                  getRowKey={(item) => item.log_id}
+                  empty={empty}
+                  growToViewport
+                  tableClassName="w-full md:min-w-[60rem]"
+                  scrollAriaLabel={LIST_LABELS[category]}
+                  testId="audit-log-table"
+                  paginationAriaLabel={m.pagerLabel}
+                  paginationTestId="audit-log-pagination"
+                />
               )}
             </CardContent>
           </Card>

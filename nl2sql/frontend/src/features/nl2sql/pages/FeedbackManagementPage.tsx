@@ -68,6 +68,7 @@ import {
   TextareaField,
   TextField,
   CombinedBanner,
+  ServerPagedDataTable,
 } from "@production-ready/ui";
 
 import { FIXED_SPLIT_STORAGE_PREFIX, LIST_DETAIL_STORAGE_PREFIX } from "@/lib/ui-store";
@@ -79,7 +80,7 @@ import { ApiError, apiDelete, apiGet, apiPost, isAbortError } from "@/lib/api";
 import { useValuesChanged } from "@/lib/render-sync";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { listCountLabels, listToolbarLabels, paginationLabels } from "@/lib/pagination-labels";
+import { listCountLabels, listToolbarLabels } from "@/lib/pagination-labels";
 import { useWorkspacePaging } from "@/lib/use-workspace-paging";
 import { useUnsavedChangesGuard } from "@/lib/useUnsavedChangesGuard";
 import { useRequestScope } from "@/lib/useRequestScope";
@@ -1313,7 +1314,6 @@ export function FeedbackManagementPage() {
                       onPageChange={(_page, offset) => void goToAppFeedbackPage(offset)}
                       onPageSizeChange={(limit) => void changeAppFeedbackPageSize(limit)}
                       disabled={loading === "app-feedback-load"}
-                      labels={paginationLabels()}
                       ariaLabel={t("feedbackManagement.appFeedback.pagination.label")}
                       testId="app-feedback-pagination"
                     />
@@ -1695,10 +1695,12 @@ function FeedbackEntriesList({
           count={{ total: Math.max(total, offset + entries.length), labels: listCountLabels(), testId: "feedback-management-entry-count" }}
         />
       ) : null}
-      <div className="grid min-w-0 gap-2">
-      <DataTable<SelectAiFeedbackEntry>
+      <ServerPagedDataTable<SelectAiFeedbackEntry>
+        page={{ items: entries, total, limit, offset }}
+        onPageChange={(_page, nextOffset) => onPageChange(nextOffset)}
+        onPageSizeChange={onPageSizeChange}
+        stale={pagingDisabled}
         columns={columns}
-        rows={entries}
         getRowKey={(entry) => feedbackEntryRowKey(entry, entries.indexOf(entry))}
         selectedRowKey={
           selectedIndex == null || !entries[selectedIndex]
@@ -1710,7 +1712,6 @@ function FeedbackEntriesList({
           if (index >= 0) onSelect(index);
         }}
         rowProps={(entry) => ({
-          className: INFORMATION_TABLE_ROW_CLASS,
           "aria-label": t("feedbackManagement.entries.select", {
             content: entry.content || entry.sql_text || "-",
           }),
@@ -1726,23 +1727,9 @@ function FeedbackEntriesList({
         testId="feedback-management-entries-table"
         scrollTestId="feedback-management-entries-scroll-region"
         tableClassName="w-full table-fixed md:min-w-[640px]"
-        stickyHeader
-        visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
+        paginationAriaLabel={t("feedbackManagement.entries.pagination")}
+        paginationTestId="feedback-management-entries-pagination"
       />
-      {/* サーバー側のページング（advanced。表示件数・ページ番号の入力。#1891）。 */}
-      <OffsetPagination
-        offset={offset}
-        limit={limit}
-        total={total}
-        count={entries.length}
-        onPageChange={(_page, nextOffset) => onPageChange(nextOffset)}
-        onPageSizeChange={onPageSizeChange}
-        labels={paginationLabels()}
-        disabled={pagingDisabled}
-        ariaLabel={t("feedbackManagement.entries.pagination")}
-        testId="feedback-management-entries-pagination"
-      />
-      </div>
     </section>
   );
 }

@@ -2,14 +2,11 @@ import {
   Banner,
   Card,
   ClearActionButton,
-  DataTable,
+  ServerPagedDataTable,
   FilterSelect,
-  INFORMATION_TABLE_ROW_CLASS,
-  INFORMATION_TABLE_VISIBLE_ROWS,
   isFilterActive,
   ListToolbar,
   notifyRefreshSuccess,
-  OffsetPagination,
   PageBody,
   PageHeader,
   RowActionMenu,
@@ -42,7 +39,7 @@ import { ApiError, type FileStatus, type PersonalDocument, type PersonalDocument
 import { formatBytes, formatDateTime, formatNumber } from "../lib/format";
 import { t } from "../lib/i18n";
 import { listCountProps } from "../lib/list-paging";
-import { listToolbarLabels, paginationLabels } from "../lib/pagination-labels";
+import { listToolbarLabels } from "../lib/pagination-labels";
 import {
   queryKeys,
   uploadErrorMessage,
@@ -249,35 +246,22 @@ function PersonalDocumentList() {
           <TableSkeleton columns={isAdmin ? 6 : 5} />
         </TimedLoadingState>
       ) : query.data?.total ? (
-        <div className="grid gap-2" aria-busy={stale || undefined}>
-          <DataTable<PersonalDocument>
-            loading={items.length === 0}
-            columns={documentColumns(isAdmin, actions, stale)}
-            rows={items}
-            getRowKey={(doc) => doc.id}
-            sort={sort}
-            onSortChange={(next) => { if (isSortKey(next.key)) reset(() => setSort({ key: next.key as SortKey, direction: next.direction })); }}
-            rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
-            stickyHeader
-            visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
-            growToViewport
-            scrollAriaLabel={t("personalDocuments.list")}
-            scrollTestId="personal-documents-scroll-region"
-            tableClassName="w-full text-sm md:min-w-[50rem]"
-          />
-          <OffsetPagination
-            offset={paging.offset}
-            limit={paging.limit}
-            total={query.data.total}
-            count={items.length}
-            disabled={stale}
-            onPageChange={(_page, offset) => setPaging((current) => ({ ...current, offset }))}
-            onPageSizeChange={(limit) => setPaging({ offset: 0, limit })}
-            labels={paginationLabels()}
-            ariaLabel={t("fileList.paginationLabel")}
-            testId="personal-documents-pagination"
-          />
-        </div>
+        <ServerPagedDataTable<PersonalDocument>
+          page={{ items, total: query.data.total, limit: paging.limit, offset: paging.offset }}
+          onPageChange={(_page, offset) => setPaging((current) => ({ ...current, offset }))}
+          onPageSizeChange={(limit) => setPaging({ offset: 0, limit })}
+          stale={stale}
+          columns={documentColumns(isAdmin, actions, stale)}
+          getRowKey={(doc) => doc.id}
+          sort={sort}
+          onSortChange={(next) => { if (isSortKey(next.key)) reset(() => setSort({ key: next.key as SortKey, direction: next.direction })); }}
+          growToViewport
+          scrollAriaLabel={t("personalDocuments.list")}
+          scrollTestId="personal-documents-scroll-region"
+          tableClassName="w-full text-sm md:min-w-[50rem]"
+          paginationAriaLabel={t("fileList.paginationLabel")}
+          paginationTestId="personal-documents-pagination"
+        />
       ) : (
         <Card>
           <div className="p-5">

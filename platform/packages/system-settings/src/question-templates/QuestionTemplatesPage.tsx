@@ -5,18 +5,14 @@ import {
   ActionMenuButton,
   ApiErrorState,
   apiErrorMessage,
-  DataTable,
+  ServerPagedDataTable,
   DISPLAY_DATE_TIME,
   displayDateTimeFormat,
   EmptyState,
   FilterSelect,
-  INFORMATION_TABLE_ROW_CLASS,
-  INFORMATION_TABLE_VISIBLE_ROWS,
   isFilterActive,
   ListToolbar,
   isDataTableSort,
-  OffsetPagination,
-  PAGE_SIZE_OPTIONS,
   PageBody,
   PageHeader,
   RowActionMenu,
@@ -448,38 +444,26 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
             onRetry={() => void list.refetch()}
           />
         ) : (
-          <>
-            <DataTable
-              columns={columns}
-              sort={sort}
-              onSortChange={paging.setSort}
-              rows={list.data?.items ?? []}
-              getRowKey={(item) => item.template_id}
-              onRowClick={(item) => selection.open(item.template_id)}
-              rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
-              empty={
-                <EmptyState title={narrowed ? m.noMatch : m.empty} hint={narrowed ? m.noMatchHint : m.emptyHint} />
-              }
-              stickyHeader
-              visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
-              growToViewport
-              tableClassName="w-full"
-              ariaLabel={m.list}
-              scrollAriaLabel={m.list}
-              testId="question-templates-table"
-            />
-            <OffsetPagination
-              offset={offset}
-              limit={pageSize}
-              total={total}
-              count={list.data?.items.length ?? 0}
-              onPageChange={setPage}
-              onPageSizeChange={setPageSize}
-              pageSizeOptions={PAGE_SIZE_OPTIONS}
-              ariaLabel={m.pagerLabel}
-              testId="question-templates-pagination"
-            />
-          </>
+          <ServerPagedDataTable
+            page={{ items: list.data?.items ?? [], total, limit: pageSize, offset }}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            columns={columns}
+            sort={sort}
+            onSortChange={paging.setSort}
+            getRowKey={(item) => item.template_id}
+            onRowClick={(item) => selection.open(item.template_id)}
+            empty={
+              <EmptyState title={narrowed ? m.noMatch : m.empty} hint={narrowed ? m.noMatchHint : m.emptyHint} />
+            }
+            growToViewport
+            tableClassName="w-full"
+            ariaLabel={m.list}
+            scrollAriaLabel={m.list}
+            testId="question-templates-table"
+            paginationAriaLabel={m.pagerLabel}
+            paginationTestId="question-templates-pagination"
+          />
         )}
       </PageBody>
     </>

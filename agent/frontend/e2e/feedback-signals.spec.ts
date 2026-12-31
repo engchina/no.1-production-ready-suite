@@ -108,8 +108,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId("list-detail-feedback-signals-detail")).toBeHidden();
       const [listBox, layoutBox] = await Promise.all([list.boundingBox(), layout.boundingBox()]);
       expect(listBox!.width).toBeCloseTo(layoutBox!.width, 0);
-      const countToolbar = page.getByTestId("signals-list-toolbar");
-      expect(await countToolbar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+      const listCount = page.getByTestId("signals-list-count");
       // 見出し・件数・表・ページ送りを共有カードにまとめる（カードは枠線だけで、影は持たない。#6145）。
       const appearance = await list.evaluate((element) => {
         const card = element.querySelector("[data-list-detail-card]")!;
@@ -122,9 +121,15 @@ for (const viewport of VIEWPORTS) {
       expect(appearance.fontSize).toBe("16px");
       const card = list.locator("[data-list-detail-card]");
       await expect(card.getByRole("heading", { name: "確かめるべき実行の一覧" })).toBeVisible();
-      const [toolbarBox, mainListBox] = await Promise.all([countToolbar.boundingBox(), card.boundingBox()]);
+      // 件数は見出しと同じ行の右端（D-7513）。
+      const [countBox, headingBox, mainListBox] = await Promise.all([
+        listCount.boundingBox(),
+        card.getByRole("heading", { name: "確かめるべき実行の一覧" }).boundingBox(),
+        card.boundingBox(),
+      ]);
+      expect(Math.abs(countBox!.y + countBox!.height / 2 - (headingBox!.y + headingBox!.height / 2))).toBeLessThanOrEqual(1);
       const cardPadding = await card.evaluate((element) => parseFloat(getComputedStyle(element).paddingRight) + parseFloat(getComputedStyle(element).borderRightWidth));
-      expect(toolbarBox!.x + toolbarBox!.width).toBeCloseTo(mainListBox!.x + mainListBox!.width - cardPadding, 0);
+      expect(countBox!.x + countBox!.width).toBeCloseTo(mainListBox!.x + mainListBox!.width - cardPadding, 0);
       const table = page.getByRole("table", { name: "確かめるべき実行の一覧" });
       await expect(table.getByRole("columnheader", { name: "シグナル", exact: true })).toHaveCount(viewport.width >= 1024 ? 1 : 0);
       const toolRow = table.getByRole("row", { name: /run-tool/ });
@@ -213,13 +218,15 @@ for (const viewport of VIEWPORTS) {
     await expect(selected).toBeFocused();
     await expect(pager).toContainText("101–200 / 203 件");
 
-    // 種類で絞ると 1 ページ目から読み直す（1 ページなら pager を出さない）。
+    // 種類で絞ると 1 ページ目から読み直す。
     await withListFilters(page.getByTestId("signals-filters"), async (filters) => {
       await filters.locator("#feedback-signal").click();
       await page.getByRole("option", { name: "実行の失敗・取り消し" }).click();
     });
     await expect(table.getByRole("row", { name: /run-202/ })).toBeVisible();
     await expect(table.getByRole("row", { name: /run-000/ })).toHaveCount(0);
+    // 1 ページに収まってもページ送りは残る（D-7513）。
+    await expect(page.getByTestId("signals-pagination")).toContainText("/ 1 ページ");
     request = mockApi.lastRequest("GET", "/api/feedback/signals");
     expect([request?.searchParams.get("kind"), request?.searchParams.get("offset")]).toEqual(["run_failed", null]);
     await expectNoHorizontalOverflow(page);
@@ -236,6 +243,9 @@ test("選んだシグナルの実行が無ければ絞り込みをクリアで�
     await page.getByRole("option", { name: "承認の却下" }).click();
   });
   await expect(page.getByText("選んだシグナルの実行はありません")).toBeVisible();
+  // 0 件でも見出しの右に全件数を出し、ページ送りは出さない（#7513）。
+  await expect(page.getByTestId("signals-list-count")).toHaveText("0 件（全 6 件）");
+  await expect(page.getByTestId("signals-pagination")).toHaveCount(0);
   expect(mockApi.lastRequest("GET", "/api/feedback/signals")?.searchParams.get("kind")).toBe("approval_rejected");
   await page.getByRole("button", { name: "絞り込みをクリア" }).click();
   await withListFilters(page.getByTestId("signals-filters"), async (filters) => {

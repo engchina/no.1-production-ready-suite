@@ -4,14 +4,11 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  DataTable,
+  ServerPagedDataTable,
   type DataTableSort,
   DEFAULT_PAGE_SIZE,
-  INFORMATION_TABLE_ROW_CLASS,
-  INFORMATION_TABLE_VISIBLE_ROWS,
   isDataTableSort,
   ListToolbar,
-  OffsetPagination,
   PAGE_SIZE_OPTIONS,
   RowActionMenu,
   RowTitleButton,
@@ -27,7 +24,7 @@ import { ApiErrorState, EmptyState } from "@production-ready/system-settings/rag
 import type { EvaluationJobSummary } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { listSortParams } from "@production-ready/system-settings/rag-screens/lib/list-paging";
-import { listCountLabels, paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
+import { listCountLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { useEvaluationJobs } from "@/lib/queries";
 import { APP_ROUTES } from "@/lib/routes";
 import { useWorkspaceState } from "@production-ready/system-settings/rag-screens/lib/workspace-state";
@@ -129,20 +126,22 @@ export function EvaluationHistory({
                 count={{ total: page.total, labels: listCountLabels() }}
                 testId="evaluation-history-toolbar"
               />
-              <DataTable<EvaluationJobSummary>
+              <ServerPagedDataTable<EvaluationJobSummary>
+                page={{ items: page.items, total: page.total, limit: paging.size, offset: paging.offset }}
+                onPageChange={(next) =>
+                  setPaging((current) => ({ ...current, offset: (next - 1) * current.size }))
+                }
+                onPageSizeChange={(size) => setPaging((current) => ({ ...current, size, offset: 0 }))}
+                stale={query.isPlaceholderData}
                 ariaLabel={t("evaluation.history.title")}
                 sort={sort}
                 onSortChange={(next) => setPaging((current) => ({ ...current, sort: next, offset: 0 }))}
-                rows={page.items}
                 getRowKey={(job) => job.job_id}
                 onRowClick={(job) => onSelect(job.job_id)}
                 selectedRowKey={selectedJobId}
                 rowProps={(job) => ({
-                  className: INFORMATION_TABLE_ROW_CLASS,
-                  "data-testid": `evaluation-history-row-${job.job_id}`,
+                    "data-testid": `evaluation-history-row-${job.job_id}`,
                 })}
-                stickyHeader
-                visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
                 scrollAriaLabel={t("evaluation.history.scrollLabel")}
                 scrollTestId="evaluation-history-scroll-region"
                 tableClassName="w-full"
@@ -278,21 +277,8 @@ export function EvaluationHistory({
                       ) : null,
                   },
                 ]}
-              />
-              <OffsetPagination
-                offset={paging.offset}
-                limit={paging.size}
-                total={page.total}
-                count={page.items.length}
-                onPageChange={(next) =>
-                  setPaging((current) => ({ ...current, offset: (next - 1) * current.size }))
-                }
-                pageSizeOptions={[...PAGE_SIZE_OPTIONS]}
-                onPageSizeChange={(size) => setPaging((current) => ({ ...current, size, offset: 0 }))}
-                disabled={query.isPlaceholderData}
-                labels={paginationLabels()}
-                ariaLabel={t("evaluation.history.paginationLabel")}
-                testId="evaluation-history-pagination"
+                paginationAriaLabel={t("evaluation.history.paginationLabel")}
+                paginationTestId="evaluation-history-pagination"
               />
             </>
           ) : null}

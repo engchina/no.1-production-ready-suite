@@ -4,28 +4,24 @@ import { BookOpen, Download, RefreshCw } from "lucide-react";
 import {
   apiErrorMessage,
   Button,
-  DataTable,
   DEFAULT_PAGE_SIZE,
   EmptyState,
   toast,
-  usePagination,
-  sortTableRows,
   type DataTableColumn,
   type DataTableSort,
   ListToolbar,
   PageHeader,
   PageBody,
   ProcessingIndicator,
-  Pagination,
+  PagedDataTable,
   useConfirm,
-  INFORMATION_LIST_SCROLL_CLASS,
 } from "@production-ready/ui";
 
 import { OperationErrorBanner, PageNotice } from "@/components/page-notice";
 import { FileDropzone } from "@production-ready/system-settings";
 import { apiFetch, apiGet, isAbortError } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { listCountLabels, listScrollLabel, paginationLabels } from "@/lib/pagination-labels";
+import { listCountLabels, listScrollLabel } from "@/lib/pagination-labels";
 import { useWorkspacePaging } from "@/lib/use-workspace-paging";
 import { LEARNING_MATERIAL_MAX_BYTES, XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
 import { downloadBlob } from "../components/DbAdminShared";
@@ -418,11 +414,6 @@ function GlobalPreviewTable({
   ];
   // 番号は取り込んだファイルの順の通し番号。
   const numberedRows = rows.map((row, index): NumberedTerm => ({ ...row, number: index + 1 }));
-  const { page: currentPage, setPage, totalPages, pageItems: visibleRows, range } = usePagination(
-    sortTableRows(numberedRows, columns, sort),
-    paging.pageSize,
-    { page: paging.page, onPageChange: paging.setPage }
-  );
 
   if (rows.length === 0) {
     return (
@@ -439,29 +430,23 @@ function GlobalPreviewTable({
         count={{ total: rows.length, labels: listCountLabels() }}
         testId="glossary-terms-toolbar"
       />
-      <DataTable
+      <PagedDataTable
         columns={columns}
-        rows={visibleRows}
+        rows={numberedRows}
         sort={sort}
         onSortChange={paging.setSort}
         getRowKey={(row) => row.number}
         tableClassName="w-full table-fixed"
         // セルが最大 15rem まで高くなるので、実測の 10 行ではなく共通の高さの上限で止める（page-archetypes.md の例外
         // 「長い文章を持つ一覧」。#4636）。
-        stickyHeader
-        className={INFORMATION_LIST_SCROLL_CLASS}
+        viewport="bounded"
         scrollAriaLabel={listScrollLabel(t("glossary.preview.scrollLabel"))}
-      />
-      <Pagination
-        page={currentPage}
-        totalPages={totalPages}
-        onPageChange={setPage}
-        range={range}
+        page={paging.page}
+        onPageChange={paging.setPage}
         pageSize={paging.pageSize}
         onPageSizeChange={paging.setPageSize}
-        labels={paginationLabels()}
-        ariaLabel={t("glossary.pagination.label")}
-        testId="glossary-terms-pagination"
+        paginationAriaLabel={t("glossary.pagination.label")}
+        paginationTestId="glossary-terms-pagination"
       />
     </div>
   );

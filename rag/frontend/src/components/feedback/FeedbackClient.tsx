@@ -11,6 +11,7 @@ import {
   type DataTableSort,
   type EntityAction,
   ObjectActionBar,
+  ListCount,
   ListDetailLayout,
   ListDetailPager,
   ListToolbar,
@@ -71,7 +72,7 @@ import {
 import { formatDateTime, formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { listCountProps } from "@production-ready/system-settings/rag-screens/lib/list-paging";
-import { listToolbarLabels, paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
+import { listToolbarLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import {
   useSearchAnswerProfiles,
@@ -137,6 +138,17 @@ export function FeedbackClient() {
   const seesAllUsers = useAuth().user?.is_system_admin === true;
   const data = query.data;
   const page = data?.items;
+  const listCount = listCountProps({ matchedTotal: page?.total, filtered, allTotal: allTotal.data });
+  // 並べ替えは表の列見出し（#7461）。件数は見出しの右の 1 か所。今のページの範囲と表示件数はページ送り（表の下）が出す。
+  // 絞り込みで 0 件になっても、全件数が分かるように同じ見出しを出す（#7513）。
+  const listHeader = (
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <h2 id="feedback-list-heading" className="text-sm font-semibold text-fg">
+        {t("feedback.list.title")}
+      </h2>
+      {listCount ? <ListCount {...listCount} testId="feedback-list-count" /> : null}
+    </div>
+  );
   const totalPages = Math.max(1, Math.ceil((page?.total ?? 0) / urlState.pageSize));
 
   useEffect(() => {
@@ -331,8 +343,8 @@ export function FeedbackClient() {
           searchActive={urlState.q !== ""}
           onClearFilters={clearFilters}
           labels={listToolbarLabels()}
-          // 件数はここ 1 か所（狭い置き場所のシートの「N 件を表示」にも使う。#1891・#1933）。
-          count={listCountProps({ matchedTotal: page?.total, filtered, allTotal: allTotal.data })}
+          // 件数は一覧の見出しの右に出す（#7513）。ここは狭い置き場所のシートの「N 件を表示」だけに使う（#1933）。
+          matchedCount={page?.total}
           testId="feedback-filters-toolbar"
         />
         {searchAnswerProfilesQuery.isError && searchAnswerProfilesQuery.data === undefined ? (
@@ -374,12 +386,7 @@ export function FeedbackClient() {
                 listLabel={t("feedback.list.title")}
                 detailLabel={t("feedback.detail.title")}
                 storagePrefix={RAG_LIST_DETAIL_STORAGE_PREFIX}
-                listHeader={
-                  // 並べ替えは表の列見出し（#7461）。件数は上のツールバーの ListCount 1 か所。今のページの範囲と表示件数はページ送り（列の下）が出す。
-                  <h2 id="feedback-list-heading" className="text-sm font-semibold text-fg">
-                    {t("feedback.list.title")}
-                  </h2>
-                }
+                listHeader={listHeader}
                 list={
                   items.length ? (
                     <FeedbackList items={items} sort={urlState.sort} onSortChange={applySort} selectedId={selectedId} onSelect={(id) => selection.select(id)} />
@@ -390,7 +397,7 @@ export function FeedbackClient() {
                   )
                 }
                 listFooter={
-                  page && page.total > 0 ? (
+                  page ? (
                     <OffsetPagination
                       offset={offsetForPage(urlState.page, urlState.pageSize)}
                       limit={urlState.pageSize}
@@ -400,7 +407,6 @@ export function FeedbackClient() {
                       pageSizeOptions={FEEDBACK_PAGE_SIZES}
                       onPageSizeChange={(size) => setParam("size", String(size))}
                       disabled={query.isPlaceholderData}
-                      labels={paginationLabels()}
                       ariaLabel={t("feedback.pager.label")}
                       testId="feedback-pagination"
                     />
@@ -425,7 +431,8 @@ export function FeedbackClient() {
               />
             ) : (
               <Card>
-                <CardContent className="pt-5">
+                <CardContent className="space-y-4 pt-5">
+                  {listHeader}
                   <EmptyState title={t("feedback.list.empty")} hint={t("feedback.list.emptyHint")} />
                 </CardContent>
               </Card>

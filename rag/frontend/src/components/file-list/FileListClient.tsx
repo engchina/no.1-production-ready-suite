@@ -9,7 +9,7 @@ import {
   Button,
   Card,
   Banner,
-  DataTable,
+  ServerPagedDataTable,
   type DataTableColumn,
   type EntityAction,
   RowActionMenu,
@@ -22,10 +22,7 @@ import {
   ClearActionButton,
   SearchField,
   TimedLoadingState,
-  INFORMATION_TABLE_ROW_CLASS,
-  INFORMATION_TABLE_VISIBLE_ROWS,
   StatusBadge as UiStatusBadge,
-  OffsetPagination,
   ListToolbar,
   useActionPending,
   ApiErrorBanner,
@@ -79,7 +76,7 @@ import { t, type I18nKey } from "@/lib/i18n";
 import { queueAheadText, queueReasonText, queueWaitView } from "@production-ready/system-settings/rag-screens/lib/ingestion-queue";
 import { formatBytes, formatDateTime, formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { toast } from "@/lib/toast";
-import { listToolbarLabels, paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
+import { listToolbarLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { listCountProps } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 import { useWorkspaceState } from "@production-ready/system-settings/rag-screens/lib/workspace-state";
 import { documentFileTypeLabel, ingestionSkipReasonLabel } from "@production-ready/system-settings/rag-screens/lib/source-profile-labels";
@@ -852,71 +849,55 @@ export function FileListClient() {
           </TimedLoadingState>
         ) : (page?.total ?? 0) > 0 ? (
           // 前の条件の一覧を出したまま取り直す間は、読み込み中と伝える（#2696）。
-          <div className="grid gap-2" aria-busy={listStale || undefined}>
-            <DataTable<DocumentSummary>
-              // 表示中のページが範囲外になったら（最後のページの最後の行を削除した等）、OffsetPagination が残っている
-              // 最後のページへ移す。移る間は空のページに「該当なし」を出さず、表の形の読み込み中にする（#281）。
-              // DB の縮退応答（warning 付きの空一覧）は total が 0 なので、空の案内のままページ位置を保つ。
-              loading={items.length === 0}
-              columns={documentColumns({
-                canEdit,
-                allSelected,
-                // 前の条件の行は選ばせない（今の条件に入らない文書を一括操作に送らない。#2696）。
-                selectionDisabled: listStale,
-                onToggleAll: () => {
-                  setMatchingAll(false);
-                  selection.toggleAll(pageIds);
-                },
-                isSelected: (doc) => selection.isSelected(doc.id),
-                onToggle: (doc) => {
-                  setMatchingAll(false);
-                  selection.toggle(doc.id);
-                },
-                onIngest: runRowIngest,
-                onDelete: (doc) => void runDelete(doc),
-                isIngesting: (doc) =>
-                  enqueueIngestion.isPending &&
-                  enqueueIngestion.variables?.id === doc.id,
-                isDeleting: (doc) =>
-                  deleteDocument.isPending && deleteDocument.variables?.id === doc.id,
-                // 一括選択中は行の操作を止め、一括操作のバーに集める（buttons.md §5.1）。
-                actionsDisabled: bulkBusy || selectedCount > 0,
-              })}
-              rows={items}
-              getRowKey={(doc) => doc.id}
-              sort={sort}
-              onSortChange={(next) => {
-                if (isFileListSort(next)) resetView(() => setView((current) => ({ ...current, sort: next })));
-              }}
-              isRowSelected={(doc) => selection.isSelected(doc.id)}
-              rowProps={() => ({ className: INFORMATION_TABLE_ROW_CLASS })}
-              stickyHeader
-              visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
-              growToViewport
-              scrollAriaLabel={t("fileList.scrollLabel")}
-              scrollTestId="file-list-scroll-region"
-              // 狭い画面は選択・ファイル名・状態・操作だけを列で出し、ほかはファイル名の下の補足に畳む（#6297）。
-              tableClassName="w-full text-sm md:min-w-[70rem]"
-            />
-            <OffsetPagination
-              offset={offset}
-              limit={limit}
-              total={page?.total ?? 0}
-              count={items.length}
-              disabled={listStale}
-              onPageChange={(_page, nextOffset) => {
-                setOffset(nextOffset);
-                clearSelection();
-              }}
-              onPageSizeChange={(nextLimit) => {
-                setView((current) => ({ ...current, limit: nextLimit, offset: 0 }));
-                clearSelection();
-              }}
-              labels={paginationLabels()}
-              ariaLabel={t("fileList.paginationLabel")}
-              testId="file-list-pagination"
-            />
-          </div>
+          <ServerPagedDataTable<DocumentSummary>
+            page={{ items, total: page?.total ?? 0, limit, offset }}
+            onPageChange={(_page, nextOffset) => {
+              setOffset(nextOffset);
+              clearSelection();
+            }}
+            onPageSizeChange={(nextLimit) => {
+              setView((current) => ({ ...current, limit: nextLimit, offset: 0 }));
+              clearSelection();
+            }}
+            stale={listStale}
+            columns={documentColumns({
+              canEdit,
+              allSelected,
+              // 前の条件の行は選ばせない（今の条件に入らない文書を一括操作に送らない。#2696）。
+              selectionDisabled: listStale,
+              onToggleAll: () => {
+                setMatchingAll(false);
+                selection.toggleAll(pageIds);
+              },
+              isSelected: (doc) => selection.isSelected(doc.id),
+              onToggle: (doc) => {
+                setMatchingAll(false);
+                selection.toggle(doc.id);
+              },
+              onIngest: runRowIngest,
+              onDelete: (doc) => void runDelete(doc),
+              isIngesting: (doc) =>
+                enqueueIngestion.isPending &&
+                enqueueIngestion.variables?.id === doc.id,
+              isDeleting: (doc) =>
+                deleteDocument.isPending && deleteDocument.variables?.id === doc.id,
+              // 一括選択中は行の操作を止め、一括操作のバーに集める（buttons.md §5.1）。
+              actionsDisabled: bulkBusy || selectedCount > 0,
+            })}
+            getRowKey={(doc) => doc.id}
+            sort={sort}
+            onSortChange={(next) => {
+              if (isFileListSort(next)) resetView(() => setView((current) => ({ ...current, sort: next })));
+            }}
+            isRowSelected={(doc) => selection.isSelected(doc.id)}
+            growToViewport
+            scrollAriaLabel={t("fileList.scrollLabel")}
+            scrollTestId="file-list-scroll-region"
+            // 狭い画面は選択・ファイル名・状態・操作だけを列で出し、ほかはファイル名の下の補足に畳む（#6297）。
+            tableClassName="w-full text-sm md:min-w-[70rem]"
+            paginationAriaLabel={t("fileList.paginationLabel")}
+            paginationTestId="file-list-pagination"
+          />
         ) : (
           <Card>
             <div className="p-5">

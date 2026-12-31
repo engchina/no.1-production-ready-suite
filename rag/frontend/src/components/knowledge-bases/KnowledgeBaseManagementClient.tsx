@@ -5,7 +5,7 @@ import {
   PageHeader,
   Button,
   Card,
-  DataTable,
+  ServerPagedDataTable,
   type DataTableColumn,
   type DataTableSort,
   type EntityAction,
@@ -19,9 +19,6 @@ import {
   isDataTableSort,
   isFilterActive,
   DEFAULT_PAGE_SIZE,
-  INFORMATION_TABLE_ROW_CLASS,
-  INFORMATION_TABLE_VISIBLE_ROWS,
-  OffsetPagination,
   ListToolbar,
   dataLoadView,
 } from "@production-ready/ui";
@@ -39,7 +36,7 @@ import { useEditorRoute } from "@/lib/editor-route";
 import { formatDateTime, formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "@/lib/i18n";
 import { isPageSize, listCountProps, listSortParams } from "@production-ready/system-settings/rag-screens/lib/list-paging";
-import { listToolbarLabels, paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
+import { listToolbarLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import { useKnowledgeBases, useListTotal } from "@/lib/queries";
 import { APP_ROUTES } from "@/lib/routes";
@@ -253,44 +250,29 @@ function KnowledgeBaseList({
             <TableSkeleton columns={6} />
           </TimedLoadingState>
         ) : (page?.total ?? 0) > 0 ? (
-          <div className="grid gap-2">
-            <DataTable<KnowledgeBaseSummary>
-              columns={knowledgeBaseColumns({ actionsFor: knowledgeBaseActions })}
-              sort={sort}
-              onSortChange={(next) => setView((current) => ({ ...current, sort: next, offset: 0 }))}
-              rows={items}
-              // アーカイブなどで件数が減り、保存したページが範囲外になったら OffsetPagination が最後のページへ戻す。
-              // 戻る間は「ナレッジベースがありません」を出さず、表の形の読み込み中にする。
-              loading={items.length === 0}
-              getRowKey={(knowledgeBase) => knowledgeBase.id}
-              // 行の操作以外の領域のクリックで詳細を開く（page-archetypes.md §0-7。検索・回答プロファイルと同じ）。
-              // キーボードでは先頭セルの名前のリンクで開く。アーカイブ済みも詳細は閲覧できる。
-              onRowClick={(knowledgeBase) => onOpen(knowledgeBase.id)}
-              rowProps={(knowledgeBase) => ({
-                className: INFORMATION_TABLE_ROW_CLASS,
-                "data-testid": `knowledge-base-row-${knowledgeBase.id}`,
-              })}
-              stickyHeader
-              visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
-              growToViewport
-              scrollAriaLabel={t("knowledgeBases.scrollLabel")}
-              scrollTestId="knowledge-bases-scroll-region"
-              // 狭い画面は名前・状態・操作だけを列で出し、ほかは名前の下の補足に畳む（#6297）。
-              tableClassName="w-full text-sm md:min-w-[54.29rem]"
-              ariaLabel={t("knowledgeBases.list.aria")}
-            />
-            <OffsetPagination
-              offset={offset}
-              limit={limit}
-              total={page?.total ?? 0}
-              count={items.length}
-              onPageChange={(_page, nextOffset) => setOffset(nextOffset)}
-              onPageSizeChange={(nextLimit) => setView((current) => ({ ...current, limit: nextLimit, offset: 0 }))}
-              labels={paginationLabels()}
-              ariaLabel={t("knowledgeBases.paginationLabel")}
-              testId="knowledge-bases-pagination"
-            />
-          </div>
+          <ServerPagedDataTable<KnowledgeBaseSummary>
+            page={{ items, total: page?.total ?? 0, limit, offset }}
+            onPageChange={(_page, nextOffset) => setOffset(nextOffset)}
+            onPageSizeChange={(nextLimit) => setView((current) => ({ ...current, limit: nextLimit, offset: 0 }))}
+            columns={knowledgeBaseColumns({ actionsFor: knowledgeBaseActions })}
+            sort={sort}
+            onSortChange={(next) => setView((current) => ({ ...current, sort: next, offset: 0 }))}
+            getRowKey={(knowledgeBase) => knowledgeBase.id}
+            // 行の操作以外の領域のクリックで詳細を開く（page-archetypes.md §0-7。検索・回答プロファイルと同じ）。
+            // キーボードでは先頭セルの名前のリンクで開く。アーカイブ済みも詳細は閲覧できる。
+            onRowClick={(knowledgeBase) => onOpen(knowledgeBase.id)}
+            rowProps={(knowledgeBase) => ({
+              "data-testid": `knowledge-base-row-${knowledgeBase.id}`,
+            })}
+            growToViewport
+            scrollAriaLabel={t("knowledgeBases.scrollLabel")}
+            scrollTestId="knowledge-bases-scroll-region"
+            // 狭い画面は名前・状態・操作だけを列で出し、ほかは名前の下の補足に畳む（#6297）。
+            tableClassName="w-full text-sm md:min-w-[54.29rem]"
+            ariaLabel={t("knowledgeBases.list.aria")}
+            paginationAriaLabel={t("knowledgeBases.paginationLabel")}
+            paginationTestId="knowledge-bases-pagination"
+          />
         ) : (
           <Card>
             {q ? (

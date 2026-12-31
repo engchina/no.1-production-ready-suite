@@ -7,7 +7,6 @@ import { t } from "../lib/i18n";
 import { type WikiGraphRelation, type WikiGraphRelationItem } from "../lib/api";
 import { WikiRelationLabel, wikiRelationText } from "../knowledge-bases/wiki-graph-labels";
 import { ApiErrorState } from "../StateViews";
-import { paginationLabels } from "../lib/pagination-labels";
 import { WIKI_GRAPH_SETTINGS, WIKI_PAGE_SIZE_OPTIONS } from "./wiki-graph-settings";
 import { originalQuery, relationTarget, relationsQuery, treeNode } from "./wiki-graph-loaders";
 import type { WikiGraphEdge, WikiGraphNode } from "./wiki-graph-model";
@@ -275,9 +274,9 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
                     <ul className="divide-y divide-border">{items.slice(offset, offset + pageSize).map(relationRow)}</ul>
                   </ListScrollRegion>
                 )}
-                <OffsetPagination offset={offset} limit={pageSize} total={items.length} count={items.slice(offset, offset + pageSize).length}
+                <OffsetPagination hideSinglePage offset={offset} limit={pageSize} total={items.length} count={items.slice(offset, offset + pageSize).length}
                   onPageChange={(_, next) => setOffset(next)} onPageSizeChange={(size) => { setPageSize(size); setOffset(0); }}
-                  pageSizeOptions={[...WIKI_PAGE_SIZE_OPTIONS]} labels={paginationLabels()} ariaLabel={t("wiki.search.relationsList")} />
+                  pageSizeOptions={[...WIKI_PAGE_SIZE_OPTIONS]} ariaLabel={t("wiki.search.relationsList")} />
               </div>
             )}
           </TabPanel>
@@ -307,9 +306,9 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
                     </ul>
                   </ListScrollRegion>
                 )}
-                <OffsetPagination offset={offset} limit={pageSize} total={children.data.total} count={children.data.items.length}
+                <OffsetPagination hideSinglePage offset={offset} limit={pageSize} total={children.data.total} count={children.data.items.length}
                   onPageChange={(_, next) => setOffset(next)} onPageSizeChange={(size) => { setPageSize(size); setOffset(0); }}
-                  pageSizeOptions={[...WIKI_PAGE_SIZE_OPTIONS]} labels={paginationLabels()} ariaLabel={t("wiki.search.childrenList")} />
+                  pageSizeOptions={[...WIKI_PAGE_SIZE_OPTIONS]} ariaLabel={t("wiki.search.childrenList")} />
               </div>
             )}
           </TabPanel>

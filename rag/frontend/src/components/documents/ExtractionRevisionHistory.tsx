@@ -32,7 +32,6 @@ import type {
 import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
-import { paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import {
   useDocumentRecipeExtractionRevisionDiff,
   useRestoreDocumentRecipeExtractionRevision,
@@ -232,7 +231,6 @@ export function ExtractionRevisionHistory({
               testId="extraction-revision-toolbar"
             />
             <PagedDataTable<ExtractionRevisionSummary>
-              paginationLabels={paginationLabels()}
               {...paging}
               pageSizeOptions={PAGE_SIZE_OPTIONS}
               paginationAriaLabel={t("flow.review.revisions.paginationLabel")}
@@ -392,7 +390,6 @@ function RevisionDiff({
               setPageSize(size);
               setPage(1);
             }}
-            labels={paginationLabels()}
             ariaLabel={t("flow.review.revisions.diffPaginationLabel")}
             testId="extraction-revision-diff-pagination"
           />
