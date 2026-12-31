@@ -418,7 +418,7 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 
 - `Stack` の既定は `block`、`Row` の既定は `action`。`Row` は入りきらないと折り返す。
 - 列の並びを持つカードは、`CardContent` の中に grid の `div` を置く（`CardContent` を grid にして `gap` を渡すと、縦の間隔と足し合わさる）。
-- 図（Graph・Wiki・ER 図）とチャットの会話の流れは対象外。図の `TabPanel` は `space-y-0` で部品の間隔を消し、中身が持つ。
+- 図（Graph・Wiki・ER 図）とチャットの会話の流れは対象外。図の `TabPanel` は `gap="none"` で部品の間隔を消し、中身が持つ（`space-y-0` では、カードの中の既定が残る）。
 - 確かめ方: U（`packages/ui/tests/spacing.test.tsx`・`disclosure.test.tsx`）。
 
 ## CodeBlock — **新規**（#7509）

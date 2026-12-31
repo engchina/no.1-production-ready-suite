@@ -166,7 +166,7 @@ export function ChatLayout({
           aria-describedby={historyCaption ? captionId : undefined}
           data-testid={ids.history}
           className={cn(
-            "min-h-0 min-w-0 flex-col gap-3 rounded-lg border border-border bg-surface px-3 pb-3 pt-2 shadow-[var(--shadow-card)]",
+            "min-h-0 min-w-0 flex-col gap-4 rounded-lg border border-border bg-surface px-3 pb-3 pt-2 shadow-[var(--shadow-card)]",
             history.inlineOpen ? "flex" : "hidden"
           )}
         >
@@ -189,7 +189,7 @@ export function ChatLayout({
           closeLabel={historyCloseLabel}
           id={history.id}
           returnFocusRef={history.toggleRef}
-          bodyClassName="gap-3"
+          bodyClassName="gap-4"
           data-testid={ids.history}
         >
           {historyCaption ? (

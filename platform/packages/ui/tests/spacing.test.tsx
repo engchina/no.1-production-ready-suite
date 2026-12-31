@@ -36,4 +36,10 @@ describe("部品が持つ間隔と余白（D-7515）", () => {
     const tab = classOf(renderToStaticMarkup(<TabPanel id="a" value="a" />));
     expect(tab).toEqual(expect.arrayContaining(["space-y-6", "[[data-card]_&]:space-y-4"]));
   });
+
+  it("タブの gap は、カードの中の既定も置き換える", () => {
+    const of = (gap: "none" | "block") => classOf(renderToStaticMarkup(<TabPanel id="a" value="a" gap={gap} />)).filter((name) => name.includes("space-y"));
+    expect(of("none")).toEqual([]);
+    expect(of("block")).toEqual(["space-y-4"]);
+  });
 });

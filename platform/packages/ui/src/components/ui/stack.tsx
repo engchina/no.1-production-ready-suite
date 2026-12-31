@@ -12,7 +12,8 @@ import { cn } from "../../lib/utils";
  */
 export type SpaceStep = "text" | "action" | "block" | "section";
 
-const STACK_CLASS: Record<SpaceStep, string> = {
+/** 縦の間隔のクラス（`Stack` と `TabPanel` が使う）。 */
+export const STACK_CLASS: Record<SpaceStep, string> = {
   text: "space-y-1",
   action: "space-y-2",
   block: "space-y-4",

@@ -818,7 +818,7 @@ export function OntologyQueryPlayground({
             { id: "path", label: t("ontologyPlayground.inspector.groundingPath") },
           ]} />
         <div ref={inspectorBody} data-testid="ontology-inspector-scroll" tabIndex={-1} className="pr-graph-inspector-body">
-          <TabPanel className="space-y-0" idPrefix={tabsId} id="details" value={tab}>
+          <TabPanel gap="none" idPrefix={tabsId} id="details" value={tab}>
             <div className="space-y-3">
               {selectedEdge && !selectedNode && !edgeVisible && <p className="text-sm text-fg-muted">{t("ontologyPlayground.inspector.outside")}</p>}
               <div className="flex flex-wrap gap-2 empty:hidden">
@@ -842,7 +842,7 @@ export function OntologyQueryPlayground({
               </Disclosure>}
             </div>
           </TabPanel>
-          <TabPanel className="space-y-0" idPrefix={tabsId} id="relationships" value={tab}>
+          <TabPanel gap="none" idPrefix={tabsId} id="relationships" value={tab}>
             <div className="grid gap-2 pb-3 text-sm">
               <p role="status">{t("ontologyPlayground.inspector.scope", { total: browseRows.length, count: shownRows.length })}</p>
               {anchorNode && <label className="flex items-center gap-2">
@@ -855,7 +855,7 @@ export function OntologyQueryPlayground({
             </div>
             <OntologyRelationshipListPanel rows={shownRows} selectedEdgeId={selectedEdgeId} onSelectEdge={fromRelationship} />
           </TabPanel>
-          <TabPanel className="space-y-0" idPrefix={tabsId} id="path" value={tab}>
+          <TabPanel gap="none" idPrefix={tabsId} id="path" value={tab}>
             <OntologyGroundingPathPanel graph={graph} result={result} rows={groundedRows}
               onSelectNode={(id) => selectNode(id, true)} onSelectEdge={fromRelationship} />
           </TabPanel>

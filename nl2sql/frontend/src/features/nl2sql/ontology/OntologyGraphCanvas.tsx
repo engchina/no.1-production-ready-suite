@@ -1084,7 +1084,7 @@ function OntologyFlow({
         />
       ) : null}
       <p className="text-xs text-fg-muted">{t("nl2sql.ontology.graphSearchScope")}</p>
-      <TabPanel className="space-y-0" id={currentViewMode} value={currentViewMode} idPrefix={viewTabsId}>
+      <TabPanel gap="none" id={currentViewMode} value={currentViewMode} idPrefix={viewTabsId}>
       {conceptView ? (
         <div data-testid="ontology-graph-canvas" data-graph-view="explorer">
           <OntologyConceptExplorer

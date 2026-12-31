@@ -226,7 +226,7 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
           </p>
         )}
         {unit && (
-          <TabPanel className="space-y-0" id="source" value={tab} idPrefix={idPrefix}>
+          <TabPanel gap="none" id="source" value={tab} idPrefix={idPrefix}>
             {original.isPending ? loading(3) : original.isError ? (
               <ApiErrorState error={original.error} fallback={t("wiki.graph.sourceError")} onRetry={() => void original.refetch()} />
             ) : (
@@ -250,7 +250,7 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
           </TabPanel>
         )}
         {unit && (
-          <TabPanel className="space-y-0" id="relations" value={tab} idPrefix={idPrefix}>
+          <TabPanel gap="none" id="relations" value={tab} idPrefix={idPrefix}>
             {relations.isPending ? loading(4) : relations.isError ? (
               <ApiErrorState error={relations.error} fallback={t("wiki.graph.error")} onRetry={() => void relations.refetch()} />
             ) : (
@@ -283,7 +283,7 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
           </TabPanel>
         )}
         {!unit && (
-          <TabPanel className="space-y-0" id="children" value={tab} idPrefix={idPrefix}>
+          <TabPanel gap="none" id="children" value={tab} idPrefix={idPrefix}>
             {children.isPending ? loading(4) : children.isError ? (
               <ApiErrorState error={children.error} fallback={t("wiki.graph.error")} onRetry={() => void children.refetch()} />
             ) : (
@@ -315,7 +315,7 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
           </TabPanel>
         )}
         {unit && (
-          <TabPanel className="space-y-0" id="guide" value={tab} idPrefix={idPrefix}>
+          <TabPanel gap="none" id="guide" value={tab} idPrefix={idPrefix}>
             {original.data && (
               <div className="wiki-source-prose space-y-3">
                 <Banner severity="info">{t("wiki.graph.generatedNotice")}</Banner>
