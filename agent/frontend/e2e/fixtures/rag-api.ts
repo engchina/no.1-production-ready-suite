@@ -36,6 +36,7 @@ export async function mockRag(page: Page, options: { profiles?: boolean; records
     }
     if (path === "/search/file-scope") return route.fulfill(envelope({ selection_limit: 50 }));
     if (path === "/feedback/current") return route.fulfill(envelope([]));
+    if (path === "/documents/upload-policy") return route.fulfill(envelope({ allowed_content_types: ["application/pdf", "text/plain"], max_bytes: 100 * 1024 ** 2, max_files: 100 }));
     if (path === "/documents") return route.fulfill(list([DOCUMENT]));
     if (path === "/documents/doc-1") return route.fulfill(envelope(DOCUMENT));
     if (path.endsWith("/recipes")) return route.fulfill(envelope([{ recipe_id: "recipe-1", document_id: "doc-1", slot_no: 1, status: "INDEXED", preprocess_artifact: options.records ? RECORDS : null, active_extraction_recipe_id: "e1", active_chunk_set_id: "c1", steps: [] }]));

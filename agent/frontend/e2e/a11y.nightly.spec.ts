@@ -45,10 +45,10 @@ interface Screen {
 const SCREENS: Screen[] = [
   { path: "/chat" },
   // RAG の画面（Agent の中で開く。#7518）。
-  { path: "/search", setup: seedRag },
-  { path: "/wiki-search", setup: seedRag },
-  { path: "/graph-search", setup: seedRag },
-  { path: "/personal-documents", setup: seedRag },
+  { path: "/search", setup: seedRag, act: expectLoaded },
+  { path: "/wiki-search", setup: seedRag, act: expectLoaded },
+  { path: "/graph-search", setup: seedRag, act: expectLoaded },
+  { path: "/personal-documents", setup: seedRag, act: expectLoaded },
   { path: "/question-templates" },
   { path: "/runs" },
   { path: "/agents" },
@@ -92,6 +92,11 @@ const NON_NAV_SCREENS: Screen[] = [
 
 function seedRag(_mockApi: MockApi, page: Page) {
   return mockRag(page);
+}
+
+/** 応答の足りない fixture で、失敗の表示のまま検査しない。 */
+async function expectLoaded(page: Page) {
+  await expect(page.locator("#pr-main").getByRole("button", { name: "再試行" })).toHaveCount(0);
 }
 
 /** 前回の実行のある自動実行（詳細の基本情報に前回の状態と「今すぐ実行」が出る）。 */
