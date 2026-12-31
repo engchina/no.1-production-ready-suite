@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router-dom";
 
 import { AppShell, PageBody, PageHeader, PageLoadingState, RenderErrorBoundary } from "@production-ready/ui";
 import { AuditLogPage, QuestionTemplatesPage, RequireAuth, useForbiddenRedirect, usePageViewRecorder } from "@production-ready/system-settings";
@@ -102,6 +102,30 @@ const ToolsPage = lazy(() =>
   import("@/pages/tools/ToolsPage").then((module) => ({ default: module.ToolsPage }))
 );
 
+// 「AI 活用」の RAG の画面（#7518）。
+const RagScreenLayout = lazy(() =>
+  import("@/pages/RagScreenLayout").then((module) => ({ default: module.RagScreenLayout }))
+);
+const SearchClient = lazy(() =>
+  import("@production-ready/system-settings/rag-screens/search/SearchClient").then((module) => ({ default: module.SearchClient }))
+);
+const WikiSearchClient = lazy(() =>
+  import("@production-ready/system-settings/rag-screens/wiki-search/WikiSearchClient").then((module) => ({ default: module.WikiSearchClient }))
+);
+const GraphSearchClient = lazy(() =>
+  import("@production-ready/system-settings/rag-screens/graph-search/GraphSearchClient").then((module) => ({ default: module.GraphSearchClient }))
+);
+const PersonalDocumentsClient = lazy(() =>
+  import("@production-ready/system-settings/rag-screens/personal-documents/PersonalDocumentsClient").then((module) => ({
+    default: module.PersonalDocumentsClient,
+  }))
+);
+const PersonalDocumentDetailPage = lazy(() =>
+  import("@production-ready/system-settings/rag-screens/personal-documents/PersonalDocumentDetailPage").then((module) => ({
+    default: module.PersonalDocumentDetailPage,
+  }))
+);
+
 /** 認証画面とルートの保護が使う URL（共通の RequireAuth へ渡す。#215）。 */
 const AUTH_ROUTES = {
   login: APP_ROUTES.login,
@@ -139,6 +163,13 @@ export function App() {
             </Capability>
           }
         />
+        <Route element={<RagScreenLayout />}>
+          <Route path={APP_ROUTES.search} element={<SearchClient />} />
+          <Route path={APP_ROUTES.wikiSearch} element={<WikiSearchClient />} />
+          <Route path={APP_ROUTES.graphSearch} element={<GraphSearchClient />} />
+          <Route path={APP_ROUTES.personalDocuments} element={<PersonalDocumentsClient />} />
+          <Route path={`${APP_ROUTES.personalDocuments}/:documentId`} element={<PersonalDocumentDetailRoute />} />
+        </Route>
         <Route
           path={APP_ROUTES.runs}
           element={<RunsPage />}
@@ -256,6 +287,11 @@ function RouteLoadingFallback() {
   return (
     <PageLoadingState label={t("app.route.loading")} operationKey="route-loading" testId="route-loading" />
   );
+}
+
+function PersonalDocumentDetailRoute() {
+  const { documentId = "" } = useParams();
+  return <PersonalDocumentDetailPage key={documentId} documentId={documentId} />;
 }
 
 /** 監査ログの「AI の実行」から、実行履歴の詳細を開く（#7232）。 */

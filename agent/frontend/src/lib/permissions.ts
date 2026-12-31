@@ -17,7 +17,7 @@ export {
  */
 export const MENU_PERMISSIONS = {
   chat: "menu.chat",
-  // RAG と NL2SQL の画面（「AI 活用」の項目を出すかだけに使う。#7351）。
+  // 「AI 活用」の RAG と NL2SQL の画面（コードは 3 製品で同じ。#7350・#7518）。
   search: "menu.search",
   wikiSearch: "menu.wiki_search",
   graphSearch: "menu.graph_search",

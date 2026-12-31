@@ -1,8 +1,8 @@
 """アップロードで受け付ける形式の宣言を、画面・backend・解析の依存でそろえる(#3351)。
 
-- 画面のファイル選択(frontend の ``upload-selection.ts``)の MIME type は、backend の既定の
-  ``allowed_upload_content_types`` と同じ。画面の拡張子は、backend が形式を判定できる
-  (415 にしない)。
+- 画面のファイル選択(platform の ``rag-screens/lib/upload-selection.ts``)の MIME type は、
+  backend の既定の ``allowed_upload_content_types`` と同じ。画面の拡張子は、backend が
+  形式を判定できる(415 にしない)。
 - HEIC / HEIF・EPUB は解析の依存(pi-heif の libheif・pandoc)をライセンスの理由で入れないので、
   画面と API の両方で変換の方法を添えて止める。音声・動画は取り込まない形式で、同じく止める
   (#3369)。文言は画面と API で同じ。
@@ -34,7 +34,9 @@ from app.rag.source_profile import (
 from tests.frontend_i18n_support import frontend_i18n_text
 
 RAG_ROOT = Path(__file__).resolve().parents[2]
-UPLOAD_SELECTION = RAG_ROOT / "frontend" / "src" / "lib" / "upload-selection.ts"
+UPLOAD_SELECTION = (
+    RAG_ROOT.parent / "platform/packages/system-settings/src/rag-screens/lib/upload-selection.ts"
+)
 LICENSE_EXCLUDED_PACKAGES = ("pi-heif", "pypandoc-binary")
 
 

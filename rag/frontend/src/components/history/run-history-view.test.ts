@@ -1,7 +1,7 @@
 import { chatProgressStepsFromEvents, chatProgressTimelineStep, parseChatProgressEvents } from "@production-ready/ui";
 import { describe, expect, it, vi } from "vitest";
 
-import { CHAT_PROGRESS_DEFINITIONS } from "@/lib/chat-progress";
+import { CHAT_PROGRESS_DEFINITIONS } from "@production-ready/system-settings/rag-screens/lib/chat-progress";
 
 import {
   runExecutorLabel,

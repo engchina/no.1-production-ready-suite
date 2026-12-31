@@ -12,10 +12,10 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { documentVersionOptions, savedVersionOption } from "./DocumentVersionEditor.logic";
-import { DataLoadFailure } from "@/components/DataLoadStates";
+import { DataLoadFailure } from "@production-ready/system-settings/rag-screens/DataLoadStates";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { ApiError, type DocumentDetail } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { useDocument, useDocumentCandidates, useSaveDocumentSupersededBy } from "@/lib/queries";

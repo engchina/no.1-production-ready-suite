@@ -2,7 +2,7 @@
 
 import { FormSkeleton, PageBody, TimedLoadingState } from "@production-ready/ui";
 
-import { ErrorState } from "@/components/StateViews";
+import { ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { AnswerTermSettingsCard } from "@/components/settings/AnswerTermSettingsCard";
 import { useAnswerPrompts } from "@/lib/queries";
 import { t } from "@/lib/i18n";

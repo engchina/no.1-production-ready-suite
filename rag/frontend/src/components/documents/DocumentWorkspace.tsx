@@ -23,26 +23,26 @@ import { useSearchParams } from "react-router-dom";
 
 import { useQuery } from "@tanstack/react-query";
 
-import { DataLoadFailure } from "@/components/DataLoadStates";
+import { DataLoadFailure } from "@production-ready/system-settings/rag-screens/DataLoadStates";
 import { ChunkDelimiterSelect } from "@/components/settings/ChunkDelimiterSelect";
 import {
   DocumentClassificationFields,
   EMPTY_CLASSIFICATION,
   classificationEffectiveToId,
   classificationSummary,
-} from "./DocumentClassificationFields";
-import { DocumentPreview } from "./DocumentPreview";
+} from "@production-ready/system-settings/rag-screens/documents/DocumentClassificationFields";
+import { DocumentPreview } from "@production-ready/system-settings/rag-screens/documents/DocumentPreview";
 import { DocumentSectionsPanel } from "./DocumentSectionsPanel";
 import { HeadingLevelInferenceNote } from "./HeadingLevelInferenceNote";
-import { useDocumentSummary } from "./useDocumentSummary";
-import { DocumentSummaryPanel } from "./DocumentSummaryPanel";
+import { useDocumentSummary } from "@production-ready/system-settings/rag-screens/documents/useDocumentSummary";
+import { DocumentSummaryPanel } from "@production-ready/system-settings/rag-screens/documents/DocumentSummaryPanel";
 import { LanguagePackRecipeSummary, languagePackBuildText } from "./LanguagePackDocumentPanel";
 import { languagePackBuildNotice } from "./LanguagePackDocumentPanel.logic";
 import { DocumentRecipeManager } from "./DocumentRecipeManager";
 import { DocumentVersionEditor } from "./DocumentVersionEditor";
 import { DocumentExtraction, DocumentRawText } from "./DocumentExtraction";
 import { DocumentExtractionExportPanel } from "./DocumentExtractionExportPanel";
-import { ExtractedText, IndexBadge } from "./extraction-bits";
+import { ExtractedText, IndexBadge } from "@production-ready/system-settings/rag-screens/documents/extraction-bits";
 import {
   type ChunkPreviewForm,
   type IngestionParserDisplay,
@@ -70,11 +70,11 @@ import {
   resolveIngestionProgressSummary,
   resolvePhaseRows,
   resolveStatusMessageSlot,
-  selectDocumentRecipe,
   inspectionChunkSetId,
   shouldShowProcessingWatchBanner,
   shouldStopLocalProcessingWatch,
 } from "./DocumentWorkspace.logic";
+import { selectDocumentRecipe } from "@production-ready/system-settings/rag-screens/documents/select-document-recipe";
 import {
   normalizeIngestionErrorMessage,
   resolveDocumentFailureView,
@@ -90,8 +90,8 @@ import {
 import { IngestionSegmentStrip } from "./IngestionSegmentStrip";
 import { ReviewTextEditor } from "./ReviewTextEditor";
 import { KnowledgeBaseScopePicker } from "@/components/knowledge-bases/KnowledgeBaseScopePicker";
-import { contentKindLabel } from "@/components/search/citation-evidence";
-import { StatusBadge } from "@/components/StatusBadge";
+import { contentKindLabel } from "@production-ready/system-settings/rag-screens/search/citation-evidence";
+import { StatusBadge } from "@production-ready/system-settings/rag-screens/StatusBadge";
 import {
   MessageText,
   InfoChip,
@@ -123,7 +123,7 @@ import {
   apiErrorMessage,
   surfaceTintFor,
 } from "@production-ready/ui";
-import { EmptyState, ErrorState } from "@/components/StateViews";
+import { EmptyState, ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
   api,
   ApiError,
@@ -184,9 +184,9 @@ import { useAuth } from "@/components/security/AuthProvider";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { toast } from "@/lib/toast";
 import { t, type I18nKey } from "@/lib/i18n";
-import { recipeQueueWait } from "@/lib/ingestion-queue";
+import { recipeQueueWait } from "@production-ready/system-settings/rag-screens/lib/ingestion-queue";
 import { useCustomLeaveGuard, useLeaveGuard } from "@/lib/leave-guard";
-import { formatDateTime, formatNumber, parseApiDateTime } from "@/lib/format";
+import { formatDateTime, formatNumber, parseApiDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import {
   nearestVerticalScrollContainer,
   revealWithinScrollContainer,
@@ -216,12 +216,12 @@ import {
   parserProfileKey,
   unsupportedReasonLabel,
   visibleSourceWarningKeys,
-} from "@/lib/source-profile-labels";
+} from "@production-ready/system-settings/rag-screens/lib/source-profile-labels";
 import {
   findTableCellTarget,
   tableCellKey,
   type TableCellFocusTarget,
-} from "@/lib/table-cell-focus";
+} from "@production-ready/system-settings/rag-screens/lib/table-cell-focus";
 import { cn } from "@/lib/utils";
 import {
   excelWarningLabel,

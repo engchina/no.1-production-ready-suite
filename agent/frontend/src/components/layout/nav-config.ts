@@ -77,14 +77,15 @@ const USER_ROLE_MENU_PERMISSIONS = {
 } satisfies Record<UserRoleKey, string>;
 
 /**
- * 「AI 活用」に出す RAG と NL2SQL の画面（#7351。D-7348）。Agent だけは 3 製品の項目を全部出し、押すとその製品の画面を開く。
+ * 「AI 活用」に出す RAG と NL2SQL の画面。Agent だけは 3 製品の項目を全部出す（#7351）。RAG の 4 画面は Agent の中で開く
+ * （#7518。D-7516）。NL2SQL の 3 画面は、移すまでは NL2SQL の画面へ移る（#7519）。
  * 名前・アイコン・権限は、その製品の nav-config と同じにする。
  */
 const AI_USE_ITEMS: NavItem[] = [
-  { product: "rag", href: "/search", labelKey: "nav.search", icon: FileSearch, permission: MENU_PERMISSIONS.search },
-  { product: "rag", href: "/wiki-search", labelKey: "nav.wikiSearch", icon: BookSearch, permission: MENU_PERMISSIONS.wikiSearch },
-  { product: "rag", href: "/graph-search", labelKey: "nav.graphSearch", icon: Network, permission: MENU_PERMISSIONS.graphSearch },
-  { product: "rag", href: "/personal-documents", labelKey: "nav.personalDocuments", icon: FileLock2, permission: MENU_PERMISSIONS.personalDocuments },
+  { href: APP_ROUTES.search, labelKey: "nav.search", icon: FileSearch, permission: MENU_PERMISSIONS.search },
+  { href: APP_ROUTES.wikiSearch, labelKey: "nav.wikiSearch", icon: BookSearch, permission: MENU_PERMISSIONS.wikiSearch },
+  { href: APP_ROUTES.graphSearch, labelKey: "nav.graphSearch", icon: Network, permission: MENU_PERMISSIONS.graphSearch },
+  { href: APP_ROUTES.personalDocuments, labelKey: "nav.personalDocuments", icon: FileLock2, permission: MENU_PERMISSIONS.personalDocuments },
   { product: "nl2sql", href: "/query", labelKey: "nav.query", icon: Sparkles, permission: MENU_PERMISSIONS.query },
   { product: "nl2sql", href: "/direct-sql", labelKey: "nav.directSql", icon: FileCode2, permission: MENU_PERMISSIONS.directSql },
   { product: "nl2sql", href: "/sql-to-question", labelKey: "nav.sqlToQuestion", icon: MessageSquareCode, permission: MENU_PERMISSIONS.sqlToQuestion },

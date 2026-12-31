@@ -5,11 +5,11 @@ import { Banner, Button, Disclosure, FormStatus, SelectField, Skeleton, StatusBa
 
 import { api, type DocumentRecipeView, type IngestionJobPhase, type LanguagePackDocumentUse } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { DataLoadFailure } from "@/components/DataLoadStates";
+import { DataLoadFailure } from "@production-ready/system-settings/rag-screens/DataLoadStates";
 import { OperationErrorBanner } from "@/components/OperationErrorBanner";
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { LanguagePackComparison } from "@/components/settings/LanguagePackHistoryCard";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { phaseLabelKey } from "./DocumentWorkspace.logic";
 import {
   languagePackDisplayVersion,

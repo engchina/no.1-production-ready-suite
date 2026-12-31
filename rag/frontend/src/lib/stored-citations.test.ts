@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { matchCitationLine } from "./answer-text";
-import type { RetrievedChunk } from "./api";
+import { matchCitationLine } from "@production-ready/system-settings/rag-screens/lib/answer-text";
+import type { RetrievedChunk } from "@production-ready/system-settings/rag-screens/lib/api";
 import {
   bboxCoordinateModeFromMetadata,
   bboxFromMetadata,
@@ -11,7 +11,7 @@ import {
   buildPreviewHighlights,
   displayRegionsFromMetadata,
 } from "@production-ready/ui";
-import { citationCountLabel, citationMetadataChips, citationModelUsed } from "./chunk-metadata";
+import { citationCountLabel, citationMetadataChips, citationModelUsed } from "@production-ready/system-settings/rag-screens/lib/chunk-metadata";
 import fixture from "./stored-citations.fixture.json" with { type: "json" };
 
 // 回答の記録に保存する引用は、metadata を画面と評価が使う項目だけにする（#1371）。

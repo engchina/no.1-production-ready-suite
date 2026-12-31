@@ -14,7 +14,7 @@ import type { UseMutationResult } from "@tanstack/react-query";
 import { History, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { ApiError, type ExtractionFieldDefinition, type ExtractionFieldValueType } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";

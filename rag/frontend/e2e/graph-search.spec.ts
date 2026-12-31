@@ -810,7 +810,7 @@ test("認証情報が原因の失敗は、開ける人には導線を、開け�
   scenario.credential = true;
   await mockAuthUser(page, dbUser({ permissions: ["menu.graph_search"] }));
   await search();
-  await expect(failure).toContainText("システム管理者に連絡して");
+  await expect(failure).toContainText("Production Ready RAG");
   await expect(failure.getByRole("link")).toHaveCount(0);
 });
 

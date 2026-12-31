@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { ApiError, type DocumentSection } from "@/lib/api";
 import {

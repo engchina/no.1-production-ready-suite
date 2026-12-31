@@ -26,7 +26,7 @@ import {
   type ExternalParserConnectionStatus,
   type ExternalParserConnectionStatusData,
 } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { useExternalParserStatus, useUpdateParserAdapterSettings } from "@/lib/queries";

@@ -6,8 +6,12 @@ import { APP_ROUTES, AUTH_ROUTE_PATHS } from "../src/lib/routes";
 import { findObscuredFocus, readDocumentTitle } from "../../../platform/packages/ui/e2e/focus-checks";
 import { findEscapedAbsoluteElements, measureShellHiddenOverflow } from "../../../platform/packages/ui/e2e/layout-checks";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
+import { mockRag } from "./fixtures/rag-api";
 
 const CONTENT_MAX_WIDTH = 1440;
+
+// 全 route に RAG の画面（#7518）を含む。
+test.beforeEach(({ page }) => mockRag(page));
 
 /** PageHeader の計測枠と、その直後の PageBody の位置・幅を返す。 */
 async function measureLayout(page: Page) {

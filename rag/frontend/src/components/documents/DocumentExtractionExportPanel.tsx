@@ -10,7 +10,7 @@ import {
   ListSkeleton,
   TimedLoadingState,
 } from "@production-ready/ui";
-import { EmptyState } from "@/components/StateViews";
+import { EmptyState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { api } from "@/lib/api";
 import { t, type I18nKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";

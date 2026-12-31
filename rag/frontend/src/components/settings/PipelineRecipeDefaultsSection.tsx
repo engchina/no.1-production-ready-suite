@@ -19,7 +19,7 @@ import {
 import { recipeConfigValueLabel } from "@/components/documents/DocumentProcessingConfigPanel.values";
 import { canOpenNavRoute } from "@/components/layout/nav-config";
 import { useAuth } from "@/components/security/AuthProvider";
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
   ApiError,
   type PipelineAutoAdvanceField,

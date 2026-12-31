@@ -42,7 +42,7 @@
 
 ## 依存の向き
 
-- **依存の向きは `platform/` → 各製品の一方向。** platform は製品を import しない。製品同士はコードで依存せず、HTTP API（呼び先の `POST /api/mcp`）で連携する。RAG / NL2SQL の backend は Agent を呼ばない（向きは外部のクライアント → Agent → RAG / NL2SQL）。画面だけは、「AI 活用」の画面と製品の切り替えのために、ほかの製品へのリンクと API の呼び出しをしてよい（[D-7348](./docs/decisions/D-7348-ai-use-one-set.md)）。連携の方法と境界のテストは [docs/agents/repo-structure.md](./docs/agents/repo-structure.md)。
+- **依存の向きは `platform/` → 各製品の一方向。** platform は製品を import しない。製品同士はコードで依存せず、HTTP API（呼び先の `POST /api/mcp`）で連携する。RAG / NL2SQL の backend は Agent を呼ばない（向きは外部のクライアント → Agent → RAG / NL2SQL）。画面だけは、「AI 活用」の画面と製品の切り替えのために、ほかの製品へのリンクと API の呼び出しをしてよい（[D-7348](./docs/decisions/D-7348-ai-use-one-set.md)・[D-7516](./docs/decisions/D-7516-product-changes-only-by-menu.md)）。連携の方法と境界のテストは [docs/agents/repo-structure.md](./docs/agents/repo-structure.md)。
 
 ## 開発の流れ
 

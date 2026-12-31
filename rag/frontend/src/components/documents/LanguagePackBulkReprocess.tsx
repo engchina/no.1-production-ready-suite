@@ -4,10 +4,10 @@ import { ListRestart, RefreshCw } from "lucide-react";
 import { MessageText, Banner, Button, CombinedBanner, Card, CardContent, CardHeader, CardTitle, DataTable, DEFAULT_PAGE_SIZE, FormStatus, INFORMATION_TABLE_VISIBLE_ROWS, SideSheet, ListToolbar, Pagination, SelectField, Skeleton, TimedLoadingState, useConfirm, usePagination } from "@production-ready/ui";
 
 import { OperationErrorBanner } from "@/components/OperationErrorBanner";
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { api, type IngestionJobPhase, type LanguagePackReleaseComparison } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { listCountLabels } from "@/lib/pagination-labels";
+import { listCountLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { useSelection } from "@/lib/useSelection";
 import { LanguagePackComparison } from "@/components/settings/LanguagePackHistoryCard";
 import { phaseLabelKey } from "./DocumentWorkspace.logic";

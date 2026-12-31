@@ -7,9 +7,9 @@ import { type RefObject, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { DocumentPickerSheet, type DocumentPickerSelection } from "@/components/documents/DocumentPickerSheet";
-import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
-import { EmptyState } from "@/components/StateViews";
-import { EditorTargetState } from "@/components/layout/EntityLayout";
+import { DataLoadFailure, DataLoadStaleNotice } from "@production-ready/system-settings/rag-screens/DataLoadStates";
+import { EmptyState } from "@production-ready/system-settings/rag-screens/StateViews";
+import { EditorTargetState } from "@production-ready/system-settings/rag-screens/layout/EntityLayout";
 import { useFreshEditorTarget } from "@/components/layout/use-entity-editor-draft";
 import { useAuth } from "@/components/security/AuthProvider";
 import {
@@ -37,9 +37,9 @@ import {
   type DocumentSummary,
   type KnowledgeBaseDetail,
 } from "@/lib/api";
-import { formatNumber } from "@/lib/format";
+import { formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "@/lib/i18n";
-import { isPageSize, listCountProps } from "@/lib/list-paging";
+import { isPageSize, listCountProps } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 import {
   AssignDocumentsPartialError,
   useAssignDocumentsToKnowledgeBase,
@@ -51,7 +51,7 @@ import {
 import { canOpenDocumentDetail } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
 import { toast } from "@/lib/toast";
-import { useWorkspaceState } from "@/lib/workspace-state";
+import { useWorkspaceState } from "@production-ready/system-settings/rag-screens/lib/workspace-state";
 import { KnowledgeBaseEditor } from "./KnowledgeBaseEditor";
 import { KnowledgeBaseExtractionFields } from "./KnowledgeBaseExtractionFields";
 

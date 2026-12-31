@@ -22,22 +22,22 @@ import {
   resolveContentLang,
 } from "@production-ready/ui";
 
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import type {
   ExtractionRevisionElementChange,
   ExtractionRevisionHistory as ExtractionRevisionHistoryData,
   ExtractionRevisionSummary,
 } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
-import { listCountProps, useClientListPaging } from "@/lib/list-paging";
+import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 import {
   useDocumentRecipeExtractionRevisionDiff,
   useRestoreDocumentRecipeExtractionRevision,
 } from "@/lib/queries";
 import { toast } from "@/lib/toast";
-import { searchableSelectLabels } from "@/lib/searchable-select-labels";
+import { searchableSelectLabels } from "@production-ready/system-settings/rag-screens/lib/searchable-select-labels";
 
 const KIND_LABEL: Record<ExtractionRevisionSummary["kind"], I18nKey> = {
   parsed: "flow.review.revisions.kind.parsed",

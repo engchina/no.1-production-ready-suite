@@ -22,22 +22,11 @@ import {
   invalidSmallToBigParam,
   overlapLabelKey,
 } from "@/lib/chunking";
-import { parseApiDateTime } from "@/lib/format";
+import { parseApiDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
-import { parserBackendLabel } from "@/lib/source-profile-labels";
+import { parserBackendLabel } from "@production-ready/system-settings/rag-screens/lib/source-profile-labels";
 
 export type ChunkPreviewForm = Required<DocumentChunkPreviewRequest>;
-
-/**
- * URL の `?recipe=` で選んだ処理レシピ。無い・見つからないときは先頭のレシピ。
- * 文書詳細の見出し（PageHeader の状態）と本文（DocumentWorkspace）で同じレシピを指す（#581）。
- */
-export function selectDocumentRecipe(
-  recipes: readonly DocumentRecipeView[] | undefined,
-  requestedRecipeId: string | null
-): DocumentRecipeView | null {
-  return recipes?.find((recipe) => recipe.recipe_id === requestedRecipeId) ?? recipes?.[0] ?? null;
-}
 
 /** 文書の表示上の状態（選んだレシピの状態、無ければ文書の状態）。 */
 export function documentDisplayStatus(

@@ -8,8 +8,8 @@ import type {
 
 import { SMALL_TO_BIG_PARAMS } from "@/lib/chunking";
 import { t, type I18nKey } from "@/lib/i18n";
-import { queueWaitLabel } from "@/lib/ingestion-queue";
-import { parserBackendLabel } from "@/lib/source-profile-labels";
+import { queueWaitLabel } from "@production-ready/system-settings/rag-screens/lib/ingestion-queue";
+import { parserBackendLabel } from "@production-ready/system-settings/rag-screens/lib/source-profile-labels";
 import { phaseLabelKey } from "./DocumentWorkspace.logic";
 import { RECIPE_CONFIG_ITEMS } from "./DocumentProcessingConfigPanel.logic";
 

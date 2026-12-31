@@ -1,7 +1,7 @@
 import { CircleCheck, CircleHelp, ListChecks, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { AnswerGuide } from "@/lib/answer-diagnostics";
+import type { AnswerGuide } from "@production-ready/system-settings/rag-screens/lib/answer-diagnostics";
 import { t } from "@/lib/i18n";
 
 /**

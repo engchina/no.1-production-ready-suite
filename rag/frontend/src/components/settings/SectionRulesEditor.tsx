@@ -21,7 +21,7 @@ import { useState } from "react";
 
 
 import { SECTION_RULES_OPTIONS } from "@/components/documents/DocumentProcessingConfigPanel.values";
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
   ApiError,
   type SectionRule,
@@ -33,7 +33,7 @@ import {
   useSaveSectionRulesSettings,
   useSectionRulesSettings,
 } from "@/lib/queries";
-import { listScrollLabel } from "@/lib/pagination-labels";
+import { listScrollLabel } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 
 const LEVEL_OPTIONS: SelectFieldOption<string>[] = [1, 2, 3, 4, 5, 6].map((level) => ({
   value: String(level),

@@ -26,21 +26,21 @@ import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 
-import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
-import { EditorDraftNotice } from "@/components/layout/EntityLayout";
+import { DataLoadFailure, DataLoadStaleNotice } from "@production-ready/system-settings/rag-screens/DataLoadStates";
+import { EditorDraftNotice } from "@production-ready/system-settings/rag-screens/layout/EntityLayout";
 import { readEditorDraft } from "@/components/layout/use-entity-editor-draft";
 import { useAuth } from "@/components/security/AuthProvider";
-import { EmptyState } from "@/components/StateViews";
+import { EmptyState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { api, type KnowledgeBaseStatus, type KnowledgeBaseSummary } from "@/lib/api";
 import { useEditorRoute } from "@/lib/editor-route";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "@/lib/i18n";
-import { isPageSize, listCountProps, listSortParams } from "@/lib/list-paging";
-import { listToolbarLabels } from "@/lib/pagination-labels";
+import { isPageSize, listCountProps, listSortParams } from "@production-ready/system-settings/rag-screens/lib/list-paging";
+import { listToolbarLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import { useKnowledgeBases, useListTotal } from "@/lib/queries";
 import { APP_ROUTES } from "@/lib/routes";
-import { useWorkspaceState } from "@/lib/workspace-state";
+import { useWorkspaceState } from "@production-ready/system-settings/rag-screens/lib/workspace-state";
 import { isKnowledgeBaseDraft, KnowledgeBaseEditor } from "./KnowledgeBaseEditor";
 import {
   KnowledgeBaseStatusPill,
