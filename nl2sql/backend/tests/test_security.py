@@ -2383,7 +2383,7 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # （Oracle 反映）の事前条件の Select AI の Credential の状態（#1683 / #1688）は、
     # Credential が前提の操作のいずれかの権限で読める。
     # 実行履歴の 1 行（全幅の詳細。#1955）は一覧と同じ権限。DB 管理チャット（#2264）の生成・
-    # 実行・失敗の分析と会話の履歴（#2319）・検索（#7301）・ダウンロード（#7302）は
+    # 実行・失敗の分析と会話の履歴（#2319）・検索（#7301）・ダウンロード（#7302）・モデル（#7510）は
     # menu.db_admin_chat だけ。回答の注意書きの取得・保存（#2405）は menu.settings_answer_notice。
     # 軌跡の本文記録は menu.settings_trace_recording。安全チェック（#5063）は
     # menu.settings_guardrail。Oracle AI Data Platform の連携の情報（#5931）は
@@ -2392,8 +2392,8 @@ def test_route_permissions_cover_every_mounted_route() -> None:
     # ログインだけ。モデルを使っている所の一覧と切り替え（#7235）は menu.settings_model。
     # 質問テンプレート（#7273）は menu.question_templates（共通の変更は router が管理の権限を
     # 確かめる）。
-    assert len(mounted) == 265
-    assert len(ROUTE_PERMISSIONS) == 252
+    assert len(mounted) == 266
+    assert len(ROUTE_PERMISSIONS) == 253
     for method, path in (
         ("GET", "/settings/trusted-ca"),
         ("POST", "/settings/trusted-ca"),

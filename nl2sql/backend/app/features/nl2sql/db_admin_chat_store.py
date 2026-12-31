@@ -43,6 +43,14 @@ class _MemoryConversation:
     deleted: bool = False
 
 
+# 会話の一覧と 1 件の列（`_decode_summary` の順）。往復の数はターンの行から数える。
+_SUMMARY_COLUMNS = (
+    "CONVERSATION_ID, OWNER_USER_UUID, TITLE, CREATED_AT, UPDATED_AT, "
+    "(SELECT COUNT(*) FROM NL2SQL_DB_ADMIN_CHAT_TURNS t "
+    "WHERE t.CONVERSATION_ID = NL2SQL_DB_ADMIN_CHATS.CONVERSATION_ID)"
+)
+
+
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -153,7 +161,7 @@ class DbAdminChatStore:
                 return stored.summary.model_copy(deep=True) if stored else None
         with self.connection() as conn, conn.cursor() as cursor:
             cursor.execute(
-                "SELECT CONVERSATION_ID, OWNER_USER_UUID, TITLE, CREATED_AT, UPDATED_AT "
+                f"SELECT {_SUMMARY_COLUMNS} "  # nosec B608 - 列名の定数だけ
                 "FROM NL2SQL_DB_ADMIN_CHATS "
                 "WHERE CONVERSATION_ID = :conversation_id AND DELETED_AT IS NULL",
                 {"conversation_id": conversation_id},
@@ -184,9 +192,9 @@ class DbAdminChatStore:
         limit: int,
         updated_within_days: int = 0,
     ) -> tuple[list[DbAdminChatSummary], int]:
-        """新しい順（始めた時刻）の 1 ページと総数。`owner_user_uuid` が None なら全員の会話。
+        """最後の更新の順の 1 ページと総数。`owner_user_uuid` が None なら全員の会話。
 
-        `updated_within_days` は会話の履歴の期間（最後の更新〔ターンを足す・名前を変えると進む〕が
+        `updated_within_days` は会話の履歴の期間（最後の更新〔ターンを足すと進む〕が
         直近 N 日の会話だけを、総数と 1 ページの両方で返す。0 は絞らない。#2340）。
         """
 
@@ -204,7 +212,7 @@ class DbAdminChatStore:
                         )
                         and within_chat_history(item.summary.updated_at, updated_since)
                     ),
-                    key=lambda summary: (summary.created_at, summary.id),
+                    key=lambda summary: (summary.updated_at, summary.id),
                     reverse=True,
                 )
                 return (
@@ -225,9 +233,9 @@ class DbAdminChatStore:
             cursor.execute(f"SELECT COUNT(*) FROM NL2SQL_DB_ADMIN_CHATS{where}", binds)  # nosec B608
             total_row = cursor.fetchone()
             cursor.execute(
-                "SELECT CONVERSATION_ID, OWNER_USER_UUID, TITLE, CREATED_AT, UPDATED_AT "  # nosec B608
+                f"SELECT {_SUMMARY_COLUMNS} "  # nosec B608
                 f"FROM NL2SQL_DB_ADMIN_CHATS{where} "
-                "ORDER BY CREATED_AT DESC, CONVERSATION_ID DESC "
+                "ORDER BY UPDATED_AT DESC, CONVERSATION_ID DESC "
                 "OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY",
                 {**binds, "offset": offset, "limit": limit},
             )
@@ -264,7 +272,7 @@ class DbAdminChatStore:
             for summary, turns in stored
             if (match := _match(query, summary.title, turns))
         ]
-        found.sort(key=lambda summary: (summary.created_at, summary.id), reverse=True)
+        found.sort(key=lambda summary: (summary.updated_at, summary.id), reverse=True)
         return found[offset : offset + limit], len(found)
 
     def _stored_conversations(
@@ -277,7 +285,7 @@ class DbAdminChatStore:
         """
         with connection() as conn, conn.cursor() as cursor:
             cursor.execute(
-                "SELECT CONVERSATION_ID, OWNER_USER_UUID, TITLE, CREATED_AT, UPDATED_AT "
+                f"SELECT {_SUMMARY_COLUMNS} "  # nosec B608 - 列名の定数だけ
                 "FROM NL2SQL_DB_ADMIN_CHATS "
                 "WHERE DELETED_AT IS NULL AND OWNER_USER_UUID = :owner",
                 {"owner": owner_user_uuid},
@@ -307,13 +315,11 @@ class DbAdminChatStore:
                 stored = self._live(conversation_id)
                 if stored is None:
                     return None
-                stored.summary = stored.summary.model_copy(
-                    update={"title": clipped, "updated_at": _now_iso()}
-                )
+                stored.summary = stored.summary.model_copy(update={"title": clipped})
                 return stored.summary.model_copy(deep=True)
         with self.connection() as conn, conn.cursor() as cursor:
             cursor.execute(
-                "UPDATE NL2SQL_DB_ADMIN_CHATS SET TITLE = :title, UPDATED_AT = SYSTIMESTAMP "
+                "UPDATE NL2SQL_DB_ADMIN_CHATS SET TITLE = :title "
                 "WHERE CONVERSATION_ID = :conversation_id AND DELETED_AT IS NULL",
                 {"title": clipped, "conversation_id": conversation_id},
             )
@@ -384,7 +390,9 @@ class DbAdminChatStore:
                 if stored is None:
                     raise LookupError(conversation_id)
                 stored.turns.append(turn.model_copy(deep=True))
-                stored.summary = stored.summary.model_copy(update={"updated_at": _now_iso()})
+                stored.summary = stored.summary.model_copy(
+                    update={"updated_at": _now_iso(), "turn_count": len(stored.turns)}
+                )
             return
         with self.connection() as conn, conn.cursor() as cursor:
             if hasattr(cursor, "setinputsizes"):
@@ -459,6 +467,7 @@ class DbAdminChatStore:
             title=_text(row[2]),
             created_at=_iso(row[3]),
             updated_at=_iso(row[4]),
+            turn_count=int(row[5]),
         )
 
 

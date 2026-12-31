@@ -49,6 +49,8 @@ from pr_system_settings.auth.visibility import (
     can_view_all_users_data,
 )
 from pr_system_settings.chat_export import ChatExportFormat, chat_export_response
+from pr_system_settings.chat_model import chat_model_options, ensure_chat_model_selectable
+from pr_system_settings.model import enterprise_ai_default_model_id, enterprise_ai_model_catalog
 from pydantic import ValidationError
 
 from app.api.concurrency import run_sync_io
@@ -101,6 +103,7 @@ from .models import (
     DbAdminChatData,
     DbAdminChatExecuteData,
     DbAdminChatGenerateRequest,
+    DbAdminChatModels,
     DbAdminChatPage,
     DbAdminChatPlanUpdateRequest,
     DbAdminChatSendData,
@@ -2570,6 +2573,22 @@ def _with_db_admin_chat_senders(turns: list[DbAdminChatTurn]) -> list[DbAdminCha
     ]
 
 
+@router.get("/db-admin-chat/models", response_model=ApiResponse[DbAdminChatModels])
+def list_db_admin_chat_models() -> ApiResponse[DbAdminChatModels]:
+    """選べる「回答するモデル」（チャットと同じ。D-7510）と、選ばないときに使うモデルの名前。"""
+    settings = get_settings()
+    default_id = enterprise_ai_default_model_id(settings)
+    names = {
+        model.model_id: model.display_name or model.model_id
+        for model in enterprise_ai_model_catalog(settings)
+    }
+    return ApiResponse(
+        data=DbAdminChatModels(
+            models=chat_model_options(settings), default_model_name=names.get(default_id or "")
+        )
+    )
+
+
 @router.get("/db-admin-chat/conversations", response_model=ApiResponse[DbAdminChatPage])
 def list_db_admin_chats(
     request: Request,
@@ -2577,7 +2596,7 @@ def list_db_admin_chats(
         OffsetParams, Depends(offset_params(default=DEFAULT_PAGE_LIMIT, max_limit=100))
     ],
 ) -> ApiResponse[DbAdminChatPage]:
-    """DB 管理チャットの会話の履歴（新しい順。offset 型）。
+    """DB 管理チャットの会話の履歴（最後の更新の順。offset 型）。
 
     最後の更新が会話の履歴の期間（共通の設定 `PLATFORM_CHAT_HISTORY_DAYS`）の中の会話だけ（#2340）。
     """
@@ -2801,7 +2820,9 @@ def db_admin_chat_generate(
     """質問から Oracle の SQL を作り、会話のターンとして保存する（OCI Enterprise AI）。
 
     前の往復はサーバーが保存した会話から復元する。画面が停止した（待つのをやめた）生成は保存しない。
+    選べないモデルは、モデルを呼ぶ前に 422 で断る（D-7510）。
     """
+    ensure_chat_model_selectable(get_settings(), req.model_id)
     actor, all_users = _db_admin_chat_actor(request)
     stopped = client_disconnect_probe(request)
     try:
@@ -2875,6 +2896,7 @@ def db_admin_chat_analyze_error(
     request: Request,
 ) -> ApiResponse[DbAdminChatAnalyzeData]:
     """保存された文の失敗と履歴を分析する。"""
+    ensure_chat_model_selectable(get_settings(), req.model_id)
     actor, all_users = _db_admin_chat_actor(request)
     try:
         return ApiResponse(
