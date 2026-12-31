@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { dbUser } from "./fixtures/auth";
-import { expect, MOCK_NOW, test, type MockApi } from "./fixtures/mock-api";
+import { emptyUsageReport, expect, MOCK_NOW, test, type MockApi } from "./fixtures/mock-api";
 import { findShortMainLists, measureMainList } from "../../../platform/packages/ui/e2e/layout-checks";
 
 // #7055: 主な一覧の表は、広い画面では画面の下端まで伸びてから中でスクロールする。行が少ない表は中身の高さ、
@@ -44,7 +44,8 @@ async function expectLongList(page: Page, narrow: boolean) {
   // 表の下に残すのは、ページ送り（4.5rem）と本文の下の余白（1.5rem）の分だけ（ルートは 14px）。
   expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(6 * 14 + 2);
   expect(list.belowTable, "表の下端が画面の中にある").toBeGreaterThanOrEqual(0);
-  expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);
+  // 1 ページに収まる一覧は、ページ送りを出さない。
+  if (list.belowPager !== null) expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);
 }
 
 /** 行が少ない表は中身の高さのまま（空の枠を下端まで伸ばさない）。 */
@@ -97,6 +98,28 @@ test("API キーの管理の一覧は広い画面で下端まで伸びる", asyn
   await expect(page.locator("[data-page-body] [data-pagination]")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("long.png") });
   await expectLongList(page, false);
+});
+
+test("タブの中の一覧も広い画面で下端まで伸び、伸びないときは共通の検査が見つける（#7524）", async ({ page, mockApi }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "広い画面だけを見る");
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  // 合計が 0 件の期間は、内訳の代わりに空の表示になる。
+  const usage = emptyUsageReport(30) as Record<string, unknown> & { totals: Record<string, number> };
+  mockApi.state.usageReports["30"] = { ...usage, totals: { ...usage.totals, runs: 1, runs_with_usage: 1, requests: 1, input_tokens: 10, total_tokens: 10 } };
+  await page.goto("/usage");
+  await page.getByRole("tab", { name: "日ごと" }).click();
+  await page.locator('[data-page-body] tr[data-row-kind="data"]').first().waitFor();
+  await page.screenshot({ path: testInfo.outputPath("long.png") });
+  await expectLongList(page, false);
+  expect(await findShortMainLists(page)).toEqual([]);
+  // 指定が無いときの表（10 行の高さで止まる）と同じにする。
+  await page.locator("[data-page-body] [data-table-height]").evaluate((node) => {
+    node.setAttribute("data-table-height", "rows");
+    (node as HTMLElement).style.maxHeight = "432px";
+  });
+  expect(await findShortMainLists(page)).toHaveLength(1);
+  // テストの終わりの共通の検査（main-list-height-fixture.ts）に、この書き換えを見せない。
+  await page.locator("[data-page-body] [data-table-height]").evaluate((node) => node.setAttribute("data-table-height", "viewport"));
 });
 
 test("共通の検査は、伸びない主な一覧だけを見つける", async ({ page, mockApi }, testInfo) => {

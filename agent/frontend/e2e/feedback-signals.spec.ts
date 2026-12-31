@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { dbUser } from "./fixtures/auth";
 import { withListFilters } from "./fixtures/select-field";
-import { findToolbarMisalignment } from "../../../platform/packages/ui/e2e/layout-checks";
+import { findToolbarMisalignment, measureMainList } from "../../../platform/packages/ui/e2e/layout-checks";
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
 import { DATABASE_READ_FAILED_MESSAGE, failDatabaseReads } from "./fixtures/read-failure";
 
@@ -492,3 +492,18 @@ for (const signal of ["", "run-tool"]) {
     await expect(ratings).toHaveAttribute("aria-selected", "true");
   });
 }
+
+test("「確かめるべき実行」の一覧は広い画面で下端まで伸びる（#7524）", async ({ page, mockApi }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "広い画面だけを見る");
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  seedSignals(mockApi, Array.from({ length: 40 }, (_, index) => signalItem(`run-${index}`, ["unanswered"])));
+  await page.goto("/feedback");
+  await page.locator('[data-page-body] tr[data-row-kind="data"]').first().waitFor();
+  await page.screenshot({ path: testInfo.outputPath("long.png") });
+  await expect.poll(async () => (await measureMainList(page))?.contentHeight ?? 0).toBeGreaterThan(400);
+  const list = (await measureMainList(page))!;
+  expect(list.contentHeight, "表の中でスクロールする").toBeGreaterThan(list.height);
+  // 表の下に残すのは、ページ送り（4.5rem）と本文の下の余白（1.5rem）の分だけ（ルートは 14px）。
+  expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(6 * 14 + 2);
+  expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);
+});

@@ -342,6 +342,7 @@ function BreakdownTable<T extends UsageTotals>({
         columns={columns}
         getRowKey={rowKey}
         ariaLabel={label}
+        growToViewport
         tableClassName="w-full md:min-w-[54rem]"
         resetKey={resetKey}
       />
