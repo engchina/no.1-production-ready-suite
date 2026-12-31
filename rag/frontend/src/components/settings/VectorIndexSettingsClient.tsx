@@ -16,7 +16,7 @@ import {
 import { useState } from "react";
 import { Boxes, Database, RotateCcw, Save } from "lucide-react";
 
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { SettingsPreviewCard } from "@/components/settings/SettingsPreviewPanels";
 import {
   ApiError,

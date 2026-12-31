@@ -1,0 +1,190 @@
+import {
+  AnswerFileReview,
+  fileScopeDocuments,
+  type FileReviewState,
+  type ReviewCitation,
+  toast,
+} from "@production-ready/ui";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  ApiError,
+  type FeedbackContentSnapshot,
+  type RetrievedChunk,
+} from "../lib/api";
+import { t } from "../lib/i18n";
+import { DataLoadFailure, DataLoadStaleNotice } from "../DataLoadStates";
+import { useCurrentFeedback, useSubmitFeedback } from "../lib/queries";
+import { FEEDBACK_ANSWER_REASONS, FEEDBACK_REASON_LABEL_KEYS } from "./FeedbackClient.logic";
+import { fileScopeLimitsQuery, useFileScope } from "./file-scope";
+
+interface FeedbackControlsProps {
+  traceId: string | null | undefined;
+  searchAnswerProfileId: string | null | undefined;
+  contentSnapshot?: FeedbackContentSnapshot | null;
+  /** この回答の質問（資料を選んで送り直すときに、同じ質問を送る。#6053）。 */
+  question: string;
+  /** この回答で AI に渡した資料（面に出す一覧）。 */
+  citations: RetrievedChunk[];
+}
+
+export function FeedbackControls({
+  traceId,
+  searchAnswerProfileId,
+  contentSnapshot,
+  question,
+  citations,
+}: FeedbackControlsProps) {
+  const current = useCurrentFeedback(traceId ?? null);
+  const mutation = useSubmitFeedback();
+  const queryClient = useQueryClient();
+  const fileScope = useFileScope();
+  if (!traceId) return null;
+  if (current.isError && current.data === undefined) {
+    return (
+      <DataLoadFailure
+        error={current.error}
+        fallback={t("feedback.controls.loadError")}
+        onRetry={() => void current.refetch()}
+        retrying={current.isFetching}
+        testId="feedback-current-load-failed"
+      />
+    );
+  }
+  // 面の状態は画面で組み立てる（#6053）: 一覧はこの回答で AI に渡した資料、外している資料は画面の
+  // もの。検索と回答は面の中で行わず、同じ質問の送り直しとして画面に任せる。
+  const reviewState = (excluded: Record<string, string>, selectionLimit: number): FileReviewState => ({
+    citations: citations as ReviewCitation[],
+    excluded,
+    selection_limit: selectionLimit,
+  });
+  const selectionLimit = async () =>
+    (
+      await queryClient.fetchQuery(fileScopeLimitsQuery)
+    ).selection_limit;
+  const load = async () => reviewState(fileScope?.excluded ?? {}, await selectionLimit());
+  return (
+    <>
+      {current.isError ? (
+        <DataLoadStaleNotice
+          error={current.error}
+          dataUpdatedAt={current.dataUpdatedAt}
+          onRetry={() => void current.refetch()}
+          retrying={current.isFetching}
+        />
+      ) : null}
+      <AnswerFileReview
+        key={traceId}
+        rootId={traceId}
+        t={t}
+        disabled={current.isError}
+        loadingRating={current.isLoading}
+        load={load}
+        initialRating={current.data?.find((item) => item.target_type === "answer")?.rating}
+        change={async (action) => {
+          if (!fileScope) throw new Error(t("fileReview.error"));
+          if (action.action === "restore") {
+            return reviewState(await fileScope.restore(action.selected), await selectionLimit());
+          }
+          // 面は閉じている。同じ質問を、選んだ資料の範囲で送り直す（選ばなかった資料は外す）。
+          fileScope.resend(question, {
+            method: action.method,
+            ...fileScopeDocuments(citations, fileScope.excluded, action.selected),
+            // 資料を選んだ元の回答。送り直しの回答の記録を、元の質問の回答へ結び付ける（#6058）。
+            source_trace_id: traceId,
+          });
+          return reviewState(fileScope.excluded, await selectionLimit());
+        }}
+        vote={async (id, rating) => {
+          await mutation.mutateAsync({
+            trace_id: id,
+            search_answer_profile_id: searchAnswerProfileId ?? null,
+            source_surface: "search",
+            target_type: "answer",
+            rating,
+            content_snapshot: id === traceId ? contentSnapshot : undefined,
+          });
+        }}
+        details={{
+          reasons: FEEDBACK_ANSWER_REASONS.map((reason) => ({
+            value: reason,
+            label: t(FEEDBACK_REASON_LABEL_KEYS[reason]),
+          })),
+          correctedAnswer: true,
+          labels: {
+            reasonLegend: t("feedback.controls.reasonLegend"),
+            commentLabel: t("feedback.controls.commentLabel"),
+            commentPlaceholder: t("feedback.controls.commentPlaceholder"),
+            commentCount: (count) => t("feedback.controls.commentCount", { count }),
+            correctedAnswerLabel: t("feedback.controls.correctedAnswerLabel"),
+            correctedAnswerPlaceholder: t("feedback.controls.correctedAnswerPlaceholder"),
+            correctedAnswerHelp: t("feedback.controls.correctedAnswerHelp"),
+            save: t("feedback.controls.save"),
+            cancel: t("common.cancel"),
+          },
+          value: (id) => {
+            const saved = current.data?.find((item) => item.target_type === "answer" && item.trace_id === id);
+            return saved
+              ? {
+                  rating: saved.rating,
+                  reason: saved.reason ?? null,
+                  comment: saved.comment ?? null,
+                  correctedAnswer: saved.corrected_answer ?? null,
+                }
+              : null;
+          },
+          save: async (id, submission) => {
+            try {
+              await mutation.mutateAsync({
+                trace_id: id,
+                search_answer_profile_id: searchAnswerProfileId ?? null,
+                source_surface: "search",
+                target_type: "answer",
+                rating: "not_helpful",
+                reason: submission.reason as (typeof FEEDBACK_ANSWER_REASONS)[number] | null,
+                comment: submission.comment,
+                corrected_answer: submission.correctedAnswer,
+                content_snapshot: id === traceId ? contentSnapshot : undefined,
+              });
+            } catch (error) {
+              throw new Error(error instanceof ApiError ? error.message : t("feedback.controls.saveError"), {
+                cause: error,
+              });
+            }
+            toast.success(t("feedback.controls.savedToast"));
+          },
+        }}
+      />
+    </>
+  );
+}
+
+export function buildFeedbackContentSnapshot(
+  question: string,
+  answer: string,
+  citations: RetrievedChunk[],
+): FeedbackContentSnapshot | null {
+  const normalizedQuestion = question.trim();
+  if (!normalizedQuestion || !answer.trim()) return null;
+  return {
+    question: normalizedQuestion,
+    answer: answer.trim() || null,
+    citations: citations.slice(0, 50).map((chunk) => ({
+      document_id: chunk.document_id,
+      chunk_id: chunk.chunk_id,
+      file_name: chunk.file_name,
+      section_title: metadataString(chunk.metadata.section_title),
+      page_number: metadataInteger(chunk.metadata.page_number ?? chunk.metadata.page),
+      content_preview: chunk.text.slice(0, 2000),
+      rerank_score: chunk.rerank_score,
+    })),
+  };
+}
+
+function metadataString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim().slice(0, 1000) : null;
+}
+
+function metadataInteger(value: unknown): number | null {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : null;
+}

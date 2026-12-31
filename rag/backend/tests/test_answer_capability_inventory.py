@@ -13,7 +13,7 @@ import ast
 import re
 from pathlib import Path
 
-from tests.frontend_i18n_support import frontend_i18n_text
+from tests.frontend_i18n_support import shared_screens_i18n_text
 
 REPO = Path(__file__).resolve().parents[3]
 DOC = REPO / "rag/docs/answer-capability-inventory.md"
@@ -93,7 +93,7 @@ def test_degraded_kinds_in_code_are_documented() -> None:
 
 def test_degraded_kinds_have_screen_labels() -> None:
     """種類を足したら、処理の詳細に出す工程の名前を i18n に足すまで失敗する。"""
-    i18n = frontend_i18n_text()
+    i18n = shared_screens_i18n_text()
     missing = sorted(
         kind for kind in _doc_kinds() if f'"search.answerDetails.degraded.step.{kind}":' not in i18n
     )

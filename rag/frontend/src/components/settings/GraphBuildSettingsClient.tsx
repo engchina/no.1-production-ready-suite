@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw, Save, Workflow } from "lucide-react";
 import { useState } from "react";
 import { GraphRequirementsNotice, type GraphRequirement } from "@/components/graph/GraphRequirementsNotice";
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";

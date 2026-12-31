@@ -1,6 +1,6 @@
 import { FormGrid, TextareaField, defaultTextareaCount } from "@production-ready/ui";
 
-import { formatNumber } from "@/lib/format";
+import { formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "@/lib/i18n";
 
 /** 追加の指示の長さの上限（backend の `QUESTION_SUFFIX_MAX_CHARS` / `ANSWER_INSTRUCTION_MAX_CHARS` と同じ値）。 */

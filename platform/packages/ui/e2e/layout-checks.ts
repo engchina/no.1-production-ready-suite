@@ -1337,13 +1337,13 @@ export async function findShortMainLists(page: EvaluatePage): Promise<ShortMainL
       if (!last) continue;
       const table = scroller.querySelector("table");
       if (!table) continue;
-      // 表の高さの計算（DataTable の growToViewport）と同じ余白: ページ送り 4.5rem と本文の下 1.5rem。
+      // 表の高さの計算（DataTable の growToViewport）と同じ余白: ページ送り 4.625rem と本文の下 1.5rem。
       let pageScroll = window.scrollY;
       for (let parent = scroller.parentElement; parent; parent = parent.parentElement) {
         if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) pageScroll += parent.scrollTop;
       }
       const bottom = sheet ? sheet.getBoundingClientRect().bottom : window.innerHeight;
-      const roomPx = Math.round(bottom - scroller.getBoundingClientRect().top - pageScroll - 6 * rem);
+      const roomPx = Math.round(bottom - scroller.getBoundingClientRect().top - pageScroll - 6.125 * rem);
       // 表示行数の高さ（行が足りない表は、表頭と 10 行の最小の高さで見積もる）より 1 行も伸びない位置なら、伸ばす意味が無い。
       const rowPx = 40;
       const cap = Math.max(scroller.offsetHeight, (table.tHead?.getBoundingClientRect().height ?? 0) + 10 * rowPx);

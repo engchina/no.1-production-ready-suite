@@ -2,7 +2,7 @@
 
 処理の経過の行は span（`pr_backend_core.observability.tracing`）で、工程を測る span に
 表示用のデータ（`SpanDisplay`: 種類 `kind`・名前の値 `params`・開いて見る詳細
-`details`）を付ける。種類と値は、画面の工程の定義（`frontend/src/lib/chat-progress.ts`
+`details`）を付ける。種類と値は、画面の工程の定義（`rag-screens/lib/chat-progress.ts`
 の `CHAT_PROGRESS_DEFINITIONS`）が名前・計測値を付けるときの key で、次の 2 つにする。
 
 - 回答フローの工程（`rag_engine` の `_execution_step` の span `rag.engine.stage`）:
@@ -72,7 +72,7 @@ ANSWER_STAGE_LABELS: dict[str, str] = {
     "answer_record_save": "質問と回答と根拠の記録を保存する",
 }
 # 回答フローの工程名（`rag_engine` の `_execution_step`）→ 利用者向けの名前（#2096）。画面の
-# `frontend/src/lib/answer-process.ts` の `answerStepDisplayName`（i18n の `answer.step.*`）と
+# `rag-screens/lib/answer-process.ts` の `answerStepDisplayName`（i18n の `answer.step.*`）と
 # 同じ名前にする（frontend の `answer-process.test.ts` が照合する）。工程名はログ・記録の識別に
 # 使うので変えない。
 ANSWER_STEP_DISPLAY_NAMES: dict[str, str] = {

@@ -24,13 +24,13 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { useAuth } from "@/components/security/AuthProvider";
-import { ApiErrorState, EmptyState } from "@/components/StateViews";
+import { ApiErrorState, EmptyState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { api, ApiError, type DocumentCategory } from "@/lib/api";
-import { formatNumber } from "@/lib/format";
+import { formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "@/lib/i18n";
-import { listCountProps } from "@/lib/list-paging";
-import { listToolbarLabels } from "@/lib/pagination-labels";
+import { listCountProps } from "@production-ready/system-settings/rag-screens/lib/list-paging";
+import { listToolbarLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { useDocumentCategories, useDocumentCategoryMutation } from "@/lib/queries";
 

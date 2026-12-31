@@ -24,7 +24,7 @@ import {
   Settings,
 } from "lucide-react";
 
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
   ServiceProfileBadge,
   ServiceStatusBadge,

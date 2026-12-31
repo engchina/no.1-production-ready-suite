@@ -578,7 +578,7 @@ export function SystemTablesCard({
 
   return (
     <Card id="system-tables" className="min-w-0 max-w-full scroll-mt-24 rounded-md" aria-busy={activityBusy}>
-      <CardHeader className="p-6 pb-0">
+      <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">

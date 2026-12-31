@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { EmptyEvidenceResponseSettings } from "@/components/settings/EmptyEvidenceResponseSettings";
 import { isEmptyEvidenceResponseField, withBuiltinEmptyEvidenceResponse } from "@/lib/empty-evidence-response";
-import { DataLoadFailure } from "@/components/DataLoadStates";
+import { DataLoadFailure } from "@production-ready/system-settings/rag-screens/DataLoadStates";
 import { LanguagePackFieldsPanel, useLanguagePackPanelState } from "@/components/settings/LanguagePackFieldsPanel";
 import type { LanguagePackSections } from "@/lib/api";
 import { t } from "@/lib/i18n";

@@ -11,9 +11,9 @@ import {
 import { History, RotateCcw, Save } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { ErrorState } from "@/components/StateViews";
+import { ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { ApiError, type AnswerPromptKey, type AnswerPromptStage, type AnswerPromptView } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { ja, t, type I18nKey } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { useAnswerPrompts, useSaveAnswerPrompt } from "@/lib/queries";

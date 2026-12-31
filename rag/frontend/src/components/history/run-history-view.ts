@@ -18,7 +18,7 @@ import {
   operationTimestampMs,
 } from "@production-ready/ui";
 
-import { outcomeBadge, type AnswerOutcome } from "@/lib/answer-diagnostics";
+import { outcomeBadge, type AnswerOutcome } from "@production-ready/system-settings/rag-screens/lib/answer-diagnostics";
 import type {
   RunDetail,
   RunStatus,
@@ -26,7 +26,7 @@ import type {
   RunSurface,
 } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { searchPrefillHref } from "@/components/search/search-prefill";
+import { searchPrefillHref } from "@production-ready/system-settings/rag-screens/search/search-prefill";
 
 export interface BadgeView {
   variant: StatusVariant;

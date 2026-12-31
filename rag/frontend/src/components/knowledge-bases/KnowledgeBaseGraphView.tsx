@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Network } from "lucide-react";
 import { Disclosure } from "@production-ready/ui";
-import { WikiWorkspace } from "@/components/wiki-search/WikiSearchClient";
+import { WikiWorkspace } from "@production-ready/system-settings/rag-screens/wiki-search/WikiSearchClient";
 import { t } from "@/lib/i18n";
 
 export function KnowledgeBaseGraphView({ knowledgeBaseId, name }: { knowledgeBaseId: string; name: string }) {

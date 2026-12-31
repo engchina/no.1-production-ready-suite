@@ -15,7 +15,7 @@ import {
 import { useState } from "react";
 import { History, RotateCcw, Save } from "lucide-react";
 
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
   ApiError,
   type ChunkingStrategyName,
@@ -29,7 +29,7 @@ import {
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useFileTypeDefaultsSettings, useUpdateFileTypeDefaultsSettings } from "@/lib/queries";
-import { parserBackendLabel } from "@/lib/source-profile-labels";
+import { parserBackendLabel } from "@production-ready/system-settings/rag-screens/lib/source-profile-labels";
 import { toast } from "@/lib/toast";
 
 import {

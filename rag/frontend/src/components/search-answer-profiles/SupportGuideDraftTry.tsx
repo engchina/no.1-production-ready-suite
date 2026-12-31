@@ -13,10 +13,10 @@ import {
   isSubmitEnter,
 } from "@production-ready/ui";
 
-import { CitationCard } from "@/components/search/CitationCard";
-import { AnswerText } from "@/components/search/AnswerText";
+import { CitationCard } from "@production-ready/system-settings/rag-screens/search/CitationCard";
+import { AnswerText } from "@production-ready/system-settings/rag-screens/search/AnswerText";
 import type { SupportGuideDraftTryData } from "@/lib/api";
-import { citationCountLabel } from "@/lib/chunk-metadata";
+import { citationCountLabel } from "@production-ready/system-settings/rag-screens/lib/chunk-metadata";
 import { t } from "@/lib/i18n";
 import { useTrySupportGuideDraft } from "@/lib/queries";
 

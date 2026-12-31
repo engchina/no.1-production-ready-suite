@@ -14,7 +14,7 @@ import {
 import { CopyPlus, ListChecks } from "lucide-react";
 
 import { ExtractionFieldsForm } from "@/components/settings/ExtractionFieldsEditor";
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { ApiError, type ExtractionFieldDefinition } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import {

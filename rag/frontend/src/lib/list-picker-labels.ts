@@ -1,6 +1,6 @@
 import type { ListPickerLabels } from "@production-ready/ui";
 
-import { formatNumber } from "./format";
+import { formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "./i18n";
 
 /** 共通の ListPicker（大量の候補から複数を選ぶ一覧。#600）に渡す RAG の文言。画面ごとの文言は呼び出し側で上書きする。 */

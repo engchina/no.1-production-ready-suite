@@ -37,10 +37,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { BulkCategoryChange } from "@/components/file-list/BulkCategoryChange";
 import { LanguagePackBulkReprocess } from "@/components/documents/LanguagePackBulkReprocess";
 import { LanguagePackUseSummary } from "@/components/documents/LanguagePackDocumentPanel";
-import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
-import { StatusBadge } from "@/components/StatusBadge";
+import { DataLoadFailure, DataLoadStaleNotice } from "@production-ready/system-settings/rag-screens/DataLoadStates";
+import { StatusBadge } from "@production-ready/system-settings/rag-screens/StatusBadge";
 import { confirmReturnFocus, useConfirm } from "@/components/ui/confirm-dialog";
-import { EmptyState } from "@/components/StateViews";
+import { EmptyState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
   api,
   ApiError,
@@ -73,13 +73,13 @@ import {
 import { useSelection } from "@/lib/useSelection";
 import { APP_ROUTES } from "@/lib/routes";
 import { t, type I18nKey } from "@/lib/i18n";
-import { queueAheadText, queueReasonText, queueWaitView } from "@/lib/ingestion-queue";
-import { formatBytes, formatDateTime, formatNumber } from "@/lib/format";
+import { queueAheadText, queueReasonText, queueWaitView } from "@production-ready/system-settings/rag-screens/lib/ingestion-queue";
+import { formatBytes, formatDateTime, formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { toast } from "@/lib/toast";
-import { listToolbarLabels } from "@/lib/pagination-labels";
-import { listCountProps } from "@/lib/list-paging";
-import { useWorkspaceState } from "@/lib/workspace-state";
-import { documentFileTypeLabel, ingestionSkipReasonLabel } from "@/lib/source-profile-labels";
+import { listToolbarLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
+import { listCountProps } from "@production-ready/system-settings/rag-screens/lib/list-paging";
+import { useWorkspaceState } from "@production-ready/system-settings/rag-screens/lib/workspace-state";
+import { documentFileTypeLabel, ingestionSkipReasonLabel } from "@production-ready/system-settings/rag-screens/lib/source-profile-labels";
 
 import {
   bulkIngestSeverity,

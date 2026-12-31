@@ -6,6 +6,7 @@
  * ここには画面固有のレイアウトだけを書く。
  */
 @import "@production-ready/ui/styles.css";
+@import "@production-ready/system-settings/rag-screens/screens.css";
 
 /* 共有コンポーネントの utility クラスを Tailwind v4 のスキャン対象に含める。 */
 @source "../node_modules/@production-ready/ui/dist";

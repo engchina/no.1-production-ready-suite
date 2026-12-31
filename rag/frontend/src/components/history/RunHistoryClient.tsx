@@ -45,22 +45,22 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { GraphRunEvidence } from "./GraphRunEvidence";
 import { useAuth } from "@/components/security/AuthProvider";
-import { ApiErrorState } from "@/components/StateViews";
-import { AnswerDetailsPanel, citationMissingNoticeItem } from "@/components/search/AnswerDetailsPanel";
-import { AnswerText } from "@/components/search/AnswerText";
-import { AnswerCitations, CitationList } from "@/components/search/CitationList";
-import { EVIDENCE_LABELS } from "@/components/search/citation-evidence";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
+import { AnswerDetailsPanel, citationMissingNoticeItem } from "@production-ready/system-settings/rag-screens/search/AnswerDetailsPanel";
+import { AnswerText } from "@production-ready/system-settings/rag-screens/search/AnswerText";
+import { AnswerCitations, CitationList } from "@production-ready/system-settings/rag-screens/search/CitationList";
+import { EVIDENCE_LABELS } from "@production-ready/system-settings/rag-screens/search/citation-evidence";
 import { api, type RetrievedChunk, type RunDetail, type RunFeedback } from "@/lib/api";
-import { formatNumber } from "@/lib/format";
-import { categoryFiltersText } from "@/components/search/category-filter";
+import { formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
+import { categoryFiltersText } from "@production-ready/system-settings/rag-screens/search/category-filter";
 import { t } from "@/lib/i18n";
-import { listCountProps } from "@/lib/list-paging";
+import { listCountProps } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 
 import { processFailureLabels, runFailure, storageFailureNotice } from "@/lib/process-failure";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { useRunHistoryDetail } from "@/lib/queries";
 import { APP_ROUTES } from "@/lib/routes";
-import { useRagTraceProgress } from "@/lib/trace-progress";
+import { useRagTraceProgress } from "@production-ready/system-settings/rag-screens/lib/trace-progress";
 
 import {
   runExecutorLabel,

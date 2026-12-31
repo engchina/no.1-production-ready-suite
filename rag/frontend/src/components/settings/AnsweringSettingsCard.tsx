@@ -19,7 +19,7 @@ import {
 import { MessageSquareText, RotateCcw, Save } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
   ApiError,
   type AnsweringSettingsData,

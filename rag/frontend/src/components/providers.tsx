@@ -7,7 +7,7 @@ import { useState, type ReactNode } from "react";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { Toaster } from "@/components/ui/toast";
 import { AuthProvider } from "@/components/security/AuthProvider";
-import { RAG_TRACE_DETAILS_LABELS } from "@/lib/answer-process";
+import { RAG_TRACE_DETAILS_LABELS } from "@production-ready/system-settings/rag-screens/lib/answer-process";
 
 /** TanStack Query / 認証 / メッセージ機構（確認ダイアログ・Toast）/「トレースの詳細」の文言のプロバイダ。 */
 export function Providers({ children }: { children: ReactNode }) {

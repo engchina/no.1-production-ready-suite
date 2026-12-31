@@ -66,11 +66,16 @@ function measureFocusedOverlap(): { element: string; band: string; overlap: { wi
   });
   const target = clip(active.getBoundingClientRect());
   if (target.right - target.left < 1 || target.bottom - target.top < 1) return null;
-  // 部品をスクロールする領域の、画面に見えている高さ。
-  let scroller = active.parentElement;
-  while (scroller && !(/auto|scroll/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement;
-  const port = scroller ? clip(scroller.getBoundingClientRect()) : { top: 0, bottom: window.innerHeight };
-  const portHeight = port.bottom - port.top;
+  // 部品と帯の両方を含むスクロール領域（無ければ画面）の、見えている高さ。内側の表などの低い領域では測らない。
+  const visibleHeight = (band: HTMLElement) => {
+    for (let parent = active.parentElement; parent; parent = parent.parentElement) {
+      if (!parent.contains(band) || parent.scrollHeight <= parent.clientHeight) continue;
+      if (!/auto|scroll/.test(getComputedStyle(parent).overflowY)) continue;
+      const port = clip(parent.getBoundingClientRect());
+      return port.bottom - port.top;
+    }
+    return window.innerHeight;
+  };
   for (const node of document.querySelectorAll<HTMLElement>("body *")) {
     if (node === active || node.contains(active) || active.contains(node)) continue;
     const style = getComputedStyle(node);
@@ -86,7 +91,7 @@ function measureFocusedOverlap(): { element: string; band: string; overlap: { wi
     // 画面を覆う大きい帯の下に小さい部品が隠れるのは違反のまま（帯より背の高い部品だけを外す）。
     const activeHeight = active.getBoundingClientRect().height;
     const bandHeight = band.bottom - band.top;
-    if (activeHeight > bandHeight && activeHeight > portHeight - bandHeight) continue;
+    if (activeHeight > bandHeight && activeHeight > visibleHeight(node) - bandHeight) continue;
     if (width > 1 && height > 1) {
       return { element: describe(active), band: describe(node), overlap: { width: Math.round(width), height: Math.round(height) } };
     }

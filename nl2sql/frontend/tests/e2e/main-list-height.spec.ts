@@ -44,7 +44,7 @@ async function expectLongList(page: Page, narrow: boolean) {
     expect(Math.abs(list.height - list.fiveRowsHeight), "狭い画面は 5 行").toBeLessThanOrEqual(2);
     return;
   }
-  // 表の下に残すのは、ページ送り（4.5rem）と本文の下の余白（1.5rem）の分だけ（ルートは 14px）。
+  // 表の下に残すのは、ページ送り（4.625rem）と本文の下の余白（1.5rem）の分だけ（ルートは 14px）。
   expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(6 * 14 + 2);
   expect(list.belowTable, "表の下端が画面の中にある").toBeGreaterThanOrEqual(0);
   if (list.belowPager !== null) expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);

@@ -601,7 +601,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", f"{_R}/extraction-export"): _DOCUMENT_WORKSPACE,
     ("GET", f"{_R}/extraction-view"): _DOCUMENT_WORKSPACE,
     ("GET", f"{_R}/source-map"): _DOCUMENT_WORKSPACE,
-    ("GET", f"{_R}/reader"): _DOCUMENT_WORKSPACE,
+    # 表を記録に変換した文書の本文。原本・ページ・本文の範囲の読み取りと同じ許可にする（#7518）。
+    ("GET", f"{_R}/reader"): _DOCUMENT_VIEW,
     ("GET", f"{_R}/chunk-window"): _DOCUMENT_WORKSPACE,
     ("POST", f"{_R}/text-window"): _DOCUMENT_VIEW,
     ("POST", f"{_R}/approve"): _DOCUMENT_WORKSPACE,

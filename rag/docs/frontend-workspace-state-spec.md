@@ -29,7 +29,7 @@ updated: 2026-12-30
 
 ## 作業状態の保持
 
-`src/lib/workspace-state.ts` の `useWorkspaceState` が、同じタブの `sessionStorage` に allowlist（`WorkspaceField`）の field だけを保存する。
+`platform/packages/system-settings/src/rag-screens/lib/workspace-state.ts` の `useWorkspaceState` が、同じタブの `sessionStorage` に allowlist（`WorkspaceField`）の field だけを保存する。
 
 - namespace：`production-ready-rag.workspace.v1:`（field ごとに `<namespace><field>[:<scope>]`）。field の名前の正本は `WorkspaceField` の allowlist（下の表は画面ごとの主な field。一覧のページングだけの field は一部を省く）
 - 期限：最終保存から 8 時間。1 field の JSON は 200,000 文字まで
@@ -62,4 +62,4 @@ updated: 2026-12-30
 
 - vitest：`src/components/layout/use-entity-editor-draft.test.ts`（復元の重ね合わせ）
 - Playwright：`e2e/workspace-state.spec.ts`（desktop / mobile-375）。離脱の確認とキャンセル・破棄、dirty でないときの自由な移動、`beforeunload`、保存後の基準更新、検索・回答プロファイルの新規の下書きの一覧からの再開（対象ごとの下書きと `?id=` の戻る / 進むは `e2e/search-answer-profiles.spec.ts`、ナレッジベースの作成・詳細の下書きは `e2e/knowledge-bases.spec.ts`）、検索・チャット・文書インデックスのページ往復と再読込、フィードバックの URL の復元
-- Vitest：`src/lib/workspace-state.test.ts`（期限・型不一致・上限・storage 無効・ユーザー切替・namespace 外を消さないこと）
+- Vitest：`platform/packages/system-settings/tests/rag-screens/workspace-state.test.ts`（期限・型不一致・上限・storage 無効・ユーザー切替・namespace 外を消さないこと）

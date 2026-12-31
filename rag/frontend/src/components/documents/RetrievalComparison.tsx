@@ -12,8 +12,8 @@ import {
   TextareaField,
 } from "@production-ready/ui";
 
-import { CitationCard } from "@/components/search/CitationCard";
-import { EmptyState } from "@/components/StateViews";
+import { CitationCard } from "@production-ready/system-settings/rag-screens/search/CitationCard";
+import { EmptyState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { ApiError, api, type SearchResponse } from "@/lib/api";
 import { t } from "@/lib/i18n";
 

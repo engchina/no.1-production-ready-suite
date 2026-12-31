@@ -524,6 +524,7 @@ QA に事前共有してください。
 | `ChatModelSelect` / `SelectField`（#7432） | 追加のみ。`ChatModelSelect` に `defaultModelName`（「既定」で使うモデルの表示名）、`SelectField` に `aria-label`（画面のラベルと違う読み上げ名。`TextField` と同じ）を追加。渡さなければ `SelectField` は変わらない |
 | `FileDropzone`（#7500。`system-settings`） | 既定が大きい枠になる（1 行の枠は `variant="compact"`）。`status` を `labelAside` に改名。`id`・`maxRows`・`maxBytes`・`details`・`guide`・`acceptAll` と、誤りの表の `FileImportIssues` を追加 |
 | `PageHeader` / `PageBody`（#7507） | `wide` を**削除**。どちらも常に全幅（3 製品の全画面が渡していた値）で、見た目は変わらない。`--content-max-width` のトークンも削除 |
+| RAG 検索の回答の「原文を開く」（#7518。`system-settings` の `rag-screens`） | 回答に未反映の関連章節の「原文を開く」が、文書の詳細を新しいタブで開くリンクから、同じ画面の右のサイドパネルで該当のページを出すボタンになる。文書の詳細を開けない利用者にも出る |
 | `Pagination` / `OffsetPagination` / `PagedDataTable`（#7513） | `showSinglePage` / `showSinglePagePagination` を**削除**（1 件以上なら 1 ページでも出すのが既定）。`hideSinglePage`（狭い一覧）、`showWhenEmpty` / `showPaginationWhenEmpty`（0 件でも出す）を追加 |
 | `ServerPagedDataTable`（#7513） | **新規 export**（Agent の画面の部品から移した）。サーバーの 1 ページの表とページ送り |
 | `ListToolbar`（#7513） | 追加のみ。`matchedCount`（件数を見出しの右に出す画面の、シートの「N 件を表示」） |

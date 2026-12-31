@@ -46,7 +46,7 @@ import {
 import { Archive, Plus, RotateCcw, Save, Sparkles } from "lucide-react";
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 
-import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
+import { DataLoadFailure, DataLoadStaleNotice } from "@production-ready/system-settings/rag-screens/DataLoadStates";
 import { ContactGuidanceFieldset } from "@/components/search-answer-profiles/ContactGuidanceFieldset";
 import {
   ANSWER_INSTRUCTION_FIELD_ID,
@@ -56,7 +56,7 @@ import {
   QUESTION_SUFFIX_MAX_CHARS,
   extraInstructionLengthError,
 } from "@/components/search-answer-profiles/ExtraInstructionsFieldset";
-import { EmptyState } from "@/components/StateViews";
+import { EmptyState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
   KnowledgeBaseScopePicker,
   useKnowledgeBaseSelectionHealth,
@@ -64,7 +64,7 @@ import {
 import {
   EditorDraftNotice,
   EditorTargetState,
-} from "@/components/layout/EntityLayout";
+} from "@production-ready/system-settings/rag-screens/layout/EntityLayout";
 import {
   readEditorDraft,
   useEntityEditorDraft,
@@ -84,12 +84,12 @@ import {
 } from "@/lib/api";
 import { useEditorRoute } from "@/lib/editor-route";
 import type { KnowledgeBaseSelectionHealth } from "@/lib/knowledge-base-refs";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { confirmPendingLeave } from "@/lib/leave-guard";
 import { t } from "@/lib/i18n";
-import { searchableSelectLabels } from "@/lib/searchable-select-labels";
-import { isPageSize, listCountProps, listSortParams } from "@/lib/list-paging";
-import { listToolbarLabels } from "@/lib/pagination-labels";
+import { searchableSelectLabels } from "@production-ready/system-settings/rag-screens/lib/searchable-select-labels";
+import { isPageSize, listCountProps, listSortParams } from "@production-ready/system-settings/rag-screens/lib/list-paging";
+import { listToolbarLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import {
   firstInvalidFieldId,
@@ -107,7 +107,7 @@ import {
 } from "@/lib/queries";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { useWorkspaceState } from "@/lib/workspace-state";
+import { useWorkspaceState } from "@production-ready/system-settings/rag-screens/lib/workspace-state";
 import { SearchAnswerProfileKnowledgePanel } from "./SearchAnswerProfileKnowledgePanel";
 import { LanguagePackOverridesFieldset } from "@/components/search-answer-profiles/LanguagePackOverridesFieldset";
 

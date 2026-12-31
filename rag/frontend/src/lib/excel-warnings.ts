@@ -1,5 +1,5 @@
 import { t } from "@/lib/i18n";
-import { qualityCodeLabel } from "@/lib/source-profile-labels";
+import { qualityCodeLabel } from "@production-ready/system-settings/rag-screens/lib/source-profile-labels";
 
 /** 表頭の推定の信頼度が低いシートの warning（rag_parser_core の EXCEL_HEADER_LOW_CONFIDENCE_WARNING。#1229）。 */
 const HEADER_LOW_CONFIDENCE = "excel_header_low_confidence";

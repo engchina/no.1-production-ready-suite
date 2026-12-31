@@ -120,7 +120,7 @@ export function OracleCredentialCard({
       aria-busy={status.isFetching || change.isPending}
       data-testid={`${id}-card`}
     >
-      <CardHeader className="p-6 pb-0">
+      <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">

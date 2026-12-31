@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, api } from "./api";
 import { describeSecurityApiError, securityApi } from "./security-api";
-import { streamSearch } from "./search-stream";
+import { streamSearch } from "@production-ready/system-settings/rag-screens/lib/search-stream";
 
 /** API client の Cookie セッション対応（CSRF・401 / 403 の通知・エラー形式。#214）。 */
 

@@ -6,8 +6,12 @@ import { APP_ROUTES, AUTH_ROUTE_PATHS } from "../src/lib/routes";
 import { findObscuredFocus, readDocumentTitle } from "../../../platform/packages/ui/e2e/focus-checks";
 import { findEscapedAbsoluteElements, measureShellHiddenOverflow } from "../../../platform/packages/ui/e2e/layout-checks";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
+import { mockRag } from "./fixtures/rag-api";
 
 const CONTENT_MAX_WIDTH = 1440;
+
+// 全 route に RAG の画面（#7518）を含む。
+test.beforeEach(({ page }) => mockRag(page));
 
 /** PageHeader の計測枠と、その直後の PageBody の位置・幅を返す。 */
 async function measureLayout(page: Page) {
@@ -147,6 +151,18 @@ test("フォーカスの検査は、見える範囲より背の高い部品だ�
   const found = await elements();
   expect(found.some((element) => element.startsWith("div#fits"))).toBe(true);
   expect(found.some((element) => element.startsWith("div#tall"))).toBe(false);
+
+  // 内側の低いスクロール領域の中でも、外側を送れば収まる部品は見つける。
+  await page.setContent(`
+    <style>body { margin: 0 }</style>
+    <main id="pr-main" style="height:600px;overflow-y:auto">
+      <header style="position:sticky;top:0;z-index:1;height:100px;background:#fff">固定の見出し</header>
+      <div style="height:900px"></div>
+      <div style="height:490px;overflow-y:auto"><div id="inner" tabindex="0" style="height:480px">内側の部品</div><div style="height:300px"></div></div>
+      <div style="height:900px"></div>
+      <button id="last">最後</button>
+    </main>`);
+  expect((await elements()).some((element) => element.startsWith("div#inner"))).toBe(true);
 
   // 画面を覆う固定の帯の下に隠れた小さい部品は、今までどおり見つける。
   await page.setContent(`

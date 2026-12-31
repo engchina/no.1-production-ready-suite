@@ -10,6 +10,8 @@ import {
   USER_ROLE_PATHS,
 } from "@production-ready/system-settings";
 
+import { RAG_SCREEN_PATHS } from "@production-ready/system-settings/rag-screens/lib/screen-paths";
+
 /** RAG コンソールの画面ルート定義。 */
 export const APP_ROUTES = {
   settingsAppearance: SYSTEM_SETTINGS_PATHS.appearance,
@@ -30,11 +32,11 @@ export const APP_ROUTES = {
   documentCategories: "/document-categories",
   documents: "/documents",
   chat: "/chat",
-  search: "/search",
-  graphSearch: "/graph-search",
-  wikiSearch: "/wiki-search",
+  search: RAG_SCREEN_PATHS.search,
+  graphSearch: RAG_SCREEN_PATHS.graphSearch,
+  wikiSearch: RAG_SCREEN_PATHS.wikiSearch,
   // 個人用の資料（#7274）。詳細は `/personal-documents/<document_id>`。
-  personalDocuments: "/personal-documents",
+  personalDocuments: RAG_SCREEN_PATHS.personalDocuments,
   // 実行履歴（#1890）。詳細は `/history/<run_id>`。
   history: "/history",
   evaluation: "/evaluation",
