@@ -1606,10 +1606,45 @@ test("処理中の取り直しは、応答が間隔より遅くても捨てず�
   await page.clock.runFor(4_000);
   await expect.poll(() => requests.size).toBeGreaterThanOrEqual(6);
   await page.clock.runFor(8_000);
+  const repeated = [...requests].filter(([, count]) => count > 1);
   release();
 
   await expect(page.getByRole("heading", { name: "取り直した後の文書.pdf", level: 1 })).toBeVisible();
-  expect([...requests].filter(([, count]) => count > 1)).toEqual([]);
+  expect(repeated).toEqual([]);
+});
+
+test("処理が終わる前に始まった遅い取得の古い内容を、最後の表示に残さない（#7582）", async ({ page }) => {
+  await page.clock.install();
+  await mockDocumentWorkspace(page, {
+    documentStatus: "INGESTING",
+    latestJobStatus: "RUNNING",
+    latestJobStartedAt: new Date().toISOString(),
+    pdfPreview: true,
+  });
+  await page.goto("/documents/doc-1");
+  await expect(page.getByText("解析（抽出）中")).toBeVisible();
+  const before = await page.evaluate(async () => (await fetch("/api/documents/doc-1")).json());
+
+  // 文書の詳細だけが遅い。処理は、その応答を待つ間に終わる。
+  await mockDocumentWorkspace(page, { documentStatus: "INDEXED", latestJobStatus: "SUCCEEDED", pdfPreview: true });
+  let detailRequests = 0;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/api\/documents\/doc-1(?:\?|$)/, async (route) => {
+    detailRequests += 1;
+    if (detailRequests > 1) {
+      await route.fulfill({
+        json: { ...before, data: { ...before.data, status: "INDEXED", file_name: "処理が終わった後の文書.pdf" } },
+      });
+      return;
+    }
+    await held;
+    await route.fulfill({ json: before });
+  });
+  await page.clock.runFor(4_000);
+  await expect(page.getByText("解析（抽出）中")).toHaveCount(0);
+  release();
+  await expect(page.getByRole("heading", { name: "処理が終わった後の文書.pdf", level: 1 })).toBeVisible();
 });
 
 test(
