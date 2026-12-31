@@ -146,7 +146,7 @@ export function SkillsPage() {
     });
   }
 
-  // Agent Skills の形で書き出す（#1874。外部の Agent に入れる。組み込みは skills/ と同じ内容）。
+  // Agent Skills 形式でダウンロードする（#1874。外部の Agent に入れる。組み込みは skills/ と同じ内容）。
   const exportMutation = useMutation({
     mutationFn: (skill: AgentSkill) => agentApi.exportSkill(skill.id),
     onSuccess: ({ blob, fileName }) => {

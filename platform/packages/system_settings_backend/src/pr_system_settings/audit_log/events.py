@@ -73,7 +73,7 @@ COMMON_AUDIT_EVENTS: AuditEvents = {
     ("POST", "/auth/logout"): LOGOUT_EVENT,
     ("POST", "/audit-logs/page-views"): PAGE_VIEW_EVENT,
     ("POST", "/mcp"): MCP_EVENT,
-    ("GET", "/audit-logs/export.csv"): operation("監査ログ", "CSV を出力"),
+    ("GET", "/audit-logs/export.csv"): operation("監査ログ", "CSV をダウンロード"),
     ("POST", "/question-templates"): operation(_QUESTION_TEMPLATES, "テンプレートを作成"),
     ("PATCH", "/question-templates/{template_id}"): operation(
         _QUESTION_TEMPLATES, "テンプレートを更新"

@@ -19,9 +19,9 @@ updated: 2026-12-11
 |---|---|---|
 | DB 管理チャット | **このテスト仕様の対象外**。仕様は [db-admin-chat.md](./db-admin-chat.md)、確かめるテストは `backend/tests/test_nl2sql_db_admin_chat*.py`・`test_db_admin_chat_corrections.py` と `frontend/tests/e2e/db-admin-chat.spec.ts` | `POST /db-admin-chat/generate`, `POST /db-admin-chat/execute`, `GET /db-admin-chat/conversations` |
 | 管理 SQL を実行 | SELECT/WITH、確認済み DML/DDL/PLSQL、SQL ファイル読込、確認語、部分成功 | `POST /db-admin/execute` |
-| テーブルの管理 | 一覧/検索/絞込/並び替え、詳細、DDL 後追い取得、正確件数、作成、表形式取込、列 Excel 出力、削除 | `GET /db-admin/objects`, `GET /db-admin/tables/{table_name}`, `POST /db-admin/statements`, `POST /db-admin/import-tabular`, `POST /db-admin/drop-table` |
-| ビューの管理 | 一覧/詳細/作成/削除、JOIN/WHERE 抽出、列 Excel 出力 | `GET /db-admin/views/{view_name}`, `POST /db-admin/extract-join-where`, `POST /db-admin/drop-view` |
-| データの管理 | テーブル/ビュー表示、WHERE/limit、Excel 出力、既存表 CSV 取込、合成データの生成・確認・適用・破棄 | `POST /db-admin/preview-data`, `POST /db-admin/upload-csv`, `POST /synthetic-data/runs`, `GET /synthetic-data/runs/{run_id}`, `POST /synthetic-data/runs/{run_id}/apply` |
+| テーブルの管理 | 一覧/検索/絞込/並び替え、詳細、DDL 後追い取得、正確件数、作成、表形式取込、列情報 Excel のダウンロード、削除 | `GET /db-admin/objects`, `GET /db-admin/tables/{table_name}`, `POST /db-admin/statements`, `POST /db-admin/import-tabular`, `POST /db-admin/drop-table` |
+| ビューの管理 | 一覧/詳細/作成/削除、JOIN/WHERE 抽出、列情報 Excel のダウンロード | `GET /db-admin/views/{view_name}`, `POST /db-admin/extract-join-where`, `POST /db-admin/drop-view` |
+| データの管理 | テーブル/ビュー表示、WHERE/limit、Excel のダウンロード、既存表 CSV 取込、合成データの生成・確認・適用・破棄 | `POST /db-admin/preview-data`, `POST /db-admin/upload-csv`, `POST /synthetic-data/runs`, `GET /synthetic-data/runs/{run_id}`, `POST /synthetic-data/runs/{run_id}/apply` |
 | コメント管理 | 対象選択、構造/サンプル取得、COMMENT SQL 生成、実行、policy block | `POST /metadata-samples`, `POST /comments/generate-sql`, `POST /db-admin/statements` |
 | アノテーション管理 | 対象選択、構造/サンプル取得、ANNOTATIONS SQL 生成、実行、policy block | `POST /annotations/generate-sql`, `POST /db-admin/statements` |
 | ドメイン管理 | 対象選択、構造/サンプル/既存ドメイン取得、作成・更新・再作成・削除の SQL 生成、実行、policy block | `POST /domains/inventory`, `POST /domains/generate-sql`, `POST /db-admin/statements` |
@@ -97,7 +97,7 @@ DB 管理チャットを対象外にする理由: 会話・生成・文ごとの
 | DP-TBL-002 | `TD_NL2SQL_ORDERS` | 一覧の名前を押して詳細を開く | 「列情報」のタブに列が出て、見出しに対象名・行数・コメントが表示される（e2e: `table-management-list-detail.spec.ts`） |
 | DP-TBL-003 | 同上 | 「DDL」のタブを開く | 「列情報」では DDL を取得せず、「DDL」のタブを初めて開いたときに後追いで取得して表示する（e2e: `db-admin-object-list-height.spec.ts`） |
 | DP-TBL-004 | 同上 | 「正確な件数を取得」 | `COUNT(*)` の行数 8 が表示される（e2e: `table-management-list-detail.spec.ts`） |
-| DP-TBL-005 | 同上 | 「XLSX ダウンロード」 | 列情報の `<所有者>_td_nl2sql_orders_columns.xlsx`（所有者が分からないときは `td_nl2sql_orders_columns.xlsx`）が download され、「ファイルをダウンロードしました。」が出る（e2e: `nl2sql-workflows.spec.ts`） |
+| DP-TBL-005 | 同上 | 「列情報 Excel をダウンロード」 | 列情報の `<所有者>_td_nl2sql_orders_columns.xlsx`（所有者が分からないときは `td_nl2sql_orders_columns.xlsx`）が download され、「ファイルをダウンロードしました。」が出る（e2e: `nl2sql-workflows.spec.ts`） |
 | DP-TBL-006 | table create | 「テーブル作成」で `CREATE INDEX ...` を入れ、`ADMIN_EXECUTE` で「SQL 実行」 | policy `table_ddl` で「ブロック」。`禁止された操作です。CREATE TABLE / COMMENT ON / DROP TABLE のみ実行できます。` が出る |
 | DP-TBL-007 | `import/td_nl2sql_table_import.csv` / `.xlsx` | 「Excel/CSV 取込(新規テーブル)」で「Oracle 表名」=`TD_NL2SQL_IMPORTED_QUOTES`、ファイルを選ぶ（`.xlsx` は「Sheet 名」も入れる）。「DDL とデータをプレビュー」の後、確認語 `ADMIN_EXECUTE` で「取込を実行」 | 新規の表が作成され、結果に表名が出る（e2e: `nl2sql-workflows.spec.ts`） |
 | DP-TBL-008 | 同上 | 同じ表名でもう一度取り込む | ORA-00955 のエラーと復旧の手順が取込のフォームの中に出て、入力した表名は残る（e2e: `nl2sql-workflows.spec.ts`） |
@@ -122,7 +122,7 @@ DB 管理チャットを対象外にする理由: 会話・生成・文ごとの
 | DP-DATA-001 | `TD_NL2SQL_ORDERS` | 「テーブル・ビューデータの表示」の一覧で対象を選び、「取得件数上限」を 5 にして「データを表示」 | 5 行まで表示（行数の上限は取得の fetch 上限で効かせ、SQL へ `FETCH FIRST` は付けない）（e2e: `data-management-list-detail.spec.ts`） |
 | DP-DATA-002 | `TD_NL2SQL_ORDERS` | 画面に WHERE の欄は無い（画面は `where_clause` を空で送る）。API `POST /db-admin/preview-data` に `where_clause`=`STATUS = 'NEW'` を送る | 2 行が返る |
 | DP-DATA-003 | `api/preview_invalid_where.json` | 同じく API に直接送る（`where_clause` に `;` を含む） | 400。`WHERE 句に複数 statement は指定できません。` |
-| DP-DATA-004 | `V_TD_NL2SQL_ORDER_SUMMARY` | 表示して「XLSX ダウンロード」 | `<所有者>_v_td_nl2sql_order_summary_preview.xlsx` に `data` と `query` の sheet（e2e: `nl2sql-workflows.spec.ts`。ファイル名だけ） |
+| DP-DATA-004 | `V_TD_NL2SQL_ORDER_SUMMARY` | 表示して「Excel をダウンロード」 | `<所有者>_v_td_nl2sql_order_summary_preview.xlsx` に `data` と `query` の sheet（e2e: `nl2sql-workflows.spec.ts`。ファイル名だけ） |
 | DP-DATA-005 | `import/td_nl2sql_orders_delta.csv` / `.xlsx` | 「Excel/CSV アップロード(既存テーブル)」で「アップロード先テーブル」=`TD_NL2SQL_ORDERS`、「アップロードモード」=「INSERT(追記)」、「実行確認語」に画面に出るテーブル名を入れ「アップロード実行」 | 2 行 inserted、件数が 10 になる（e2e: `nl2sql-workflows.spec.ts`。送る内容だけ） |
 | DP-DATA-006 | `import/td_nl2sql_orders_delta_extra_column.csv` | 同じ手順でアップロード | 結果の「不一致列」に `MEMO_FOR_TEST` が出る（e2e: `nl2sql-workflows.spec.ts`） |
 | DP-DATA-007 | `import/td_nl2sql_orders_bad_type.csv` | 同じ手順でアップロード | 数値/日付不正の行が「行エラー(先頭5件)」に表示される |
@@ -173,7 +173,7 @@ DP-DOM-001〜009 の実 DB 版は `backend/tests/test_domain_management_oracle_l
 |---|---|---|---|
 | DP-TERM-001 | `learning/terms.xlsx` | 「用語・同義語 Excel 取込」でファイルを選び、確認ダイアログの「置き換えて取り込む」 | 「用語・同義語を … 件取り込みました。」（12 件）。一覧に TERM / DEFINITION の 12 行が出る |
 | DP-TERM-002 | 同上 | 「表示件数」を 10 件にして「次へ」 | 11 件目以降が表示される（e2e: `glossary-rules-paging.spec.ts`。表示件数とページの移動） |
-| DP-TERM-003 | export | 「用語・同義語 Excel 出力」 | `terms.xlsx` を download し、「ファイルをダウンロードしました。」 |
+| DP-TERM-003 | export | 「用語・同義語 Excel をダウンロード」 | `terms.xlsx` を download し、「ファイルをダウンロードしました。」 |
 | DP-TERM-004 | `learning/rules.xlsx` を誤投入 | 「用語・同義語 Excel 取込」で取り込む | backend が `取り込み可能な TERM/DEFINITION 列が見つかりません。` で拒否し、登録済みの用語・同義語は置き換えない |
 
 ## 共通ルール
@@ -182,7 +182,7 @@ DP-DOM-001〜009 の実 DB 版は `backend/tests/test_domain_management_oracle_l
 |---|---|---|---|
 | DP-RULE-001 | `learning/rules.xlsx` | 「共通ルール Excel 取込」でファイルを選び、確認ダイアログの「置き換えて取り込む」 | 「共通ルールを取り込みました。ルール … 件。」（12 件）。一覧に RULE の 12 行が出る |
 | DP-RULE-002 | 同上 | 「表示件数」を 10 件にして「次へ」 | 11 件目以降が表示される（e2e: `glossary-rules-paging.spec.ts`。表示件数とページの移動） |
-| DP-RULE-003 | export | 「共通ルール Excel 出力」 | `rules.xlsx` を download し、「ファイルをダウンロードしました。」 |
+| DP-RULE-003 | export | 「共通ルール Excel をダウンロード」 | `rules.xlsx` を download し、「ファイルをダウンロードしました。」 |
 | DP-RULE-004 | `learning/terms.xlsx` を誤投入 | 「共通ルール Excel 取込」で取り込む | backend が `取り込み可能な RULE 列が見つかりません。` で拒否し、登録済みの共通ルールは置き換えない |
 
 ## サンプルデータ管理

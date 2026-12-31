@@ -43,7 +43,7 @@ import {
 } from "@production-ready/ui";
 import {
   BookmarkPlus,
-  ClipboardList,
+  Download,
   FileText,
   MessageSquareText,
   RefreshCw,
@@ -666,7 +666,7 @@ function FeedbackPromotionActions({ detail }: { detail: FeedbackDetail }) {
     });
   }
 
-  // 品質評価のケースは、評価リクエストの Excel の 1 行（テンプレートと同じ列）で書き出す（#2065）。
+  // 品質評価のケースは、評価リクエストの Excel の 1 行（テンプレートと同じ列）でダウンロードする（#2065）。
   function handleEvaluationCase() {
     setFailure(null);
     evaluationCase.mutate(detail.feedback_id, {
@@ -697,7 +697,7 @@ function FeedbackPromotionActions({ detail }: { detail: FeedbackDetail }) {
     {
       id: "evaluation-case",
       label: t("feedback.promote.evaluation"),
-      icon: ClipboardList,
+      icon: Download,
       // 品質評価は RAG 検索だけを測る（#7458。API も断る）。
       visible: detail.source_surface === "search",
       disabled: promotionBusy && !evaluationCasePending,
