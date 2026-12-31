@@ -1,5 +1,4 @@
 import type { Page } from "@playwright/test";
-import { runHistoryRow } from "../../../platform/packages/ui/e2e/run-history-scenario";
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
 import { dbUser } from "./fixtures/auth";
 import { chooseSelectFieldOption, withListFilters } from "./fixtures/select-field";
@@ -332,25 +331,6 @@ test("そもそも実行が無いときは空の状態を出す", { tag: "@respo
   await page.goto("/runs");
   await expect(page.getByText("実行はまだありません")).toBeVisible();
   await expect(page.locator("a[data-run-id]")).toHaveCount(0);
-});
-
-// #7353: 3 製品の実行を 1 つの一覧に出す。RAG・NL2SQL の実行は、その製品の詳細の画面へ移る。
-test("RAG・NL2SQL の実行も同じ一覧に出し、押すとその製品の詳細へ移る", { tag: "@responsive" }, async ({ page, mockApi }) => {
-  seedRun(mockApi);
-  const row = { started_at: MOCK_NOW, executed_by_me: true };
-  mockApi.state.runHistory.push(
-    runHistoryRow({ ...row, product: "rag", run_id: "trace-1", kind: "rag_search", question: "合成の検索" }),
-    runHistoryRow({ ...row, product: "nl2sql", run_id: "history-1", kind: "sql_generation", question: null, status: "blocked" })
-  );
-  await page.goto("/runs");
-  await expect(page.locator("a[data-run-id]")).toHaveCount(3);
-  await expect(page.getByTestId("run-row-history-1")).toContainText("（質問の記録なし）");
-  await expect(page.getByTestId("run-row-history-1")).toContainText("SQL 生成");
-  await expect(page.locator('a[data-run-id="trace-1"]')).toHaveAttribute("href", /:3000\/history\/trace-1$/);
-  await expect(page.locator('a[data-run-id="history-1"]')).toHaveAttribute("href", /:3001\/history\?id=history-1$/);
-  await page.route(/:3000\/history\/trace-1$/, (route) => route.fulfill({ contentType: "text/html", body: "<h1>RAG</h1>" }));
-  await page.locator('a[data-run-id="trace-1"]').click();
-  await expect(page).toHaveURL(/:3000\/history\/trace-1$/);
 });
 
 // #875: 分割ペインではなく、一覧 → 全幅の詳細を URL で開く。

@@ -4,11 +4,9 @@ import { answerJa } from "./i18n/answer";
 import { documentCategoriesJa } from "./i18n/documentCategories";
 import { documentsJa } from "./i18n/documents";
 import { evaluationJa } from "./i18n/evaluation";
-import { failureJa } from "./i18n/failure";
 import { feedbackJa } from "./i18n/feedback";
 import { fileListJa } from "./i18n/fileList";
 import { flowJa } from "./i18n/flow";
-import { historyJa } from "./i18n/history";
 import { knowledgeBasesJa } from "./i18n/knowledgeBases";
 import { navJa } from "./i18n/nav";
 import { personalDocumentsJa } from "./i18n/personalDocuments";
@@ -41,11 +39,9 @@ export const ja = {
   ...documentCategoriesJa,
   ...documentsJa,
   ...evaluationJa,
-  ...failureJa,
   ...feedbackJa,
   ...fileListJa,
   ...flowJa,
-  ...historyJa,
   ...knowledgeBasesJa,
   ...navJa,
   ...personalDocumentsJa,

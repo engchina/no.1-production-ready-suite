@@ -582,7 +582,7 @@ header           : StatusBadge（エンティティの状態の正本 = P1）
   （安全チェックの注意・結果の不明な書き込み・回答を読むときに要る案内など）があるときは、カードを別の枠で並べず、
   `processFailureBannerItem` で同じ `CombinedBanner` の項目にする（§3.4.3。#5226）。枠の置き場所は上の失敗の置き場所
   （往復・ブロックの先頭。保存の失敗は回答の本文の上）に従い、色・role は最も重い項目（失敗があれば danger の `alert`）。
-- 製品の写し方: RAG `lib/process-failure.ts`（SSE の `error` の `error_type`・`error_code`・`stage`・`occurred_at`、
+- 製品の写し方: RAG `rag-screens/lib/process-failure.ts`（SSE の `error` の `error_type`・`error_code`・`stage`・`occurred_at`、
   `storage_failures`、実行履歴の `error_stage`・`error_code`）、NL2SQL `features/nl2sql/processFailure.ts`（ジョブの
   `error_message`・`error_code`・`error_detail`、文の実行の失敗は `DbAdminShared` の `dbAdminStatementFailure`）、
   Agent `lib/process-failure.ts`（Run の失敗のイベントの文と `payload.error_code`）。

@@ -133,8 +133,8 @@ const FeedbackManagementPage = lazy(() =>
   }))
 );
 const HistoryPage = lazy(() =>
-  import("@/features/nl2sql/pages/HistoryPage").then((module) => ({
-    default: module.HistoryPage,
+  import("@production-ready/system-settings/agent-chat").then((module) => ({
+    default: module.RunHistoryPage,
   }))
 );
 const EvaluationPage = lazy(() =>

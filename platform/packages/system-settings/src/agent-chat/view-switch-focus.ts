@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
  *
  * 画面を開いた最初の描画では動かさない（#1122）。動かすと最初の Tab が「本文へスキップ」と
  * サイドナビを飛ばし、サイドナビから開いたときもクリックした項目からフォーカスが外れる。
+ * 画面を遅延で読み込んでいて見出しがまだ無ければ、出るまで待つ（その間に利用者が別の所へ移ったら動かさない。#7520）。
  * `viewKey` が前回と同じ再実行（StrictMode の effect の二重実行を含む）でも動かさない。
  */
 export function useViewSwitchFocus(viewKey: string, rowSelector: string | null): void {
@@ -20,12 +21,22 @@ export function useViewSwitchFocus(viewKey: string, rowSelector: string | null):
     const switched = previous.current !== null && previous.current !== viewKey;
     previous.current = viewKey;
     if (!switched) return;
-    const frame = requestAnimationFrame(() => {
+    const move = () => {
       const heading = document.querySelector<HTMLElement>("main h1");
       if (heading) heading.tabIndex = -1;
       const row = selector.current ? document.querySelector<HTMLElement>(selector.current) : null;
       (row ?? heading)?.focus({ preventScroll: true });
+      return Boolean(row ?? heading);
+    };
+    const observer = new MutationObserver(() => {
+      if (document.activeElement !== document.body || move()) observer.disconnect();
     });
-    return () => cancelAnimationFrame(frame);
+    const frame = requestAnimationFrame(() => {
+      if (!move()) observer.observe(document.body, { childList: true, subtree: true });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [viewKey]);
 }

@@ -1,6 +1,7 @@
-import { PageBody, PageHeader } from "@production-ready/ui";
+import { PageBody, PageHeader, TraceDetailsLabelsProvider } from "@production-ready/ui";
 
 import { AgentViewerGate } from "./AgentViewerGate";
+import { AGENT_TRACE_DETAILS_LABELS } from "./chat-progress";
 import { ChatPage } from "./ChatPage";
 import { t } from "./messages";
 
@@ -16,7 +17,9 @@ export function EmbeddedChatPage() {
         </>
       )}
     >
-      <ChatPage />
+      <TraceDetailsLabelsProvider labels={AGENT_TRACE_DETAILS_LABELS}>
+        <ChatPage />
+      </TraceDetailsLabelsProvider>
     </AgentViewerGate>
   );
 }

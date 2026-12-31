@@ -1,4 +1,4 @@
-import { CHAT_PROGRESS_LABELS, historyTracePath } from "../chatProgress";
+import { CHAT_PROGRESS_LABELS, historyTracePath, NL2SQL_TRACE_DETAILS_LABELS } from "../chatProgress";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -25,18 +25,18 @@ import {
   RunTimelineSection,
   StatusBadge,
   TimedLoadingState,
+  TraceDetailsLabelsProvider,
   chatProgressTimelineStep,
   toast,
   type RunFact,
 } from "@production-ready/ui";
-import { DataLoadFailure, DataLoadStaleNotice } from "@production-ready/system-settings/sql-screens/components/DataLoadStates";
-import { useAuth } from "@/features/security/AuthProvider";
-import { canOpenRoute } from "@/features/security/route-permissions";
-import { ApiError, apiGet, isAbortError } from "@/lib/api";
-import { formatNumber } from "@production-ready/system-settings/sql-screens/lib/format";
-import { t } from "@/lib/i18n";
-import { APP_ROUTES } from "@/lib/routes";
-import { useRequestScope } from "@production-ready/system-settings/sql-screens/lib/useRequestScope";
+import { DataLoadFailure, DataLoadStaleNotice } from "../components/DataLoadStates";
+import { isChatHost, useAuth } from "../../index";
+import { ApiError, apiGet, isAbortError } from "../lib/api";
+import { formatNumber } from "../lib/format";
+import { MENU_PERMISSIONS } from "../lib/permissions";
+import { t } from "../lib/i18n";
+import { useRequestScope } from "../lib/useRequestScope";
 import { feedbackRatingLabel, userFeedbackRatingBadgeLabel, userFeedbackRatingVariant } from "../feedbackLabels";
 import {
   historyCancellation,
@@ -47,14 +47,14 @@ import {
   historySqlGenerationHref,
   historyUsageView,
   isUnexecutedHistory,
-} from "../historyManagementState";
-import { profileRecordDisplayLabel } from "@production-ready/system-settings/sql-screens/profileDisplay";
+} from "./history-run-view";
+import { profileRecordDisplayLabel } from "../profileDisplay";
 import type { HistoryItem } from "../types";
-import { useNl2SqlTraceProgress } from "@production-ready/system-settings/sql-screens/useTraceProgress";
-import { ProgressLegacyNotice } from "@production-ready/system-settings/sql-screens/components/ProgressLegacyNotice";
+import { useNl2SqlTraceProgress } from "../useTraceProgress";
+import { ProgressLegacyNotice } from "../components/ProgressLegacyNotice";
 
 /*
- * 実行履歴の全幅の詳細（`?id=<run_id>`。#1955。UX 契約 run-history.md「詳細」）。
+ * SQL 生成の実行の全幅の詳細（#1955・#7520。UX 契約 run-history.md「詳細」）。
  * 概要 → 処理の経過 → SQL と結果 → フィードバック → 技術的な詳細（畳む）を縦に 1 枚で読む（タブで隠さない）。
  * NL2SQL は回答の文を記録しないので「回答」の節は出さない。
  */
@@ -62,7 +62,8 @@ import { ProgressLegacyNotice } from "@production-ready/system-settings/sql-scre
 function HistoryRunView({ item }: { item: HistoryItem }) {
   const { hasPermission } = useAuth();
   // 「SQL 生成で開く」（#3309）: 本人の SQL 生成の実行を、質問と条件を入れて SQL 生成の画面に開く（実行はしない）。
-  const queryHref = historySqlGenerationHref(item, { canOpenQuery: canOpenRoute(APP_ROUTES.query, hasPermission) });
+  // RAG のメニューには SQL 生成が無いので出さない（D-7516）。
+  const queryHref = historySqlGenerationHref(item, { canOpenQuery: !isChatHost("rag") && hasPermission(MENU_PERMISSIONS.query) });
   const status = historyRunStatus(item);
   const sql = item.executable_sql || item.generated_sql;
   // 処理の経過は実行したジョブの span の木（SQL 生成と同じ記録・工程の定義。#3226 の案 A）。span は共通の
@@ -342,7 +343,10 @@ export function HistoryRunDetail({ historyId, onBack }: { historyId: string; onB
                 />
               )
             ) : null}
-            {item ? <HistoryRunView item={item} /> : null}
+            {/* 処理の経過の工程の名前は、開いている製品に関わらず NL2SQL の文言で出す（#7520）。 */}
+            <TraceDetailsLabelsProvider labels={NL2SQL_TRACE_DETAILS_LABELS}>
+              {item ? <HistoryRunView item={item} /> : null}
+            </TraceDetailsLabelsProvider>
           </div>
         )}
       </PageBody>

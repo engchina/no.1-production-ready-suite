@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { RunState } from "../../src/agent-chat/api";
-import { productPath, productScreen, setChatHost } from "../../src/agent-chat/base-path";
+import { productPath, setChatHost } from "../../src/agent-chat/base-path";
 import { isFileSelection, prepareNewChat, runSelection, selectionScope } from "../../src/agent-chat/file-selection";
 import { runToolResults, runToolResultTables } from "../../src/agent-chat/run-tables";
 import { readWorkspaceValue, writeWorkspaceValue } from "../../src/agent-chat/workspace-state";
@@ -58,16 +58,6 @@ it("自分の製品は自分の基点、ほかの製品は /<製品>/ を付け�
   expect([productPath("agent", "/api/runs"), productPath("rag", "/api/x")]).toEqual(["/agent/api/runs", "/rag/api/x"]);
   setChatHost("agent", "/");
   expect(productPath("agent", "/api/runs")).toBe("/api/runs");
-});
-
-it("ほかの製品の画面は、開発では製品の port、配備では製品の path で開く（#7384）", () => {
-  setChatHost("rag", "/");
-  expect(productScreen("nl2sql", "/history?id=1")).toMatch(/^https?:\/\/[^/]+:3001\/history\?id=1$/);
-  expect(productScreen("rag", "/history/1")).toBe("/history/1");
-  setChatHost("rag", "/rag/");
-  expect(productScreen("nl2sql", "/history?id=1")).toBe("/nl2sql/history?id=1");
-  expect(productScreen("rag", "/history/1")).toBe("/rag/history/1");
-  setChatHost("agent", "/");
 });
 
 it("実行に失敗した SQL も結果に残し、表の一覧には入れない", () => {

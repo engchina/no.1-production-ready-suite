@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 実行の詳細（`/history/<run_id>`。#1890・#1955）。RAG 検索・Wiki 検索（#6128）・Graph 検索の 1 回の実行を全幅で開き、
+ * 実行の詳細（#1890・#1955。どの製品の実行履歴でも開く。#7520）。RAG 検索・Wiki 検索（#6128）・Graph 検索の 1 回の実行を全幅で開き、
  * 回答・根拠・処理の経過を確かめる。一覧（`/history`）は 3 製品共通の画面（`RunHistoryPage`。#7353）。
  *
  * - 型は 3 製品で共通（UX 契約 run-history.md）。詳細は `RunDetailLayout`（概要 → 処理の経過 → 回答 → 根拠 →
@@ -36,31 +36,32 @@ import {
   EvidenceWithheldNote,
   formatRunDateTime,
   useActionPending,
+  TraceDetailsLabelsProvider,
   useTraceDetailsLabels,
   ListToolbar,
   INFORMATION_TABLE_VISIBLE_ROWS,
 } from "@production-ready/ui";
 import { ExternalLink, RefreshCw } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 import { GraphRunEvidence } from "./GraphRunEvidence";
-import { useAuth } from "@/components/security/AuthProvider";
-import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
-import { AnswerDetailsPanel, citationMissingNoticeItem } from "@production-ready/system-settings/rag-screens/search/AnswerDetailsPanel";
-import { AnswerText } from "@production-ready/system-settings/rag-screens/search/AnswerText";
-import { AnswerCitations, CitationList } from "@production-ready/system-settings/rag-screens/search/CitationList";
-import { EVIDENCE_LABELS } from "@production-ready/system-settings/rag-screens/search/citation-evidence";
-import { api, type RetrievedChunk, type RunDetail, type RunFeedback } from "@/lib/api";
-import { formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
-import { categoryFiltersText } from "@production-ready/system-settings/rag-screens/search/category-filter";
-import { t } from "@/lib/i18n";
-import { listCountProps } from "@production-ready/system-settings/rag-screens/lib/list-paging";
+import { isChatHost } from "../../index";
+import { useAuth } from "../../auth/AuthProvider";
+import { ApiErrorState } from "../StateViews";
+import { AnswerDetailsPanel, citationMissingNoticeItem } from "../search/AnswerDetailsPanel";
+import { AnswerText } from "../search/AnswerText";
+import { AnswerCitations, CitationList } from "../search/CitationList";
+import { EVIDENCE_LABELS } from "../search/citation-evidence";
+import { api, type RetrievedChunk, type RunDetail, type RunFeedback } from "../lib/api";
+import { formatNumber } from "../lib/format";
+import { categoryFiltersText } from "../search/category-filter";
+import { t } from "../lib/i18n";
+import { listCountProps } from "../lib/list-paging";
 
-import { processFailureLabels, runFailure, storageFailureNotice } from "@/lib/process-failure";
-import { MENU_PERMISSIONS } from "@/lib/permissions";
-import { useRunHistoryDetail } from "@/lib/queries";
-import { APP_ROUTES } from "@/lib/routes";
-import { useRagTraceProgress } from "@production-ready/system-settings/rag-screens/lib/trace-progress";
+import { RAG_TRACE_DETAILS_LABELS } from "../lib/answer-process";
+import { processFailureLabels, runFailure, storageFailureNotice } from "../lib/process-failure";
+import { useRunHistoryDetail } from "../lib/queries";
+import { useRagTraceProgress } from "../lib/trace-progress";
 
 import {
   runExecutorLabel,
@@ -75,9 +76,8 @@ import {
   toRunStatus,
 } from "./run-history-view";
 
-/** 詳細（`/history/<run_id>`）。 */
-export function RunHistoryDetailClient({ runId }: { runId: string }) {
-  const navigate = useNavigate();
+/** 詳細。処理の経過の工程の名前は、開いている製品に関わらず RAG の文言で出す。 */
+export function RunHistoryDetailClient({ runId, onBack }: { runId: string; onBack: () => void }) {
   const detail = useRunHistoryDetail(runId);
   const manualRefresh = useActionPending();
 
@@ -88,7 +88,7 @@ export function RunHistoryDetailClient({ runId }: { runId: string }) {
         back={{
           label: t("common.backToList"),
           ariaLabel: t("editor.backToListOf", { list: t("nav.history") }),
-          onClick: () => navigate(APP_ROUTES.history),
+          onClick: onBack,
           testId: "run-history-back",
         }}
         actions={[
@@ -118,7 +118,9 @@ export function RunHistoryDetailClient({ runId }: { runId: string }) {
             <RunDetailSkeleton />
           </TimedLoadingState>
         ) : (
-          <RunDetailView run={detail.data} />
+          <TraceDetailsLabelsProvider labels={RAG_TRACE_DETAILS_LABELS}>
+            <RunDetailView run={detail.data} />
+          </TraceDetailsLabelsProvider>
         )}
       </PageBody>
     </div>
@@ -129,15 +131,12 @@ function RunDetailView({ run }: { run: RunDetail }) {
   const { user, hasPermission } = useAuth();
   const seesAllUsers = user?.is_system_admin === true;
   // 引用箇所のプレビューは文書を読む権限（backend の `_DOCUMENT_VIEW`）がある利用者だけ。
-  const canPreview = [
-    MENU_PERMISSIONS.upload,
-    MENU_PERMISSIONS.fileList,
-    MENU_PERMISSIONS.search,
-    MENU_PERMISSIONS.chat,
-    MENU_PERMISSIONS.knowledgeBases,
-  ].some((permission) => hasPermission(permission));
+  const canPreview = ["menu.upload", "menu.file_list", "menu.search", "menu.chat", "menu.knowledge_bases"].some((permission) =>
+    hasPermission(permission)
+  );
   // 「RAG 検索で開く」（#3309）: 本人の RAG 検索の実行を、質問と条件を入れて RAG 検索の画面に開く（検索はしない）。
-  const searchHref = runSearchHref(run, { canOpenSearch: hasPermission(MENU_PERMISSIONS.search) });
+  // NL2SQL のメニューには RAG 検索が無いので出さない（D-7516）。
+  const searchHref = runSearchHref(run, { canOpenSearch: !isChatHost("nl2sql") && hasPermission("menu.search") });
   const statusLabels = runStatusLabels();
   const traceLabels = useTraceDetailsLabels();
   const succeeded = run.status === "success";
@@ -291,7 +290,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
       evidence={
         succeeded && run.surface === "graph" ? (
           <RunDetailSection title={t("history.graph.summary")} testId="run-history-graph">
-            {run.graph_proof_available && hasPermission(MENU_PERMISSIONS.graphSearch)
+            {run.graph_proof_available && hasPermission("menu.graph_search")
               ? <GraphRunEvidence key={run.run_id} runId={run.run_id} />
               : <p className="text-sm text-fg-muted"><MessageText text={t("history.graph.note")} /></p>}
             {seesAllUsers && run.graph_diagnostics && <p className="text-sm text-fg-muted"><MessageText text={t("history.graph.billing")} /></p>}
@@ -335,7 +334,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
       }
       feedback={
         run.feedback.length ? (
-          <RunFeedbackSection feedback={run.feedback} canOpen={hasPermission(MENU_PERMISSIONS.feedback)} />
+          <RunFeedbackSection feedback={run.feedback} canOpen={isChatHost("rag") && hasPermission("menu.feedback")} />
         ) : null
       }
     />
@@ -455,6 +454,8 @@ function WikiHitsSection({ run, withheld }: { run: RunDetail; withheld: number }
 }
 
 function RunFeedbackSection({ feedback, canOpen }: { feedback: RunFeedback[]; canOpen: boolean }) {
+  // フィードバックの管理の画面は RAG だけにある。ほかの製品では場所を文で案内する（D-7516）。
+  const { user } = useAuth();
   const columns: DataTableColumn<RunFeedback>[] = [
     {
       key: "rating",
@@ -487,7 +488,7 @@ function RunFeedbackSection({ feedback, canOpen }: { feedback: RunFeedback[]; ca
       align: "right",
       render: (item) => (
         <ButtonLink
-          to={`${APP_ROUTES.feedback}?${new URLSearchParams({ feedback: item.feedback_id, period: "all" }).toString()}`}
+          to={`/feedback?${new URLSearchParams({ feedback: item.feedback_id, period: "all" }).toString()}`}
           linkComponent={Link}
           size="sm"
           variant="ghost"
@@ -515,6 +516,11 @@ function RunFeedbackSection({ feedback, canOpen }: { feedback: RunFeedback[]; ca
         ariaLabel={t("history.feedback.title")}
         tableClassName="w-full text-sm md:min-w-[32rem]"
       />
+      {user?.is_system_admin && !canOpen ? (
+        <p className="text-sm text-fg-muted" data-testid="run-history-feedback-place">
+          <MessageText text={t("history.feedback.otherProduct")} />
+        </p>
+      ) : null}
     </RunDetailSection>
   );
 }

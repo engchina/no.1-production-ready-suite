@@ -29,4 +29,6 @@ export const personalDocumentsJa = {
   "personalDocuments.detail.failed": "取り込めませんでした",
   "personalDocuments.switch": "個人用の資料も検索",
   "personalDocuments.badge": "個人用",
+  "personalDocuments.history": "個人用の資料",
+  "personalDocuments.history.searched": "検索した",
 } as const;

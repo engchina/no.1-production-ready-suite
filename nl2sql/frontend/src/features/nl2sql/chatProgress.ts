@@ -14,10 +14,6 @@ export {
 } from "@production-ready/system-settings/sql-screens/chatProgress";
 
 
-/** 実行履歴の行の処理の経過の API。 */
-export const historyTracePath = (historyId: string) =>
-  `/api/nl2sql/history/${encodeURIComponent(historyId)}/trace`;
-
 
 /** DB 管理チャットのターンの処理の経過の API。 */
 export const dbAdminChatTurnTracePath = (conversationId: string, turnId: string) =>

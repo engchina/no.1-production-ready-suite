@@ -409,7 +409,7 @@ messaging.md §9.1）。製品は自分の失敗の情報を `ProcessFailure` �
 | `failedStepName(steps)` | 処理の経過の最後の失敗した段の名前。名前を状態で変える段階（「SQL を生成できませんでした」）は名詞の名前 `ChatProgressStep.name`（「SQL の生成」。`labelChatProgressSteps` が段階の定義の未実行の名前から付ける）を使う |
 
 - 処理の経過（`RunTimeline` / `ChatProgress`）は失敗した段を ✗ と「失敗」、失敗・停止の後に実行しなかった段を「未実行」と文字で出す（`ChatProgressLabels.notRun`）。
-- 単体テストは `packages/ui/tests/process-failure.test.tsx`。製品の写し方は RAG `lib/process-failure.ts`・NL2SQL `features/nl2sql/processFailure.ts`・Agent `lib/process-failure.ts`。
+- 単体テストは `packages/ui/tests/process-failure.test.tsx`。製品の写し方は RAG `rag-screens/lib/process-failure.ts`・NL2SQL `features/nl2sql/processFailure.ts`・Agent `lib/process-failure.ts`。
 
 ---
 

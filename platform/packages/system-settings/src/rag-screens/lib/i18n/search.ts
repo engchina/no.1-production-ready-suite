@@ -215,4 +215,5 @@ export const searchJa = {
   "search.guardrail": "安全チェック警告",
   "search.answerDetails.llmCalls": "LLM {count} 回",
   "search.answerDetails.llmCallsWithSends": "LLM {count} 回・送信 {sends} 回",
+  "search.expanded.on": "オン",
 } as const;

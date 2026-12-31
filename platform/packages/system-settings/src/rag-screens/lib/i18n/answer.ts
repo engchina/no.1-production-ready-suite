@@ -60,4 +60,6 @@ export const answerJa = {
   "answer.step.wikiSummaries": "Wiki: 要約と関係の読み込み",
   "answer.step.attempt": "{name}（{count} 回目）",
   "answer.progress.preparing": "検索の準備",
+  "answer.progress.label": "回答を生成しています（{stage}）",
+  "answer.progress.searchLabel": "検索しています（{stage}）",
 } as const;

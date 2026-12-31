@@ -6,11 +6,13 @@ import { commonJa } from "./i18n/common";
 import { documentCategoriesJa } from "./i18n/documentCategories";
 import { documentsJa } from "./i18n/documents";
 import { evaluationJa } from "./i18n/evaluation";
+import { failureJa } from "./i18n/failure";
 import { feedbackJa } from "./i18n/feedback";
 import { fileListJa } from "./i18n/fileList";
 import { fileScopeJa } from "./i18n/fileScope";
 import { flowJa } from "./i18n/flow";
 import { graphJa } from "./i18n/graph";
+import { historyJa } from "./i18n/history";
 import { navJa } from "./i18n/nav";
 import { personalDocumentsJa } from "./i18n/personalDocuments";
 import { searchJa } from "./i18n/search";
@@ -33,11 +35,13 @@ export const ragScreensJa = {
   ...documentCategoriesJa,
   ...documentsJa,
   ...evaluationJa,
+  ...failureJa,
   ...feedbackJa,
   ...fileListJa,
   ...fileScopeJa,
   ...flowJa,
   ...graphJa,
+  ...historyJa,
   ...navJa,
   ...personalDocumentsJa,
   ...searchJa,

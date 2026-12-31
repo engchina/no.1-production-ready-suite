@@ -93,6 +93,7 @@ export const historyJa = {
   "history.process.empty": "記録された段はありません。",
   "history.feedback.title": "この実行へのフィードバック",
   "history.feedback.open": "フィードバックを開く",
+  "history.feedback.otherProduct": "フィードバックの詳細は、Production Ready RAG の「フィードバック」で確認できます。",
   "history.feedback.col.rating": "評価",
   "history.feedback.col.actions": "操作",
 } as const;

@@ -30,7 +30,6 @@ export const navJa = {
   "nav.fileList": "文書インデックス",
   "nav.knowledgeBases": "ナレッジベース",
   "nav.questionTemplates": "質問テンプレート",
-  "nav.history": "実行履歴",
   "nav.chat": "チャット",
   "nav.searchAnswerProfiles": "検索・回答プロファイル",
   "nav.documentCategories": "文書の分類",

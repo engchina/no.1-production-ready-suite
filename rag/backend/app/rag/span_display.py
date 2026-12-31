@@ -60,7 +60,7 @@ type DisplayParams = dict[str, str | int | float | bool]
 
 # 進捗の工程（SSE の `stage`。span の属性 `pr.stage`）の利用者向けの名前。時間切れの文言（ERROR
 # として保存する回答・SSE の error event・MCP の 504）と、span に書く工程の名前（#3272）に使う。
-# 画面の進捗の表示名は frontend の i18n（`search.stage.*`。`src/lib/answer-progress.ts`）と同じ
+# 画面の進捗の表示名は i18n（`search.stage.*`。`rag-screens/lib/answer-progress.ts`）と同じ
 # 名前にする（frontend の `answer-process.test.ts` が照合する）。
 ANSWER_STAGE_LABELS: dict[str, str] = {
     "retrieval": "文書から根拠の候補を検索する",

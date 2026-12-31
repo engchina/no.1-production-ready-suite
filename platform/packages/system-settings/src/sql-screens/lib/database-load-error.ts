@@ -71,7 +71,7 @@ function isPersistenceReadinessSnapshot(
 }
 
 /**
- * NL2SQL の DB の不通を、画面の全体の DB ゲートへ知らせる。NL2SQL の外（Agent）で開いたときは送らない: ゲートは
+ * NL2SQL の DB の不通を、画面の全体の DB ゲートへ知らせる。NL2SQL の外（Agent・RAG）で開いたときは送らない: ゲートは
  * その製品の DB の状態を見るもので、NL2SQL だけの不具合でチャットなどの画面まで塞ぐ（#7519）。画面ごとの失敗と再試行を出す。
  */
 export function reportDatabaseOperationalFailure(failure: DatabaseOperationalFailure) {

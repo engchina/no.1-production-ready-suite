@@ -1,5 +1,5 @@
 import {chatProgressStepsFromEvents, parseChatProgressEvents, chatProgressTimelineStep} from "@production-ready/ui";
-import {CHAT_PROGRESS_STEP_DEFINITIONS, historyTracePath} from "../src/features/nl2sql/chatProgress.ts";
+import { CHAT_PROGRESS_STEP_DEFINITIONS, historyTracePath } from "@production-ready/system-settings/sql-screens/chatProgress";
 // 実行履歴（#1955）の取得条件と、行 → 共通の実行履歴の形への写し。
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -14,7 +14,7 @@ import {
   historyUnexecutedReason,
   historySqlGenerationHref,
   historyUsageView,
-} from "../src/features/nl2sql/historyManagementState.ts";
+} from "@production-ready/system-settings/sql-screens/history/history-run-view";
 import { formatRunCancellation } from "@production-ready/ui";
 import { prefillFromSearchParams } from "@production-ready/system-settings/sql-screens/queryPrefillState";
 import type { HistoryItem } from "../src/features/nl2sql/types.ts";

@@ -17,12 +17,12 @@ import {
   CHAT_PROGRESS_STEP_DEFINITIONS,
   chatQueueProgressSteps,
   dbAdminChatTurnTracePath,
-  historyTracePath,
   jobTracePath,
   parseTraceProgressResponse,
   NL2SQL_TRACE_DETAILS_LABELS,
   chatStageName,
 } from "../src/features/nl2sql/chatProgress.ts";
+import { historyTracePath } from "@production-ready/system-settings/sql-screens/chatProgress";
 
 // #1145: SQL 生成のジョブ・DB 管理チャットの段階を 3 製品共通の段階の形にする。
 // #3226: 処理の経過は実行の trace（span の木）の投影。backend は span のイベントを記録し、画面は工程の span の

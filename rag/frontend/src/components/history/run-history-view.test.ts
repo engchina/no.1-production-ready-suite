@@ -14,7 +14,7 @@ import {
   runUsageView,
   runSurfaceLabel,
   toRunStatus,
-} from "./run-history-view";
+} from "@production-ready/system-settings/rag-screens/history/run-history-view";
 
 describe("実行履歴の表示の対応表", () => {
   it("RAG の状態を共通の状態に写す", () => {

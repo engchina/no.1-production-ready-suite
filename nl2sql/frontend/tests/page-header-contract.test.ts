@@ -17,7 +17,7 @@ const migratedPages = [
   "../src/features/nl2sql/pages/DataManagementPage.tsx",
   "../src/features/nl2sql/pages/MetadataSqlManagementPage.tsx",
   "../src/features/nl2sql/pages/ProfileManagementPage.tsx",
-  "../src/features/nl2sql/components/HistoryRunDetail.tsx",
+  "../../../platform/packages/system-settings/src/sql-screens/history/HistoryRunDetail.tsx",
   "../src/features/nl2sql/pages/FeedbackManagementPage.tsx",
   "../src/features/nl2sql/pages/SampleDataPage.tsx",
   "../../../platform/packages/system-settings/src/sql-screens/pages/SqlToQuestionPage.tsx",

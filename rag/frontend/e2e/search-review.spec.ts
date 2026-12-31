@@ -706,7 +706,7 @@ test("RAG 検索と履歴の工程の内容・階層・状態・時間が一致�
   })));
   // 実行の trace の API は RAG 検索の画面と同じ span を返す（#3226）。
   await mockTraceApi(page, { "synthetic-parity": progress_events });
-  await page.goto("/history/synthetic-parity");
+  await page.goto("/history?id=synthetic-parity");
   await page.getByTestId("run-history-timeline-summary").click();
   expect(await timelineSnapshot(page.getByTestId("run-history-timeline"))).toEqual(live);
   expect(await timelineTypography(page.getByTestId("run-history-timeline"))).toEqual(liveTypography);
