@@ -189,9 +189,9 @@ function resolveFeedbackManagementView(tab: string | null): FeedbackManagementVi
 
 export function FeedbackManagementPage() {
   const confirm = useConfirm();
-  const [searchParams] = useSearchParams();
-  const requestedView = resolveFeedbackManagementView(searchParams.get("tab"));
-  const [activeView, setActiveView] = useState<FeedbackManagementView>(requestedView);
+  // 開いているタブは URL の `?tab=` が唯一の情報源（再読み込み・URL の共有で、選んだ行のあるタブが開く）。
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeView = resolveFeedbackManagementView(searchParams.get("tab"));
   const [dbProfiles, setDbProfiles] = useState<SelectAiDbProfilesData | null>(null);
   const [profileName, setProfileName] = useState("");
   const [feedback, setFeedback] = useState<SelectAiFeedbackEntriesData | null>(null);
@@ -202,11 +202,29 @@ export function FeedbackManagementPage() {
   // フィードバック履歴で選んだ履歴は URL の `?feedback=` が唯一の情報源（共有 ListDetailLayout。#2283）。
   // 先頭の行を自動で選ばない。keep-alive の間はほかの画面の URL を読まない（useWorkspaceUrlSelection）。
   // すべての幅で全幅の一覧 → 全幅の詳細（ユーザー管理・Agent / RAG のフィードバックと同じ。#5071）。
-  const selection = useWorkspaceUrlSelection("feedback", { singlePane: true });
+  const selection = useWorkspaceUrlSelection("feedback", {
+    enabled: activeView === "appFeedback",
+    singlePane: true,
+  });
   const selectedFeedbackId = selection.selectedId ?? "";
-  // Select AI feedback で選んだ行も同じ形で URL の `?entry=` に持つ（D-7570）。
-  const entrySelection = useWorkspaceUrlSelection("entry", { singlePane: true });
+  // Select AI feedback で選んだ行も同じ形で URL の `?entry=` に持つ（D-7570）。行は業務プロファイルごとの表にあるので、
+  // `<profile>:<行の ID>` にして、再読み込み・URL の共有で同じプロファイルを開く。
+  const entrySelection = useWorkspaceUrlSelection("entry", { enabled: activeView === "entries", singlePane: true });
   const selectedEntryId = entrySelection.selectedId ?? "";
+  // タブを移ると、離れるタブの選択を URL から外し、移る先の選択を戻す（URL に持つ選択は開いているタブの 1 つだけ）。
+  const changeActiveView = (view: FeedbackManagementView) =>
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set("tab", view);
+        next.delete("feedback");
+        next.delete("entry");
+        if (view === "appFeedback" && selectedFeedbackId) next.set("feedback", selectedFeedbackId);
+        if (view === "entries" && selectedEntryId) next.set("entry", selectedEntryId);
+        return next;
+      },
+      { replace: true }
+    );
   const [adminFeedbackRating, setAdminFeedbackRating] = useState<FeedbackRating>("good");
   const [adminFeedbackContent, setAdminFeedbackContent] = useState("");
   const [registerSelectAiFeedback, setRegisterSelectAiFeedback] = useState(false);
@@ -262,7 +280,10 @@ export function FeedbackManagementPage() {
 
   const profiles = dbProfiles?.profiles ?? [];
   // feedback が変わったときだけ新しい配列になるよう、空配列の既定値も useMemo で持つ。
-  const selectAiFeedbackItems = useMemo(() => feedback?.items ?? [], [feedback]);
+  const selectAiFeedbackItems = useMemo(
+    () => (feedback?.items ?? []).map((entry) => ({ ...entry, entry_id: `${profileName}:${entry.entry_id}` })),
+    [feedback, profileName]
+  );
   // 今のページに無い行は、別の行へ置き換えずに詳細で知らせる（アプリ内フィードバックと同じ）。
   const selectedSelectAiFeedback = selectAiFeedbackItems.find((entry) => entry.entry_id === selectedEntryId) ?? null;
   const { previous: previousEntry, next: nextEntry } = adjacentListItems(
@@ -505,14 +526,13 @@ export function FeedbackManagementPage() {
           }),
           fetchCurrentAppFeedback(signal),
         ]);
-        const hasCurrentProfile = dbProfileData.profiles.some(
-          (profile) => profile.name === profileName
-        );
-        const nextProfile = !profileName
-          ? dbProfileData.profiles[0]?.name || ""
-          : hasCurrentProfile
-            ? profileName
-            : "";
+        // まだ選んでいなければ、URL で選んだ行のプロファイル、無ければ先頭を開く。
+        const wantedProfile = profileName || selectedEntryId.slice(0, selectedEntryId.lastIndexOf(":"));
+        const nextProfile = dbProfileData.profiles.some((profile) => profile.name === wantedProfile)
+          ? wantedProfile
+          : profileName
+            ? ""
+            : dbProfileData.profiles[0]?.name || "";
         const feedbackData = nextProfile
           ? await fetchSelectAiFeedback(nextProfile, currentEntriesPosition(), signal)
           : null;
@@ -585,7 +605,8 @@ export function FeedbackManagementPage() {
 
   const changeProfile = (nextProfile: string) => {
     setProfileName(nextProfile);
-    entrySelection.clear();
+    // ほかのタブで変えたときも、覚えている選択ごと外す。
+    if (selectedEntryId) entrySelection.removed(selectedEntryId);
     // 前の profile のエントリを、切り替えた profile の見出しの下に出したままにしない。
     setFeedback(null);
     void refreshSelectAiFeedback(nextProfile, false, null, { offset: 0, limit: entriesPaging.pageSize });
@@ -761,9 +782,6 @@ export function FeedbackManagementPage() {
     };
   }, [abortAll]);
 
-  // URL の tab が変わったら表示を合わせる（render 中に同期する）。
-  if (useValuesChanged([requestedView])) setActiveView(requestedView);
-
   // 選択中のフィードバックが変わったら、編集欄を render 中に合わせる。
   // 同じフィードバックの更新では、未保存の編集（reviewDirty）を上書きしない。
   if (useValuesChanged([selectedAppFeedback])) {
@@ -922,7 +940,7 @@ export function FeedbackManagementPage() {
             tabs={FEEDBACK_MANAGEMENT_TABS}
             activeView={activeView}
             ariaLabel={t("feedbackManagement.tabs.label")}
-            onViewChange={setActiveView}
+            onViewChange={changeActiveView}
           />
 
           {activeView === "entries" && (
@@ -1068,7 +1086,8 @@ export function FeedbackManagementPage() {
                         void refreshSelectAiFeedback(profileName, false, null, { offset: 0, limit })
                       }
                       selectedId={selectedEntryId}
-                      onSelect={(id) => entrySelection.select(id)}
+                      // 別のタブに未保存のレビューがある間は履歴に積まない（「一覧へ戻る」で破棄の確認を出さない）。
+                      onSelect={reviewDirty ? entrySelection.replace : entrySelection.select}
                     />
                   )
                 }
@@ -1076,6 +1095,12 @@ export function FeedbackManagementPage() {
                 detail={
                   initialEntriesLoading ? (
                     <FeedbackEntryDetailSkeleton />
+                  ) : feedback?.read_failed || (loadFailed && !feedback) ? (
+                    // 詳細の間は一覧の上の警告が隠れるので、読み取れなかったことと理由をここにも出す。
+                    <div className="grid gap-3" data-testid="feedback-entry-detail-load-failed">
+                      <FeedbackWarnings warnings={feedback?.warnings ?? []} />
+                      <p className="text-sm text-fg-muted">{t("common.list.loadUnavailable")}</p>
+                    </div>
                   ) : (
                     <FeedbackEntryDetail
                       entry={selectedSelectAiFeedback}

@@ -742,7 +742,7 @@ test("Select AI feedback は全幅の一覧から詳細を開き、URL・戻る�
   await expect(detail).toBeHidden();
 
   await row(2).click();
-  await expect(page).toHaveURL(/entry=ROW-2/);
+  await expect(page).toHaveURL(/entry=NL2SQL_HR_PROFILE%3AROW-2/);
   await expect(detail).toContainText("SELECT 2 FROM DUAL");
   await expect(list).toBeHidden();
   await page.getByRole("button", { name: "次へ" }).click();
@@ -765,7 +765,7 @@ test("Select AI feedback は全幅の一覧から詳細を開き、URL・戻る�
 
 test("Select AI feedback の行が今のページに無ければ、別の行に置き換えずに知らせる（D-7570）", async ({ page }) => {
   await mockFeedbackApi(page, { selectAiEntryCount: 3 });
-  await page.goto("/feedback-management?tab=entries&entry=ROW-99");
+  await page.goto("/feedback-management?tab=entries&entry=NL2SQL_HR_PROFILE%3AROW-99");
   const detail = page.getByTestId("feedback-management-entry-detail");
   await expect(detail).toContainText("選んだフィードバックは今の一覧にありません");
   await expect(page.getByTestId("feedback-selected-sql-actions")).toHaveCount(0);
@@ -784,7 +784,7 @@ test("Select AI feedback の削除は、できなければ詳細に理由を出�
       ? { runtime: "oracle", executed: true, status: "deleted", warnings: [] }
       : { runtime: "oracle", executed: false, status: "error", warnings: ["合成の失敗: 削除できません。"] })
   );
-  await page.goto("/feedback-management?tab=entries&entry=ROW-2");
+  await page.goto("/feedback-management?tab=entries&entry=NL2SQL_HR_PROFILE%3AROW-2");
   const detail = page.getByTestId("feedback-management-entry-detail");
   const remove = async () => {
     await page.getByTestId("feedback-selected-sql-actions").getByRole("button", { name: "その他の操作" }).click();
@@ -794,7 +794,7 @@ test("Select AI feedback の削除は、できなければ詳細に理由を出�
   await expect(detail).toContainText("SELECT 2 FROM DUAL");
   await remove();
   await expect(detail).toContainText("合成の失敗: 削除できません。");
-  await expect(page).toHaveURL(/entry=ROW-2/);
+  await expect(page).toHaveURL(/entry=NL2SQL_HR_PROFILE%3AROW-2/);
   // 別の行に、前の行の失敗を残さない。
   await page.getByRole("button", { name: "次へ" }).click();
   await expect(detail).toContainText("SELECT 3 FROM DUAL");
@@ -807,4 +807,77 @@ test("Select AI feedback の削除は、できなければ詳細に理由を出�
   await expect(page.getByText("Select AI feedback を削除しました。")).toBeVisible();
   await expect(page).not.toHaveURL(/entry=/);
   await expect(page.getByTestId("feedback-management-entries-scroll-region")).toBeVisible();
+});
+
+test("先頭でない業務プロファイルの Select AI feedback も、再読み込みと画面の移動の後に同じ行を開く（D-7570）", async ({ page }) => {
+  const state = await mockFeedbackApi(page, { selectAiEntryCount: 3 });
+  // メニューから開き、タブを押す（URL に最初から `?tab=` は無い）。
+  await page.goto("/feedback-management");
+  await page.getByRole("tab", { name: "Select AI feedback" }).click();
+  await chooseSelectFieldOption(page.getByRole("button", { name: /^DBMS_CLOUD_AI profile/ }), "NL2SQL_SALES_PROFILE");
+  await page.getByRole("button", { name: "select ai showsql 確認 2 の feedback を選択" }).click();
+  const detail = page.getByTestId("feedback-management-entry-detail");
+  await expect(detail).toContainText("SELECT 2 FROM DUAL");
+  await page.reload();
+  await expect(detail).toContainText("SELECT 2 FROM DUAL");
+  await expect(detail).toContainText("NL2SQL_SALES_PROFILE");
+  expect(state.selectAiFeedbackRequests.at(-1)?.searchParams.get("profile_name")).toBe("NL2SQL_SALES_PROFILE");
+
+  await page.goto("/history");
+  await page.goto("/feedback-management");
+  await page.getByRole("tab", { name: "Select AI feedback" }).click();
+  await expect(detail).toContainText("SELECT 2 FROM DUAL");
+  await expect(detail).toContainText("NL2SQL_SALES_PROFILE");
+});
+
+test("2 つのタブで詳細を開いても選択は混ざらず、未保存のレビューも残る（D-7570）", async ({ page }) => {
+  await mockFeedbackApi(page, { selectAiEntryCount: 3 });
+  await page.goto("/feedback-management");
+  await page.getByRole("button", { name: /売上の推移を確認したい/ }).first().click();
+  const comment = page.getByTestId("app-feedback-editor-pane").locator("textarea:not([readonly])").first();
+  await comment.fill("合成の未保存のコメント");
+
+  const tab = (name: string) => page.getByRole("tab", { name });
+  const entryDetail = page.getByTestId("feedback-management-entry-detail");
+  await tab("Select AI feedback").click();
+  await expect(page).not.toHaveURL(/feedback=/);
+  await page.getByRole("button", { name: "select ai showsql 確認 2 の feedback を選択" }).click();
+  await expect(entryDetail).toContainText("SELECT 2 FROM DUAL");
+  // 別のタブの編集を理由に、破棄の確認を出さない。
+  await page.getByTestId("feedback-entry-detail-back").click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByTestId("feedback-management-entries-scroll-region")).toBeVisible();
+  await page.getByRole("button", { name: "select ai showsql 確認 3 の feedback を選択" }).click();
+
+  await tab("アプリ内フィードバック").click();
+  await expect(page).not.toHaveURL(/entry=/);
+  await expect(comment).toHaveValue("合成の未保存のコメント");
+  // 1 回で一覧へ戻る。もう一方のタブの選択は残る。
+  await page.getByTestId("app-feedback-detail-back").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "破棄して移動" }).click();
+  await expect(page).not.toHaveURL(/feedback=/);
+  await expect(page.getByTestId("app-feedback-detail-back")).toHaveCount(0);
+  await tab("Select AI feedback").click();
+  await expect(entryDetail).toContainText("SELECT 3 FROM DUAL");
+
+  // ほかのタブで業務プロファイルを変えると、前のプロファイルの行の選択は残らない。
+  await tab("Select AI ベクトルインデックス").click();
+  await chooseSelectFieldOption(page.getByRole("button", { name: /^DBMS_CLOUD_AI profile/ }), "NL2SQL_SALES_PROFILE");
+  await tab("Select AI feedback").click();
+  await expect(page.getByTestId("feedback-management-entries-scroll-region")).toBeVisible();
+  await expect(page).not.toHaveURL(/entry=/);
+});
+
+test("Select AI feedback を読み取れなければ、詳細でも「一覧にない」と言わずに理由を出す（D-7570）", async ({ page }) => {
+  await mockFeedbackApi(page);
+  await page.route("**/api/nl2sql/select-ai/feedback?**", (route) =>
+    envelope(route, {
+      runtime: "oracle", profile_name: "NL2SQL_HR_PROFILE", index_name: "", table_name: "", items: [], total: 0,
+      limit: 100, offset: 0, has_next: false, unfiltered_total: 0, read_failed: true, warnings: ["合成の失敗: 表を読めません。"],
+    })
+  );
+  await page.goto("/feedback-management?tab=entries&entry=NL2SQL_HR_PROFILE%3AROW-2");
+  const failed = page.getByTestId("feedback-entry-detail-load-failed");
+  await expect(failed).toContainText("合成の失敗: 表を読めません。");
+  await expect(page.getByText("選んだフィードバックは今の一覧にありません")).toHaveCount(0);
 });

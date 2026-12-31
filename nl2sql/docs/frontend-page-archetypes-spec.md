@@ -29,7 +29,7 @@ updated: 2026-12-30
 ### B. マスタ詳細の閲覧
 
 - **割当（フィードバック管理。#2283）**: 「アプリ内フィードバック」のタブ（フィードバック履歴 + 管理者レビュー）も同じ `ListDetailLayout`（`id="feedback-management"`）。一覧の列は見出し・`ListToolbar`（履歴検索・利用者評価・業務プロファイル。列は 28rem 未満なので「絞り込み（N）」のシート）・件数 → 質問（2 行まで）と補足 1 行（評価の日時・利用者評価・管理者レビュー）の 1 列の表 → 列の下の `OffsetPagination`、詳細の列は管理者レビューのフォーム（業務プロファイル・日時・処理時間・生成 SQL・評価・コメント・確定の行）。選択は URL の `?feedback=<履歴の ID>`（`useWorkspaceUrlSelection("feedback")`）で、先頭の行を自動で選ばない。編集欄の上の履歴の選択欄は持たない（一覧と前へ / 次へ で選ぶ）。未保存のレビューがあるときは、行・前へ / 次へ・1 ペインの「一覧へ戻る」の前に破棄を確認する（確認した編集は保存済みの扱いにしてから戻るので、戻る / 進むの確認を重ねない）。選んだ履歴が絞り込み・ページ送りで一覧から外れても別の行へ置き換えず、詳細に「選んだ履歴は今の一覧にありません」。
-- 「Select AI feedback」のタブも同じ `ListDetailLayout`（`id="feedback-entries"`・`layout="single"`。[D-7570](./decisions/D-7570-select-ai-feedback-list-detail.md)）。一覧は質問（`CONTENT`）と SQL の 2 列（3 行まで）で見比べ、詳細は SQL の全文と削除。選んだ行は URL の `?entry=`（表の `ROWID`）。今のページに無い行は、別の行に置き換えず知らせる。
+- 「Select AI feedback」のタブも同じ `ListDetailLayout`（`id="feedback-entries"`・`layout="single"`。[D-7570](./decisions/D-7570-select-ai-feedback-list-detail.md)）。一覧は質問（`CONTENT`）と SQL の 2 列（3 行まで）で見比べ、詳細は SQL の全文と削除。選んだ行は URL の `?entry=<プロファイル>:<ROWID>`、開いているタブは `?tab=`（URL に持つ選択は開いているタブの 1 つだけ）。今のページに無い行は、別の行に置き換えず知らせる。
 - 実行履歴は 3 製品共通の型（一覧 → `?id=<run_id>` の全幅の詳細。UX 契約 `platform/docs/ux-contracts/run-history.md`。#1955）に移した。A 型の一覧内詳細は本規約を流用可。種類の絞り込みの既定は「品質評価以外」（Agent の品質評価の Run が MCP で呼んだ実行を隠す。選択肢は品質評価以外 / すべて / SQL 生成 / MCP / 品質評価、「条件をクリア」は既定へ戻す）。品質評価の実行だけがあるときは、絞り込みを出したまま表の空の状態に隠している件数と出し方を出す（#1986。`security-rbac-deepsec.md`「実行履歴の種類」）。
 
 ### C. ツール / ワークフロー
