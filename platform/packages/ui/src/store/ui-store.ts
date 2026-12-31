@@ -5,7 +5,7 @@ import { createJSONStorage, persist, type StateStorage } from "zustand/middlewar
  * サイドナビの開閉・配色テーマを保持する UI ストアの「ファクトリ」。
  *
  * 保存する localStorage の key は 3 製品で 1 つ。配備では 3 製品が同じ origin にあるので、製品を切り替えても
- * 開閉と配色が同じになる（#7351。ローカルの開発は port ごとに origin が違うため、製品ごとに持つ）。
+ * 開閉と配色が同じになる（#7351）。ローカルの開発は port ごとに origin が違うため、移るときに Cookie で渡す（#7517）。
  * パッケージ内の Sidebar はストアに依存せず props で値を受け取る。
  */
 export const UI_STORAGE_KEY = "production-ready-suite.ui";
@@ -51,7 +51,35 @@ function initialSidebarCollapsed(): boolean {
   return typeof window !== "undefined" && window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT}px)`).matches;
 }
 
+/**
+ * 同じ host の別の port（ローカルの開発のほかの製品）へのリンクを押したら、保存値を短い間だけの Cookie に置く。
+ * Cookie は port で分かれないので、移った先が `takeHandedOver` で受け取る。配備は同じ origin なので何もしない（#7517）。
+ */
+function handOver(event: MouseEvent): void {
+  const link = (event.target as Element | null)?.closest?.<HTMLAnchorElement>("a[href]");
+  if (!link || link.hostname !== window.location.hostname || link.origin === window.location.origin) return;
+  const saved = resolveStorage().getItem(UI_STORAGE_KEY);
+  if (typeof saved === "string") {
+    document.cookie = `${UI_STORAGE_KEY}=${encodeURIComponent(saved)}; Path=/; Max-Age=60; SameSite=Lax`;
+  }
+}
+
+/** 渡された保存値があれば、自分の保存に移して Cookie を消す。 */
+function takeHandedOver(): void {
+  if (typeof document === "undefined") return;
+  const prefix = `${UI_STORAGE_KEY}=`;
+  const cookie = document.cookie.split("; ").find((item) => item.startsWith(prefix));
+  if (!cookie) return;
+  document.cookie = `${prefix}; Path=/; Max-Age=0; SameSite=Lax`;
+  try {
+    void resolveStorage().setItem(UI_STORAGE_KEY, decodeURIComponent(cookie.slice(prefix.length)));
+  } catch {
+    // 壊れた値・使えない storage では、自分の保存値のまま動く。
+  }
+}
+
 export function createUiStore() {
+  takeHandedOver();
   // 戻り値の型は推論に委ねる（persist ミドルウェアが付与する `.persist` API を保持するため）。
   const store = create<UiState>()(
     persist(
@@ -91,6 +119,8 @@ export function createUiStore() {
     window.addEventListener("storage", (event) => {
       if (event.key === UI_STORAGE_KEY) void store.persist.rehydrate();
     });
+    // 未保存の確認（document の capture で止める）より先に受け取るので、window の capture で待つ。
+    window.addEventListener("click", handOver, true);
   }
   return store;
 }

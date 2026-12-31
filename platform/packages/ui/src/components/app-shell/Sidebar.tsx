@@ -81,12 +81,16 @@ export function Sidebar({
     section.items.some((item) => isActive(item.href))
   )?.key;
 
-  // ナビゲーションで別セクションへ入ったら、そのセクションを自動展開して現在地を露出させる。
+  // 別セクションの画面へ移ったら、そのセクションを自動展開して現在地を露出させる。読み込んだ直後（製品の切り替え・
+  // 再読み込み）は、利用者が閉じたセクションを開かない（#7517。保存値が無いセクションは開く）。
+  const lastSectionKey = useRef<string | undefined>(undefined);
+  const activeSectionUnsaved = activeSectionKey !== undefined && collapsedSections[activeSectionKey] === undefined;
   useEffect(() => {
-    if (activeSectionKey) {
-      onSetSectionCollapsed(activeSectionKey, false);
-    }
-  }, [activeSectionKey, onSetSectionCollapsed]);
+    if (!activeSectionKey) return;
+    const moved = lastSectionKey.current !== undefined && lastSectionKey.current !== activeSectionKey;
+    lastSectionKey.current = activeSectionKey;
+    if (moved || activeSectionUnsaved) onSetSectionCollapsed(activeSectionKey, false);
+  }, [activeSectionKey, activeSectionUnsaved, onSetSectionCollapsed]);
 
   return (
     <aside
