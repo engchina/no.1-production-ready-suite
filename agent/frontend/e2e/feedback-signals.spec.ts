@@ -503,8 +503,8 @@ test("「確かめるべき実行」の一覧は広い画面で下端まで伸�
   await expect.poll(async () => (await measureMainList(page))?.contentHeight ?? 0).toBeGreaterThan(400);
   const list = (await measureMainList(page))!;
   expect(list.contentHeight, "表の中でスクロールする").toBeGreaterThan(list.height);
-  // 表の下に残すのは、ページ送り（4.625rem）と本文の下の余白（1.5rem）の分だけ（ルートは 14px）。
-  expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(6 * 14 + 2);
+  // 表の下に残すのは、実測したページ送り 1 行と、カード・本文の下の余白だけ（#7569）。
+  expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(88);
   expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);
   expect(await page.locator("#pr-main").evaluate((main) => main.scrollHeight - main.clientHeight), "本文がはみ出さない").toBeLessThanOrEqual(1);
 });

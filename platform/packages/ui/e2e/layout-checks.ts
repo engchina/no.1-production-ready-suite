@@ -1328,22 +1328,29 @@ export async function findShortMainLists(page: EvaluatePage): Promise<ShortMainL
       if (!sheet && document.querySelector("[data-page-header-back]")?.checkVisibility()) continue;
       if (scroller.getBoundingClientRect().width < body.getBoundingClientRect().width * 0.8) continue;
       let last = true;
+      // 表の下に残る高さ（ページ送りと、置き場所の余白・枠）。部品の計算（lib/room-to-bottom.ts）と同じく実測する。
+      let below = 0;
       for (let node: Element = scroller; last && node !== body; node = node.parentElement!) {
+        const { bottom: nodeBottom } = node.getBoundingClientRect();
+        let end = nodeBottom;
         for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
-          if (!(next as HTMLElement).checkVisibility() || next.getBoundingClientRect().height <= 1) continue;
+          const box = next.getBoundingClientRect();
+          if (!(next as HTMLElement).checkVisibility() || box.height <= 1) continue;
           if (!onlyPager(next)) last = false;
+          end = Math.max(end, box.bottom);
         }
+        const inset = node.parentElement === body ? null : getComputedStyle(node.parentElement!);
+        below += end - nodeBottom + (inset ? Number.parseFloat(inset.paddingBottom) + Number.parseFloat(inset.borderBottomWidth) : 0);
       }
       if (!last) continue;
       const table = scroller.querySelector("table");
       if (!table) continue;
-      // 表の高さの計算（DataTable の growToViewport）と同じ余白: ページ送り 4.625rem と本文の下 1.5rem。
       let pageScroll = window.scrollY;
       for (let parent = scroller.parentElement; parent; parent = parent.parentElement) {
         if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) pageScroll += parent.scrollTop;
       }
       const bottom = sheet ? sheet.getBoundingClientRect().bottom : window.innerHeight;
-      const roomPx = Math.round(bottom - scroller.getBoundingClientRect().top - pageScroll - 6.125 * rem);
+      const roomPx = Math.round(bottom - scroller.getBoundingClientRect().top - pageScroll - below - 1.5 * rem);
       // 表示行数の高さ（行が足りない表は、表頭と 10 行の最小の高さで見積もる）より 1 行も伸びない位置なら、伸ばす意味が無い。
       const rowPx = 40;
       const cap = Math.max(scroller.offsetHeight, (table.tHead?.getBoundingClientRect().height ?? 0) + 10 * rowPx);
@@ -1375,12 +1382,13 @@ export interface ListPushingContent {
  * 表が下端まで伸びると、下に続く詳細・操作が画面の外へ出る。`findShortMainLists` の逆の向きの検査で、行の数・画面の高さに
  * 関わらず指定と配置だけを見る。表の右に並ぶ内容（一覧と詳細の 2 列）は、下に続かないので数えない。
  * シートの中の表は、部品が下に続く内容の高さを残す（#7430）ので見ない。
- * 直し方: 内容が続く間は `growToViewport` を渡さない（`FixedSplitPane` は `left` の関数で並びを受け取る。#7533）か、
- * 続く 1 行の操作に `data-list-trailing-row` を付ける（表がその高さを残す）。
+ * 続く 1 行の操作（4rem まで）は、表がその高さを残す（#7569）ので数えない。それより高い内容は、残すと表が 10 行まで縮む。
+ * 直し方: 内容が続く間は `growToViewport` を渡さない。
  */
 export async function findListsPushingContent(page: EvaluatePage): Promise<ListPushingContent[]> {
   return page.evaluate(() => {
     if (!window.matchMedia("(min-width: 48rem)").matches) return [];
+    const rowPx = 4 * (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 14);
     const results: { table: string; content: string }[] = [];
     const isPager = (node: Element): boolean => {
       if (node.matches("[data-pagination], [data-load-more-footer]")) return true;
@@ -1395,8 +1403,8 @@ export async function findListsPushingContent(page: EvaluatePage): Promise<ListP
         for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
           if (!(next as HTMLElement).checkVisibility() || isPager(next)) continue;
           const box = next.getBoundingClientRect();
-          // 画面に重ねて出すもの（シート・通知）と、表が高さを残す行（data-list-trailing-row）は押し出されない。
-          if (box.height <= 1 || box.top < bottom - 1 || next.matches("[data-list-trailing-row]") || getComputedStyle(next).position === "fixed") continue;
+          // 画面に重ねて出すもの（シート・通知）と、1 行の操作は押し出されない。
+          if (box.height <= rowPx || box.top < bottom - 1 || getComputedStyle(next).position === "fixed") continue;
           results.push({
             table: scroller.querySelector("table")?.getAttribute("aria-label") ?? (scroller.querySelector("thead")?.textContent ?? "").trim().slice(0, 40),
             content: next.getAttribute("data-testid") ?? (next.textContent ?? "").trim().slice(0, 40),

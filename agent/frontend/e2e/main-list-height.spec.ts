@@ -41,8 +41,8 @@ async function expectLongList(page: Page, narrow: boolean) {
     expect(Math.abs(list.height - list.fiveRowsHeight), "狭い画面は 5 行").toBeLessThanOrEqual(2);
     return;
   }
-  // 表の下に残すのは、ページ送り（4.625rem）と本文の下の余白（1.5rem）の分だけ（ルートは 14px）。
-  expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(6 * 14 + 2);
+  // 表の下に残すのは、実測したページ送り 1 行と、カード・本文の下の余白だけ（#7569）。
+  expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(88);
   expect(list.belowTable, "表の下端が画面の中にある").toBeGreaterThanOrEqual(0);
   // 1 ページに収まる一覧は、ページ送りを出さない。
   if (list.belowPager !== null) expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);
@@ -165,20 +165,27 @@ test("共通の検査は、伸びない主な一覧だけを見つける", async
   await scroller.evaluate((node) => node.setAttribute("data-table-height", "viewport"));
 });
 
-test("共通の検査は、伸びる一覧の下に続く内容を見つける（#7541）", async ({ page, mockApi }, testInfo) => {
+test("一覧の下に続く 1 行の操作は画面の中に残り、高い内容は共通の検査が見つける（#7541・#7569）", async ({ page, mockApi }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "広い画面だけを見る");
-  seed(mockApi, 3);
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  seed(mockApi, 30);
   await page.goto("/automations");
   await expect(page.locator("[data-page-body] [data-table-height]")).toHaveAttribute("data-table-height", "viewport");
+  await expectLongList(page, false);
   // ページ送りだけなら違反にしない。
   expect(await findListsPushingContent(page)).toEqual([]);
+  const before = (await measureMainList(page))!;
   await page.locator("[data-page-body]").evaluate((body) =>
     body.append(Object.assign(document.createElement("button"), { textContent: "保存", id: "after-list" }))
   );
-  expect(await findListsPushingContent(page)).toMatchObject([{ content: "保存" }]);
-  // 表が高さを残す行は、押し出されない。
-  await page.evaluate(() => document.getElementById("after-list")!.setAttribute("data-list-trailing-row", ""));
+  // 表が縮んで、足した操作の高さを残す。呼び出し側は何も指定しない。
+  await expect.poll(async () => (await measureMainList(page))!.height).toBeLessThan(before.height);
+  await expect(page.locator("#after-list")).toBeInViewport({ ratio: 1 });
   expect(await findListsPushingContent(page)).toEqual([]);
+  await page.evaluate(() => Object.assign(document.getElementById("after-list")!.style, { height: "200px" }));
+  expect(await findListsPushingContent(page)).toMatchObject([{ content: "保存" }]);
+  await page.evaluate(() => document.getElementById("after-list")!.remove());
+  await expect.poll(async () => (await measureMainList(page))!.height).toBe(before.height);
 });
 
 test("表の上に後から出た内容で押し下げられても、ページ送りは画面の中に残る", async ({ page, mockApi }, testInfo) => {

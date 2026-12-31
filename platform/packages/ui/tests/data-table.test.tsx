@@ -8,11 +8,11 @@ import {
   DataTable,
   measureVisibleRowsHeight,
   resolveVisibleRows,
-  roomToBottom,
   shouldRemeasureOnResize,
   stabilizeMeasuredHeight,
   type DataTableColumn,
 } from "../src/components/data/data-table";
+import { roomToBottom } from "../src/lib/room-to-bottom";
 
 type Row = { id: string; name: string; count: number };
 
@@ -138,12 +138,12 @@ describe("DataTable の一覧向け機能", () => {
 
   it("SideSheet の中では、表の後ろの内容を残して本文の下端（footer の直上）まで伸ばす（#7430）", () => {
     // 本文は 100〜700px（footer はその下）。表は 200〜300px、後ろのページ送りの下端は 340px。
-    const box = (top: number, bottom: number) => ({ top, bottom }) as DOMRect;
+    const box = (top: number, bottom: number) => new DOMRect(0, top, 100, bottom - top);
     const build = (scrollTop: number) => {
       const body = document.createElement("div");
       body.dataset.sideSheetBody = "";
       body.style.paddingBottom = "10px";
-      body.innerHTML = "<div><div></div></div>";
+      body.innerHTML = "<div><div></div><nav></nav></div>";
       const list = body.firstElementChild!;
       const scroller = list.firstElementChild!;
       Object.defineProperty(body, "clientHeight", { value: 600 });
@@ -151,29 +151,13 @@ describe("DataTable の一覧向け機能", () => {
       body.getBoundingClientRect = () => box(100, 700);
       list.getBoundingClientRect = () => box(110 - scrollTop, 340 - scrollTop);
       scroller.getBoundingClientRect = () => box(200 - scrollTop, 300 - scrollTop);
+      scroller.nextElementSibling!.getBoundingClientRect = () => box(308 - scrollTop, 340 - scrollTop);
       document.body.append(body);
       return scroller;
     };
     expect(roomToBottom(build(0))).toBe(700 - 10 - 200 - 40);
     // 本文を下へ送った後に測り直しても変わらない。
     expect(roomToBottom(build(50))).toBe(700 - 10 - 200 - 40);
-    document.body.innerHTML = "";
-  });
-
-  it("ページ送りが折り返したら、1 行より高い分を残す（1 行の高さと、隣の詳細のページ送りでは変えない。#7535）", () => {
-    const room = (pagerHeight: number, left = 0) => {
-      document.body.innerHTML = '<div data-page-body><div id="list"></div><nav data-pagination><button></button></nav></div>';
-      const list = document.getElementById("list")!;
-      const pager = document.querySelector("nav")!;
-      const box = (rect: Partial<DOMRect>) => rect as DOMRect;
-      list.getBoundingClientRect = () => box({ top: 100, right: 400 });
-      pager.getBoundingClientRect = () => box({ left, height: pagerHeight });
-      pager.getClientRects = () => [box({})] as unknown as DOMRectList;
-      pager.querySelector("button")!.getBoundingClientRect = () => box({ height: 32 });
-      return roomToBottom(list);
-    };
-    expect(room(32) - room(72)).toBe(40);
-    expect(room(72, 420)).toBe(room(32));
     document.body.innerHTML = "";
   });
 

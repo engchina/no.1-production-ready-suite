@@ -4,9 +4,8 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEve
 import { INFORMATION_LIST_ROW_CLASS, INFORMATION_LIST_SCROLL_CLASS } from "../../lib/list-density";
 import { stabilizeMeasuredSize } from "../../lib/measured-size";
 import { cn } from "../../lib/utils";
-import { pageBodyRestingBottomInset } from "../app-shell/PageBody";
+import { roomToBottom } from "../../lib/room-to-bottom";
 import { Button } from "../ui/button";
-import { topInPage } from "./data-table";
 import { MessageText } from "../ui/message-text";
 
 /** カラムブラウザの 1 行（1 つの項目）。 */
@@ -95,17 +94,6 @@ function scrollRowIntoList(row: Element, list: Element) {
   list.scrollTop += rowOverflow(row, list);
 }
 
-/** 根の下に残す高さ（px）: 置き場所（カードなど）の下の余白と枠、`PageBody` の通常の下の余白。 */
-function bottomInsetOf(root: Element) {
-  let inset = 0;
-  for (let node = root.parentElement; node; node = node.parentElement) {
-    if (node.hasAttribute("data-page-body")) return inset + pageBodyRestingBottomInset(node);
-    const style = getComputedStyle(node);
-    inset += (Number.parseFloat(style.paddingBottom) || 0) + (Number.parseFloat(style.borderBottomWidth) || 0);
-  }
-  return inset;
-}
-
 /** 列の上端から画面の下端までの高さ（px）。上の内容・画面の大きさが変わったら測り直す。 */
 function useViewportRoom(rootRef: { current: HTMLElement | null }, enabled: boolean) {
   const [room, setRoom] = useState<number>();
@@ -114,7 +102,7 @@ function useViewportRoom(rootRef: { current: HTMLElement | null }, enabled: bool
     if (!enabled || !root) return;
     // 上端の位置と周りの余白は列の高さで変わらないので、自分の書き込みで循環しない。
     const measure = () => {
-      const next = Math.floor(window.innerHeight - topInPage(root) - bottomInsetOf(root));
+      const next = roomToBottom(root);
       setRoom((current) => stabilizeMeasuredSize(current, next, { prefer: "smaller" }));
     };
     measure();
