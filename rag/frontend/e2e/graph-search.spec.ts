@@ -1,3 +1,4 @@
+import { measureMainList } from "../../../platform/packages/ui/e2e/layout-checks";
 import { seedVisualLayout, stabilizeGraph, visualOptions, visualViewport, waitForGraphViewport } from "../../../platform/packages/ui/e2e/visual-cases";
 import { mockAgentChat } from "../../../platform/packages/ui/e2e/agent-chat-scenario";
 import AxeBuilder from "@axe-core/playwright";
@@ -1901,4 +1902,25 @@ test("分類で絞ると検索と図に効き、分類の外の隣のファイ�
   await sheet.getByRole("button", { name: "完了", exact: true }).click();
   await page.getByRole("button", { name: "全体を表示" }).click();
   await expect.poll(() => calls.at(-1)!.body.filters ?? {}).toEqual({});
+});
+
+test("「図の一覧」は広い画面で下端まで伸び、詳細を開いても高さが変わらない（#7524）", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "広い画面だけを見る");
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  const { scenario } = await setupGraphSearch(page);
+  scenario.manyKinds = true;
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("研修計画の担当者は誰ですか");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
+  await expect(page.getByTestId("graph-list")).toHaveAttribute("data-table-height", "viewport");
+  await page.screenshot({ path: testInfo.outputPath("long.png") });
+  await expect.poll(async () => (await measureMainList(page))?.contentHeight ?? 0).toBeGreaterThan(400);
+  const list = (await measureMainList(page))!;
+  expect(list.contentHeight, "表の中でスクロールする").toBeGreaterThan(list.height);
+  expect(list.belowTable, "表の下の余白").toBeLessThanOrEqual(6 * 14 + 2);
+  expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);
+  await page.getByTestId("graph-list").getByRole("button").first().click();
+  await expect.poll(async () => Math.abs((await measureMainList(page))!.height - list.height)).toBeLessThanOrEqual(2);
 });

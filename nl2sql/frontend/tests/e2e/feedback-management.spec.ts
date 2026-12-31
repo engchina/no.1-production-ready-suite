@@ -725,3 +725,13 @@ for (const tab of ["アプリ内フィードバック", "Select AI feedback"]) {
     expect(list.belowPager, "ページ送りが画面の中にある").toBeGreaterThanOrEqual(0);
   });
 }
+
+test("縦に並ぶ幅の Select AI feedback は、一覧を伸ばさず、下の詳細を画面の中に残す（#7524）", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "1280px 未満の広い画面だけを見る");
+  await page.setViewportSize({ width: 1024, height: 1366 });
+  await mockFeedbackApi(page, { selectAiEntryCount: 40 });
+  await page.goto("/feedback-management?tab=entries");
+  await page.getByTestId("feedback-management-entries-scroll-region").locator("tbody tr").first().waitFor();
+  await expect(page.getByTestId("feedback-management-entries-scroll-region")).toHaveAttribute("data-table-height", "rows");
+  await expect(page.getByTestId("feedback-management-entry-detail")).toBeInViewport();
+});
