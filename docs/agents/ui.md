@@ -4,7 +4,7 @@ version: 1.6.0
 status: approved
 owner: platform
 created: 2026-10-18
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # デザインシステム / UI の規則
@@ -74,6 +74,7 @@ updated: 2026-12-30
 - **ファイルの選択欄は共有の `FileDropzone`（`@production-ready/system-settings`）1 つで、中の文を切らない**（#6296・#7500）。中身を読み込むファイル（Excel・CSV・SQL・文書）は大きい枠（既定）、中身を見ない鍵・証明書（PEM・Wallet・CA 証明書）は 1 行の枠（`variant="compact"`）。テンプレートは欄の名前の右、形式と上限は枠の中、記入ルールは枠の下の閉じた「列構成と記入ルール」（[D-7500](../decisions/D-7500-one-upload-field.md)）。製品で別の実装を作らない（チャットの添付は対象外）。長い文は枠の中で折り返して高さを伸ばす。`truncate`・固定の高さ・固定の最大幅を付けない。3 製品の e2e はテストの終わりに自動で確かめる（`findClippedFileDropzoneTexts`。正本は decisions-controls.md「ファイルのドロップ領域」）。
 - **placeholder は欄の幅に収める**（収まらなければ短い例にし、説明は `helper` へ）。e2e は共通の `findClippedPlaceholders`（`platform/packages/ui/e2e/layout-checks.ts`）で確かめる。
 - **製品で書かない**: `touchTarget`、操作部品への `h-*` / `min-h-*`、欄への `w-*` / `max-w-*`（lint が検出する）。
+- **検索・回答プロファイル / 業務プロファイル / 業務 Agent を選ぶ欄は共有の `TargetSelectField`、一覧の絞り込みは `FilterSelect` と `targetOptions`**（先頭に「未選択」が要るフォームの欄は `SearchableSelectField` と `targetOptions`。#7501。[D-7501](../decisions/D-7501-target-select-field.md)）。幅・並び・候補の中身を画面で決めない。
 - **フォームの入力は共有の部品**（`SelectField` / `SearchableSelectField` / `TextField` / `SecretField` / `SearchField` / `TextareaField`）。ネイティブで残すのは checkbox / radio / file / range / hidden / color と部品で表せない所だけで、理由を添えて lint を局所的に除外し `fieldControlClassName({ size, width })` を使う。e2e は combobox を押して選び（`chooseSelectFieldOption`）、高さは入力方式で期待する（`expectedControlHeight`）。
 
 ## 読み込み中・一覧・ページング

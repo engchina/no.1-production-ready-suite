@@ -24,6 +24,7 @@ import {
   RowTitleButton,
   Section,
   FilterSelect,
+  targetOptions,
   Skeleton,
   StatusBadge,
   TableSkeleton,
@@ -54,6 +55,7 @@ import { listCount } from "@/components/ListFilters";
 import { listScrollLabel, listToolbarLabels, QueryState, usePersistedServerPaging, usePersistedServerSort } from "@/components/ListViews";
 import {
   agentApi,
+  agentTarget,
   FEEDBACK_REASONS,
   REPORT_PERIOD_DAYS,
   SIGNAL_KINDS,
@@ -244,7 +246,7 @@ export function FeedbackPage() {
         value={agentId}
         options={[
           { value: "", label: t("feedback.filter.all") },
-          ...(agents.data?.agents ?? []).map((agent) => ({ value: agent.id, label: agent.name })),
+          ...targetOptions((agents.data?.agents ?? []).map(agentTarget)),
         ]}
         onValueChange={changeSharedFilter(setAgentId)}
       />

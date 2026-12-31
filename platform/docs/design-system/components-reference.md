@@ -4,7 +4,7 @@ version: 1.1.0
 status: approved
 owner: platform
 created: 2026-09-13
-updated: 2026-12-10
+updated: 2026-12-31
 ---
 
 # 共有 UI の部品の参照（props の型・使い方・製品の分担）
@@ -70,6 +70,7 @@ updated: 2026-12-10
 | IdentifierText / IdentifierList — **新規**（#6299） | [components-lists.md](./components-lists.md) |
 | SearchField — **新規**（#535） | [components-lists.md](./components-lists.md) |
 | SearchableSelectField / SearchableMultiSelect — **新規**（#578） | [components-fields.md](./components-fields.md) |
+| TargetSelectField / targetOptions — **新規**（#7501） | [components-fields.md](./components-fields.md) |
 | DataLoadFailureState / StaleDataNotice / dataLoadView（#4217） | [components-feedback.md](./components-feedback.md) |
 | ApiErrorBanner / ApiErrorState / presentApiError — **新規**（#900 / #906） | [components-feedback.md](./components-feedback.md) |
 | OpenConversationAction — **新規**（#2343） | [components-runs.md](./components-runs.md) |

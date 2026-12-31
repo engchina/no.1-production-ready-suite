@@ -30,7 +30,7 @@ import {
   OffsetPagination,
   TableSkeleton,
   TimedLoadingState,
-  SearchableSelectField,
+  TargetSelectField,
   TextField,
   formatDisplayDateTime,
   INFORMATION_TABLE_ROW_CLASS,
@@ -67,7 +67,7 @@ import { useWorkspacePaging } from "@/lib/use-workspace-paging";
 import { useWorkspaceState } from "@/components/WorkspaceState";
 import { XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
-import { profileDisplayLabel, profileRecordDisplayLabel } from "../profileDisplay";
+import { profileRecordDisplayLabel, profileTarget } from "../profileDisplay";
 import { QuestionText } from "../components/QuestionText";
 import {
   qualityEvaluationAttemptTimedOut,
@@ -482,24 +482,23 @@ export function EvaluationPage() {
               {/* 条件の欄の並びは共通の FormGrid（最大 60rem・置き場所 42rem 以上で 2 列。#1891）。 */}
               <FormGrid className="items-start" data-testid="quality-evaluation-input-row">
                 <div className="min-w-0" data-testid="quality-evaluation-profile-field">
-                  <SearchableSelectField
+                  <TargetSelectField
+                    placement="form"
                     labels={searchableSelectLabels()}
                     id="quality-evaluation-profile"
                     label={t("qualityEvaluation.profile.label")}
                     required
                     value={profileId}
                     placeholder={t("qualityEvaluation.profile.placeholder")}
-                    options={(profilesQuery.data?.items ?? [])
+                    targets={(profilesQuery.data?.items ?? [])
                       .filter((profile) => !profile.archived)
-                      .map((profile) => ({ value: profile.id, label: profileDisplayLabel(profile) }))}
+                      .map(profileTarget)}
                     onValueChange={(nextProfileId) => {
                       setProfileId(nextProfileId);
                       setFormErrors((current) => ({ ...current, profile: undefined }));
                     }}
                     error={formErrors.profile}
                     disabled={conditionsLocked}
-                    // 業務プロファイル（対象の選択）は lg（#1891 の幅の段）。
-                    width="lg"
                   />
                 </div>
               </FormGrid>

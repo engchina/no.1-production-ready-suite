@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: 入力欄・選択欄"
-version: 1.4.0
+version: 1.5.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-27
+updated: 2026-12-31
 ---
 
 # 共有 UI の部品の参照: 入力欄・選択欄
@@ -559,7 +559,7 @@ export type FieldsetProps = {
 
 数十〜数百件の選択肢から検索して選ぶ部品（単一・複数）。十数件までの固定の選択肢は `SelectField`、大量の候補から一覧で見比べて選ぶもの（表・ビューの選択など）は別の一覧型の部品にする。見た目の変更は README §7 の 50。
 
-**選択肢がデータから来る単一選択は `SearchableSelectField` にする（#5266）。** データから来るとは、API から来る・利用者が増やせる・取り込んだファイル由来のもの（プロファイル・モデル・業務 Agent・表・列・Excel のシートと列・ガイドの中で定義した条件と手順・改訂の履歴など）。コードの固定の列挙（状態・並び順・はい / いいえ・方式・リージョン・数の段階）は長くても `SelectField` のまま。データ由来でも件数の上限が小さく常に少ないもの（上限 3 の接続・レシピなど）は `SelectField` でよい。一覧のツールバーの絞り込みは `FilterSelect` の `searchable`。検索欄・件数・候補なしの文言は製品の i18n の `searchableSelectLabels()`（3 製品と system-settings で同じ文）から `labels` に渡す。未選択へ戻す値（「指定なし」「すべて」）は `SelectField` の `emptyOptionLabel` が無いので、先頭の選択肢（`value: ""`）として `options` に入れる。
+**選択肢がデータから来る単一選択は `SearchableSelectField` にする（#5266）。** データから来るとは、API から来る・利用者が増やせる・取り込んだファイル由来のもの（プロファイル・モデル・業務 Agent・表・列・Excel のシートと列・ガイドの中で定義した条件と手順・改訂の履歴など）。コードの固定の列挙（状態・並び順・はい / いいえ・方式・リージョン・数の段階）は長くても `SelectField` のまま。データ由来でも件数の上限が小さく常に少ないもの（上限 3 の接続・レシピなど）は `SelectField` でよい。一覧のツールバーの絞り込みは `FilterSelect` の `searchable`。検索欄・件数・候補なしの文言は製品の i18n の `searchableSelectLabels()`（3 製品と system-settings で同じ文）から `labels` に渡す。未選択へ戻す値（「指定なし」「すべて」）は `SelectField` の `emptyOptionLabel` が無いので、先頭の選択肢（`value: ""`）として `options` に入れる。検索・回答プロファイル / 業務プロファイル / 業務 Agent を選ぶ欄は、下の `TargetSelectField` を使う（#7501）。
 
 ```tsx
 import { SearchableMultiSelect, SearchableSelectField } from "@production-ready/ui";
@@ -612,6 +612,36 @@ import { SearchableMultiSelect, SearchableSelectField } from "@production-ready/
 - 実ブラウザは RAG `e2e/knowledge-base-searchable-select.spec.ts`（モックで 300 件と 120 件。評価・文書インデックス・アップロード・検索・回答プロファイル、desktop / 375px、ライト / ダーク）。
 - 製品の置き換え: RAG（文書インデックスの絞り込み、アップロードの登録先、検索・回答プロファイルの参照 KB、品質評価、文書詳細の所属先、RAG 検索・チャットの対象の検索・回答プロファイル（#635 で単一選択の `SearchableSelectField` に統一））。RAG 固有の `MultiSelectCombobox` は削除した。
 - `leadingIcon`（任意。#635、#1771 で用途を限った）: 単一選択のボタンの先頭に 16px のアイコン（読み上げない）を出す。**対象の種類を表すアイコン（`Database`・`Bot` など）にだけ使い、虫眼鏡（`Search` 系）は渡さない**（adherence の lint が検出する。上の表）。#635 の RAG の対象の検索・回答プロファイルと NL2SQL のチャットの業務プロファイルの `leadingIcon={Search}` は #1771 で外し、3 製品の単一選択はどれもボタンにアイコンを持たない。
+
+---
+
+## TargetSelectField / targetOptions — **新規**（#7501）
+
+検索・回答プロファイル / 業務プロファイル / 業務 Agent を 1 つ選ぶ欄。中身は `SearchableSelectField` で、幅・並び・候補の中身をここで決める（決定は [D-7501](../../../docs/decisions/D-7501-target-select-field.md)）。製品は対象の一覧と文言だけを渡す。
+
+```tsx
+import { FilterSelect, targetOptions, TargetSelectField, type SelectTarget } from "@production-ready/ui";
+
+// SelectTarget: { id, name, description?, meta?, isDefault? }
+<TargetSelectField
+  placement="form"                  // "form": 上のラベル・md・lg ／ "composer": 読み上げだけのラベル・sm・full（質問の入力欄のすぐ上）
+  id="evaluation-agent"
+  label="業務 Agent"
+  targets={agents.map(agentTarget)}
+  value={agentId}
+  onValueChange={setAgentId}
+  labels={searchableSelectLabels()}
+/>
+
+// 一覧の絞り込み: 「すべて」の後ろに同じ並び・同じ中身の候補を置く
+<FilterSelect searchable width="md" options={[{ value: "", label: "すべて" }, ...targetOptions(targets)]} /* ほか */ />
+```
+
+- 並びは既定の対象（`isDefault`）が先頭、ほかは名前の順（`sortByName`）。渡した一覧は並べ替えないので、画面が最初に選ぶ対象は変わらない。
+- 候補は名前の下に説明（1 行。空なら出さない）、右端に `meta`（RAG の「参照 KB N 件」）。名前と説明のどちらの文字でも絞り込める。`FilterSelect` は `meta` を出さない。
+- 製品の対象への変換は 1 か所ずつ: RAG `searchAnswerProfileTarget`、NL2SQL `profileTarget`（分類は名前に添える）、Agent とチャット `agentTarget`（`@production-ready/system-settings/agent-chat`）。
+- Select AI の DB プロファイル・ナレッジベース・モデル・版は対象ではない（`SearchableSelectField` / `SelectField` のまま）。
+- 単体テストは `packages/ui/tests/target-select-field.test.tsx`。
 
 ---
 

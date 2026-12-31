@@ -201,6 +201,12 @@ export {
   type SearchableSelectFieldProps,
 } from "./components/ui/searchable-select-field";
 export {
+  TargetSelectField,
+  targetOptions,
+  type SelectTarget,
+  type TargetSelectFieldProps,
+} from "./components/ui/target-select-field";
+export {
   SearchableMultiSelect,
   type SearchableMultiSelectProps,
 } from "./components/ui/searchable-multi-select";
