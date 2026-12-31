@@ -110,9 +110,9 @@ function PersistenceGate({
   return (
     <>
       {persistence.data.mode === "memory" ? (
-        // 全画面が wide のため、バナーも wide にして直下の PageHeader と左端をそろえる。
+        // バナーも PageBody に入れ、直下の PageHeader と左端をそろえる。
         // ページの末尾ではないので、下の余白（md 以上で通知の表示中に空ける通知の領域の高さ。#5388）を空けない。
-        <PageBody wide className="pb-0 md:pb-0">
+        <PageBody className="pb-0 md:pb-0">
           <Banner severity="warning" title={t("persistence.memoryWarning.title")}>
             {t("persistence.memoryWarning.message")}
           </Banner>

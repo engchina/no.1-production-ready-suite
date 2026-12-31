@@ -267,7 +267,6 @@ export function FeedbackPage() {
   return (
     <>
       <PageHeader
-        wide
         title={t("nav.feedback")}
         subtitle={t("page.feedback.subtitle")}
         // 確かめるべき実行は全幅の詳細、利用者の評価は xl 未満の詳細で「一覧へ戻る」。
@@ -309,7 +308,7 @@ export function FeedbackPage() {
           />
         }
       />
-      <PageBody wide>
+      <PageBody>
         <TabPanel idPrefix="feedback" id="signals" value={view} className="space-y-4">
           <ListToolbar
             filters={

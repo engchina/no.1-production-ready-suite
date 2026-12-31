@@ -1473,8 +1473,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
 
   return (
     <div className="flex min-h-full shrink-0 flex-col lg:h-full lg:min-h-0">
-      <PageHeader wide title={t("chat.title")} subtitle={t("chat.subtitle")} />
-      <PageBody wide className="flex min-h-0 flex-1 flex-col gap-4">
+      <PageHeader title={t("chat.title")} subtitle={t("chat.subtitle")} />
+      <PageBody className="flex min-h-0 flex-1 flex-col gap-4">
 
 
         {chatLayout ??

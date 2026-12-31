@@ -319,7 +319,7 @@ export function SampleDataPage() {
 
   return (
     <>
-      <PageHeader wide
+      <PageHeader
         title={t("sampleData.title")}
         subtitle={t("sampleData.subtitle")}
         status={<SchemaRefreshHeaderStatus testId="sample-data-schema-refresh-status" />}
@@ -336,7 +336,7 @@ export function SampleDataPage() {
           },
         ]}
       />
-      <PageBody wide className="grid gap-4">
+      <PageBody className="grid gap-4">
         <PageNotice
           notice={
             message

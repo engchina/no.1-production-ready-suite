@@ -265,8 +265,8 @@ export function EvaluationPage() {
       // 読み込み中・失敗・見つからないときも画面の見出しを保つ（AppShell → PageHeader → PageBody。#5522）。
       return (
         <>
-          <PageHeader wide title={t("nav.evaluation")} />
-          <PageBody wide>
+          <PageHeader title={t("nav.evaluation")} />
+          <PageBody>
             {editingSet.isLoading ? (
               <TimedLoadingState label={t("loading.evaluationSet")} testId="evaluation-set-loading">
                 <ListSkeleton rows={4} />
@@ -553,7 +553,6 @@ function EvaluationOverview({
   return (
     <>
       <PageHeader
-        wide
         title={t("nav.evaluation")}
         subtitle={t("page.evaluation.subtitle")}
         actions={[
@@ -568,7 +567,7 @@ function EvaluationOverview({
           },
         ]}
       />
-      <PageBody wide>
+      <PageBody>
         <NonPersistentStorageNotice />
         <Card className="min-w-0">
           <CardHeader>

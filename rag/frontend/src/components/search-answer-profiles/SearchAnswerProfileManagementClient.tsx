@@ -359,7 +359,6 @@ function SearchAnswerProfileList({
   return (
     <div>
       <PageHeader
-        wide
         title={t("nav.searchAnswerProfiles")}
         subtitle={t("searchAnswerProfiles.subtitle")}
         actions={
@@ -377,7 +376,7 @@ function SearchAnswerProfileList({
             : []
         }
       />
-      <PageBody wide className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1 gap-5">
         {load.phase === "stale" ? (
           <DataLoadStaleNotice
             error={query.error}
@@ -858,7 +857,6 @@ function SearchAnswerProfileEditor({
   return (
     <div>
       <PageHeader
-        wide
         title={title}
         status={
           initial ? (
@@ -889,7 +887,7 @@ function SearchAnswerProfileEditor({
           testId: "editor-back",
         }}
       />
-      <PageBody wide className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1 gap-5">
         {isArchived ? (
           <Banner severity="warning">{t("searchAnswerProfiles.archivedReadonly")}</Banner>
         ) : (

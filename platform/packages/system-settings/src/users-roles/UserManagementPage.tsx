@@ -965,8 +965,8 @@ export function UserManagementPage({
   if (view === "missing" || (view === "import" && (firstLoading || initialLoadFailed))) {
     return (
       <>
-        <PageHeader wide title={t("nav.securityUsers")} back={back} />
-        <PageBody wide className="grid gap-4">
+        <PageHeader title={t("nav.securityUsers")} back={back} />
+        <PageBody className="grid gap-4">
           {initialLoadFailed ? (
             <ErrorState message={loadError} onRetry={() => void load()} />
           ) : (
@@ -1002,13 +1002,12 @@ export function UserManagementPage({
     return (
       <>
         <PageHeader
-          wide
           title={view === "edit" && editingUser ? userDisplayName(editingUser) : t("security.users.form.create")}
           status={view === "edit" && editingUser ? <UserStatusBadges user={editingUser} /> : undefined}
           // 一覧へ戻るは左上（#618）。確定（作成・保存）はフォームの末尾の FormActionBar（#1786）。
           back={back}
         />
-        <PageBody wide className="grid grid-cols-1 gap-5">
+        <PageBody className="grid grid-cols-1 gap-5">
           <CombinedBanner
             items={[
               !initialLoadFailed && { id: "load", severity: "danger", children: loadError },
@@ -1284,7 +1283,6 @@ export function UserManagementPage({
   return (
     <>
       <PageHeader
-        wide
         title={t("nav.securityUsers")}
         actions={[
           ...(canManage && !initialLoadFailed
@@ -1321,7 +1319,7 @@ export function UserManagementPage({
         actionsLabel={t("security.users.actionsLabel")}
         actionsTestId="security-users-actions"
       />
-      <PageBody wide className="grid grid-cols-1 gap-4">
+      <PageBody className="grid grid-cols-1 gap-4">
         {/* 読み込み（表示の更新）の失敗はページの状態なので、本文の先頭に出す。 */}
         {loadError && !initialLoadFailed ? <Banner severity="danger">{loadError}</Banner> : null}
         {initialLoadFailed ? (

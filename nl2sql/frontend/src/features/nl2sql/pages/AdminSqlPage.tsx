@@ -310,12 +310,12 @@ export function AdminSqlPage() {
 
   return (
     <>
-      <PageHeader wide
+      <PageHeader
         title={t("nav.adminSql")}
         subtitle={t("nl2sql.adminSqlRunner.description")}
         status={<SchemaRefreshHeaderStatus testId="admin-sql-schema-refresh-status" />}
       />
-      <PageBody wide className="grid gap-4" data-testid="nl2sql-admin-sql">
+      <PageBody className="grid gap-4" data-testid="nl2sql-admin-sql">
         <section className="grid gap-4 rounded-md border border-border bg-surface p-4">
           {/* 入力の並び（SQL・ファイル・確認語または取得件数上限と操作）は FormGrid の読みやすい幅（60rem）まで。
               結果はカードの幅で出す（#1891）。 */}

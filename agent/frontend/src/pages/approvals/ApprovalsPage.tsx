@@ -347,7 +347,6 @@ export function ApprovalsPage() {
   return (
     <>
       <PageHeader
-        wide
         title={isList ? t("nav.approvals") : t("approval.detail")}
         subtitle={isList ? t("page.approvals.subtitle") : undefined}
         back={!isList ? { label: t("common.backToList"), onClick: () => editor.backToList() } : undefined}
@@ -366,7 +365,7 @@ export function ApprovalsPage() {
           },
         ]}
       />
-      <PageBody wide>
+      <PageBody>
         {isList ? (
           <QueryState query={approvals} loadingLabel={t("loading.approvals")} skeleton={<TableSkeleton columns={3} />}>
             {approvals.data ? (

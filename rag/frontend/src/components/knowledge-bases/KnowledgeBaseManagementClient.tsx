@@ -165,7 +165,6 @@ function KnowledgeBaseList({
   return (
     <div>
       <PageHeader
-        wide
         title={t("nav.knowledgeBases")}
         subtitle={t("knowledgeBases.subtitle")}
         actions={
@@ -183,7 +182,7 @@ function KnowledgeBaseList({
             : []
         }
       />
-      <PageBody wide className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1 gap-5">
         {load.phase === "stale" ? (
           <DataLoadStaleNotice
             error={query.error}

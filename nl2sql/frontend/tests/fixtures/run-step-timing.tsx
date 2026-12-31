@@ -4,6 +4,6 @@ import timing from "../../../../platform/packages/ui/tests/fixtures/run-step-tim
 import "../../src/globals.css";
 
 createRoot(document.getElementById("root")!).render(<AppShell sidebar={null}>
-  <PageHeader wide title="処理の経過" />
-  <PageBody wide><Section title="同じ記録の表示"><RunTimeline steps={timing as RunTimelineStep[]} /></Section></PageBody>
+  <PageHeader title="処理の経過" />
+  <PageBody><Section title="同じ記録の表示"><RunTimeline steps={timing as RunTimelineStep[]} /></Section></PageBody>
 </AppShell>);

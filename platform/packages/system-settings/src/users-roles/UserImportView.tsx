@@ -253,7 +253,6 @@ export function UserImportView({
   return (
     <>
       <PageHeader
-        wide
         title={t("security.userImport.title")}
         back={{
           label: t("security.common.backToList"),
@@ -262,7 +261,7 @@ export function UserImportView({
           testId: "security-users-back",
         }}
       />
-      <PageBody wide className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1 gap-5">
         <Card data-testid="user-import-source">
           <CardHeader>
             <CardTitle>{t("security.userImport.source")}</CardTitle>

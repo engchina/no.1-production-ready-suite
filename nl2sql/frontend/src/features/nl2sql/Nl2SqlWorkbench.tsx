@@ -176,8 +176,8 @@ export function Nl2SqlWorkbench() {
   if (!canExecute) {
     return (
       <>
-        <PageHeader wide title={t("nav.query")} subtitle={t("page.query.subtitle")} />
-        <PageBody wide>
+        <PageHeader title={t("nav.query")} subtitle={t("page.query.subtitle")} />
+        <PageBody>
           <Banner severity="info">{t("nl2sql.permission.executeRequired")}</Banner>
         </PageBody>
       </>
@@ -909,7 +909,7 @@ function ExecutableNl2SqlWorkbench() {
 
   return (
     <>
-      <PageHeader wide
+      <PageHeader
         title={t("nav.query")}
         subtitle={t("page.query.subtitle")}
         status={<SchemaRefreshHeaderStatus testId="query-schema-refresh-status" />}
@@ -949,7 +949,7 @@ function ExecutableNl2SqlWorkbench() {
         ]}
       />
 
-      <PageBody wide className="grid gap-4">
+      <PageBody className="grid gap-4">
         {visiblePageError && (visiblePageError.source === "profile-load" || visiblePageError.source === "schema-load") ? (() => {
           const updatedAt = visiblePageError.source === "profile-load" ? (selectedProfileQuery.isError ? selectedProfileQuery.dataUpdatedAt : profilesQuery.dataUpdatedAt) : Math.min(schemaObjectsQuery.dataUpdatedAt, schemaHeadQuery.dataUpdatedAt);
           const error = Object.assign(new Error(visiblePageError.message), { errorCode: visiblePageError.code });

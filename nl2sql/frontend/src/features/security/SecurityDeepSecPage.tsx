@@ -1659,7 +1659,7 @@ export function SecurityDeepSecPage() {
 
   return (
     <>
-      <PageHeader wide
+      <PageHeader
         title={t("nav.securityDeepSec")}
         status={
           statusLoadError ? (
@@ -1688,7 +1688,7 @@ export function SecurityDeepSecPage() {
           },
         ]}
       />
-      <PageBody wide className="grid gap-4">
+      <PageBody className="grid gap-4">
         {/* fieldset は箱を作らない（`contents`）が、直下は常設の入れ物 1 つにし、並びはその div が持つ。箱を作らない
             fieldset でも、直下の要素（ページの案内）の出し入れがスタイルの再計算と重なると、Chromium が中の container query
             の入れ物（FormGrid）の中身を描かないことがある（DATA USER の欄が消える。#6339・#6083）。 */}

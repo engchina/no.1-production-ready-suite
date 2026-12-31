@@ -70,8 +70,8 @@ export function GraphSearchClient() {
   </>;
   const notes = profile && scope.isSuccess && unavailable && kbs.length > 0 && <Banner severity="warning" title={t("graph.scopeChanged")} />;
   return <>
-    <PageHeader wide title={t("nav.graphSearch")} subtitle={t("graph.subtitle")} />
-    <PageBody wide>
+    <PageHeader title={t("nav.graphSearch")} subtitle={t("graph.subtitle")} />
+    <PageBody>
       {profiles.isSuccess && !profiles.data.items.length ?
         <Card><CardContent className="pt-5"><EmptyState title={t("search.searchAnswerProfileRequired.title")} hint={t("search.searchAnswerProfileRequired.hint")} /></CardContent></Card> :
         <GraphScreen picker={picker} notes={notes} saved={input} onSave={patch} required={required} waiting={!profiles.isSuccess || !!profile}

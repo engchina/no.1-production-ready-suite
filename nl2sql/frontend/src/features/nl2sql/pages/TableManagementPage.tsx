@@ -831,7 +831,7 @@ export function TableManagementPage() {
 
   return (
     <>
-      <PageHeader wide
+      <PageHeader
         // 全幅の詳細（#4645）は見出しを対象名にし、種類・列数・行数のバッジとコメントを添える。
         title={showingDetail ? selectedTableName : t("nav.tableManagement")}
         // コメントは一覧の行の値を使い、前へ / 次へで読み込む間も見出しの高さを変えない（押す位置を動かさない）。
@@ -901,7 +901,7 @@ export function TableManagementPage() {
             : []
         }
       />
-      <PageBody wide className="grid gap-4">
+      <PageBody className="grid gap-4">
         <RetryPageNotice
           notice={
             message

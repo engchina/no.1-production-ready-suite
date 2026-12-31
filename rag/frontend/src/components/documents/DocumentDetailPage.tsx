@@ -69,7 +69,6 @@ export function DocumentDetailPage({ documentId }: { documentId: string }) {
   return (
     <div>
       <PageHeader
-        wide
         title={doc.file_name}
         status={<StatusBadge status={status} queuedPhase={queuedPhase} />}
         // 基本情報はナレッジベースなどの詳細と同じく見出しの下の meta の行に出す（#5462）。索引の前は索引日時を出さない。
@@ -90,7 +89,7 @@ export function DocumentDetailPage({ documentId }: { documentId: string }) {
           testId: "editor-back",
         }}
       />
-      <PageBody wide>
+      <PageBody>
         {canEdit ? (
           <DocumentWorkspace documentId={documentId} showTitle={false} />
         ) : (

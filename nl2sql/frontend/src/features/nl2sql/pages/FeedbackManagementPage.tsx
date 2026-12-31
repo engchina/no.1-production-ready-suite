@@ -812,7 +812,7 @@ export function FeedbackManagementPage() {
 
   return (
     <>
-      <PageHeader wide
+      <PageHeader
         title={t("nav.feedbackManagement")}
         // フィードバック履歴の詳細を開いているときだけ、左上に「一覧へ戻る」（#2283・#5071）。
         back={
@@ -839,7 +839,7 @@ export function FeedbackManagementPage() {
         ]}
       />
 
-      <PageBody wide>
+      <PageBody>
         {/* 絞り込み・ページ送りの読み込み（app-feedback-load）では外側を無効にしない。無効にすると入力中の
             履歴検索の欄からフォーカスが外れ、続けて打った文字が入らない（#968）。その間は一覧の行・ページ送り・
             編集欄だけを内側の fieldset で無効にする。 */}

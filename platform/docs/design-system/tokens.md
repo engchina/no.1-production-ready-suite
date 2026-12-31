@@ -1,10 +1,10 @@
 ---
 title: "デザインシステムのトークン（README §2・§3・§5・§6: 色の 3 層・タイプスケール・トークン名の対応表・新規トークン）"
-version: 1.0.0
+version: 1.1.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-23
+updated: 2026-12-31
 ---
 
 # デザインシステムのトークン（README §2・§3・§5・§6）
@@ -287,7 +287,6 @@ dialog（24dp）は snackbar（6dp）より上です。モーダルが開いて�
 ### レイアウトと日本語組版
 
 ```
---content-max-width: 1440px
 --tab-height: 2.75rem
 ```
 

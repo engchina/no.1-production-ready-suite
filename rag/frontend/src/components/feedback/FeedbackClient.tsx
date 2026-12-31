@@ -231,7 +231,6 @@ export function FeedbackClient() {
   return (
     <div>
       <PageHeader
-        wide
         title={t("feedback.page.title")}
         subtitle={t("feedback.page.subtitle")}
         actions={selectedId ? [] : [{ id: "refresh", kind: "utility", label: t("feedback.page.refresh"), icon: RefreshCw, loading: manualRefresh.pending, onClick: () => void manualRefresh.track(() => notifyRefreshSuccess(t("common.action.refreshed"), query.refetch())) }]}
@@ -247,7 +246,7 @@ export function FeedbackClient() {
             : undefined
         }
       />
-      <PageBody wide>
+      <PageBody>
         {!selectedId ? <>
         <Banner
           severity="info"

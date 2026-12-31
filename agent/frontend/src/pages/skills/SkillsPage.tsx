@@ -190,7 +190,6 @@ export function SkillsPage() {
     return (
       <>
         <PageHeader
-          wide
           title={t("skills.title")}
           subtitle={t("page.skills.subtitle")}
           actions={
@@ -218,7 +217,7 @@ export function SkillsPage() {
           }
           moreActionsLabel={t("common.moreActions")}
         />
-        <PageBody wide>
+        <PageBody>
           <NonPersistentStorageNotice />
           <Section title={t("skills.list")}>
             <ListToolbar
@@ -270,10 +269,9 @@ export function SkillsPage() {
     return (
       <>
         <PageHeader
-          wide
           title={t("skills.title")}
         />
-        <PageBody wide>
+        <PageBody>
           <QueryState query={skills} loadingLabel={t("loading.skills")} skeleton={<FormSkeleton fields={4} />}>
             <MissingEditorTarget id={target.id} onBack={() => editor.backToList()} />
           </QueryState>
@@ -388,13 +386,12 @@ function SkillEditor({
   return (
     <>
       <PageHeader
-        wide
         title={title}
         subtitle={skill ? skill.id : t("page.skills.subtitle")}
         // 一覧へ戻るは左上（#618）。確定（作成・保存と変更を破棄）はフォームの末尾の FormActionBar（#1786）。
         back={{ label: t("common.backToList"), ariaLabel: t("editor.backToListOf", { list: t("skills.title") }), onClick: () => void back(), testId: "editor-back" }}
       />
-      <PageBody wide className="space-y-6">
+      <PageBody className="space-y-6">
         {skill ? (
           // 見出しはタイトルと対象の操作だけにし、利用者が書いた説明は状態の下の本文に全文で出す（#4537）。
           <Card className="min-w-0">

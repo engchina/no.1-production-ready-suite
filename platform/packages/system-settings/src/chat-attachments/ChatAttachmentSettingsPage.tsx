@@ -81,7 +81,7 @@ export function ChatAttachmentSettingsPage({
 
   if (query.isPending) {
     return (
-      <PageBody wide>
+      <PageBody>
         <TimedLoadingState
           label={m.loading}
           operationKey="chat-attachment-settings"
@@ -95,7 +95,7 @@ export function ChatAttachmentSettingsPage({
 
   if (query.isError && !query.data) {
     return (
-      <PageBody wide>
+      <PageBody>
         <ErrorState
           message={errorMessage?.(query.error) ?? m.loadError}
           onRetry={() => void query.refetch()}
@@ -115,7 +115,7 @@ export function ChatAttachmentSettingsPage({
   ];
 
   return (
-    <PageBody wide>
+    <PageBody>
       {query.isError ? (
         <Banner
           severity="warning"

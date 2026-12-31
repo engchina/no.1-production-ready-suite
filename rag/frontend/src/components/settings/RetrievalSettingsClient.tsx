@@ -20,7 +20,7 @@ export function RetrievalSettingsClient() {
   // （1 つの領域に経過時間は 1 か所。#4649）。
   const prompts = useAnswerPrompts();
   return (
-    <PageBody wide>
+    <PageBody>
       <AnsweringSettingsCard />
       {prompts.isPending ? (
         <TimedLoadingState

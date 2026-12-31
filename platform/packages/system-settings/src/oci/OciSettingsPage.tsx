@@ -456,7 +456,7 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
   }
 
   // 読み込み中は経過時間と、2 枚のカード（認証・Object Storage）の形の Skeleton を出す（docs/agents/ui.md。#1028）。
-  if (loadState === "loading") return <PageBody wide>
+  if (loadState === "loading") return <PageBody>
     <TimedLoadingState
       label={t("settings.oci.loading")}
       operationKey={`oci-settings-${loadAttempt}`}
@@ -466,12 +466,12 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
       <FormSkeleton fields={2} />
     </TimedLoadingState>
   </PageBody>;
-  if (loadState === "error") return <PageBody wide><ErrorState
+  if (loadState === "error") return <PageBody><ErrorState
     message={loadError} onRetry={() => setLoadAttempt((current) => current + 1)}
   /></PageBody>;
 
   return (
-    <PageBody wide>
+    <PageBody>
       {/* ページ全体を <fieldset disabled> で包まない。押したボタン（保存・接続テスト・取込・取得・鍵のファイル）まで
           ネイティブの disabled になり、フォーカスが body へ外れるため（#355）。他の操作は部品ごとに disabled にし、
           押したボタンは loading（aria-disabled）でフォーカスを保つ（#835）。 */}

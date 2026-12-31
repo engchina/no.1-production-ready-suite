@@ -399,7 +399,6 @@ function SettingsPipelineRoute() {
   return (
     <div>
       <PageHeader
-        wide
         title={t("nav.settingsPipeline")}
         subtitle={t("settings.pipeline.subtitle")}
       />
@@ -411,7 +410,7 @@ function SettingsPipelineRoute() {
 function SettingsOciRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsOci")} />
+      <PageHeader title={t("nav.settingsOci")} />
       <OciSettingsClient />
     </div>
   );
@@ -420,7 +419,7 @@ function SettingsOciRoute() {
 function SettingsAnswerNoticeRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsAnswerNotice")} subtitle={t("settings.answerNotice.subtitle")} />
+      <PageHeader title={t("nav.settingsAnswerNotice")} subtitle={t("settings.answerNotice.subtitle")} />
       <AnswerNoticeSettingsClient />
     </div>
   );
@@ -429,7 +428,7 @@ function SettingsAnswerNoticeRoute() {
 function SettingsGraphCredentialRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsGraphCredential")} subtitle={t("settings.graphCredential.subtitle")} />
+      <PageHeader title={t("nav.settingsGraphCredential")} subtitle={t("settings.graphCredential.subtitle")} />
       <GraphCredentialSettingsClient />
     </div>
   );
@@ -438,7 +437,7 @@ function SettingsGraphCredentialRoute() {
 function SettingsTraceRecordingRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsTraceRecording")} />
+      <PageHeader title={t("nav.settingsTraceRecording")} />
       <TraceRecordingSettingsClient />
     </div>
   );
@@ -447,7 +446,7 @@ function SettingsTraceRecordingRoute() {
 function SettingsUploadStorageRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsUploadStorage")} />
+      <PageHeader title={t("nav.settingsUploadStorage")} />
       <UploadStorageSettingsClient />
     </div>
   );
@@ -457,7 +456,6 @@ function SettingsParserAdaptersRoute() {
   return (
     <div>
       <PageHeader
-        wide
         title={t("nav.settingsParserAdapters")}
         subtitle={t("settings.parserAdapters.subtitle")}
       />
@@ -470,7 +468,6 @@ function SettingsPreprocessRoute() {
   return (
     <div>
       <PageHeader
-        wide
         title={t("nav.settingsPreprocess")}
         subtitle={t("settings.preprocess.subtitle")}
       />
@@ -488,7 +485,6 @@ function SettingsChunkingRoute() {
   return (
     <div>
       <PageHeader
-        wide
         title={t("nav.settingsChunking")}
         subtitle={t("settings.chunking.subtitle")}
       />
@@ -501,7 +497,6 @@ function SettingsFileTypeDefaultsRoute() {
   return (
     <div>
       <PageHeader
-        wide
         title={t("nav.settingsFileTypeDefaults")}
         subtitle={t("settings.fileTypeDefaults.subtitle")}
       />
@@ -513,7 +508,7 @@ function SettingsFileTypeDefaultsRoute() {
 function SettingsLanguagePackRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsLanguagePack")} subtitle={t("settings.languagePack.subtitle")} />
+      <PageHeader title={t("nav.settingsLanguagePack")} subtitle={t("settings.languagePack.subtitle")} />
       <LanguagePackSettingsClient />
     </div>
   );
@@ -523,7 +518,6 @@ function SettingsRetrievalRoute() {
   return (
     <div>
       <PageHeader
-        wide
         title={t("nav.settingsRetrieval")}
         subtitle={t("settings.retrieval.subtitle")}
       />
@@ -535,7 +529,7 @@ function SettingsRetrievalRoute() {
 function SettingsPromptsRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsPrompts")} subtitle={t("settings.prompts.subtitle")} />
+      <PageHeader title={t("nav.settingsPrompts")} subtitle={t("settings.prompts.subtitle")} />
       <AnswerPromptSettingsClient />
     </div>
   );
@@ -544,7 +538,7 @@ function SettingsPromptsRoute() {
 function SettingsGuardrailRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsGuardrail")} />
+      <PageHeader title={t("nav.settingsGuardrail")} />
       <GuardrailSettingsClient />
     </div>
   );
@@ -554,7 +548,6 @@ function SettingsVectorIndexRoute() {
   return (
     <div>
       <PageHeader
-        wide
         title={t("nav.settingsVectorIndex")}
         subtitle={t("settings.vectorIndex.subtitle")}
       />
@@ -567,7 +560,6 @@ function SettingsEvaluationRoute() {
   return (
     <div>
       <PageHeader
-        wide
         title={t("nav.settingsEvaluation")}
         subtitle={t("settings.evaluation.subtitle")}
       />
@@ -579,7 +571,7 @@ function SettingsEvaluationRoute() {
 function SettingsEntityIndexRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsEntityIndex")} subtitle={t("settings.entityIndex.subtitle")} />
+      <PageHeader title={t("nav.settingsEntityIndex")} subtitle={t("settings.entityIndex.subtitle")} />
       <EntityIndexSettingsClient />
     </div>
   );
@@ -588,7 +580,7 @@ function SettingsEntityIndexRoute() {
 function SettingsGraphBuildRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsGraphBuild")} subtitle={t("settings.graphBuild.subtitle")} />
+      <PageHeader title={t("nav.settingsGraphBuild")} subtitle={t("settings.graphBuild.subtitle")} />
       <GraphBuildSettingsClient />
     </div>
   );
@@ -597,7 +589,7 @@ function SettingsGraphBuildRoute() {
 function SettingsDatabaseRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsDatabase")} />
+      <PageHeader title={t("nav.settingsDatabase")} />
       <DatabaseSettingsClient />
     </div>
   );
@@ -607,8 +599,8 @@ function SettingsDatabaseRoute() {
 function SettingsSystemTablesRoute() {
   return (
     <div>
-      <PageHeader wide title={t("nav.settingsSystemTables")} />
-      <PageBody wide>
+      <PageHeader title={t("nav.settingsSystemTables")} />
+      <PageBody>
         {/* カードの描画例外はカードだけに閉じ込め、見出しとナビを残す（#67）。 */}
         <RenderErrorBoundary serviceName="production-ready-rag" label={t("settings.database.systemTables.title")}>
           <SystemTablesCard />

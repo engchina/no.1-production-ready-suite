@@ -1,10 +1,10 @@
 ---
 title: "ページの型と共有プリミティブ（Page archetypes）"
-version: 2.2.1
+version: 2.3.0
 status: approved
 owner: platform
 created: 2026-09-26
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # ページの型と共有プリミティブ（Page archetypes）
@@ -479,8 +479,8 @@ Carbon・Material は「表への操作が主で、検索は操作の 1 つ」�
 ### 6.1 骨格
 
 ```text
-PageHeader wide（タイトル・説明。操作は置かない）
-PageBody wide
+PageHeader（タイトル・説明。操作は置かない）
+PageBody
 └─ grid（lg 以上で履歴を開くと「履歴 20rem | 会話」の 2 列）
    ├─ 会話の履歴（lg 以上: 本文の横の <aside>。lg 未満: SideSheet。既定で閉じる。#664）
    └─ 会話の領域（<section>。lg 未満は高さ 70dvh・最小 28rem（入力欄が高いときだけ伸びる）、lg 以上は残りの高さ・最小 28rem。拡大や低いウィンドウで不足する分はページでスクロールし、会話の内容領域を入力欄で潰さない）

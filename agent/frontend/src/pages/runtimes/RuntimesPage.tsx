@@ -53,7 +53,6 @@ export function RuntimesPage() {
   return (
     <>
       <PageHeader
-        wide
         title={t("nav.runtimes")}
         actions={[
           {
@@ -69,7 +68,7 @@ export function RuntimesPage() {
           },
         ]}
       />
-      <PageBody wide>
+      <PageBody>
         {initialLoading ? (
           <TimedLoadingState label={t("loading.runtimes")} testId="runtimes-loading">
             <div className="space-y-6">

@@ -153,7 +153,6 @@ const SERVICE_PROCESSING_LABEL_KEYS = {
 function ServicesPageHeader({ refresh }: { refresh?: { loading: boolean; onClick: () => void } }) {
   return (
     <PageHeader
-      wide
       title={t("nav.settingsServices")}
       subtitle={t("settings.services.subtitle")}
       actions={
@@ -196,7 +195,7 @@ export function ServicesManagementClient() {
     return (
       <div>
         <ServicesPageHeader />
-        <PageBody wide>
+        <PageBody>
           <TimedLoadingState
             label={t("settings.loading")}
             operationKey="settings-services-load"
@@ -215,7 +214,7 @@ export function ServicesManagementClient() {
     return (
       <div>
         <ServicesPageHeader />
-        <PageBody wide>
+        <PageBody>
           <ApiErrorState
             error={query.error}
             fallback={t("settings.services.loadError")}
@@ -325,7 +324,7 @@ export function ServicesManagementClient() {
   return (
     <div>
       <ServicesPageHeader refresh={{ loading: manualRefreshing, onClick: refreshServices }} />
-      <PageBody wide>
+      <PageBody>
       <Card>
         <CardHeader>
           <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">

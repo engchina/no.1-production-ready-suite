@@ -69,7 +69,6 @@ export function EditorTargetState({
   return (
     <div>
       <PageHeader
-        wide
         title={listLabel}
         // エディタと同じ左上の「一覧へ戻る」（#618）。見つからないときは本文の「一覧へ戻る」だけにし、同じボタンを重ねない。
         back={
@@ -83,7 +82,7 @@ export function EditorTargetState({
               }
         }
       />
-      <PageBody wide>
+      <PageBody>
         {!error ? (
           <TimedLoadingState
             label={loadingLabel}

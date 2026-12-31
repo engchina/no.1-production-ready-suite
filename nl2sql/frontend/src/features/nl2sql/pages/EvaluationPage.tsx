@@ -439,8 +439,8 @@ export function EvaluationPage() {
 
   return (
     <>
-      <PageHeader wide title={t("nav.evaluation")} subtitle={t("qualityEvaluation.subtitle")} />
-      <PageBody wide>
+      <PageHeader title={t("nav.evaluation")} subtitle={t("qualityEvaluation.subtitle")} />
+      <PageBody>
         {pageError ? (
           <ErrorState
             message={t("qualityEvaluation.error.load")}

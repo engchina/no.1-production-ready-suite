@@ -37,7 +37,6 @@ export function PersonalDocumentDetailPage({ documentId }: { documentId: string 
   return (
     <div>
       <PageHeader
-        wide
         title={doc.file_name}
         status={<StatusBadge status={doc.status} />}
         meta={
@@ -55,7 +54,7 @@ export function PersonalDocumentDetailPage({ documentId }: { documentId: string 
           testId: "editor-back",
         }}
       />
-      <PageBody wide>
+      <PageBody>
         {doc.status === "ERROR" && doc.error_message ? (
           <Banner severity="danger" title={t("personalDocuments.detail.failed")}>{doc.error_message}{doc.owned ? ` ${t("personalDocuments.ingest.askAdmin")}` : ""}</Banner>
         ) : null}

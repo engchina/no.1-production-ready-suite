@@ -41,7 +41,7 @@ function message(field: keyof typeof limits, value: string) {
 
 /** Graph の構築の共通設定（抽出モデルと処理の上限）。ナレッジベースごとの構築の設定は持たない（#7045）。 */
 export function GraphBuildSettingsClient() {
-  return <PageBody wide>
+  return <PageBody>
     <Card data-testid="graph-policy">
       <CardHeader>
         <div className="flex items-center gap-3">

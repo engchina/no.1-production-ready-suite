@@ -403,7 +403,6 @@ export function EvaluationSetEditor({
   return (
     <>
       <PageHeader
-        wide
         title={evaluationSet ? evaluationSet.name : t("evaluation.set.create")}
         // 一覧へ戻るは左上（#618）。確定（作成・保存と変更を破棄）はフォームの末尾の FormActionBar（#1786）。
         back={{
@@ -413,7 +412,7 @@ export function EvaluationSetEditor({
           testId: "editor-back",
         }}
       />
-      <PageBody wide className="space-y-6">
+      <PageBody className="space-y-6">
         <Card className="min-w-0">
           <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
             <CardTitle className="flex items-center gap-2">
