@@ -451,10 +451,10 @@ export function ApprovalsPage() {
         ) : (
           <QueryState query={detail} loadingLabel={t("loading.approvals")} skeleton={<FormSkeleton fields={4} />}>
             {selected ? (
-              <section className="space-y-5" aria-label={t("approval.detail")}>
+              <section className="space-y-section" aria-label={t("approval.detail")}>
                 <Card className="min-w-0">
-                  <CardHeader className="flex-row flex-wrap items-start justify-between gap-4">
-                    <div className="min-w-0 space-y-2">
+                  <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+                    <div className="min-w-0 space-y-action">
                       <CardTitle className="pr-break-anywhere">
                         {selected.approval.tool_call.name}
                       </CardTitle>
@@ -473,7 +473,7 @@ export function ApprovalsPage() {
                     />
                   </CardHeader>
                   <CardContent>
-                    <dl className="grid gap-4 sm:grid-cols-2">
+                    <dl className="grid gap-block sm:grid-cols-2">
                       <ApprovalFact label={t("run.form.goal")} value={selected.run.goal} className="sm:col-span-2" />
                       <ApprovalFact
                         label={t("approval.reason")}
@@ -504,7 +504,7 @@ export function ApprovalsPage() {
                       <CardDescription>{t("approval.finished")}</CardDescription>
                     </CardHeader>
                     <CardContent>
-                      <dl className="grid gap-4 sm:grid-cols-2">
+                      <dl className="grid gap-block sm:grid-cols-2">
                         <ApprovalFact
                           label={t("approval.decidedBy")}
                           value={
@@ -525,7 +525,7 @@ export function ApprovalsPage() {
                     <CardTitle>{t("approval.relatedRun")}</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <dl className="grid gap-4 sm:grid-cols-2">
+                    <dl className="grid gap-block sm:grid-cols-2">
                       <ApprovalFact label={t("audit.runId")} value={selected.run.id} mono />
                       <ApprovalFact label={t("audit.runStatus")} value={runStatusView(selected.run.status).label} />
                     </dl>

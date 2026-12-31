@@ -195,7 +195,7 @@ function CaseForm({
 
   return (
     <form
-      className="space-y-3"
+      className="space-y-block"
       noValidate
       data-testid={`${testId}-form`}
       onSubmit={(event) => {

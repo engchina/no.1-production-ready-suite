@@ -124,7 +124,7 @@ export function lastResultView(item: Automation): LastResultView | null {
 function renderLastResult(item: Automation) {
   const view = lastResultView(item);
   return view ? (
-    <span className="inline-flex flex-wrap items-center gap-2" data-testid={`automation-last-${item.id}`}>
+    <span className="inline-flex flex-wrap items-center gap-action" data-testid={`automation-last-${item.id}`}>
       <StatusBadge variant={view.variant} label={view.label} />
       <span className="text-xs tabular-nums text-fg-muted">{formatDateTime(item.last_run_at)}</span>
     </span>
@@ -421,7 +421,7 @@ function AutomationList({
                 }
               />
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-block">
                 {listView.phase === "stale" ? (
                   <DataLoadStaleNotice
                     error={list.error}
@@ -672,12 +672,12 @@ function AutomationEditor({
       />
       <PageBody>
         {/* 保存の対象（基本・起動の条件）を包み、その末尾に確定の行を置く（#1786）。 */}
-        <div className="min-w-0 space-y-6">
+        <div className="min-w-0 space-y-section">
           <fieldset disabled={readOnly} className="min-w-0">
-            <div data-fieldset-body className="space-y-6">
+            <div data-fieldset-body className="space-y-section">
               <Card className="min-w-0">
-                <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-                  <CardTitle className="flex items-center gap-2">
+                <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+                  <CardTitle className="flex items-center gap-action">
                     <CalendarClock size={20} aria-hidden />
                     {t("automation.basic")}
                   </CardTitle>
@@ -693,7 +693,7 @@ function AutomationEditor({
                 <CardContent>
                   {automation && lastView ? (
                     // 前回の Run の今の状態と、その Run の詳細への導線（#1812）。
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="automation-last">
+                    <div className="flex flex-wrap items-center gap-x-block gap-y-action" data-testid="automation-last">
                       <StatusBadge variant={lastView.variant} label={lastView.label} />
                       <span className="text-xs tabular-nums text-fg-muted">{lastResultMessage(automation, lastView)}</span>
                       {lastView.runId && capabilities.openRuns ? (
@@ -773,7 +773,7 @@ function AutomationEditor({
                       onValueChange={(value) => setField("goal", value)}
                     />
                   </FormGrid>
-                  <label className="inline-flex items-center gap-2 text-sm text-fg">
+                  <label className="inline-flex items-center gap-action text-sm text-fg">
                     <Switch
                       checked={draft.enabled}
                       aria-label={t("automation.enabledLabel")}
@@ -789,7 +789,7 @@ function AutomationEditor({
                 <Card>
                   <CardContent data-testid="automation-schedule">
                     {/* 頻度・時刻・タイムゾーンは短い値。値の幅で横に並べる（#1891）。 */}
-                    <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+                    <div className="flex flex-wrap items-start gap-block">
                       <SelectField<ScheduleFrequency>
                         id="automation-frequency"
                         label={t("automation.frequency")}
@@ -830,14 +830,14 @@ function AutomationEditor({
                       />
                     </div>
                     {draft.schedule.frequency === "weekly" ? (
-                      <Fieldset legend={t("automation.weekdays")} error={weekdaysError} className="space-y-2">
-                        <div className="flex flex-wrap gap-2">
+                      <Fieldset legend={t("automation.weekdays")} error={weekdaysError} className="space-y-action">
+                        <div className="flex flex-wrap gap-action">
                           {WEEKDAYS.map((day) => (
                             <label
                               key={day}
                               // 淡い面を塗るのは選んだときだけ（未選択は bg-surface）。#5522
                               data-surface-tint={draft.schedule.weekdays.includes(day) ? "accent" : undefined}
-                              className="flex cursor-pointer items-center gap-2 rounded-md border border-border-control bg-surface px-3 py-2 text-sm text-fg has-[:checked]:border-accent-emphasis has-[:checked]:bg-accent-subtle"
+                              className="flex cursor-pointer items-center gap-action rounded-md border border-border-control bg-surface px-frame py-action text-sm text-fg has-[:checked]:border-accent-emphasis has-[:checked]:bg-accent-subtle"
                             >
                               <input
                                 type="checkbox"
@@ -900,7 +900,7 @@ function AutomationEditor({
                 {runs.length === 0 ? (
                   <p className="text-sm text-fg-muted">{t("automation.history.empty")}</p>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="space-y-block">
                     {/* 件数は共有の ListToolbar の 1 か所。直近の分だけを出すときは全体の件数を添える（#4558）。 */}
                     <ListToolbar
                       count={listCount(Math.max(runsTotal, runs.length), runs.length, runsTotal > runs.length)}
@@ -959,10 +959,10 @@ function ApprovalToolsNotice({
           ) : undefined
         }
       >
-        <div className="space-y-2">
+        <div className="space-y-action">
           {tools.length ? (
             <>
-              <ul className="flex flex-wrap gap-2" aria-label={t("automation.approvalTools.listLabel")}>
+              <ul className="flex flex-wrap gap-action" aria-label={t("automation.approvalTools.listLabel")}>
                 {tools.map((name) => (
                   <li key={name}>
                     <code className="break-all font-mono text-xs">{name}</code>

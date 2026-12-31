@@ -20,7 +20,7 @@ updated: 2026-12-31
 - Tailwind の余白・文字サイズは静的な文字列とテンプレートの固定部分で任意のバリアントも検査する。分割した文字列の組み立てや外部のスタイルまで検出できるとは限らない。
 - ルールを変えるときは、3 製品の `src` で違反件数を確かめて PR の `検証結果` に書く。違反が残るなら、同じ PR で製品を直すか、製品ごとの追従 Issue を作ってから merge する。
 - `packages/ui` にも当てはまる規則（部品の実装でも守る値の規則）は `design-system/ui-tokens` に、部品を使う側の規則は `design-system/restricted-syntax` に足す。RAG / Agentは両方を `no-restricted-syntax` に並べる。
-- 間隔と余白の数値を止める `design-system/spacing`（#7515、D-7515）は、画面を直し終わった package から `migratedConfig({ namedSpacing: true })` で有効にする（今は `packages/system-settings`）。
+- 間隔と余白の数値を止める `design-system/spacing`（#7515、D-7515）は、画面を直し終わった package から `migratedConfig({ namedSpacing: true })` で有効にする（`designRules` を使う製品は `namedSpacingRules` を足す。今は `packages/system-settings` と `agent/frontend`）。
 - 製品固有のルールは各製品の設定に足してよいが、同じルール名（`design-system/restricted-syntax` / `no-restricted-syntax`）は上書きしない（adherence のセレクタが消える）。
 - class の規則は文字列リテラルを見るので、class ではない文（英語の文の中の `rounded` など）も検出する。class 以外の文字列に当たったら、文を言い換えるか、その行だけ `eslint-disable-next-line` に理由を添える（規則を外さない）。
 

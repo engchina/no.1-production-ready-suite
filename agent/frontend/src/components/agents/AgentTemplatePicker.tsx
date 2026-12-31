@@ -42,8 +42,8 @@ export function AgentTemplatePicker({
           testId="agent-templates-load-failed"
         />
       ) : (
-        <div className="space-y-3" data-testid="agent-templates">
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="space-y-block" data-testid="agent-templates">
+          <div className="grid gap-action sm:grid-cols-2 xl:grid-cols-4">
             {(templates.data?.templates ?? []).map((template) => {
               const current = template.id === selectedId;
               return (
@@ -59,14 +59,14 @@ export function AgentTemplatePicker({
                   data-testid={`agent-template-${template.id}`}
                   className={
                     current
-                      ? "flex min-w-0 flex-col gap-1 rounded-md border border-accent-emphasis bg-accent-subtle px-3 py-2.5 text-left"
-                      : "flex min-w-0 flex-col gap-1 rounded-md border border-border bg-surface px-3 py-2.5 text-left hover:bg-surface-hover"
+                      ? "flex min-w-0 flex-col gap-text rounded-md border border-accent-emphasis bg-accent-subtle px-frame py-action text-left"
+                      : "flex min-w-0 flex-col gap-text rounded-md border border-border bg-surface px-frame py-action text-left hover:bg-surface-hover"
                   }
                 >
-                  <span className="flex min-w-0 items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center justify-between gap-action">
                     <span id={`${idPrefix}-${template.id}-category`} className="truncate text-xs text-fg-muted">{template.category}</span>
                     {current ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent-fg">
+                      <span className="inline-flex shrink-0 items-center gap-text text-xs font-medium text-accent-fg">
                         <CheckCircle2 size={14} aria-hidden="true" />
                         {t("agent.template.selected")}
                       </span>
@@ -83,9 +83,9 @@ export function AgentTemplatePicker({
             })}
           </div>
           {selected ? (
-            <div className="rounded-md border border-border bg-surface-sunken px-3 py-2" data-testid="agent-template-samples">
+            <div className="rounded-md border border-border bg-surface-sunken space-y-text px-frame py-action" data-testid="agent-template-samples">
               <p className="text-xs font-semibold text-fg-muted">{t("agent.template.samples")}</p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-fg">
+              <ul className="list-disc space-y-text pl-5 text-sm text-fg">
                 {selected.sample_questions.map((question) => (
                   <li key={question} className="break-words">
                     {question}
@@ -96,15 +96,17 @@ export function AgentTemplatePicker({
           ) : null}
           {selected && evaluationSet && selected.evaluation_cases.length ? (
             <label
-              className="flex min-h-11 items-start gap-2 rounded-md border border-border px-3 py-2 text-sm text-fg"
+              className="flex min-h-11 items-start gap-action rounded-md border border-border px-frame py-action text-sm text-fg"
               data-testid="agent-template-evaluation-set"
             >
-              <input
-                type="checkbox"
-                checked={evaluationSet.checked}
-                onChange={(event) => evaluationSet.onChange(event.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-accent-emphasis"
-              />
+              <span className="pr-icon-line">
+                <input
+                  type="checkbox"
+                  checked={evaluationSet.checked}
+                  onChange={(event) => evaluationSet.onChange(event.target.checked)}
+                  className="h-4 w-4 shrink-0 accent-accent-emphasis"
+                />
+              </span>
               <span className="min-w-0 font-medium">
                 {t("agent.template.evaluationSet", { count: selected.evaluation_cases.length })}
               </span>

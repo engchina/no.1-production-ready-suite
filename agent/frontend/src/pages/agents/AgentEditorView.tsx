@@ -414,7 +414,7 @@ export function AgentEditorView({
     textValue: skill.name,
     description: skill.description || skill.id,
     meta: (
-      <span className="flex shrink-0 flex-wrap items-center gap-1.5">
+      <span className="flex shrink-0 flex-wrap items-center gap-action">
         <StatusBadge variant={skillSourceVariant(skill.source)} label={skillSourceLabel(skill.source)} icon={false} />
         {/* RAG の回答をそのまま返すスキル（#5342）。選ぶ前に分かるよう候補にも出す。 */}
         {skill.final_answer_tools?.length ? (
@@ -579,8 +579,8 @@ export function AgentEditorView({
                 title={t("agent.draftAssistant.casesTitle", { count: draftCases.length })}
                 description={t("agent.draftAssistant.casesDescription")}
               >
-                <div className="space-y-3" data-testid="agent-draft-cases">
-                  <ol className="list-decimal space-y-2 pl-5 text-sm text-fg">
+                <div className="space-y-block" data-testid="agent-draft-cases">
+                  <ol className="list-decimal space-y-action pl-5 text-sm text-fg">
                     {draftCases.map((item, index) => (
                       <li key={`${index}-${item.question}`} className="break-words">
                         <span className="block">{item.question}</span>
@@ -592,15 +592,17 @@ export function AgentEditorView({
                   </ol>
                   {canCreateEvaluationSet ? (
                     <label
-                      className="flex min-h-11 items-start gap-2 rounded-md border border-border px-3 py-2 text-sm text-fg"
+                      className="flex min-h-11 items-start gap-action rounded-md border border-border px-frame py-action text-sm text-fg"
                       data-testid="agent-draft-evaluation-set"
                     >
-                      <input
-                        type="checkbox"
-                        checked={saveDraftCases}
-                        onChange={(event) => setSaveDraftCases(event.target.checked)}
-                        className="mt-0.5 h-4 w-4 shrink-0 accent-accent-emphasis"
-                      />
+                      <span className="pr-icon-line">
+                        <input
+                          type="checkbox"
+                          checked={saveDraftCases}
+                          onChange={(event) => setSaveDraftCases(event.target.checked)}
+                          className="h-4 w-4 shrink-0 accent-accent-emphasis"
+                        />
+                      </span>
                       <span className="min-w-0 font-medium">
                         {t("agent.draftAssistant.saveCases", { count: draftCases.length })}
                       </span>
@@ -622,8 +624,8 @@ export function AgentEditorView({
         ) : null}
         {agent ? (
           <Card className="min-w-0">
-            <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-              <CardTitle className="flex items-center gap-2">
+            <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+              <CardTitle className="flex items-center gap-action">
                 <Bot size={20} aria-hidden />
                 {t("editor.overview")}
               </CardTitle>
@@ -635,7 +637,7 @@ export function AgentEditorView({
               />
             </CardHeader>
             <CardContent className="grid min-w-0 grid-cols-1">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-action">
                 <StatusBadge
                   variant={agent.enabled ? "success" : "neutral"}
                   label={agent.enabled ? t("agent.enabled") : t("agent.disabled")}
@@ -659,7 +661,7 @@ export function AgentEditorView({
                         title: t("agent.version.skillsUpdated"),
                         testId: "agent-skills-updated",
                         children: (
-                        <div className="min-w-0 space-y-2">
+                        <div className="min-w-0 space-y-action">
                           <p>
                             <MessageText text={t("agent.version.skillsUpdatedHint", {
                               version: agent.published_version,
@@ -669,7 +671,7 @@ export function AgentEditorView({
                             })} />
                           </p>
                           {/* 差分 → 評価で比べる → スキルの更新だけを公開（#1867）。 */}
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-action">
                             {!readOnly ? (
                               <Button
                                 size="sm"
@@ -716,9 +718,9 @@ export function AgentEditorView({
         ) : null}
         {sharing}
         {/* 保存の対象（基本・スキル・データの範囲）を包み、その末尾に確定の行を置く（#1786）。 */}
-        <div className="min-w-0 space-y-6">
+        <div className="min-w-0 space-y-section">
           <fieldset disabled={readOnly} className="min-w-0">
-            <div data-fieldset-body className="space-y-6">
+            <div data-fieldset-body className="space-y-section">
               <Section title={t("agent.basic")}>
                 <Card className="min-w-0">
                   {/* 欄の並びは FormGrid（最大 60rem・2 列）。欄は値の種類の幅（名前 md・説明 full・モデル lg。指示は別の全幅区画。#1891）。 */}
@@ -803,7 +805,7 @@ export function AgentEditorView({
                       ) : null}
                       {!agent ? (
                         // 有効は Switch（スキルのエディタと同じ形）。作成した後は対象の操作（有効にする / 無効にする）で切り替える。
-                        <label className="flex items-center gap-2 self-end text-sm text-fg">
+                        <label className="flex items-center gap-action self-end text-sm text-fg">
                           <Switch
                             checked={newEnabled}
                             aria-label={t("agent.enabled")}
@@ -964,36 +966,33 @@ export function AgentEditorView({
                 </Card>
               </Section>
               {/* 資料・データで確かめていない回答（#5859）。資料・業務データのツールを宣言したスキルを選んだときだけ出す。 */}
-              {/* 区画の出し入れは、fieldset の子を増減させずにこの枠の中で行う（Chromium で fieldset の子を足し引きすると、
-                  同時に中身が変わった先頭の FormGrid の箱が消えることがある。#5910）。空のときは space-y の間隔を打ち消す。 */}
-              <div className={usesGroundingSkills ? "min-w-0" : "-mt-6"}>
-                {usesGroundingSkills ? (
-                  <Section
-                    title={t("agent.ungroundedAnswer.title")}
-                    description={t("agent.ungroundedAnswer.description")}
-                  >
-                    <Card className="min-w-0">
-                      <CardContent>
-                        <FormGrid data-testid="agent-ungrounded-answer">
-                          <SelectField
-                            id={`${fieldId}-agent-ungrounded-answer-policy`}
-                            // フォームの欄なので見えるラベルを置く（区画の見出しの語は繰り返さない。#5948）。
-                            label={t("agent.ungroundedAnswer.policy")}
-                            helper={ungroundedNotice ? t("agent.ungroundedAnswer.policyHint", { notice: ungroundedNotice }) : undefined}
-                            width="lg"
-                            value={ungroundedAnswerPolicy}
-                            options={[
-                              { value: "annotate", label: t("agent.ungroundedAnswer.policy.annotate") },
-                              { value: "refuse", label: t("agent.ungroundedAnswer.policy.refuse") },
-                            ]}
-                            onValueChange={(value) => setUngroundedAnswerPolicy(value === "refuse" ? "refuse" : "annotate")}
-                          />
-                        </FormGrid>
-                      </CardContent>
-                    </Card>
-                  </Section>
-                ) : null}
-              </div>
+              {/* 区画は data-fieldset-body の中で出し入れする（fieldset の直下で足し引きすると、Chromium で先頭の FormGrid の箱が消えることがある。#5910・#6083）。 */}
+              {usesGroundingSkills ? (
+                <Section
+                  title={t("agent.ungroundedAnswer.title")}
+                  description={t("agent.ungroundedAnswer.description")}
+                >
+                  <Card className="min-w-0">
+                    <CardContent>
+                      <FormGrid data-testid="agent-ungrounded-answer">
+                        <SelectField
+                          id={`${fieldId}-agent-ungrounded-answer-policy`}
+                          // フォームの欄なので見えるラベルを置く（区画の見出しの語は繰り返さない。#5948）。
+                          label={t("agent.ungroundedAnswer.policy")}
+                          helper={ungroundedNotice ? t("agent.ungroundedAnswer.policyHint", { notice: ungroundedNotice }) : undefined}
+                          width="lg"
+                          value={ungroundedAnswerPolicy}
+                          options={[
+                            { value: "annotate", label: t("agent.ungroundedAnswer.policy.annotate") },
+                            { value: "refuse", label: t("agent.ungroundedAnswer.policy.refuse") },
+                          ]}
+                          onValueChange={(value) => setUngroundedAnswerPolicy(value === "refuse" ? "refuse" : "annotate")}
+                        />
+                      </FormGrid>
+                    </CardContent>
+                  </Card>
+                </Section>
+              ) : null}
             </div>
           </fieldset>
           {/* 保存の失敗は確定の行の直上の 1 か所だけ（messaging.md §3.3.1。#585 / #1786）。 */}

@@ -106,7 +106,7 @@ function PairedSummary({ comparison }: { comparison: EvaluationComparison }) {
       {warnings.length ? (
         <div data-testid="evaluation-compare-warnings">
           <Banner severity="warning">
-            <ul className="list-disc space-y-1 pl-5">
+            <ul className="list-disc space-y-text pl-5">
               {warnings.map((warning) => (
                 <li key={warning}><MessageText text={warning} /></li>
               ))}
@@ -121,7 +121,7 @@ function PairedSummary({ comparison }: { comparison: EvaluationComparison }) {
 function Outcome({ outcome }: { outcome: EvaluationComparisonOutcome | null }) {
   if (!outcome) return <span className="text-xs text-fg-muted">{t("evaluation.compare.noCase")}</span>;
   return (
-    <span className="flex flex-col items-start gap-1">
+    <span className="flex flex-col items-start gap-text">
       <StatusBadge variant={outcomeVariant(outcome)} label={t(`evaluation.status.${outcome.status}` as I18nKey)} />
       {(outcome.trials ?? 1) > 1 ? (
         <span className="text-xs tabular-nums text-fg">
@@ -222,7 +222,7 @@ export function EvaluationCompare({
           <EmptyState title={t("evaluation.compare.notEnough")} hint={t("evaluation.compare.notEnoughHint")} />
         ) : (
           <>
-            <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+            <div className="flex flex-wrap items-start gap-block">
               <SearchableSelectField
                 labels={searchableSelectLabels()}
                 id="evaluation-compare-base"
@@ -258,7 +258,7 @@ export function EvaluationCompare({
                 onRetry={() => void comparison.refetch()}
               />
             ) : comparison.data ? (
-              <div className="grid min-w-0 gap-3">
+              <div className="grid min-w-0 gap-block">
                 <p className="text-sm text-fg" data-testid="evaluation-compare-summary">
                   <MessageText text={t("evaluation.compare.summary", {
                     base: formatRate(comparison.data.base.summary.pass_rate),
@@ -299,8 +299,8 @@ export function EvaluationCompare({
 /** 比べる評価の 2 つの選択欄と、選ぶ前の案内の行の形（読み込み後の欄の並びと同じ。項目名と案内は決まった文）。 */
 function CompareOptionsSkeleton() {
   return (
-    <div className="space-y-4" aria-hidden="true">
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+    <div className="space-y-block" aria-hidden="true">
+      <div className="flex flex-wrap items-start gap-block">
         <FieldSkeleton width="lg" fieldLabel={t("evaluation.compare.base")} />
         <FieldSkeleton width="lg" fieldLabel={t("evaluation.compare.target")} />
       </div>

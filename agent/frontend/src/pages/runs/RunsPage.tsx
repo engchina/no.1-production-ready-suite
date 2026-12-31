@@ -173,8 +173,8 @@ function NewRunPage({ editor }: { editor: EditorRoute }) {
                 {capabilities.admin ? (
                   // 補足の説明は常設せず、ラベルの横の info アイコンから出す（#901）。アイコンのボタンは
                   // label の外に置く（label の中だと、押したときにスイッチの切り替えと紛れる）。
-                  <div className="flex items-center gap-1">
-                    <label className="flex items-center gap-2 text-sm text-fg">
+                  <div className="flex items-center gap-text">
+                    <label className="flex items-center gap-action text-sm text-fg">
                       <Switch
                         checked={runDraft}
                         aria-label={t("run.form.draft")}
@@ -283,13 +283,8 @@ function RunFormSkeleton({ draftSwitch }: { draftSwitch: boolean }) {
         <FieldSkeleton width="lg" fieldLabel={t("run.form.agent")} />
         {/* 下書きで実行するスイッチの行（1 行の高さ）。 */}
         {draftSwitch ? <Skeleton className="h-[1lh] w-40 text-base" /> : null}
-        <div className="space-y-1.5">
-          <p className="text-sm font-medium text-fg-muted">{t("run.form.goal")}</p>
-          {/* 目標の入力欄（3.5 行。TextareaField の行の高さの計算と同じ）。 */}
-          <Skeleton className="h-[calc(3.5lh+1rem+2px)] w-full text-sm leading-relaxed" />
-          <p className="text-xs leading-relaxed text-fg-muted">{t("run.form.submitShortcut")}</p>
-        </div>
-        <div className="border-t border-border pt-4">
+        <FieldSkeleton rows={3.5} fieldLabel={t("run.form.goal")} helperText={t("run.form.submitShortcut")} />
+        <div className="border-t border-border pt-block">
           <Skeleton className="h-[var(--button-height-lg)] w-32" />
         </div>
       </CardContent>

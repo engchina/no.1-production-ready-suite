@@ -433,10 +433,10 @@ export function FeedbackPage() {
 
 function FeedbackSkeleton() {
   return (
-    <div className="space-y-4">
+    <div className="space-y-section">
       <Card>
         <CardContent>
-          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-block xl:grid-cols-4">
             {Array.from({ length: 4 }, (_, index) => (
               <Skeleton key={index} className="h-16" />
             ))}
@@ -496,14 +496,14 @@ function FeedbackContent({
   // 件数: 絞り込み（評価・理由）中は「N 件（全 M 件）」。M は期間・業務 Agent の評価の全件（#1891）。
   // 絞り込みで 0 件になっても、全件数が分かるように同じ見出しを出す（#7513）。
   const listHeader = (
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-action">
       <h2 className="text-base font-semibold text-fg">{t("feedback.list.title")}</h2>
       <ListCount {...listCount(summary.rated_runs, report.total, filtered)} testId="feedback-list-count" />
     </div>
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-section">
       <Card className={selectedId ? "hidden" : undefined}>
         <CardHeader>
           <CardTitle>{t("feedback.summary.title")}</CardTitle>
@@ -511,8 +511,8 @@ function FeedbackContent({
           <ReportSourceNote source={report.source} />
         </CardHeader>
         <CardContent>
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-            <div className="grid grid-cols-2 gap-x-5 gap-y-4 self-start sm:grid-cols-4 lg:grid-cols-2" data-testid="feedback-summary">
+          <div className="grid gap-section lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+            <div className="grid grid-cols-2 gap-block self-start sm:grid-cols-4 lg:grid-cols-2" data-testid="feedback-summary">
               <MetricTile label={t("feedback.summary.total")} value={formatNumber(summary.total)} detail={countDelta(summary.total, previous.total)} />
               <MetricTile
                 label={t("feedback.summary.helpfulRate")}
@@ -576,7 +576,7 @@ function FeedbackContent({
                 onSortChange={onSortChange}
               />
             ) : (
-              <div className="p-3">
+              <div className="p-frame">
                 <EmptyState title={t("feedback.noMatch.title")} />
               </div>
             )
@@ -622,16 +622,16 @@ function FeedbackContent({
 
 function ReasonCounts({ summary }: { summary: FeedbackSummary }) {
   return (
-    <section aria-labelledby="feedback-reasons-heading" className="min-w-0" data-testid="feedback-reasons">
-      <h3 id="feedback-reasons-heading" className="mb-3 text-sm font-semibold text-fg">
+    <section aria-labelledby="feedback-reasons-heading" className="min-w-0 space-y-action" data-testid="feedback-reasons">
+      <h3 id="feedback-reasons-heading" className="text-sm font-semibold text-fg">
         {t("feedback.reasons.title")}
       </h3>
       {summary.reason_counts.length ? (
-        <div className="space-y-2">
+        <div className="space-y-action">
           {summary.reason_counts.map((item) => {
             const ratio = summary.not_helpful ? item.count / summary.not_helpful : 0;
             return (
-              <div key={item.reason} className="grid grid-cols-[minmax(8rem,1fr)_minmax(4rem,1fr)_auto] items-center gap-2 text-xs">
+              <div key={item.reason} className="grid grid-cols-[minmax(8rem,1fr)_minmax(4rem,1fr)_auto] items-center gap-action text-xs">
                 <span className="truncate text-fg" title={reasonLabel(item.reason)}>
                   {reasonLabel(item.reason)}
                 </span>
@@ -675,14 +675,14 @@ function FeedbackList({
       header: t("feedback.column.question"),
       sortable: true,
       rowHeader: true,
-      className: "py-2.5 align-top",
+      className: "align-top",
       headerClassName: "lg:w-[50%]",
       render: (item) => (
         <RowTitleButton
           title={item.question}
           maxLines={2}
           subtitle={
-            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 lg:hidden">
+            <span className="flex flex-wrap items-center gap-x-action gap-y-text lg:hidden">
               <RatingBadges item={item} />
               <span className="tabular-nums">{formatDateTime(item.updated_at)}</span>
             </span>
@@ -703,7 +703,7 @@ function FeedbackList({
       headerClassName: "lg:w-[32%]",
       className: "align-top",
       render: (item) => (
-        <span className="flex flex-wrap gap-1">
+        <span className="flex flex-wrap gap-text">
           <RatingBadges item={item} />
         </span>
       ),
@@ -769,9 +769,9 @@ function FeedbackDetail({ item, onReviewed }: { item: FeedbackItem; onReviewed: 
   const capabilities = useCapabilities();
   const canAddCase = useCanEditEvaluationSets();
   return (
-    <div className="space-y-4 text-sm" data-testid="feedback-detail">
+    <div className="space-y-block text-sm" data-testid="feedback-detail">
       <h2 className="text-base font-semibold text-fg">{t("feedback.detail.title")}</h2>
-      <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
+      <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-block gap-y-action text-xs">
         <dt className="text-fg-muted">{t("feedback.column.agent")}</dt>
         <dd className="break-words text-fg">{item.agent_name || t("feedback.agentDeleted")}</dd>
         <dt className="text-fg-muted">{t("feedback.column.user")}</dt>
@@ -783,13 +783,13 @@ function FeedbackDetail({ item, onReviewed }: { item: FeedbackItem; onReviewed: 
         <dt className="text-fg-muted">{t("feedback.detail.run")}</dt>
         <dd className="break-all font-mono text-fg">{item.run_id}</dd>
       </dl>
-      <section className="space-y-1">
+      <section className="space-y-text">
         <h3 className="text-xs font-semibold text-fg-muted">{t("feedback.detail.question")}</h3>
-        <p data-surface-tint="accent" className="whitespace-pre-wrap break-words rounded-md bg-accent-subtle px-3 py-2 text-fg">{item.question}</p>
+        <p data-surface-tint="accent" className="whitespace-pre-wrap break-words rounded-md bg-accent-subtle px-frame py-action text-fg">{item.question}</p>
       </section>
-      <section className="space-y-1">
+      <section className="space-y-text">
         <h3 className="text-xs font-semibold text-fg-muted">{t("feedback.detail.answer")}</h3>
-        <div className="rounded-md border border-border p-3">
+        <div className="rounded-md border border-border p-frame">
           <AnswerBody text={item.answer} className="text-sm text-fg" />
         </div>
       </section>
@@ -824,11 +824,11 @@ function RatingSection({
   testId: string;
 }) {
   return (
-    <section className="space-y-1" data-testid={testId}>
+    <section className="space-y-text" data-testid={testId}>
       <h3 className="text-xs font-semibold text-fg-muted">{title}</h3>
       {rating ? (
         <>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-action">
             <RatingBadge rating={rating.rating} />
             {rating.reason ? <span className="text-fg">{reasonLabel(rating.reason)}</span> : null}
             {by ? <span className="text-xs text-fg-muted">{by}</span> : null}

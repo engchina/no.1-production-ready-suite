@@ -127,7 +127,7 @@ export function ToolsPage() {
 function ToolCard({ tool }: { tool: ToolDefinition }) {
   return (
     <Card className="min-w-0">
-      <CardHeader className="flex-row items-start justify-between gap-4">
+      <CardHeader className="flex-row items-start justify-between gap-block">
         <div className="min-w-0">
           <CardTitle>{tool.name}</CardTitle>
           <CardDescription>{tool.description}</CardDescription>
@@ -135,14 +135,14 @@ function ToolCard({ tool }: { tool: ToolDefinition }) {
         <StatusBadge {...permissionView(tool.permission_level)} icon={false} />
       </CardHeader>
       <CardContent>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-action">
           {tool.audit_tags.map((tag) => (
-            <span key={tag} className="min-w-0 max-w-full rounded-md border border-border px-2 py-1 text-xs text-fg-muted [overflow-wrap:anywhere]">
+            <span key={tag} className="min-w-0 max-w-full rounded-md border border-border px-action py-text text-xs text-fg-muted [overflow-wrap:anywhere]">
               {tag}
             </span>
           ))}
         </div>
-        <div className="grid min-w-0 gap-3 md:grid-cols-2">
+        <div className="grid min-w-0 gap-block md:grid-cols-2">
           <JsonPanel title={t("settings.mcpDiscovery.inputSchema")} value={tool.input_schema} />
           <JsonPanel title={t("tool.outputSchema")} value={tool.output_schema} />
         </div>

@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 import { INFORMATION_TABLE_VISIBLE_ROWS } from "../../lib/list-density";
 import { cn } from "../../lib/utils";
 import { CONTROL_HEIGHT_CLASS, labeledFieldWidthClasses, type ControlSize, type FieldWidth } from "./control-size";
@@ -170,6 +172,8 @@ export interface FieldSkeletonProps {
   width?: FieldWidth;
   /** 高さ。読み込み後の欄の `size` と同じ値を渡す（既定 `md`）。 */
   size?: ControlSize;
+  /** 複数行の入力欄の行数。読み込み後の `TextareaField` の `rows` と同じ値を渡す（渡すと `size` は使わない）。 */
+  rows?: number;
   /**
    * 読み込み後の欄のラベル（i18n 済み）。文が決まっていれば渡す（高さと幅が読み込み後と同じになる）。
    * 省略すると 1 行の棒、`false` はラベルの行を置かない（ラベルを見せないツールバーの欄）。
@@ -197,6 +201,7 @@ export function FieldSkeleton({
   width = "full",
   searchable,
   size = "md",
+  rows,
   fieldLabel,
   helperText,
   helperLines,
@@ -214,6 +219,7 @@ export function FieldSkeleton({
       aria-hidden={label ? undefined : "true"}
       data-testid={testId}
       data-skeleton="field"
+      style={rows ? ({ "--textarea-rows": rows } as CSSProperties) : undefined}
     >
       {fieldLabel === false ? null : fieldLabel ? (
         <p className="text-sm font-medium text-fg-muted" aria-hidden="true">
@@ -223,7 +229,10 @@ export function FieldSkeleton({
         // 棒の高さ（1lh）は読み込み後のラベルの文字の行と同じ。
         <Skeleton className="h-[1lh] w-24 text-sm" />
       )}
-      <Skeleton className={cn(CONTROL_HEIGHT_CLASS[size], searchable && "w-[min(100%,var(--searchable-field-max-width))]", widthClasses.control)} />
+      <Skeleton
+        // 複数行の高さは TextareaField と同じ計算（行の高さ × 行数 + 上下の余白と枠）。
+        className={cn(rows ? "h-[calc(var(--textarea-rows)*1lh+1rem+2px)] text-sm leading-relaxed" : CONTROL_HEIGHT_CLASS[size], searchable && "w-[min(100%,var(--searchable-field-max-width))]", widthClasses.control)}
+      />
       {helperText ? (
         <p className={cn("text-xs leading-relaxed text-fg-muted", widthClasses.text)} aria-hidden="true">
           <MessageText text={helperText} />

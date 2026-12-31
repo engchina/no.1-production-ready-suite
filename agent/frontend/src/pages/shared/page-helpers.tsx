@@ -10,8 +10,8 @@ export function focusField(id: string): void {
 
 export function JsonPanel({ title, value }: { title: string; value: unknown }) {
   return (
-    <div className="min-w-0">
-      <p className="mb-1 text-xs font-medium text-fg-muted">{title}</p>
+    <div className="min-w-0 space-y-text">
+      <p className="text-xs font-medium text-fg-muted">{title}</p>
       <JsonPreview value={value} label={title} />
     </div>
   );

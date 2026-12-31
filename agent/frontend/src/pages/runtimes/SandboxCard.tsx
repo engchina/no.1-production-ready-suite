@@ -87,9 +87,9 @@ export function SandboxCard({ data }: { data: SandboxData }) {
 
   return (
     <Card className="min-w-0" data-testid="sandbox-card">
-      <CardHeader className="flex-row items-start justify-between gap-4">
-        <div className="min-w-0 space-y-1">
-          <CardTitle className="flex items-center gap-2">
+      <CardHeader className="flex-row items-start justify-between gap-block">
+        <div className="min-w-0 space-y-text">
+          <CardTitle className="flex items-center gap-action">
             <SquareTerminal size={20} aria-hidden />
             {t("sandbox.title")}
           </CardTitle>
@@ -100,8 +100,8 @@ export function SandboxCard({ data }: { data: SandboxData }) {
       {admin || data.enabled ? (
         <CardContent>
           {admin ? (
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0 space-y-1">
+            <div className="flex items-start justify-between gap-block">
+              <div className="min-w-0 space-y-text">
                 <p id="sandbox-enable" className="text-sm font-medium text-fg">
                   {t("sandbox.enable")}
                 </p>
@@ -187,20 +187,20 @@ function SandboxStatusSection({ status }: { status: SandboxStatus }) {
     ],
   ];
   return (
-    <section className="space-y-3" data-testid="sandbox-status">
+    <section className="space-y-block" data-testid="sandbox-status">
       {status.reason ? (
         <Banner severity={status.reason === "unreachable" ? "warning" : "danger"}>
           {t(`sandbox.reason.${status.reason}`)}
         </Banner>
       ) : status.network_mode === "ALLOW_ALL" ? (
         <Banner severity="warning">
-          <div className="space-y-1">
+          <div className="space-y-text">
             <p><MessageText text={t("sandbox.openNetwork")} /></p>
             <p>{t("sandbox.openNetworkFix")}</p>
           </div>
         </Banner>
       ) : null}
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-section gap-y-action text-sm">
         {facts.map(([term, value]) => (
           <div key={term} className="contents">
             <dt className="text-fg-muted">{term}</dt>

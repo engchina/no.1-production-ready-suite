@@ -72,6 +72,8 @@ for (const viewport of [
     expect(created?.data_scopes).toEqual(SUGGESTION.data_scopes);
     // 下書きは評価の比べ方を提案しないので、画面が既定（完全に一致）を入れて保存する（#2571）。
     expect(created?.output_fields).toEqual(SUGGESTION.output_fields.map((field) => ({ ...field, match: "exact" })));
+    // 評価の問いは「作成しました」の表示の後に保存するので、要求が届くまで待つ。
+    await expect.poll(() => mockApi.lastRequest("POST", "/api/evaluation-sets")).toBeDefined();
     const evaluationSet = mockApi.lastRequest("POST", "/api/evaluation-sets")?.body as
       | { agent_id: string; name: string; cases: { question: string }[] }
       | undefined;

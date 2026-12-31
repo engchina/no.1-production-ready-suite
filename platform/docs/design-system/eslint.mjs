@@ -21,6 +21,8 @@ export const correctness = {
 
 // 間隔の名前の規則（D-7515）は、画面を直し終わった package から有効にする。
 const { "design-system/spacing": spacing, ...rules } = adherence.overrides[0].rules;
+// `designRules` を使う製品は、画面の files と一緒にこの設定を足す。
+export const namedSpacingRules = { plugins: { "design-system": designSystem }, rules: { "design-system/spacing": spacing } };
 export function designRules(extra = []) {
   return {
     "buttons/appearance": "error",

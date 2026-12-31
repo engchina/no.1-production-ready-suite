@@ -98,10 +98,10 @@ export function UsagePage() {
 
 function UsageSkeleton() {
   return (
-    <div className="space-y-4">
+    <div className="space-y-section">
       <Card>
         <CardContent>
-          <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
+          <div className="grid grid-cols-2 gap-block xl:grid-cols-3">
             {Array.from({ length: 6 }, (_, index) => (
               <Skeleton key={index} className="h-16" />
             ))}
@@ -131,7 +131,7 @@ function UsageContent({
   // 更新前の backend が返す欠測の行もモデル件数に含めない。記録済みの0 token は残す。
   const models = report.by_model.filter((row) => row.runs_with_usage > 0);
   return (
-    <div className="space-y-4">
+    <div className="space-y-section">
       <Card>
         <CardHeader>
           <CardTitle>{t("usage.summary.title")}</CardTitle>
@@ -142,7 +142,7 @@ function UsageContent({
         </CardHeader>
         <CardContent>
           {/* 統計のタイルはカードの幅を等分する（6 個なので 2 / 3 列。design-system README §4）。 */}
-          <div className="grid grid-cols-2 gap-x-5 gap-y-4 xl:grid-cols-3" data-testid="usage-summary">
+          <div className="grid grid-cols-2 gap-block xl:grid-cols-3" data-testid="usage-summary">
             <MetricTile label={t("usage.metric.totalTokens")} value={formatNumber(totals.total_tokens)} detail={deltaLabel(totals.total_tokens, previous.total_tokens)} />
             <MetricTile label={t("usage.metric.inputTokens")} value={formatNumber(totals.input_tokens)} detail={deltaLabel(totals.input_tokens, previous.input_tokens)} />
             <MetricTile label={t("usage.metric.outputTokens")} value={formatNumber(totals.output_tokens)} detail={deltaLabel(totals.output_tokens, previous.output_tokens)} />
@@ -337,7 +337,7 @@ function BreakdownTable<T extends UsageTotals>({
     },
   ];
   return (
-    <div className="grid min-w-0 gap-2">
+    <div className="grid min-w-0 gap-action">
       <ListToolbar count={listTotal(rows.length)} testId="usage-list-toolbar" />
       <PagedDataTable<T>
         rows={rows}
@@ -366,7 +366,7 @@ function sharePercent(value: number, total: number) {
 function ShareBar({ value, total }: { value: number; total: number }) {
   const percent = sharePercent(value, total);
   return (
-    <div className="grid grid-cols-[minmax(3rem,1fr)_auto] items-center gap-2 text-xs">
+    <div className="grid grid-cols-[minmax(3rem,1fr)_auto] items-center gap-action text-xs">
       <span data-surface-tint="neutral" className="h-1.5 overflow-hidden rounded-full bg-surface-hover" aria-hidden>
         <span className="block h-full rounded-full bg-accent-emphasis" style={{ width: `${Math.min(100, percent)}%` }} />
       </span>

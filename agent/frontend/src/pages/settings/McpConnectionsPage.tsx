@@ -124,7 +124,7 @@ function McpConnectionNotice({ connection }: { connection: McpConnectionSettings
   return (
     <Banner severity="warning" title={t("settings.mcpConnections.notReady")}>
       {/* 環境変数名は長く区切りがないため、狭い幅では任意の位置で折り返す。 */}
-      <ul className="list-disc space-y-1 pl-5 pr-break-anywhere">
+      <ul className="list-disc space-y-text pl-5 pr-break-anywhere">
         {missing.map((item) => (
           <li key={item}><MessageText text={item} /></li>
         ))}
@@ -162,8 +162,8 @@ function McpSharedCredentialStatus({ connection }: { connection: McpConnectionSe
       className="divide-y divide-border rounded-md border border-border"
     >
       {rows.map((row) => (
-        <li key={row.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0 space-y-0.5 pr-break-anywhere">
+        <li key={row.id} className="flex flex-col gap-action px-frame py-action sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 space-y-text pr-break-anywhere">
             <p className="text-sm font-medium text-fg">{row.label}</p>
             <p className="text-xs leading-5 text-fg-muted"><MessageText text={row.hint} /></p>
           </div>
@@ -217,7 +217,7 @@ function McpConnectionToolsPanel({ connection }: { connection: McpConnectionSett
     >
       <Card className="min-w-0">
         <CardContent>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-block">
             <Button
               variant="secondary"
               onClick={() => fetchTools.mutate()}
@@ -371,9 +371,9 @@ function McpToolApprovalBadge({
 /** 「ツールを取得」で読んだ Agent card（A2A の接続。名前・説明・版を読める形で出す。#5932）。 */
 function A2aAgentCardSummary({ card }: { card: A2aAgentCardInfo }) {
   return (
-    <div className="min-w-0 rounded-md border border-border p-3" data-testid="a2a-agent-card">
+    <div className="min-w-0 space-y-action rounded-md border border-border p-frame" data-testid="a2a-agent-card">
       <p className="text-sm font-medium text-fg">{t("settings.mcpConnections.agentCard")}</p>
-      <dl className="mt-2 grid grid-cols-1 gap-2 text-sm">
+      <dl className="grid grid-cols-1 gap-action text-sm">
         <McpToolMeta label={t("settings.mcpConnections.agentCardName")} value={card.name} />
         <McpToolMeta label={t("settings.mcpConnections.agentCardDescription")} value={card.description || "-"} />
         <McpToolMeta
@@ -409,7 +409,7 @@ function McpToolsList({
       sortValue: (tool) => tool.name,
       rowHeader: true,
       render: (tool) => (
-        <div className="min-w-0 space-y-0.5">
+        <div className="min-w-0 space-y-text">
           <p className="break-words font-mono text-xs font-medium text-fg">{tool.name}</p>
           {tool.function_name ? (
             <p className="break-words font-mono text-xs text-fg-muted">{tool.function_name}</p>
@@ -444,7 +444,7 @@ function McpToolsList({
   const { page, setPage, totalPages, pageItems, range } = usePagination(sortedTools, pageSize, { resetKey });
 
   return (
-    <div className="grid min-w-0 gap-2">
+    <div className="grid min-w-0 gap-action">
       <ListToolbar count={listTotal(tools.length)} testId="mcp-tools-toolbar" />
       {/* md 以上は表、md 未満はカード。どちらも同じページを出し、Pagination は 1 つにする。カードには見出しが無いので、
           並べ替えは広い画面だけ。 */}
@@ -463,19 +463,19 @@ function McpToolsList({
         visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
       />
       <div
-        className={`grid gap-3 md:hidden ${INFORMATION_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
+        className={`grid gap-block md:hidden ${INFORMATION_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
         role="region"
         aria-label={listScrollLabel(t("settings.mcpConnections.tools"))}
         tabIndex={0}
       >
         {pageItems.map((tool) => (
-          <div key={tool.name} className="rounded-md border border-border p-3">
-            <div className="flex flex-wrap items-start justify-between gap-2">
+          <div key={tool.name} className="space-y-action rounded-md border border-border p-frame">
+            <div className="flex flex-wrap items-start justify-between gap-action">
               <p className="min-w-0 break-words font-mono text-xs font-medium text-fg">{tool.name}</p>
               <McpToolApprovalBadge tool={tool} trusted={trusted} protocol={protocol} />
             </div>
-            <p className="mt-1 text-sm leading-6 text-fg-muted">{tool.description || "-"}</p>
-            <dl className="mt-3 grid grid-cols-1 gap-2 text-xs">
+            <p className="text-sm leading-6 text-fg-muted">{tool.description || "-"}</p>
+            <dl className="grid grid-cols-1 gap-action text-xs">
               <McpToolMeta label={t("settings.mcpConnections.functionName")} value={tool.function_name ?? "-"} mono={Boolean(tool.function_name)} />
               <McpToolMeta label={t("settings.mcpDiscovery.inputSchema")} value={schemaSummary(tool.input_schema)} />
             </dl>
@@ -499,7 +499,7 @@ function McpToolsList({
 function McpToolMeta({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   // 他の <dl> と同じく、見出し（dt）は副次の色・値（dd）は本文の色（#5522）。
   return (
-    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-action">
       <dt className="text-fg-muted">{label}</dt>
       <dd className={`min-w-0 break-words text-fg${mono ? " font-mono" : ""}`}>{value}</dd>
     </div>
@@ -929,8 +929,8 @@ function McpConnectionEditor({
       <PageBody>
         {connection ? (
           <Card className="min-w-0">
-            <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-              <CardTitle className="flex items-center gap-2">
+            <CardHeader className="flex-row flex-wrap items-start justify-between gap-block">
+              <CardTitle className="flex items-center gap-action">
                 <PlugZap size={20} aria-hidden />
                 {t("editor.overview")}
               </CardTitle>
@@ -942,7 +942,7 @@ function McpConnectionEditor({
               />
             </CardHeader>
             <CardContent className="grid min-w-0 grid-cols-1">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-action">
                 <StatusBadge
                   variant={connection.configured ? "success" : "warning"}
                   label={connection.configured ? t("common.configured") : t("common.notConfigured")}
@@ -967,9 +967,9 @@ function McpConnectionEditor({
           </Card>
         ) : null}
         {/* 保存の対象（接続・認証）を包み、その末尾に確定の行を置く（#1786）。 */}
-        <div className="min-w-0 space-y-6">
+        <div className="min-w-0 space-y-section">
           <fieldset disabled={readOnly} className="min-w-0">
-            <div data-fieldset-body className="space-y-6">
+            <div data-fieldset-body className="space-y-section">
               <Section title={t("mcpServers.connection")}>
                 <Card className="min-w-0">
                   <CardContent>
@@ -1093,8 +1093,8 @@ function McpConnectionEditor({
                       )}
                       {/* MCP: ツールの注釈（readOnlyHint）の信頼（#1832）。A2A: この接続の Agent を承認なしで呼ぶ（#5932）。
                           標準の接続は常にオン（変えられない）。 */}
-                      <div className="col-span-full space-y-1" data-testid="mcp-trust-annotations">
-                        <label className="inline-flex items-center gap-2 text-sm text-fg">
+                      <div className="col-span-full space-y-text" data-testid="mcp-trust-annotations">
+                        <label className="inline-flex items-center gap-action text-sm text-fg">
                           <Switch
                             checked={builtin || form.trustToolAnnotations}
                             disabled={builtin}

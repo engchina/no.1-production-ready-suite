@@ -15,6 +15,7 @@ import {
   Skeleton,
   TableSkeleton,
 } from "../src/components/ui/skeleton";
+import { TextareaField } from "../src/components/ui/textarea-field";
 import * as ui from "../src/index";
 import {
   INFORMATION_COMPACT_LIST_FIVE_ROW_SCROLL_CLASS,
@@ -185,6 +186,16 @@ describe("FieldSkeleton（#4654）", () => {
     expect(rootClass(renderToStaticMarkup(<FieldSkeleton width={width} helperLines={2} />))).toBe(
       rootClass(selectFieldHtml(width, "案内"))
     );
+  });
+
+  it("複数行の高さは読み込み後の TextareaField と同じ計算", () => {
+    const html = renderToStaticMarkup(<FieldSkeleton rows={3.5} fieldLabel="ラベル" />);
+    const field = renderToStaticMarkup(<TextareaField id="field" label="ラベル" rows={3.5} value="" onValueChange={() => {}} />);
+    for (const part of ["--textarea-rows:3.5", "h-[calc(var(--textarea-rows)*1lh+1rem+2px)]", "leading-relaxed"]) {
+      expect(html).toContain(part);
+      expect(field).toContain(part);
+    }
+    expect(html).not.toContain(CONTROL_HEIGHT_CLASS.md);
   });
 
   it("欄の幅の段と高さの段は読み込み後の欄と同じクラス", () => {

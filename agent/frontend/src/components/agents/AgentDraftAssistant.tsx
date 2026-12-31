@@ -76,7 +76,7 @@ export function AgentDraftAssistant({
           {notices.length ? (
             <div data-testid="agent-draft-notices">
               <Banner severity="info" title={t("agent.draftAssistant.noticesTitle")}>
-                <ul className="list-disc space-y-0.5 pl-5">
+                <ul className="list-disc space-y-text pl-5">
                   {notices.map((notice) => (
                     <li key={notice}><MessageText text={notice} /></li>
                   ))}
