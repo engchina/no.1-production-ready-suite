@@ -44,3 +44,22 @@ async def test_invalid_existing_publication_never_bootstraps_defaults(
     with pytest.raises(ValueError):
         await published_language.initialized_release_store(OracleClient())
     store.ensure_initialized.assert_not_awaited()
+
+
+async def test_current_release_initializes_only_an_empty_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """要求の経路は公開版を 1 回だけ読み、未初期化のときだけ初期化した公開版を使う(#7583)。"""
+    release = object()
+    store = SimpleNamespace(
+        current=AsyncMock(return_value=release),
+        ensure_initialized=AsyncMock(return_value=SimpleNamespace(current=release)),
+    )
+    monkeypatch.setattr(published_language, "LanguagePackReleaseStore", lambda _oracle: store)
+    assert cast(object, await published_language.initialized_current_release()) is release
+    store.current.assert_awaited_once_with()
+    store.ensure_initialized.assert_not_awaited()
+
+    store.current = AsyncMock(side_effect=LanguagePackNotInitializedError())
+    assert cast(object, await published_language.initialized_current_release()) is release
+    store.ensure_initialized.assert_awaited_once_with(builtin_pack().to_dict())

@@ -8,23 +8,21 @@ from pr_backend_core.oracle_errors import is_oracle_connection_error, is_oracle_
 
 from app.db_read_failures import database_read_failure
 from app.rag.language_pack_releases import bind_release
-from app.rag.published_language import initialized_release_store
+from app.rag.published_language import initialized_current_release
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def published_language_scope() -> AsyncIterator[None]:
-    store = await initialized_release_store()
-    release = await store.current()
+    release = await initialized_current_release()
     with bind_release(release):
         yield
 
 
 async def published_language_dependency() -> AsyncIterator[None]:
     try:
-        store = await initialized_release_store()
-        release = await store.current()
+        release = await initialized_current_release()
     except Exception as exc:
         # 画面の読み取りより先に失敗しても、画面が見分けられる 503 にする（#4217・#7098）。
         if is_oracle_pool_wait_timeout(exc) or is_oracle_connection_error(exc):

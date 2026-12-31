@@ -112,10 +112,7 @@ def test_stream_and_child_task_use_request_snapshot_until_completion(
     store = FakeReleaseStore()
     expected = store.snapshot.current
 
-    async def initialized() -> Any:
-        return store
-
-    monkeypatch.setattr(runtime, "initialized_release_store", initialized)
+    monkeypatch.setattr(runtime, "initialized_current_release", store.current)
     app = FastAPI()
 
     @app.get("/stream", dependencies=[Depends(runtime.published_language_dependency)])

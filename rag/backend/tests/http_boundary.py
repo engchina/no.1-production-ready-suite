@@ -147,10 +147,7 @@ def build_app() -> FastAPI:
     catalog = _Catalog()
     store = FakeReleaseStore()
 
-    async def initialized() -> FakeReleaseStore:
-        return store
-
-    patch.setattr(published_language_runtime, "initialized_release_store", initialized)
+    patch.setattr(published_language_runtime, "initialized_current_release", store.current)
     patch.setattr(prompt_runtime, "OracleClient", lambda: catalog)
     _install(patch, catalog, FakeGenAi())
     patch.setattr(profile_scope, "OracleClient", lambda *args, **kwargs: catalog)
