@@ -34,10 +34,10 @@ import {
   type ApprovedFaqSettingsUpdate,
 } from "@/lib/api";
 import { saveDownloadedFile } from "@/lib/download";
-import { listCountProps, useClientListPaging } from "@/lib/list-paging";
-import { paginationLabels } from "@/lib/pagination-labels";
+import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
+import { paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { OperationErrorBanner } from "@/components/OperationErrorBanner";
-import { ErrorState } from "@/components/StateViews";
+import { ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { focusFirstInvalidField, requiredTextError } from "@/lib/required-fields";

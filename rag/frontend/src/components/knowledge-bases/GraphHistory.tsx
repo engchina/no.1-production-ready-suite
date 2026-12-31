@@ -7,12 +7,12 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { ApiErrorState, EmptyState } from "@/components/StateViews";
+import { ApiErrorState, EmptyState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { request } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "@/lib/i18n";
-import { paginationLabels } from "@/lib/pagination-labels";
+import { paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { GraphUsage } from "./GraphUsage";
 import { buildState, graphPath, graphPost, type Build } from "./kb-graph";

@@ -31,12 +31,12 @@ import {
 } from "@/lib/layout-element";
 import { extractionWarningView } from "@/lib/excel-warnings";
 import { scrollFocusedControlIntoView } from "@/lib/focus-scroll";
-import { formatNumber } from "@/lib/format";
+import { formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
-import { tableCellKey, tableCellRef } from "@/lib/table-cell-focus";
+import { tableCellKey, tableCellRef } from "@production-ready/system-settings/rag-screens/lib/table-cell-focus";
 
 import { DocumentSectionsPanel } from "./DocumentSectionsPanel";
-import { ExtractedText } from "./extraction-bits";
+import { ExtractedText } from "@production-ready/system-settings/rag-screens/documents/extraction-bits";
 
 /**
  * 要素の本文の表示。表の HTML を含むときだけ、根拠の抜粋と同じ共通の関数で「セル | セル」の行にする（#2387）。

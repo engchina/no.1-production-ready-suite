@@ -19,11 +19,11 @@ import {
   resolveIngestionProgressSummary,
   resolvePhaseRows,
   resolveStatusMessageSlot,
-  selectDocumentRecipe,
   inspectionChunkSetId,
   shouldShowProcessingWatchBanner,
   shouldStopLocalProcessingWatch,
 } from "./DocumentWorkspace.logic";
+import { selectDocumentRecipe } from "@production-ready/system-settings/rag-screens/documents/select-document-recipe";
 import {
   resolveDocumentFailureView,
   resolveIngestionErrorDisplayPlan,

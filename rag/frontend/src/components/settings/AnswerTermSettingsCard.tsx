@@ -2,7 +2,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, FormActionBa
 import { RotateCcw, Save } from "lucide-react";
 import { useState } from "react";
 
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { operationErrorMessage } from "@/lib/operation-error";

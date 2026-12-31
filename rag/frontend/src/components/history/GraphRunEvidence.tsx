@@ -2,7 +2,7 @@ import { Banner, Button, Disclosure } from "@production-ready/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { BookOpen, Route } from "lucide-react";
-import type { Result } from "@/components/graph-search/graph";
+import type { Result } from "@production-ready/system-settings/rag-screens/graph-search/graph";
 import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";
 

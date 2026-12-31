@@ -40,19 +40,19 @@ import {
   useConfirm,
 } from "@production-ready/ui";
 
-import { ErrorState } from "@/components/StateViews";
+import { ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
   api,
   ApiError,
   type SupportGuideDetail,
   type SupportGuideRevisionSummary,
 } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { listCountProps, useClientListPaging } from "@/lib/list-paging";
+import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 import { operationErrorMessage } from "@/lib/operation-error";
-import { paginationLabels } from "@/lib/pagination-labels";
+import { paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import {
   initialLoadError,
   useSaveSupportGuide,

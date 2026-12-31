@@ -1,19 +1,20 @@
 import { PageBody, PageHeader, Skeleton } from "@production-ready/ui";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 
-import { EditorTargetState } from "@/components/layout/EntityLayout";
+import { EditorTargetState } from "@production-ready/system-settings/rag-screens/layout/EntityLayout";
 import { useAuth } from "@/components/security/AuthProvider";
-import { StatusBadge } from "@/components/StatusBadge";
-import { formatBytes, formatDateTime } from "@/lib/format";
+import { StatusBadge } from "@production-ready/system-settings/rag-screens/StatusBadge";
+import { formatBytes, formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "@/lib/i18n";
-import { recipeQueueWait } from "@/lib/ingestion-queue";
+import { recipeQueueWait } from "@production-ready/system-settings/rag-screens/lib/ingestion-queue";
 import { confirmPendingLeave } from "@/lib/leave-guard";
 import { useDocument, useDocumentRecipes } from "@/lib/queries";
 import { canUseDocumentWorkspace } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
-import { DocumentReadOnlyView } from "./DocumentReadOnlyView";
+import { DocumentReadOnlyView } from "@production-ready/system-settings/rag-screens/documents/DocumentReadOnlyView";
 import { DocumentWorkspace } from "./DocumentWorkspace";
-import { documentDisplayStatus, selectDocumentRecipe } from "./DocumentWorkspace.logic";
+import { documentDisplayStatus } from "./DocumentWorkspace.logic";
+import { selectDocumentRecipe } from "@production-ready/system-settings/rag-screens/documents/select-document-recipe";
 
 /**
  * 文書詳細（`/documents/:id`）。見出しはナレッジベース・検索・回答プロファイルの詳細と同じ構成にする（#581）:

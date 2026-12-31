@@ -85,7 +85,7 @@ export function isSameFeedback(value, submission): boolean; // 空白を除い�
 
 - 単体テストは `packages/ui/tests/feedback-controls.test.tsx`（文字つきのボタン・すぐ保存・理由の必須・コメントの整形・修正した回答・同じ評価・失敗と再試行・保存中・`compact`・`readOnly`）。
 - 実ブラウザは Agent `e2e/feedback.spec.ts`（チャットの回答の評価・管理者の評価）。
-- 製品の置き換え: Agent のチャットの `system-settings/src/agent-chat/AnswerFeedback.tsx` は、API と文言をつなぐ薄いラッパー（管理者の評価だけ `className` で上の区切り線を付ける）。RAG の `components/feedback/FeedbackControls.tsx` は同じ名前の別の部品で、`AnswerFileReview` のラッパー。
+- 製品の置き換え: Agent のチャットの `system-settings/src/agent-chat/AnswerFeedback.tsx` は、API と文言をつなぐ薄いラッパー（管理者の評価だけ `className` で上の区切り線を付ける）。RAG の `rag-screens/feedback/FeedbackControls.tsx` は同じ名前の別の部品で、`AnswerFileReview` のラッパー。
 
 ---
 

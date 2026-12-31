@@ -1,6 +1,8 @@
 import { copyEntriesFrom, findMissingScriptSpaces, findPlacementWordViolations } from "@production-ready/ui";
 import { describe, expect, it } from "vitest";
 
+import { ragScreensJa } from "@production-ready/system-settings/rag-screens/lib/i18n";
+
 import { ja } from "./i18n";
 
 /**
@@ -52,6 +54,14 @@ describe("文言の module（i18n/）", () => {
       }
     }
     const duplicated = [...owners].filter(([, names]) => names.length > 1);
+    expect(duplicated).toEqual([]);
+  });
+
+  it("「AI 活用」の RAG の画面の文言（共有の rag-screens）と同じキーを書かない", () => {
+    const shared = new Set(Object.keys(ragScreensJa));
+    const duplicated = [...modules].flatMap(([name, exports]) =>
+      Object.keys(exports[`${name}Ja`] ?? {}).filter((key) => shared.has(key)).map((key) => `${name}: ${key}`)
+    );
     expect(duplicated).toEqual([]);
   });
 

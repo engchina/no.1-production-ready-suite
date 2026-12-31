@@ -39,14 +39,14 @@ import { type FormEvent, type ReactNode, createContext, useContext, useEffect, u
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { listCountProps, useClientListPaging } from "@/lib/list-paging";
-import { paginationLabels } from "@/lib/pagination-labels";
-import { DataLoadFailure } from "@/components/DataLoadStates";
-import { ExpandedSwitch, SearchOptionSwitch } from "@/components/search/ExpandedSwitch";
+import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
+import { paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
+import { DataLoadFailure } from "@production-ready/system-settings/rag-screens/DataLoadStates";
+import { ExpandedSwitch, SearchOptionSwitch } from "@production-ready/system-settings/rag-screens/search/ExpandedSwitch";
 import {
   SearchAnswerProfileSelect,
   SearchAnswerProfileSelectSkeleton,
-} from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
+} from "@production-ready/system-settings/rag-screens/search-answer-profiles/SearchAnswerProfileSelect";
 import {
   api,
   ApiError,
@@ -62,7 +62,7 @@ import {
 } from "@/lib/api";
 import { saveDownloadedFile } from "@/lib/download";
 import { t } from "@/lib/i18n";
-import { isNullableString, useWorkspaceState } from "@/lib/workspace-state";
+import { isNullableString, useWorkspaceState } from "@production-ready/system-settings/rag-screens/lib/workspace-state";
 import {
   evaluationJobListQueryKey,
   useCancelEvaluationJob,

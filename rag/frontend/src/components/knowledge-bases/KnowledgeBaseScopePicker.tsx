@@ -4,7 +4,7 @@ import { useId, useMemo, useState } from "react";
 
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge-bases/KnowledgeBaseMultiSelect";
 import { type FieldWidth, FieldSkeleton, Skeleton } from "@production-ready/ui";
-import { DataLoadFailure } from "@/components/DataLoadStates";
+import { DataLoadFailure } from "@production-ready/system-settings/rag-screens/DataLoadStates";
 import { t } from "@/lib/i18n";
 import {
   type KnowledgeBaseRefLike,

@@ -18,12 +18,12 @@ import {
 } from "@production-ready/ui";
 
 import { OperationErrorBanner } from "@/components/OperationErrorBanner";
-import { ErrorState } from "@/components/StateViews";
+import { ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { ApiError, type SupportGuideSummary } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
-import { listCountProps, useClientListPaging } from "@/lib/list-paging";
-import { paginationLabels } from "@/lib/pagination-labels";
+import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
+import { paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { initialLoadError, useDeleteSupportGuide, useSupportGuides } from "@/lib/queries";
 import { SUPPORT_GUIDE_STATE_VARIANT, supportGuideState } from "@/lib/support-guide-form";
 

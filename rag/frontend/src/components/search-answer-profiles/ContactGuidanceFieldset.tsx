@@ -1,6 +1,6 @@
 import { FormGrid, TextField } from "@production-ready/ui";
 
-import { DataLoadFailure } from "@/components/DataLoadStates";
+import { DataLoadFailure } from "@production-ready/system-settings/rag-screens/DataLoadStates";
 import { profileContactInheritance, type ContactInheritance } from "@/lib/contact-inheritance";
 import { t } from "@/lib/i18n";
 import { useInheritedAnswerContact } from "@/lib/queries";

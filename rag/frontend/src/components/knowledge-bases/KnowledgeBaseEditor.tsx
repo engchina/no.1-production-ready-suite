@@ -24,7 +24,7 @@ import {
   DEFAULT_KNOWLEDGE_BASE_NAME,
   type KnowledgeBaseDetail,
 } from "@/lib/api";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { confirmPendingLeave } from "@/lib/leave-guard";
 import { t } from "@/lib/i18n";
 import { useCreateKnowledgeBase, useUpdateKnowledgeBase } from "@/lib/queries";

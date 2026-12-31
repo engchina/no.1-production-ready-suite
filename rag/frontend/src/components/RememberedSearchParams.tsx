@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 
-import { readWorkspace, writeWorkspace, type WorkspaceField } from "@/lib/workspace-state";
+import { readWorkspace, writeWorkspace, type WorkspaceField } from "@production-ready/system-settings/rag-screens/lib/workspace-state";
 
 function isSearchString(value: unknown): value is string {
   return typeof value === "string" && value.startsWith("?") && value.length <= 2000;

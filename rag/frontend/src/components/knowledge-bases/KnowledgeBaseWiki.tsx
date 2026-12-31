@@ -2,14 +2,14 @@ import { MessageText, Button, Card, CardContent, CardHeader, CardTitle, DataTabl
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, CircleCheck, Clock, FileText, History, Hourglass, type LucideIcon } from "lucide-react";
 
-import { DataLoadFailure } from "@/components/DataLoadStates";
+import { DataLoadFailure } from "@production-ready/system-settings/rag-screens/DataLoadStates";
 import { useAuth } from "@/components/security/AuthProvider";
 import { api, type KnowledgeBaseWikiData, type KnowledgeBaseWikiDocument, type Page } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
-import { useClientListPaging } from "@/lib/list-paging";
+import { useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 import { operationErrorMessage } from "@/lib/operation-error";
-import { paginationLabels } from "@/lib/pagination-labels";
+import { paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import { KnowledgeBaseGraphView } from "./KnowledgeBaseGraphView";
 

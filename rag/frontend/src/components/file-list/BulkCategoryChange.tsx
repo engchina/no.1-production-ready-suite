@@ -3,10 +3,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Tags } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { CATEGORY_KEYS, CategorySelectFields, type CategoryValues } from "@/components/documents/CategorySelectFields";
+import { CATEGORY_KEYS, CategorySelectFields, type CategoryValues } from "@production-ready/system-settings/rag-screens/documents/CategorySelectFields";
 import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { api, type BulkClassificationResult } from "@/lib/api";
-import { formatNumber } from "@/lib/format";
+import { formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "@/lib/i18n";
 import { queryKeys } from "@/lib/queries";
 import { toast } from "@/lib/toast";

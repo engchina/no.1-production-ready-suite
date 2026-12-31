@@ -2,19 +2,17 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider, createBrowserRouter } from "react-router-dom";
 import { initTheme, loadStylesAfterFirstRender } from "@production-ready/ui";
-import { setChatHost, UnsavedChangesBlocker } from "@production-ready/system-settings";
+import { UnsavedChangesBlocker } from "@production-ready/system-settings";
 
 import { App } from "./App";
 import { Providers } from "@/components/providers";
-import { APP_BASE_PATH, ROUTER_BASENAME } from "@/lib/base-path";
+import { ROUTER_BASENAME } from "@/lib/base-path";
 import "@/fonts.css";
 import "@/globals.css";
 import { useUiStore } from "@/lib/ui-store";
 
 // 永続化テーマを描画前に適用（FOUC 回避）＋ store / OS 設定の変更を購読する（#95）。
 initTheme(useUiStore);
-// チャット（3 製品共通）が Agent の API へ送る path を決める（#7352）。
-setChatHost("rag", APP_BASE_PATH);
 
 const root = document.getElementById("root");
 if (!root) {

@@ -11,7 +11,7 @@ import type {
 } from "@/lib/api";
 import { t, type I18nKey } from "@/lib/i18n";
 import { PARSER_BACKEND_ORDER } from "@/lib/parser-backend-order";
-import { parserBackendLabel } from "@/lib/source-profile-labels";
+import { parserBackendLabel } from "@production-ready/system-settings/rag-screens/lib/source-profile-labels";
 
 import type { RecipeConfigItem } from "./DocumentProcessingConfigPanel.logic";
 

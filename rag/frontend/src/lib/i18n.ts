@@ -1,4 +1,4 @@
-import { TRACE_DETAILS_JA, FILE_REVIEW_JA } from "@production-ready/ui";
+import { ragScreensJa } from "@production-ready/system-settings/rag-screens/lib/i18n";
 import { commonJa } from "./i18n/common";
 import { answerJa } from "./i18n/answer";
 import { documentCategoriesJa } from "./i18n/documentCategories";
@@ -7,10 +7,7 @@ import { evaluationJa } from "./i18n/evaluation";
 import { failureJa } from "./i18n/failure";
 import { feedbackJa } from "./i18n/feedback";
 import { fileListJa } from "./i18n/fileList";
-import { categoryFilterJa } from "./i18n/categoryFilter";
-import { fileScopeJa } from "./i18n/fileScope";
 import { flowJa } from "./i18n/flow";
-import { graphJa } from "./i18n/graph";
 import { historyJa } from "./i18n/history";
 import { knowledgeBasesJa } from "./i18n/knowledgeBases";
 import { navJa } from "./i18n/nav";
@@ -34,11 +31,11 @@ import { wikiJa } from "./i18n/wiki";
  * camelCase でつないだ名前の module のうち、最も長く一致するものに足す（`settings.language.x` →
  * `i18n/settingsLanguage.ts`。無ければ `i18n/settings.ts`）。どれにも一致しなければ `i18n/common.ts`。
  * module が 800 行を超えたら、次の語の名前空間を別の module に出し、ここに展開を足す。
+ * 「AI 活用」の RAG の 4 画面が使う文言は、共有の `rag-screens/lib/i18n/` に同じ規則で置く（Agent でも開くため。#7518）。
  * 同じキーを 2 つの module に書かない（後の展開が黙って勝つ。置き場所と重複は `i18n.test.ts` が確かめる）。
  */
 export const ja = {
-  ...FILE_REVIEW_JA,
-  ...TRACE_DETAILS_JA,
+  ...ragScreensJa,
   ...commonJa,
   ...answerJa,
   ...documentCategoriesJa,
@@ -47,10 +44,7 @@ export const ja = {
   ...failureJa,
   ...feedbackJa,
   ...fileListJa,
-  ...categoryFilterJa,
-  ...fileScopeJa,
   ...flowJa,
-  ...graphJa,
   ...historyJa,
   ...knowledgeBasesJa,
   ...navJa,

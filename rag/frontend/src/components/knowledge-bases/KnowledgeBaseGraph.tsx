@@ -6,8 +6,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, Network, Play, RotateCcw, Save, Settings2 } from "lucide-react";
 import { useState } from "react";
-import { ApiErrorState } from "@/components/StateViews";
-import { GraphFigure } from "@/components/graph-search/GraphSearchClient";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
+import { GraphFigure } from "@production-ready/system-settings/rag-screens/graph-search/GraphSearchClient";
 import { useGraphPermissions } from "@/components/graph-search/useGraphPermissions";
 import { ApiError, request } from "@/lib/api";
 import { t } from "@/lib/i18n";

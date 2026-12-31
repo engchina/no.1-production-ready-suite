@@ -51,13 +51,13 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { DataLoadFailure } from "@/components/DataLoadStates";
-import { searchAnswerProfileTarget } from "@/components/search-answer-profiles/SearchAnswerProfileSelect";
-import { CitationSourceSheet } from "@/components/search/CitationSourceSheet";
-import { EVIDENCE_LABELS } from "@/components/search/citation-evidence";
+import { DataLoadFailure } from "@production-ready/system-settings/rag-screens/DataLoadStates";
+import { searchAnswerProfileTarget } from "@production-ready/system-settings/rag-screens/search-answer-profiles/SearchAnswerProfileSelect";
+import { CitationSourceSheet } from "@production-ready/system-settings/rag-screens/search/CitationSourceSheet";
+import { EVIDENCE_LABELS } from "@production-ready/system-settings/rag-screens/search/citation-evidence";
 import { OperationErrorBanner } from "@/components/OperationErrorBanner";
-import { EmptyState, ErrorState } from "@/components/StateViews";
-import { RAG_LIST_DETAIL_STORAGE_PREFIX } from "@/components/layout/EntityLayout";
+import { EmptyState, ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
+import { RAG_LIST_DETAIL_STORAGE_PREFIX } from "@production-ready/system-settings/rag-screens/layout/EntityLayout";
 import { useAuth } from "@/components/security/AuthProvider";
 import {
   api,
@@ -68,10 +68,10 @@ import {
   type FeedbackItem,
   type FeedbackSummary,
 } from "@/lib/api";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
-import { listCountProps } from "@/lib/list-paging";
-import { listToolbarLabels, paginationLabels } from "@/lib/pagination-labels";
+import { listCountProps } from "@production-ready/system-settings/rag-screens/lib/list-paging";
+import { listToolbarLabels, paginationLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { CAPABILITY_PERMISSIONS } from "@/lib/permissions";
 import {
   useSearchAnswerProfiles,
@@ -86,7 +86,7 @@ import { toast } from "@/lib/toast";
 import { useValuesChanged } from "@/lib/render-sync";
 import { canUseDocumentWorkspace } from "@/lib/route-permissions";
 import { cn } from "@/lib/utils";
-import { searchableSelectLabels } from "@/lib/searchable-select-labels";
+import { searchableSelectLabels } from "@production-ready/system-settings/rag-screens/lib/searchable-select-labels";
 
 import {
   FEEDBACK_ALL_PARAMS,
@@ -99,7 +99,7 @@ import {
   isFeedbackFiltered,
   parseFeedbackUrl,
   urlSort,
-} from "./FeedbackClient.logic";
+} from "@production-ready/system-settings/rag-screens/feedback/FeedbackClient.logic";
 
 type DetailTab = "content" | "evidence" | "execution";
 

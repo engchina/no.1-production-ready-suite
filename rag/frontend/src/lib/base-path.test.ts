@@ -9,7 +9,7 @@ async function loadWithBase(base: string) {
   const [basePath, apiModule, searchStream, layoutElement] = await Promise.all([
     import("./base-path"),
     import("./api"),
-    import("./search-stream"),
+    import("@production-ready/system-settings/rag-screens/lib/search-stream"),
     import("./layout-element"),
   ]);
   return { ...basePath, ...apiModule, ...searchStream, ...layoutElement };

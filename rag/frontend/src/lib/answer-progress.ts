@@ -8,7 +8,7 @@
  * 工程の名前は backend の時間切れの文言（`app/rag/span_display.py` の `ANSWER_STAGE_LABELS`。span に書く工程の名前にも使う）と揃える。
  */
 
-import { ANSWER_STEP_STAGE_PREFIX, answerStepDisplayName } from "./answer-process";
+import { ANSWER_STEP_STAGE_PREFIX, answerStepDisplayName } from "@production-ready/system-settings/rag-screens/lib/answer-process";
 import { t, type I18nKey } from "./i18n";
 
 export interface AnswerStageEvent {

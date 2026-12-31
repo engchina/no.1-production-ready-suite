@@ -32,7 +32,7 @@ updated: 2026-12-30
 - 開く・一覧へ戻るは履歴に積む（再読込・ブラウザの戻る / 進むで同じ対象が開く）。作成に成功したら作成した検索・回答プロファイルの `?id=` へ、エディタからアーカイブしたら一覧へ、どちらも `replace` で移る（戻るで空の新規フォームや消えた対象へ戻さない）。
 - エディタの上部は パンくず（`検索・回答プロファイル › 名前`、共有 `Breadcrumbs`）+ `一覧へ戻る`（secondary）+ `保存する` / `作成する`（primary）。375px では共有 `PageHeader` の規則で `一覧へ戻る` が「その他の操作」に入る。対象の操作（アーカイブ）は「基本情報と検索・回答設定」の見出しの `ObjectActionBar`、知識パネル（Approved FAQ / 用語・同義語 / 業務ガイドのタブ。回答フローで使う順。#682 / #1237）はその下に積む。
 - `?id=` の検索・回答プロファイルが無い（404）ときは「対象が見つかりません」と `一覧へ戻る` を出し、別の対象へ置き換えない。取得の失敗（404 以外）は再試行を出す。直接 URL で開いたアーカイブ済みの検索・回答プロファイルは警告を出し、保存を無効にする。
-- 共通の部品（`EditorBreadcrumbs` / `RowTitleButton` / `MissingEditorTarget` / `EditorTargetState` / `EditorDraftNotice`）と、一覧 + 詳細の保存 key の前置き（`RAG_LIST_DETAIL_STORAGE_PREFIX`）は `src/components/layout/EntityLayout.tsx`、下書きと離脱の確認は `src/components/layout/use-entity-editor-draft.ts` の `useEntityEditorDraft`（ナレッジベースと共有。#555）。
+- 共通の部品（`EditorBreadcrumbs` / `RowTitleButton` / `MissingEditorTarget` / `EditorTargetState` / `EditorDraftNotice`）と、一覧 + 詳細の保存 key の前置き（`RAG_LIST_DETAIL_STORAGE_PREFIX`）は `platform/packages/system-settings/src/rag-screens/layout/EntityLayout.tsx`、下書きと離脱の確認は `src/components/layout/use-entity-editor-draft.ts` の `useEntityEditorDraft`（ナレッジベースと共有。#555）。
 - エディタの `PageHeader` は、編集のときに状態（`StatusBadge`）と件数・更新日時（`meta`）を出す。アーカイブ済みは警告を出し、保存を無効にしたうえで入力欄も読み取り専用・無効にする（入力しても保存できない欄を出さない。#555）。
 - 一覧が空のときは、空の状態に「最初の検索・回答プロファイルを作成」を置く（ヘッダーの「新規作成」と同じ作成エディタへ）。
 
@@ -111,7 +111,7 @@ updated: 2026-12-30
 
 NL2SQL のチャットの SQL の実行結果と Agent のツールの結果は、共有の結果の表の部品（#1154。要約の 1 行・表頭固定と表の中のスクロールのプレビュー・打ち切りの明示・「すべての行を見る」・CSV・NULL の区別）で出す。RAG の検索（`/search`）・チャット（`/chat`）の回答には列と行の結果を返す経路が無いが、本文の表はこの部品で出す（#4734。下の「回答の本文」）。
 
-- **回答の本文**：回答の生成は、モデルが完成した本文（`answer_body`。必要に応じて Markdown を使う。`rag_engine` の `generation/full_answer_wire.py` の `FullAnswerWire`）を返す。画面は `components/search/AnswerText.tsx` が、回答エンジンの書式（節の見出し・説明・「根拠：」の行）に合う本文を節・説明・根拠に分けて出し、完成した本文は共有の Markdown の部品で描く（生成中は文字列の表示を保つ。#5631）。モデルが書いた Markdown の表と、回答エンジンが文書の表から切り出した区切りの行の無い行の並び（`table_html_as_rows`）は、画面が共有の `AnswerBody` で共有の結果の表にする（#4734。節に分けない本文・段落・項目・結論の説明のすべて。判定は行の形だけで、1 行だけの行は文のまま）。表の無い本文の描き方は変えない。
+- **回答の本文**：回答の生成は、モデルが完成した本文（`answer_body`。必要に応じて Markdown を使う。`rag_engine` の `generation/full_answer_wire.py` の `FullAnswerWire`）を返す。画面は `platform/packages/system-settings/src/rag-screens/search/AnswerText.tsx` が、回答エンジンの書式（節の見出し・説明・「根拠：」の行）に合う本文を節・説明・根拠に分けて出し、完成した本文は共有の Markdown の部品で描く（生成中は文字列の表示を保つ。#5631）。モデルが書いた Markdown の表と、回答エンジンが文書の表から切り出した区切りの行の無い行の並び（`table_html_as_rows`）は、画面が共有の `AnswerBody` で共有の結果の表にする（#4734。節に分けない本文・段落・項目・結論の説明のすべて。判定は行の形だけで、1 行だけの行は文のまま）。表の無い本文の描き方は変えない。
 - **API**：検索の応答（`SearchResponse`）は回答の文字列・根拠のチャンク・診断だけで、列と行を持つ結果を返さない。
 - **根拠**：表のチャンク（`content_kind = table`）も根拠のカード（`CitationCard.tsx`）では本文の 3 行の抜粋にし、表の全体は「引用箇所を表示」（右のサイドパネル `CitationSourceSheet`。#2360）で元の文書の表をその位置（`table_id`・セル）で見せる。根拠を行と列の表に組み直さない（元の文書の体裁と位置が根拠の確認に要るため）。
 - **対象外**：文書の抽出の表を編集するグリッド（`ReviewTextEditor.tsx`）は、元の文書の表を再現して編集する `<table>` の例外（AGENTS.md）で、検索・回答の結果ではない。

@@ -47,7 +47,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   type DeploymentMode,

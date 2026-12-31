@@ -44,7 +44,7 @@ import {
   queueWaitLabel,
   recipeQueueWait,
   type QueueWaitView,
-} from "@/lib/ingestion-queue";
+} from "@production-ready/system-settings/rag-screens/lib/ingestion-queue";
 import { useNowMs } from "@/lib/use-now-ms";
 import {
   MessageText,
@@ -74,7 +74,7 @@ import {
   type DocumentRecipeView,
   type IngestionJobPhase,
 } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import {
   useApproveDocumentRecipe,

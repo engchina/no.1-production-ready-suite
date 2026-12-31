@@ -17,7 +17,7 @@ import {
 import { useState } from "react";
 import { RotateCcw, Save, Shuffle } from "lucide-react";
 
-import { ApiErrorState } from "@/components/StateViews";
+import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
   ApiError,
   type PreprocessProfileName,

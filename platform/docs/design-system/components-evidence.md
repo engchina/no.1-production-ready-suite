@@ -54,7 +54,7 @@ import { AnswerEvidence, AnswerSections, evidenceLabels, type EvidenceListItem }
 
 **データの契約（`EvidenceListItem`）**: `key`・`fileName`・`text`・`usedInAnswer: boolean | null`・`answerUse: "confirmed" | "reference" | null`・`superseded?`・`routeBadges?`（翻訳済み）・`score: number | null`・`rerankScore: number | null`・`chips?: { id, label, value }[]`（`label` は読み上げ）・`tags?: { id, value, icon?, tone? }[]`・`sourceUrl?`（https）。
 
-- RAG: `RetrievedChunk` → `citationEvidenceItem`（`rag/frontend/src/components/search/citation-evidence.ts`）。根拠のパネルは `CitationSourceSheet`（`EvidenceSourceSheet` に原文のプレビュー `DocumentPreview` を渡す）。
+- RAG: `RetrievedChunk` → `citationEvidenceItem`（`platform/packages/system-settings/src/rag-screens/search/citation-evidence.ts`）。根拠のパネルは `CitationSourceSheet`（`EvidenceSourceSheet` に原文のプレビュー `DocumentPreview` を渡す）。
 - Agent: 成果物 `answer_evidence`（backend の `answer_evidence.py`）→ `answerEvidenceData`（`platform/packages/system-settings/src/agent-chat/answer-evidence.ts`）。根拠のパネルは `EvidenceSourceSheet` に RAG と同じ `DocumentPreview`（`RagSourcePreview`）を渡す。原文は RAG の画面用の Cookie の API ではなく、Agent の backend（`GET /api/runs/{run_id}/source-preview`）が閲覧者として RAG に作らせた短命の署名つきの URL で読む（#2389）。
 - 単体テストは `packages/ui/tests/answer-evidence.test.tsx`・`answer-sections.test.tsx`・`answer-passage-marks.test.tsx`（段落の印の契約の事例を読む）・`evidence-figure.test.tsx`。
 
@@ -92,7 +92,7 @@ const focus = evidencePreviewFocus(chunkMetadata);   // 最初のページ・bbo
 | `documentPreviewLabels` | `(overrides?)` | 文言の既定（3 製品で同じ書き方） |
 | bbox の計算（`bboxFromMetadata` ほか）・`previewLayout` ほか | — | 旧 RAG の `lib/bbox.ts` / `lib/preview-viewer.ts`（RAG の文書の詳細の強調の計算も使う） |
 
-- RAG: `rag/frontend/src/components/documents/DocumentPreview.tsx` が RAG の文書の API（原本・処理後のファイル・preview-pages・ページの画像・本文の文字コードの判定）をつなぐ。根拠のパネル（`CitationSourceSheet`）と文書の詳細（`DocumentWorkspace`）が使う。
+- RAG: `platform/packages/system-settings/src/rag-screens/documents/DocumentPreview.tsx` が RAG の文書の API（原本・処理後のファイル・preview-pages・ページの画像・本文の文字コードの判定）をつなぐ。根拠のパネル（`CitationSourceSheet`）と文書の詳細（`DocumentWorkspace`）が使う。
 - Agent: `agent/frontend/src/components/evidence/RagSourcePreview.tsx` が `GET /api/runs/{run_id}/source-preview`（RAG の `rag_read_source` の `include_preview` で、閲覧者に縛った 5 分の署名つきの URL）をつなぎ、開いている間は期限の前に取り直す。
 - 単体テストは `packages/ui/tests/document-preview.test.tsx`・`bbox.test.ts`・`bbox-highlights.test.ts`・`preview-viewer.test.ts`。
 
