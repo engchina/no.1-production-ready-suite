@@ -37,7 +37,7 @@ import {
   Settings2,
   XCircle,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -281,11 +281,9 @@ export function EvaluationClient() {
     setFileName(null);
     setUploadError(t("evaluation.import.workbookDeleted"));
   };
-  // 削除の応答を待つ間に Excel・プロファイルを変えていたら、今の条件で判定する。
-  const releaseWorkbookRef = useRef(releaseWorkbook);
-  useLayoutEffect(() => {
-    releaseWorkbookRef.current = releaseWorkbook;
-  });
+  // 削除の応答を待つ間に Excel・プロファイルを変えていたら、今の条件で判定する。画面を離れていたら何もしない
+  // （消したばかりの Excel を検証し直して保存しない）。
+  const workbookDeleted = useAfterNavigation(releaseWorkbook);
 
   const changeProfile = (id: string) => {
     importSequence.current += 1;
@@ -497,7 +495,7 @@ export function EvaluationClient() {
         <EvaluationHistory
           selectedJobId={runJob.jobId || null}
           onSelect={openJob}
-          onDelete={(job) => void runJob.remove(job, (workbookId) => releaseWorkbookRef.current(workbookId))}
+          onDelete={(job) => void runJob.remove(job, workbookDeleted)}
           deletingJobId={runJob.deletingJobId}
           noSelection={!runJob.invalid && !runJob.jobId && !runMutation.isPending}
         />

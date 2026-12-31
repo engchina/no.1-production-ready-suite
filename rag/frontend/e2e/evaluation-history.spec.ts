@@ -500,6 +500,34 @@ test("削除の応答を待つ間に開いた評価は閉じず、別の画面�
   await expect(page).toHaveURL(/\/search/);
 });
 
+test("削除の応答の前に画面を離れたら、一緒に消した Excel を検証し直さない（D-7494・#7499）", async ({ page, isMobile }) => {
+  test.skip(isMobile, "選択の持ち方は幅で変わらない");
+  await mockEvaluationScreen(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/evaluation/jobs/jobmine", async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    await held;
+    return route.fulfill({ json: envelope({ deleted_source_workbook_id: "book-1" }) });
+  });
+  const imports = await mockEvaluationImport(page, () => evaluationImportResult({ source_workbook_id: "book-1" }));
+  await page.goto("/evaluation?job=jobmine");
+  await chooseEvaluationProfile(page);
+  await uploadEvaluationExcel(page);
+  await expect(page.getByTestId("evaluation-import-ready")).toBeVisible();
+  await page.getByTestId("evaluation-history-actions-jobmine-trigger").click();
+  await page.getByRole("menuitem", { name: "削除" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "RAG 検索", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "RAG 検索" })).toBeVisible();
+  const deleted = page.waitForResponse((response) => response.request().method() === "DELETE");
+  release();
+  await deleted;
+  await expect(page.getByText("評価を削除しました")).toBeVisible();
+  // 送るなら通知と同時なので、画面に出た後の要求の数で確かめる。
+  expect(imports.requests).toHaveLength(1);
+});
+
 test("始まる前に別の画面へ移っても引き戻さず、戻ると始めた評価を出す（D-7494・#7499）", async ({ page, isMobile }) => {
   test.skip(isMobile, "選択の持ち方は幅で変わらない");
   await mockEvaluationScreen(page);
