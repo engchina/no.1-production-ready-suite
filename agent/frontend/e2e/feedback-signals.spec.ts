@@ -108,8 +108,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId("list-detail-feedback-signals-detail")).toBeHidden();
       const [listBox, layoutBox] = await Promise.all([list.boundingBox(), layout.boundingBox()]);
       expect(listBox!.width).toBeCloseTo(layoutBox!.width, 0);
-      const countToolbar = page.getByTestId("signals-list-toolbar");
-      expect(await countToolbar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+      const listCount = page.getByTestId("signals-list-count");
       // 見出し・件数・表・ページ送りを共有カードにまとめる（カードは枠線だけで、影は持たない。#6145）。
       const appearance = await list.evaluate((element) => {
         const card = element.querySelector("[data-list-detail-card]")!;
@@ -122,9 +121,15 @@ for (const viewport of VIEWPORTS) {
       expect(appearance.fontSize).toBe("16px");
       const card = list.locator("[data-list-detail-card]");
       await expect(card.getByRole("heading", { name: "確かめるべき実行の一覧" })).toBeVisible();
-      const [toolbarBox, mainListBox] = await Promise.all([countToolbar.boundingBox(), card.boundingBox()]);
+      // 件数は見出しと同じ行の右端（D-7513）。
+      const [countBox, headingBox, mainListBox] = await Promise.all([
+        listCount.boundingBox(),
+        card.getByRole("heading", { name: "確かめるべき実行の一覧" }).boundingBox(),
+        card.boundingBox(),
+      ]);
+      expect(Math.abs(countBox!.y + countBox!.height / 2 - (headingBox!.y + headingBox!.height / 2))).toBeLessThanOrEqual(1);
       const cardPadding = await card.evaluate((element) => parseFloat(getComputedStyle(element).paddingRight) + parseFloat(getComputedStyle(element).borderRightWidth));
-      expect(toolbarBox!.x + toolbarBox!.width).toBeCloseTo(mainListBox!.x + mainListBox!.width - cardPadding, 0);
+      expect(countBox!.x + countBox!.width).toBeCloseTo(mainListBox!.x + mainListBox!.width - cardPadding, 0);
       const table = page.getByRole("table", { name: "確かめるべき実行の一覧" });
       await expect(table.getByRole("columnheader", { name: "シグナル", exact: true })).toHaveCount(viewport.width >= 1024 ? 1 : 0);
       const toolRow = table.getByRole("row", { name: /run-tool/ });

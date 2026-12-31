@@ -40,7 +40,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { listCountProps, useClientListPaging } from "@/lib/list-paging";
-import { paginationLabels } from "@/lib/pagination-labels";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { ExpandedSwitch, SearchOptionSwitch } from "@/components/search/ExpandedSwitch";
 import {
@@ -1133,7 +1132,6 @@ function CaseTable({
       </div>
       <PagedDataTable<EvaluationCaseResult>
         viewport="bounded"
-        paginationLabels={paginationLabels()}
         {...paging}
         pageSizeOptions={PAGE_SIZE_OPTIONS}
         paginationAriaLabel={t("evaluation.case.paginationLabel")}

@@ -229,8 +229,8 @@ test("すべての幅で全幅の一覧 → 全幅の詳細: 先頭を自動で�
   await expect(detail).toBeHidden();
   await expect(page).not.toHaveURL(/feedback=/);
   await expect(page.getByTestId("feedback-detail-back")).toHaveCount(0);
-  // 件数は一覧の見出しの下の 1 か所（期間・業務 Agent の評価の全件。#1891）。
-  await expect(list.getByTestId("feedback-list-toolbar")).toContainText("全 10 件");
+  // 件数は一覧の見出しの右の 1 か所（期間・業務 Agent の評価の全件。#1891）。
+  await expect(list.getByTestId("feedback-list-count")).toContainText("全 10 件");
   // desktop は質問・評価・評価日時の列。狭い画面は質問の下に評価と日時をまとめる。
   const table = page.getByRole("table", { name: "フィードバックの一覧" });
   const wide = (page.viewportSize()?.width ?? 0) >= 1024;
@@ -660,12 +660,12 @@ test("管理者のみの評価を一覧の件数に含め、両方の評価を�
     { ...template, id: "both", goal: "確認用の質問 C", feedback: rating("helpful"), admin_review: rating("not_helpful", "incorrect") },
   ];
   await openRatings(page);
-  await expect(page.getByTestId("feedback-list-toolbar")).toContainText("全 3 件");
+  await expect(page.getByTestId("feedback-list-count")).toContainText("全 3 件");
   await withListFilters(page.getByTestId("feedback-filters"), async (filters) => {
     await filters.locator("#feedback-rating").click();
     await page.getByRole("option", { name: "解決しなかった", exact: true }).click();
   });
-  await expect(page.getByTestId("feedback-list-toolbar")).toContainText("2 件（全 3 件）");
+  await expect(page.getByTestId("feedback-list-count")).toContainText("2 件（全 3 件）");
 });
 
 

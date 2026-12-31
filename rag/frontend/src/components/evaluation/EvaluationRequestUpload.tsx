@@ -13,7 +13,6 @@ import { Download } from "lucide-react";
 import type { EvaluationCase, EvaluationImportIssue, EvaluationImportResult, EvaluationImportRow } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useClientListPaging } from "@/lib/list-paging";
-import { paginationLabels } from "@/lib/pagination-labels";
 
 import { evaluationImportCounts, evaluationImportIssueLocation } from "./evaluation-input";
 
@@ -177,7 +176,6 @@ function EvaluationImportPreview({ rows, cases }: { rows: EvaluationImportRow[];
   return (
     <PagedDataTable<EvaluationImportRow>
       viewport="bounded"
-      paginationLabels={paginationLabels()}
       {...paging}
       pageSizeOptions={PAGE_SIZE_OPTIONS}
       paginationAriaLabel={t("evaluation.import.paginationLabel")}

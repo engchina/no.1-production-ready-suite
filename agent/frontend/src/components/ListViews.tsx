@@ -1,16 +1,10 @@
 import type { ReactNode } from "react";
 import {
-  DataTable,
   DEFAULT_PAGE_SIZE,
-  INFORMATION_TABLE_ROW_CLASS,
-  INFORMATION_TABLE_VISIBLE_ROWS,
   isDataTableSort,
-  OffsetPagination,
   PAGE_SIZE_OPTIONS,
   PagedDataTable as SharedPagedDataTable,
   TimedLoadingState,
-  cn,
-  type DataTableProps,
   type DataTableSort,
   type PagedDataTableProps as SharedPagedDataTableProps,
   type CollapsedListLabels,
@@ -22,7 +16,6 @@ import {
 import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
 import { t } from "@/lib/i18n";
 import {
-  agentPaginationLabels,
   useWorkspaceState,
   type WorkspaceField,
   type WorkspaceValidator,
@@ -124,7 +117,6 @@ export function PagedDataTable<T>({
     ...props,
     // 表の中の縦スクロール領域に Tab で到達して読み上げられるようにする（WCAG 2.1.1）。
     scrollAriaLabel: scrollAriaLabel ?? listScrollLabel(props.ariaLabel),
-    paginationLabels: agentPaginationLabels(),
     pageSizeOptions: pageSizeSelectable ? PAGE_SIZE_OPTIONS : undefined,
   };
   if (!pageKey) return <SharedPagedDataTable<T> {...shared} />;
@@ -295,71 +287,4 @@ export function usePersistedServerSort(
       onChange();
     },
   };
-}
-
-export type ServerPagedDataTableProps<T> = Omit<DataTableProps<T>, "rows" | "stickyHeader" | "visibleRows"> & {
-  /** サーバーが返した 1 ページ（共通の `Page`。`items` / `total` / `limit` / `offset`）。 */
-  page: { items: T[]; total: number; limit: number; offset: number };
-  /** ページの移動（1-based）。作業状態に残すページ番号を変える。 */
-  onPageChange: (page: number) => void;
-  /** 表示件数を変えたとき（渡すと 10 / 25 / 50 / 100 の選択を出す。#1891）。呼び出し側は 1 ページ目へ戻す。 */
-  onPageSizeChange?: (size: number) => void;
-  paginationTestId?: string;
-  paginationAriaLabel?: string;
-};
-
-/**
- * サーバー側でページングする一覧の標準形（#1897。クライアント側の `PagedDataTable` と同じ見た目）。
- * 表頭の固定・表の中の縦スクロール（`INFORMATION_TABLE_VISIBLE_ROWS`）と、直下の共通の `OffsetPagination`。
- * 0 件の空の状態は表の外に出し、範囲外のページ（行が減った・残していたページが無い）は最後のページへ寄せる。
- */
-export function ServerPagedDataTable<T>({
-  page,
-  onPageChange,
-  onPageSizeChange,
-  paginationTestId,
-  paginationAriaLabel,
-  rowProps,
-  scrollAriaLabel,
-  empty,
-  ...props
-}: ServerPagedDataTableProps<T>) {
-  const pager = (
-    <OffsetPagination
-      offset={page.offset}
-      limit={page.limit}
-      total={page.total}
-      count={page.items.length}
-      onPageChange={(next) => onPageChange(next)}
-      onPageSizeChange={onPageSizeChange}
-      pageSizeOptions={PAGE_SIZE_OPTIONS}
-      labels={agentPaginationLabels()}
-      ariaLabel={paginationAriaLabel}
-      testId={paginationTestId}
-    />
-  );
-  if (page.items.length === 0) {
-    return (
-      <>
-        {empty}
-        {pager}
-      </>
-    );
-  }
-  return (
-    <div className="grid min-w-0 gap-2">
-      <DataTable<T>
-        {...props}
-        rows={page.items}
-        rowProps={(row, index) => {
-          const extra = rowProps?.(row, index);
-          return { ...extra, className: cn(INFORMATION_TABLE_ROW_CLASS, extra?.className) };
-        }}
-        scrollAriaLabel={scrollAriaLabel ?? listScrollLabel(props.ariaLabel)}
-        stickyHeader
-        visibleRows={INFORMATION_TABLE_VISIBLE_ROWS}
-      />
-      {pager}
-    </div>
-  );
 }

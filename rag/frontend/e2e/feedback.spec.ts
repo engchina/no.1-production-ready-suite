@@ -87,9 +87,15 @@ test("全幅の一覧を検索・数値ページングし、全幅の詳細の�
   await page.getByRole("searchbox", { name: "問題・回答・コメントを検索" }).fill("申請期限");
   await expect.poll(() => requestedUrls.some((url) => url.includes("q=%E7%94%B3%E8%AB%8B%E6%9C%9F%E9%99%90"))).toBe(true);
 
-  // 共通のページ送り（#1891）: 件数は上の条件のツールバーの右（ListCount。#1933）、ページ番号を入れて移る、表示件数は 10 / 25 / 50 / 100。
+  // 共通のページ送り（#1891）: 件数は一覧の見出しの右（ListCount。D-7513）、ページ番号を入れて移る、表示件数は 10 / 25 / 50 / 100。
   // ページ送りは一覧の列の下（#2283）。
-  await expect(page.getByTestId("feedback-filters-toolbar")).toContainText("120 件（全 120 件）");
+  const listCount = list.getByTestId("feedback-list-count");
+  await expect(listCount).toHaveText("120 件（全 120 件）");
+  const [countBox, headingBox] = await Promise.all([
+    listCount.boundingBox(),
+    list.getByRole("heading", { name: "フィードバック明細" }).boundingBox(),
+  ]);
+  expect(Math.abs(countBox!.y + countBox!.height / 2 - (headingBox!.y + headingBox!.height / 2))).toBeLessThanOrEqual(1);
   const pagination = page.getByTestId("feedback-pagination");
   await expect(list.getByTestId("feedback-pagination")).toBeVisible();
   await expect(pagination).toContainText("1 / 3 ページ");

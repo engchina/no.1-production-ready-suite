@@ -551,9 +551,9 @@ test("所属文書は 100 件ずつページングし、外して空になった
 
   await expect(page.getByRole("link", { name: /^member-|^policy/ })).toHaveCount(100);
   await expect(page.getByText("所属文書がありません。")).toHaveCount(0);
-  // 1 ページに収まったのでページ送りは出さない（100 件は最も少ない表示件数の段の 10 件より多いので、範囲と表示件数は出す）。
+  // 1 ページに収まってもページ送りは残り、移る先が無いので押せない（D-7513）。
   await expect(pagination).toContainText("1–100 / 100 件");
-  await expect(pagination.getByRole("button", { name: "次へ" })).toHaveCount(0);
+  await expect(pagination.getByRole("button", { name: "次へ" })).toBeDisabled();
   await expectNoPageOverflow(page);
 });
 
@@ -835,9 +835,9 @@ test("所属文書は一覧の中を検索でき、検索語を変えると 1 �
   const search = page.getByRole("searchbox", { name: "所属文書を検索" });
   await search.fill("member-2");
   await expect.poll(() => memberQueries.includes("member-2")).toBe(true);
-  // 検索語が変わったら 1 ページ目へ戻る。一致は 10 件（member-20〜29）で 1 ページなのでページ送りは出さない。
+  // 検索語が変わったら 1 ページ目へ戻る。一致は 10 件（member-20〜29）で 1 ページ。
   await expect(page.getByRole("link", { name: /^member-2/ })).toHaveCount(10);
-  await expect(pagination).toHaveCount(0);
+  await expect(pagination).toContainText("1–10 / 10 件");
 
   await search.fill("zzz");
   await expect(page.getByText("検索に一致する所属文書がありません。")).toBeVisible();

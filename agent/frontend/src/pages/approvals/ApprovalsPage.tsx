@@ -32,6 +32,7 @@ import {
   DISPLAY_DATE_TIME,
   displayDateTimeFormat,
   parseApiDateTime,
+  ServerPagedDataTable,
 } from "@production-ready/ui";
 import {
   ApiError,
@@ -44,7 +45,7 @@ import {
   type RunState,
 } from "@/lib/api";
 import { MissingEditorTarget } from "@/components/EntityLayout";
-import { listToolbarLabels, QueryState, ServerPagedDataTable, usePersistedServerPaging } from "@/components/ListViews";
+import { listScrollLabel, listToolbarLabels, QueryState, usePersistedServerPaging } from "@/components/ListViews";
 import { ListSearchField, listCount, NoMatchState, useListSearch } from "@/components/ListFilters";
 import { useEditorRoute } from "@/lib/editor-route";
 import { t } from "@/lib/i18n";
@@ -401,41 +402,43 @@ export function ApprovalsPage() {
                     count={listCount(approvals.data.unfiltered_total, approvals.data.total, Boolean(approvalQuery.trim()) || approvalFilter !== "all")}
                     testId="approval-list-toolbar"
                   />
-                  <ServerPagedDataTable
-                    page={approvals.data}
-                    onPageChange={setApprovalPage}
-                    onPageSizeChange={approvalPaging.setPageSize}
-                    columns={columns}
-                    getRowKey={(approval) => approval.id}
-                    selectedRowKey={selectedId}
-                    onRowClick={(approval) => openApproval(approval.id)}
-                    rowProps={(approval) => ({
-                      className: "align-top",
-                      "data-testid": `approval-row-${approval.id}`,
-                    })}
-                    growToViewport
-                    ariaLabel={t("approval.list")}
-                    paginationTestId="approval-list-pagination"
-                    empty={
-                      approvalQuery || (approvals.data.unfiltered_total > 0 && approvalFilter !== "pending") ? (
-                        <NoMatchState
-                          title={t("approval.noMatch")}
-                          clearLabel={approvalFilter === "pending" ? t("common.clearSearch") : t("common.clearFilters")}
-                          onClear={() => {
-                            changeApprovalQuery("");
-                            changeApprovalFilter("pending");
-                          }}
-                        />
-                      ) : (
-                        <EmptyState
-                          title={
-                            approvalFilter === "pending" ? t("approval.empty.pendingTitle") : t("approval.empty.title")
-                          }
-                          hint={t("approval.empty.hint")}
-                        />
-                      )
-                    }
-                  />
+                  {approvals.data.total === 0 ? (
+                    approvalQuery || (approvals.data.unfiltered_total > 0 && approvalFilter !== "pending") ? (
+                      <NoMatchState
+                        title={t("approval.noMatch")}
+                        clearLabel={approvalFilter === "pending" ? t("common.clearSearch") : t("common.clearFilters")}
+                        onClear={() => {
+                          changeApprovalQuery("");
+                          changeApprovalFilter("pending");
+                        }}
+                      />
+                    ) : (
+                      <EmptyState
+                        title={
+                          approvalFilter === "pending" ? t("approval.empty.pendingTitle") : t("approval.empty.title")
+                        }
+                        hint={t("approval.empty.hint")}
+                      />
+                    )
+                  ) : (
+                    <ServerPagedDataTable
+                      page={approvals.data}
+                      onPageChange={setApprovalPage}
+                      onPageSizeChange={approvalPaging.setPageSize}
+                      columns={columns}
+                      getRowKey={(approval) => approval.id}
+                      selectedRowKey={selectedId}
+                      onRowClick={(approval) => openApproval(approval.id)}
+                      rowProps={(approval) => ({
+                        className: "align-top",
+                        "data-testid": `approval-row-${approval.id}`,
+                      })}
+                      growToViewport
+                      ariaLabel={t("approval.list")}
+                      scrollAriaLabel={listScrollLabel(t("approval.list"))}
+                      paginationTestId="approval-list-pagination"
+                    />
+                  )}
                 </CardContent>
               </Card>
             ) : null}

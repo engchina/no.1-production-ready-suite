@@ -16,7 +16,6 @@ import {
   useConfirm,
   apiErrorMessage,
 } from "@production-ready/ui";
-import { agentPaginationLabels } from "@production-ready/system-settings/agent-chat";
 
 import { usePersistedServerPaging } from "@/components/ListViews";
 import { listTotal } from "@/components/ListFilters";
@@ -252,7 +251,6 @@ export function SkillUpdatesPanel({
             onPageChange={setPage}
             pageSize={paging.pageSize}
             onPageSizeChange={paging.setPageSize}
-            labels={agentPaginationLabels()}
             testId="agent-skill-updates-pagination"
           />
         </div>

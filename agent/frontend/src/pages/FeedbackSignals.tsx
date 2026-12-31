@@ -13,13 +13,12 @@ import {
   EmptyState,
   INFORMATION_TABLE_ROW_CLASS,
   INFORMATION_TABLE_VISIBLE_ROWS,
+  ListCount,
   ListDetailLayout,
   ListDetailPager,
-  ListToolbar,
   OffsetPagination,
   PAGE_SIZE_OPTIONS,
   RowTitleButton,
-  Section,
   Skeleton,
   StatusBadge,
   TableSkeleton,
@@ -31,7 +30,6 @@ import {
 } from "@production-ready/ui";
 
 import {
-  agentPaginationLabels,
   AnswerBody,
   formatDateTime,
   formatNumber,
@@ -196,10 +194,11 @@ export function SignalsContent({
           detailLabel={t("feedback.signals.detail.title")}
           storagePrefix={AGENT_LIST_DETAIL_STORAGE_PREFIX}
           listHeader={
-            <Section title={t("feedback.signals.list.title")}>
-              {/* 件数: 種類の絞り込み中は「N 件（全 M 件）」。M は期間・業務 Agent の確かめるべき実行の全件（#1891）。 */}
-              <ListToolbar count={listCount(summary.flagged, report.total, filtered)} testId="signals-list-toolbar" />
-            </Section>
+            // 件数: 種類の絞り込み中は「N 件（全 M 件）」。M は期間・業務 Agent の確かめるべき実行の全件（#1891）。
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-fg">{t("feedback.signals.list.title")}</h2>
+              <ListCount {...listCount(summary.flagged, report.total, filtered)} testId="signals-list-count" />
+            </div>
           }
           list={
             report.items.length ? (
@@ -225,7 +224,6 @@ export function SignalsContent({
               onPageChange={(next) => onPageChange(next)}
               onPageSizeChange={onPageSizeChange}
               pageSizeOptions={PAGE_SIZE_OPTIONS}
-              labels={agentPaginationLabels()}
               ariaLabel={t("feedback.signals.pagerLabel")}
               testId="signals-pagination"
             />

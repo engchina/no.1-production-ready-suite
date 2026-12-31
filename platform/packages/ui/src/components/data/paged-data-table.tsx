@@ -34,8 +34,8 @@ export type PagedDataTableProps<T> = Omit<DataTableProps<T>, "stickyHeader" | "v
   onPageChange?: (page: number) => void;
   /** ページ送りの位置。結果シートでは表より前に置き、開いた直後に操作できるようにする。 */
   paginationPosition?: "top" | "bottom";
-  /** 1 ページでもページ送りを表示する。 */
-  showSinglePagePagination?: boolean;
+  /** 0 件でもページ送りを出す（プロファイルの知識の一覧だけ。#3719）。 */
+  showPaginationWhenEmpty?: boolean;
   paginationTestId?: string;
   paginationAriaLabel?: string;
   /** list は実測の 5 / 10 行。bounded は長いセルも共通の高さ上限で止める。page は親でスクロールする。 */
@@ -47,7 +47,7 @@ export type PagedDataTableProps<T> = Omit<DataTableProps<T>, "stickyHeader" | "v
  * `sortable` と `sortValue` を持つ列は、見出しで全件を並べ替えてからページに分け、1 ページ目へ戻す（#7461）。並べ替えの
  * 状態は、`onSortChange` を渡せば呼び出し側（作業状態に残す一覧）、無ければ部品が持つ。
  * 表頭を固定し、md 未満 5 行・md 以上 10 行で表の中を縦スクロールにして、直下に共通の Pagination（既定 100 件/ページ）を置く。
- * 1 ページしかないときは Pagination を出さない（表示件数の選択があるときは範囲と選択だけ）。行の最小高さは
+ * 1 件以上なら 1 ページでもページ送りを出し、0 件では出さない（#7513）。行の最小高さは
  * `INFORMATION_TABLE_ROW_CLASS`。件数は表の上の `ListToolbar` の `ListCount` が出す（#1891）。
  */
 export function PagedDataTable<T>({
@@ -63,7 +63,7 @@ export function PagedDataTable<T>({
   paginationTestId,
   paginationAriaLabel,
   paginationPosition = "bottom",
-  showSinglePagePagination = false,
+  showPaginationWhenEmpty = false,
   viewport = "list",
   className,
   columns,
@@ -101,7 +101,7 @@ export function PagedDataTable<T>({
       onPageSizeChange={selectable ? (next) => (onPageSizeChange ?? setInnerPageSize)(next) : undefined}
       labels={paginationLabels}
       ariaLabel={paginationAriaLabel}
-      showSinglePage={showSinglePagePagination}
+      showWhenEmpty={showPaginationWhenEmpty}
       testId={paginationTestId}
     />
   );

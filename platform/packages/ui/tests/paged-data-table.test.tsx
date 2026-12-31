@@ -55,13 +55,16 @@ describe("PagedDataTable", () => {
     expect(html).toContain('aria-label="Run のページ"');
   });
 
-  it("1 ページしかないときは Pagination を出さない。行の className は最小高さと合わせる", () => {
+  it("1 ページでも Pagination を出し、0 件では出さない（D-7513）。行の className は最小高さと合わせる", () => {
     const html = render({
       rows: rows.slice(0, 4),
       paginationTestId: "pager",
       rowProps: () => ({ className: "align-top" }),
     });
-    expect(html).not.toContain('data-testid="pager"');
+    expect(html).toContain('data-testid="pager"');
+    expect(html).toContain("1–4 / 4 件");
+    expect(render({ rows: [], paginationTestId: "pager" })).not.toContain('data-testid="pager"');
+    expect(render({ rows: [], paginationTestId: "pager", showPaginationWhenEmpty: true })).toContain('data-testid="pager"');
     expect(html).toContain(`${INFORMATION_TABLE_ROW_CLASS} align-top`);
   });
   it("長いセルの表は共通の高さ上限でも表頭とページ送りを保つ", () => {

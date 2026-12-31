@@ -14,6 +14,7 @@ import {
   EmptyState,
   INFORMATION_TABLE_ROW_CLASS,
   INFORMATION_TABLE_VISIBLE_ROWS,
+  ListCount,
   ListDetailLayout,
   ListDetailPager,
   ListToolbar,
@@ -22,7 +23,6 @@ import {
   PageHeader,
   PAGE_SIZE_OPTIONS,
   RowTitleButton,
-  Section,
   FilterSelect,
   targetOptions,
   Skeleton,
@@ -40,7 +40,6 @@ import {
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import {
-  agentPaginationLabels,
   AnswerBody,
   AnswerFeedback,
   formatDateTime,
@@ -553,10 +552,11 @@ function FeedbackContent({
           detailLabel={t("feedback.detail.title")}
           storagePrefix={AGENT_LIST_DETAIL_STORAGE_PREFIX}
           listHeader={
-            <Section title={t("feedback.list.title")}>
-              {/* 件数: 絞り込み（評価・理由）中は「N 件（全 M 件）」。M は期間・業務 Agent の評価の全件（#1891）。 */}
-              <ListToolbar count={listCount(summary.rated_runs, report.total, filtered)} testId="feedback-list-toolbar" />
-            </Section>
+            // 件数: 絞り込み（評価・理由）中は「N 件（全 M 件）」。M は期間・業務 Agent の評価の全件（#1891）。
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-fg">{t("feedback.list.title")}</h2>
+              <ListCount {...listCount(summary.rated_runs, report.total, filtered)} testId="feedback-list-count" />
+            </div>
           }
           list={
             report.items.length ? (
@@ -582,7 +582,6 @@ function FeedbackContent({
               onPageChange={(next) => onPageChange(next)}
               onPageSizeChange={onPageSizeChange}
               pageSizeOptions={PAGE_SIZE_OPTIONS}
-              labels={agentPaginationLabels()}
               ariaLabel={t("feedback.pagerLabel")}
               testId="feedback-pagination"
             />

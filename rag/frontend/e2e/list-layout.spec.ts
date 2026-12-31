@@ -268,10 +268,10 @@ test.describe("一覧の件数・ページ送り・欄の幅 (#1891)", { tag: "@
           }
         }
         await page.goto("/feedback?period=all&sort=created_at&order=desc&size=25&page=1");
-        await expect(page.getByTestId("feedback-filters-toolbar")).toContainText("全 120 件");
+        // フィードバックの件数は一覧の見出しの右（D-7513）。
+        await expect(page.getByTestId("feedback-list-count")).toHaveText("全 120 件");
         await expect(page.getByTestId("feedback-pagination")).toContainText("1–25 / 120 件");
         await expectListLayout(page, desktop, "feedback-filters-toolbar");
-        await expectListLayout(page, desktop, "feedback-list-toolbar");
       }
     });
   }
@@ -295,7 +295,7 @@ test.describe("一覧の件数・ページ送り・欄の幅 (#1891)", { tag: "@
       await expect(page.getByTestId(screen.pagination), screen.name).toContainText("1–25 / 210 件");
     }
 
-    // 1 ページに収まると、ページ送りは範囲と表示件数だけを出す（戻せるように）。件数を 55 件に減らして確かめる。
+    // 1 ページに収まっても、ページ送りと表示件数を残す（D-7513）。件数を 55 件に減らして確かめる。
     await mockLists(page, 55);
     for (const screen of SCREENS) {
       await page.goto(screen.path);
@@ -303,7 +303,7 @@ test.describe("一覧の件数・ページ送り・欄の幅 (#1891)", { tag: "@
       await expect(pagination, screen.name).toContainText("1–25 / 55 件");
       await choose(pagination, "100 件");
       await expect(pagination, screen.name).toContainText("1–55 / 55 件");
-      await expect(pagination.getByRole("textbox", { name: "ページ番号" })).toHaveCount(0);
+      await expect(pagination).toContainText("1 / 1 ページ");
 
       await page.reload();
       await expect(page.getByTestId(screen.pagination), screen.name).toContainText("1–55 / 55 件");
@@ -329,7 +329,7 @@ test.describe("一覧の件数・ページ送り・欄の幅 (#1891)", { tag: "@
     await expect(history).toContainText("5 件（全 210 件）");
 
     await page.goto("/feedback?period=all&sort=created_at&order=desc&size=10&page=1&rating=not_helpful");
-    await expect(page.getByTestId("feedback-filters-toolbar")).toContainText("40 件（全 120 件）");
+    await expect(page.getByTestId("feedback-list-count")).toHaveText("40 件（全 120 件）");
   });
 });
 
