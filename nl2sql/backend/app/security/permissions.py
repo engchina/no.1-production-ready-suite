@@ -824,6 +824,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/nl2sql/db-admin-chat/execute"): _DB_ADMIN_CHAT,
     ("POST", "/nl2sql/db-admin-chat/generate"): _DB_ADMIN_CHAT,
     # DB 管理チャットの会話の履歴（#2319）。見え方はサービスが本人（system_admin は全員）に絞る。
+    ("GET", "/nl2sql/db-admin-chat/models"): _DB_ADMIN_CHAT,
     ("GET", "/nl2sql/db-admin-chat/conversations"): _DB_ADMIN_CHAT,
     ("POST", "/nl2sql/db-admin-chat/conversations/search"): _DB_ADMIN_CHAT,
     ("GET", "/nl2sql/db-admin-chat/conversations/{conversation_id}"): _DB_ADMIN_CHAT,

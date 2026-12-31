@@ -36,6 +36,8 @@ async function setup(
       id: "admin-1",
       title: "期間の中の会話",
       created_at: "2026-10-17T09:30:00Z",
+      updated_at: "2026-10-17T09:30:00Z",
+      turn_count: 1,
       owned: true,
     };
     return route.fulfill({

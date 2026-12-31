@@ -4425,6 +4425,10 @@ _DB_ADMIN_CHAT_MODEL_UNAVAILABLE = (
     "OCI Enterprise AI のモデルの接続が設定されていないため、SQL を生成できません。"
     "システム設定 › モデルで既定のテキストモデルを設定してください。"
 )
+_DB_ADMIN_CHAT_CHOSEN_MODEL_UNAVAILABLE = (
+    "選んだモデルの接続が設定されていません。"
+    "別のモデルを選ぶか、システム設定 › モデルで接続を設定してください。"
+)
 # SQL の無い応答（文章だけの答え）の作り直しの回数と、作り直させる理由・最後の失敗（#2333）。
 _DB_ADMIN_CHAT_GENERATION_ATTEMPTS = 2
 _DB_ADMIN_CHAT_NO_SQL_RETRY = (
@@ -14246,6 +14250,12 @@ class Nl2SqlService:
         if not principal.has_any_permission({"menu.db_admin_chat"}):
             raise SecurityApiError(403, "DB 管理チャットを使う権限がありません。")
 
+    def _db_admin_chat_client(self, model_id: str) -> EnterpriseAiClient:
+        """選んだ「回答するモデル」で呼ぶ client（空は既定のテキストモデル。D-7510）。"""
+        if not model_id:
+            return self._enterprise_ai_client
+        return OciEnterpriseAiHttpClient(get_settings(), model_id)
+
     def _db_admin_chat_plan(self, sql: str) -> DbAdminChatPlan:
         return self._db_admin_chat_checked_plan(sql)[0]
 
@@ -14380,6 +14390,7 @@ class Nl2SqlService:
         question: str,
         plan: DbAdminChatPlan,
         checks: Mapping[int, StatementColumnCheck],
+        client: EnterpriseAiClient,
     ) -> str:
         """存在しない列・object を参照する文を、実際の列を渡して 1 回だけ直させる（#2352）。
 
@@ -14410,7 +14421,7 @@ class Nl2SqlService:
         try:
             raw = call_with_model_purpose(
                 "sql.repair",
-                self._enterprise_ai_client.generate,
+                client.generate,
                 prompt=(
                     "## Step 1: 参照先に存在する列で修復する\n"
                     "存在しない列・オブジェクトを参照する文を、実際の列を使って直してください。"
@@ -14485,8 +14496,11 @@ class Nl2SqlService:
         *,
         operation_id: str = "",
         actor_user_uuid: str = "",
+        model_id: str = "",
     ) -> DbAdminChatGenerateData:
         """質問から Oracle の SQL を作る（実行も保存もしない）。DB 全体が対象。
+
+        `model_id` は利用者が選んだモデル（空は既定のテキストモデル。D-7510）。
 
         `history` は同じ会話の前の往復（保存したターンから作る。#2319）。処理の経過は生成と
         SQL の確認の span の木（#3226 の案 A）で、`operation_id`（ターンの ID）の span として共通の
@@ -14497,8 +14511,14 @@ class Nl2SqlService:
         self._require_db_admin_chat_permission()
         started = time.monotonic()
         created_at = _utc_now()
-        if not self._enterprise_ai_client.is_configured():
-            raise DbAdminChatGenerationError(_DB_ADMIN_CHAT_MODEL_UNAVAILABLE, status_code=409)
+        client = self._db_admin_chat_client(model_id)
+        if not client.is_configured():
+            raise DbAdminChatGenerationError(
+                _DB_ADMIN_CHAT_CHOSEN_MODEL_UNAVAILABLE
+                if model_id
+                else _DB_ADMIN_CHAT_MODEL_UNAVAILABLE,
+                status_code=409,
+            )
         target_id = operation_id or str(uuid.uuid4())
         span_details: dict[str, dict[str, Any]] = {}
         details_lock = threading.Lock()
@@ -14529,7 +14549,7 @@ class Nl2SqlService:
                 stage_trace.set_call_input(
                     lambda: {"質問": question, "前の往復": list(history)}, restricted=True
                 )
-                generated = self._generate_db_admin_chat_output(question, history)
+                generated = self._generate_db_admin_chat_output(question, history, client)
                 stage_trace.set_call_output(
                     lambda: {
                         "生成したSQL": generated.sql,
@@ -14552,7 +14572,7 @@ class Nl2SqlService:
                     lambda: {"生成したSQL": generated.sql, "修正の質問": question}, restricted=True
                 )
                 plan, checks = self._db_admin_chat_checked_plan(generated.sql)
-                repaired_sql = self._repair_db_admin_chat_sql(question, plan, checks)
+                repaired_sql = self._repair_db_admin_chat_sql(question, plan, checks, client)
                 if repaired_sql:
                     plan = self._db_admin_chat_plan(repaired_sql)
                 plan_warnings = _db_admin_chat_plan_warnings(plan)
@@ -14582,7 +14602,7 @@ class Nl2SqlService:
             explanation=generated.explanation.strip(),
             plan=plan,
             context_tables=generated.context_tables,
-            model=self._enterprise_ai_client.model_id(),
+            model=client.model_id(),
             warnings=[*generated.warnings, *plan_warnings],
             timing=self._timing(created_at, started, "db_admin_chat_generate"),
             trace_id=trace_id,
@@ -14591,7 +14611,10 @@ class Nl2SqlService:
         )
 
     def _generate_db_admin_chat_output(
-        self, question: str, history: Sequence[DbAdminChatHistoryTurn]
+        self,
+        question: str,
+        history: Sequence[DbAdminChatHistoryTurn],
+        client: EnterpriseAiClient,
     ) -> _DbAdminChatGenerated:
         """生成の段: 文脈の表を選び、OCI Enterprise AI で SQL と説明を作る。"""
 
@@ -14626,7 +14649,7 @@ class Nl2SqlService:
             try:
                 raw = call_with_model_purpose(
                     "sql.generate",
-                    self._enterprise_ai_client.generate,
+                    client.generate,
                     prompt=prompt,
                     context=context,
                     system_prompt=_DB_ADMIN_CHAT_SYSTEM_PROMPT,
@@ -14692,7 +14715,8 @@ class Nl2SqlService:
         deterministic = self._deterministic_failure_parts(
             DbAdminAiAnalysisRequest(sql=statement.sql, result_text=failure, target="data")
         )
-        if not self._enterprise_ai_client.is_configured():
+        client = self._db_admin_chat_client(request.model_id)
+        if not client.is_configured():
             return DbAdminChatAnalyzeData(
                 **deterministic.model_dump(exclude={"corrected_sql"}),
                 previous_attempts=previous,
@@ -14718,7 +14742,7 @@ class Nl2SqlService:
             for attempt in range(2):
                 raw = call_with_model_purpose(
                     "sql.analyze",
-                    self._enterprise_ai_client.generate,
+                    client.generate,
                     prompt=(
                         "## Step 1: 失敗の原因を調べて SQL を直す\n"
                         "次の SQL の実行が失敗しました。原因と直し方を示し、"
@@ -14767,7 +14791,7 @@ class Nl2SqlService:
             conclusion=output.conclusion.strip() or deterministic.conclusion,
             corrected_plan=self._db_admin_chat_plan(corrected_sql) if corrected_sql else None,
             source="oci_enterprise_ai",
-            model=self._enterprise_ai_client.model_id(),
+            model=client.model_id(),
             warnings=warnings,
             previous_attempts=previous,
         )
@@ -14810,7 +14834,7 @@ class Nl2SqlService:
         limit: int = DEFAULT_PAGE_LIMIT,
         history_days: int = 0,
     ) -> DbAdminChatPage:
-        """会話の履歴の 1 ページ（新しい順。offset 型）。
+        """会話の履歴の 1 ページ（最後の更新の順。offset 型）。
 
         `history_days` は会話の履歴の期間（最後の更新が直近 N 日の会話だけ。0 は絞らない。#2340）。
         """
@@ -14929,7 +14953,11 @@ class Nl2SqlService:
         ]
         sent_at = _utc_now()
         generated = self.generate_db_admin_chat_sql(
-            question, history, operation_id=turn_id, actor_user_uuid=actor
+            question,
+            history,
+            operation_id=turn_id,
+            actor_user_uuid=actor,
+            model_id=request.model_id,
         )
         explanation_check = checked_explanation(generated.explanation)
         if keep_result is not None and not keep_result():
@@ -14947,6 +14975,7 @@ class Nl2SqlService:
             warnings=[*generated.warnings, *explanation_check.warnings],
             context_tables=generated.context_tables,
             model=generated.model,
+            chat_model_id=request.model_id,
             plan=generated.plan,
             sender_user_uuid=None if owner == actor else actor,
             # 回答の注意書き（#2405）。SQL を作った後に、回答とは別の項目として付ける。
