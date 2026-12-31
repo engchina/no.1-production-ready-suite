@@ -1,6 +1,6 @@
 ---
 title: "共有 UI の部品の参照（props の型・使い方・製品の分担）"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: platform
 created: 2026-09-13
@@ -87,6 +87,7 @@ updated: 2026-12-31
 | 操作部品の高さと幅: `size` / `width` / `FieldActionRow` / `fieldControlClassName` — **新規**（#613） | [components-fields.md](./components-fields.md) |
 | SideSheet — **新規**（#664） | [components-layout.md](./components-layout.md) |
 | ListDetailLayout / useUrlSelection / ListDetailPager — **新規**（#2281） | [components-layout.md](./components-layout.md) |
+| 間隔を持つ部品と Stack / Row — **新規**（#7515） | [components-layout.md](./components-layout.md) |
 | CodeBlock — **新規**（#7509） | [components-layout.md](./components-layout.md) |
 | RunStopButton — **新規**（#805。#413 で RAG に作った部品を移した） | [components-controls.md](./components-controls.md) |
 | FeedbackControls — **新規**（#805） | [components-chat.md](./components-chat.md) |

@@ -1,6 +1,6 @@
 ---
 title: "デザインシステム / UI の規則"
-version: 1.8.0
+version: 1.9.0
 status: approved
 owner: platform
 created: 2026-10-18
@@ -25,6 +25,7 @@ updated: 2026-12-31
 - 操作部品の高さ・幅の手書き（「操作部品の高さと幅」）。
 - `<table>` の手書き（`DataTable` を使う）。例外は元の文書の表を再現して編集するグリッド（RAG の `ReviewTextEditor.tsx`）だけで、理由をコメントに書く。
 - 余白コンテナの手書き（`<div className="px-8 py-6">` 等）。`PageBody` を使う。
+- `PageBody`・`CardContent`・`TabPanel`・`Disclosure` に間隔・余白のクラス（`space-y-*`・`gap-*`・`p*-*`）を渡す。間隔と余白は部品が持つ。決められない並びは `Stack` / `Row` で段を名前で選ぶ（[D-7515](../decisions/D-7515-spacing-owned-by-components.md)。#7515）。
 - `ToggleChip` をタブに使う（見方の切り替えは `Tabs`、一覧のツールバーの絞り込みは `FilterChipGroup`、それ以外の切り替えは `ToggleChip`）。
 - `loading` 中のボタンのラベルの差し替え。アイコンは `icon={Upload}` で渡し、`loading` を渡す `Button` は必ず `icon` を持つ。
 - `Spinner` 以外の回転するアイコン（`animate-spin` / `animate-[spin…]`・inline style の `animation: spin`・lucide の `Loader` / `Loader2` / `LoaderCircle` / `LoaderPinwheel`）。処理中は `Spinner`、ボタンは `loading`、領域は `ProcessingIndicator` / `TimedLoadingState`。`Spinner` の形と箱は変えない（README §4「`Spinner`」、e2e の `expectSpinnerStable`）。
