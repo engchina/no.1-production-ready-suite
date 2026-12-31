@@ -96,5 +96,19 @@
     "reason": "承認済みの表のセルの中の短い SQL の枠（#7509）を、余白の書き方だけ p-2 から同じ値の p-action に変える（除外の数は変わらない）",
     "file": "nl2sql/frontend/src/features/nl2sql/pages/EvaluationPage.tsx",
     "hash": "e4a0150b4f606c411bbc74cea8056b697ad0edf3acac898a931c659e39e49690"
+  },
+  {
+    "issue": 7515,
+    "date": "2027-01-01",
+    "reason": "承認済みのサービスのログの枠（#7509）を、余白の書き方だけ px-3 py-3 から同じ値の px-frame py-frame に変える（除外の数は変わらない）",
+    "file": "rag/frontend/src/components/settings/ServicesManagementClient.tsx",
+    "hash": "a79a221bd6ef999ddad920439d9bca5ffa8486356453ecc0fe74afd6acc490bb"
+  },
+  {
+    "issue": 7515,
+    "date": "2027-01-01",
+    "reason": "間隔の lint は画面の部品が対象なので、同じ src の中にある単体テストを外す",
+    "file": "rag/frontend/eslint.config.mjs",
+    "hash": "7bd29a2c53772bb01c0b7a95bb43fba09a838fac4a55970a3e931fc091b39308"
   }
 ]
