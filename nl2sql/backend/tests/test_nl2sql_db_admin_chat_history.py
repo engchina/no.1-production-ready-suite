@@ -25,10 +25,12 @@ from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
     OTHERS_CONTENT_FORBIDDEN_STATUS,
 )
+from pr_system_settings.model import EnterpriseAiConfiguredModel
 from test_nl2sql_db_admin_chat import _catalog_service, _FakeAdapter, _FakeEnterpriseAi
 from trace_span_fake import TraceTable, trace_table  # noqa: F401 - fixture
 
 from app.features.nl2sql import router
+from app.features.nl2sql import service as service_module
 from app.features.nl2sql.guardrails import GUARDRAIL_BLOCKED_ERROR_CODE, GuardrailBlockedError
 from app.features.nl2sql.models import (
     DbAdminChatAnalyzeRequest,
@@ -43,6 +45,7 @@ from app.features.nl2sql.service import (
     Nl2SqlService,
 )
 from app.security.domain import Principal
+from app.settings import get_settings
 
 PAGE = OffsetParams(limit=25, offset=0)
 
@@ -710,3 +713,132 @@ def test_guardrails_mask_question_and_explanation_and_block_attacks(
     assert error.value.code == GUARDRAIL_BLOCKED_ERROR_CODE
     listed = router.list_db_admin_chats(_http(ALICE), PAGE).data
     assert listed is not None and listed.total == 1
+
+
+def test_history_is_ordered_by_the_last_question_and_counts_turns(
+    setup: tuple[Nl2SqlService, _FakeAdapter, _FakeEnterpriseAi],
+) -> None:
+    """チャットと同じく最後の更新の順。名前を変えても順番は動かない（#7510）。"""
+    _service, _adapter, ai = setup
+    ai.responses.extend(_answer("SELECT 1 FROM DUAL") for _ in range(3))
+    first = _send(ALICE, "会話 1").conversation.id
+    second = _send(ALICE, "会話 2").conversation.id
+    assert _send(ALICE, "続き", conversation_id=first).conversation.turn_count == 2
+
+    def rows() -> list[tuple[str, int]]:
+        listed = router.list_db_admin_chats(_http(ALICE), PAGE).data
+        assert listed is not None
+        return [(item.id, item.turn_count) for item in listed.items]
+
+    assert rows() == [(first, 2), (second, 1)]
+    router.rename_db_admin_chat(second, DbAdminChatUpdateRequest(title="新しい名前"), _http(ALICE))
+    assert rows() == [(first, 2), (second, 1)]
+
+
+@pytest.fixture
+def chosen_ai(monkeypatch: pytest.MonkeyPatch) -> _FakeEnterpriseAi:
+    """「チャットで選べる」がオンの `chosen` と、オフの `default-model` を登録した状態。"""
+    monkeypatch.setattr(
+        get_settings(),
+        "oci_enterprise_ai_models",
+        [
+            EnterpriseAiConfiguredModel(model_id="default-model", display_name="既定のモデル"),
+            EnterpriseAiConfiguredModel(model_id="chosen", chat_selectable=True),
+        ],
+    )
+    monkeypatch.setattr(get_settings(), "oci_enterprise_ai_default_text_model", "default-model")
+    ai = _FakeEnterpriseAi([])
+
+    def client_for(_settings: Any, model_id: str) -> _FakeEnterpriseAi:
+        assert model_id == "chosen"
+        monkeypatch.setattr(ai, "model_id", lambda: model_id, raising=False)
+        return ai
+
+    monkeypatch.setattr(service_module, "OciEnterpriseAiHttpClient", client_for)
+    return ai
+
+
+def _send_with(model_id: str, question: str, conversation_id: str = "") -> Any:
+    return router.db_admin_chat_generate(
+        DbAdminChatGenerateRequest(
+            question=question,
+            conversation_id=conversation_id,
+            client_turn_id=uuid.uuid4(),
+            model_id=model_id,
+        ),
+        _http(ALICE),
+    ).data
+
+
+def test_selected_model_generates_analyzes_and_is_kept_on_the_turn(
+    setup: tuple[Nl2SqlService, _FakeAdapter, _FakeEnterpriseAi], chosen_ai: _FakeEnterpriseAi
+) -> None:
+    """D-7510: 選んだモデルを生成と分析に使い、ターンに残す。選ばなければ既定のモデル。"""
+    service, _adapter, default_ai = setup
+    chosen_ai.responses.append(_answer("SELECT 1 FROM DUAL"))
+    sent = _send_with("chosen", "版")
+    assert (sent.turn.model, sent.turn.chat_model_id) == ("chosen", "chosen")
+    assert default_ai.calls == []
+
+    default_ai.responses.append(_answer("SELECT 2 FROM DUAL"))
+    follow = _send_with("", "続き", sent.conversation.id)
+    assert follow.turn.chat_model_id == "" and follow.turn.model == default_ai.model_id()
+
+    store = service._db_admin_chat_store
+    failed = follow.turn.model_copy(deep=True)
+    failed.plan.statements[0].blocked_reason = "列が存在しません: X"
+    store.update_turn(sent.conversation.id, failed)
+    chosen_ai.responses.append(
+        {"cause": "原因", "fix": "直し方", "conclusion": "結論", "corrected_sql": ""}
+    )
+    analyzed = router.db_admin_chat_analyze_error(
+        sent.conversation.id,
+        follow.turn.turn_id,
+        DbAdminChatAnalyzeRequest(statement_index=1, model_id="chosen"),
+        _http(ALICE),
+    ).data
+    assert analyzed is not None and analyzed.model == "chosen"
+    assert len(default_ai.calls) == 1
+
+
+@pytest.mark.parametrize("model_id", ["default-model", "removed"])
+def test_a_model_that_cannot_be_selected_calls_nothing_and_saves_nothing(
+    setup: tuple[Nl2SqlService, _FakeAdapter, _FakeEnterpriseAi],
+    chosen_ai: _FakeEnterpriseAi,
+    model_id: str,
+) -> None:
+    _service, _adapter, default_ai = setup
+    with pytest.raises(HTTPException) as denied:
+        _send_with(model_id, "版")
+    assert denied.value.status_code == 422 and model_id in str(denied.value.detail)
+    with pytest.raises(HTTPException) as denied:
+        router.db_admin_chat_analyze_error(
+            "conversation",
+            "turn",
+            DbAdminChatAnalyzeRequest(statement_index=1, model_id=model_id),
+            _http(ALICE),
+        )
+    assert denied.value.status_code == 422 and model_id in str(denied.value.detail)
+    assert default_ai.calls == [] and chosen_ai.calls == []
+    listed = router.list_db_admin_chats(_http(ALICE), PAGE).data
+    assert listed is not None and listed.total == 0
+
+
+def test_selected_model_without_a_connection_asks_to_choose_another(
+    setup: tuple[Nl2SqlService, _FakeAdapter, _FakeEnterpriseAi],
+    chosen_ai: _FakeEnterpriseAi,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(chosen_ai, "is_configured", lambda: False)
+    with pytest.raises(HTTPException) as denied:
+        _send_with("chosen", "版")
+    assert denied.value.status_code == 409
+    assert "別のモデルを選ぶか" in str(denied.value.detail)
+
+
+def test_models_lists_the_selectable_ones_and_names_the_default(
+    chosen_ai: _FakeEnterpriseAi,
+) -> None:
+    data = router.list_db_admin_chat_models().data
+    assert data is not None and data.default_model_name == "既定のモデル"
+    assert [model.model_id for model in data.models] == ["chosen"]

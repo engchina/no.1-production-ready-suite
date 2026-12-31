@@ -159,6 +159,12 @@ export async function openReceivedChat<L extends Element<L>>(
   await history.getByRole("tab", { name: "共有された会話" }).click();
   const list = history.getByTestId("shared-chats-list");
   await expect(list).toContainText(RECEIVED_CHAT.owner_name);
+  // 操作の無い行でも、会話名と補足の左端をそろえる（#7510）。
+  const offsets = await list.getByRole("button", { name: RECEIVED_CHAT.title }).evaluate((row) => {
+    const lefts = Array.from(row.children, (line) => line.getBoundingClientRect().left);
+    return lefts.map((left) => Math.round(left - lefts[0]));
+  });
+  if (offsets.join() !== "0,0") throw new Error(`共有された会話の行の左端がそろっていません: ${offsets.join()}`);
   await capture?.("received");
   await list.getByText(RECEIVED_CHAT.title, { exact: true }).click();
   await expect(page.getByTestId("shared-chat-turn")).toHaveCount(2);

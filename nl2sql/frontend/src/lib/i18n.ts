@@ -50,7 +50,8 @@ const nl2sqlJa = {
   "chat.empty": "質問を入力して会話を始めます",
   "chat.historyEmpty": "会話はまだありません",
   // system_admin の会話の履歴の利用者（#1889）。
-  "chat.historyOwner": "{date}・{name}",
+  "chat.historyMeta": "{date}・{count} 往復",
+  "chat.historyOwner": "{meta}・{name}",
   "chat.historyOwnerMissing": "（削除済みのユーザー）",
   // 会話の持ち主以外（#3244 より前の system_admin）が送った質問の送り手（#1928）。
   "chat.sentBy": "{name} が送信",

@@ -105,3 +105,11 @@ test.describe("会話の履歴の名前の変更・削除", { tag: "@responsive"
     await expect(history.getByRole("listitem")).toHaveCount(1);
   });
 });
+
+test("会話の履歴の行は、日時と往復の数を 1 行で出す（#7510）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  seedThread(mockApi, 1, "とても長い質問".repeat(12));
+  const history = await openHistory(page);
+  const meta = history.getByText("・1 往復");
+  await expect(meta).toBeVisible();
+  expect(await meta.evaluate((node) => node.getClientRects().length)).toBe(1);
+});

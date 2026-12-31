@@ -63,7 +63,9 @@ const historyDateFormatter = displayDateTimeFormat(DISPLAY_DATE_TIME);
 export interface Nl2SqlConversationItem {
   id: string;
   title: string;
-  created_at: string;
+  /** 最後に質問した時刻。 */
+  updated_at: string;
+  turn_count: number;
   /** 見ている利用者の会話か（system_admin が他の利用者の会話を見るときは false。#1889）。 */
   owned?: boolean;
   /** system_admin の一覧だけに付く利用者の表示名（#1889・#1696）。 */
@@ -93,7 +95,7 @@ export function Nl2SqlChatHistoryList<T extends Nl2SqlConversationItem>({
   actions,
   testIdPrefix,
 }: {
-  /** 表示中のページ（新しい順）。 */
+  /** 表示中のページ（最後の更新の順）。 */
   page: ChatHistoryOffsetPage<T> | undefined;
   loading: boolean;
   error: unknown;
@@ -116,19 +118,23 @@ export function Nl2SqlChatHistoryList<T extends Nl2SqlConversationItem>({
   const items = page?.items ?? [];
   return (
     <ChatHistoryList
-      items={items.map((item) => ({
-        id: item.id,
-        title: item.title,
-        meta:
-          seesAllUsers && item.owned === false
-            ? // system_admin が見る他の利用者の会話には、日時に利用者の表示名を添える（#1889）。
-              t("chat.historyOwner", {
-                date: historyDateFormatter.format(item.created_at),
-                name: item.actor_display_name || t("chat.historyOwnerMissing"),
-              })
-            : historyDateFormatter.format(item.created_at),
-        match: item.match,
-      }))}
+      items={items.map((item) => {
+        // 共通のチャットと同じ「日時・N 往復」（#7510）。
+        const meta = t("chat.historyMeta", {
+          date: historyDateFormatter.format(item.updated_at),
+          count: item.turn_count,
+        });
+        return {
+          id: item.id,
+          title: item.title,
+          meta:
+            seesAllUsers && item.owned === false
+              ? // system_admin が見る他の利用者の会話には、利用者の表示名を添える（#1889）。
+                t("chat.historyOwner", { meta, name: item.actor_display_name || t("chat.historyOwnerMissing") })
+              : meta,
+          match: item.match,
+        };
+      })}
       search={search}
       stale={stale}
       currentId={currentId}
