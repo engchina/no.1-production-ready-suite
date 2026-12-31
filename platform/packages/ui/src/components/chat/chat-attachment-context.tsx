@@ -89,7 +89,7 @@ export function ChatAttachmentProvider({
           side="right"
           size="wide"
           initialFocus="dialog"
-          bodyClassName="gap-3"
+          bodyClassName="gap-block"
           data-testid="chat-attachment-preview"
         >
           <ChatAttachmentPreview

@@ -380,7 +380,7 @@ export function SearchableSelectField({
             aria-label={label}
             aria-busy={searching || undefined}
             onScroll={handleListScroll}
-            className="bounded-scroll-area min-h-0 overscroll-contain py-1"
+            className="bounded-scroll-area min-h-0 overscroll-contain py-text"
           >
             {visible.map((option, index) => (
               <SearchableOptionRow
@@ -403,10 +403,10 @@ export function SearchableSelectField({
             {query ? labels.noMatch(query) : labels.empty}
           </SelectListEmpty>
         )}
-        <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-1.5 text-xs text-fg-muted">
+        <div className="flex items-center justify-between gap-action border-t border-border px-frame py-action text-xs text-fg-muted">
           <span className="tnum">{searching ? labels.searching : countText}</span>
           {remote?.loadingMore ? (
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-action">
               <Spinner size={14} aria-hidden />
               {labels.loadMore}
             </span>
@@ -422,7 +422,7 @@ export function SearchableSelectField({
     // data-field-label: 上にラベルを出している欄の目印（一覧のツールバーが、移行前の上のラベルの絞り込みを下端でそろえる。#1933）。
     <div
       ref={rootRef}
-      className={cn("space-y-1.5", widthClasses.box, className)}
+      className={cn("space-y-action", widthClasses.box, className)}
       data-field-label={inlineLabel ? undefined : "top"}
       data-filter-active={inlineLabel ? String(filterActive) : undefined}
     >
@@ -434,7 +434,7 @@ export function SearchableSelectField({
           if (open) close(false);
           focusPickerFromLabel(event);
         }}
-        className={cn("flex items-center gap-2 text-sm font-medium text-fg", inlineLabel && "sr-only")}
+        className={cn("flex items-center gap-action text-sm font-medium text-fg", inlineLabel && "sr-only")}
       >
         {label}
         {/* ボタンは aria-required を持てない（axe の aria-allowed-attr）ので、タグを読み上げ対象に残す（#1595）。 */}
@@ -462,7 +462,7 @@ export function SearchableSelectField({
         onKeyDown={handleButtonKeyDown}
         className={cn(
           CONTROL_MIN_HEIGHT_CLASS[size],
-          "flex w-[min(100%,var(--searchable-field-max-width))] cursor-pointer items-center justify-between gap-3 rounded-control border bg-surface px-3 py-1.5 text-left text-sm text-fg transition-colors",
+          "flex w-[min(100%,var(--searchable-field-max-width))] cursor-pointer items-center justify-between gap-action rounded-control border bg-surface px-frame py-action text-left text-sm text-fg transition-colors",
           "enabled:hover:bg-surface-hover forced-colors:border-[CanvasText] focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring",
           "disabled:cursor-not-allowed disabled:bg-surface-disabled disabled:text-fg-disabled",
           error ? "border-danger-fg" : inlineLabel && filterActive ? "border-accent-fg" : "border-border-control",
@@ -472,7 +472,7 @@ export function SearchableSelectField({
         )}
       >
         {/* 選択中の名前は切らずに折り返す（長い名前も全体を読める）。 */}
-        <span className={cn("flex min-w-0 items-center gap-2", inlineLabel && "gap-1")}>
+        <span className={cn("flex min-w-0 items-center gap-action", inlineLabel && "gap-text")}>
           {LeadingIcon ? (
             <LeadingIcon
               size={16}

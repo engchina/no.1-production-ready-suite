@@ -195,7 +195,7 @@ function ConfirmDialog({
 
   return createPortal(
     <div
-      className="animate-overlay-in fixed inset-0 z-[var(--z-dialog)] flex items-center justify-center bg-[var(--scrim)] p-4"
+      className="animate-overlay-in fixed inset-0 z-[var(--z-dialog)] flex items-center justify-center bg-[var(--scrim)] p-block"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && dismissOnOverlay) onCancel();
       }}
@@ -207,11 +207,11 @@ function ConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          "animate-dialog-in max-h-[90dvh] w-full overflow-auto [scrollbar-gutter:stable] rounded-xl border border-border bg-surface-overlay p-5 shadow-[var(--shadow-dialog)]",
+          "animate-dialog-in max-h-[90dvh] w-full space-y-block overflow-auto [scrollbar-gutter:stable] rounded-xl border border-border bg-surface-overlay p-card shadow-[var(--shadow-dialog)]",
           options.content ? "max-w-2xl" : "max-w-md"
         )}
       >
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-action">
           <span
             data-surface-tint={tone}
             className={cn(
@@ -223,19 +223,19 @@ function ConfirmDialog({
           >
             <Icon size={20} aria-hidden />
           </span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 space-y-text">
             <h2 id={titleId} className="text-base font-semibold text-fg">
               <MessageText text={title} />
             </h2>
             {description ? (
-              <p id={descriptionId} className="mt-1 text-sm leading-relaxed text-fg-muted">
+              <p id={descriptionId} className="text-sm leading-relaxed text-fg-muted">
                 <MessageText text={description} />
               </p>
             ) : null}
           </div>
         </div>
-        {options.content ? <div className="mt-3 min-w-0">{options.content}</div> : null}
-        <div className="mt-5 flex justify-end gap-2">
+        {options.content ? <div className="min-w-0">{options.content}</div> : null}
+        <div className="flex justify-end gap-action">
           <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
             {options.cancelLabel ?? labels.cancel}
           </Button>

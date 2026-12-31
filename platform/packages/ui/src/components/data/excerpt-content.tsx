@@ -42,7 +42,7 @@ export function ExcerptContent({ text, highlights, contentKind, className, table
   const table = blocks.some(block=>block.kind==="table");
   const contentLang = useMemo(() => resolveContentLang(lang, text), [lang, text]);
   return (
-    <div className={cn("min-w-0 space-y-2", className)} data-testid={testId}>
+    <div className={cn("min-w-0 space-y-action", className)} data-testid={testId}>
       {contentKind==="table" && validHighlights?.length ? <p className="text-xs text-fg-muted">{table ? highlightLabels.cells : highlightLabels.text}</p> : null}
       {blocks.map((block, index) =>
         block.kind === "text" ? (
@@ -95,7 +95,7 @@ function ExcerptTable({
   }));
   const rows: TableRow[] = body.map((cells, index) => ({ key: index, cells }));
   return (
-    <figure className="min-w-0 space-y-1" data-testid="excerpt-table">
+    <figure className="min-w-0 space-y-text" data-testid="excerpt-table">
       {block.caption ? (
         <figcaption className="text-xs text-fg-muted" lang={lang}>
           {highlightedText(block.caption,block.captionSourceRanges,highlights)}

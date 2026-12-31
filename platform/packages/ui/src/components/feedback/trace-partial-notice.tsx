@@ -13,7 +13,7 @@ export function TracePartialNotice({ partial = false, readTruncated = false, dro
   const limited = readTruncated === true;
   const dropped = (Number.isFinite(droppedSpans) && droppedSpans > 0) || (partial === true && !limited);
   if (!limited && !dropped) return null;
-  return <div className="grid min-w-0 gap-1" data-testid={testId}>
+  return <div className="grid min-w-0 gap-text" data-testid={testId}>
     {limited ? <p className="text-xs text-fg-muted" data-testid={testId ? `${testId}-read-truncated` : undefined}>{labels.readTruncated ?? TRACE_DETAILS_JA["trace.details.readTruncated"]}</p> : null}
     {dropped ? <p className="text-xs text-fg-muted" data-testid={testId ? `${testId}-write-dropped` : undefined}><MessageText text={labels.partial} /></p> : null}
   </div>;

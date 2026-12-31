@@ -56,11 +56,12 @@ export function BlockedPageNotice({
   // 業務画面の代わりに出すので、document の <title> も見出しにする（WCAG 2.4.2。#6303）。
   useDocumentTitle(title);
   return (
-    <div className={cn("grid min-h-dvh place-items-center p-4 sm:p-6", className)} data-testid={testId}>
+    <div className={cn("grid min-h-dvh place-items-center p-block sm:p-section", className)} data-testid={testId}>
       <section
-        className="pr-message-text w-full max-w-lg rounded-xl border border-border bg-surface p-6 text-center shadow-[var(--shadow-card)] sm:p-8"
+        className="pr-message-text w-full max-w-lg space-y-section rounded-xl border border-border bg-surface p-section text-center shadow-[var(--shadow-card)]"
         aria-labelledby={titleId}
       >
+        <div className="space-y-block">
         <div
           data-surface-tint={tone}
           className={cn("mx-auto grid size-12 place-items-center rounded-full", TONE_CHIP[tone], toneText[tone])}
@@ -68,18 +69,21 @@ export function BlockedPageNotice({
         >
           <Icon size={24} />
         </div>
-        <h1 id={titleId} className="mt-5 text-xl font-semibold text-fg">
+        <div className="space-y-action">
+        <h1 id={titleId} className="text-xl font-semibold text-fg">
           {title}
         </h1>
         {message ? (
-          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-fg-muted"><MessageText text={message} /></p>
+          <p className="mx-auto max-w-md text-sm leading-relaxed text-fg-muted"><MessageText text={message} /></p>
         ) : null}
-        {details ? <div className="mt-2 space-y-1 text-xs leading-relaxed text-fg-muted">{details}</div> : null}
+        {details ? <div className="space-y-text text-xs leading-relaxed text-fg-muted">{details}</div> : null}
+        </div>
+        </div>
         {actions ? (
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">{actions}</div>
+          <div className="flex flex-wrap items-center justify-center gap-action">{actions}</div>
         ) : null}
         {footer ? (
-          <p className="mt-6 border-t border-border pt-4 text-xs leading-relaxed text-fg-muted">{footer}</p>
+          <p className="border-t border-border pt-block text-xs leading-relaxed text-fg-muted">{footer}</p>
         ) : null}
       </section>
     </div>

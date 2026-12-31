@@ -151,7 +151,7 @@ export function ChatLayout({
   return (
     <div
       className={cn(
-        "grid min-w-0 gap-4",
+        "grid min-w-0 gap-block",
         "min-h-[28rem]",
         embedded ? "lg:h-[70dvh]" : "lg:flex-1",
         history.inline && history.inlineOpen && "lg:grid-cols-[20rem_minmax(0,1fr)]"
@@ -166,12 +166,12 @@ export function ChatLayout({
           aria-describedby={historyCaption ? captionId : undefined}
           data-testid={ids.history}
           className={cn(
-            "min-h-0 min-w-0 flex-col gap-4 rounded-lg border border-border bg-surface px-3 pb-3 pt-2 shadow-[var(--shadow-card)]",
+            "min-h-0 min-w-0 flex-col gap-block rounded-lg border border-border bg-surface px-frame pb-frame pt-action shadow-[var(--shadow-card)]",
             history.inlineOpen ? "flex" : "hidden"
           )}
         >
           {/* 見出しの行は会話の領域の上端の行と高さをそろえる。期間の補足は行の右端（#2340）。 */}
-          <div className="flex min-h-8 items-center justify-between gap-2 px-1">
+          <div className="flex min-h-8 items-center justify-between gap-action px-text">
             <h2 className="text-sm font-medium text-fg">{historyTitle}</h2>
             {historyCaption ? (
               <p id={captionId} className="shrink-0 text-xs text-fg-muted" data-testid={captionTestId}>
@@ -189,11 +189,11 @@ export function ChatLayout({
           closeLabel={historyCloseLabel}
           id={history.id}
           returnFocusRef={history.toggleRef}
-          bodyClassName="gap-4"
+          bodyClassName="gap-block"
           data-testid={ids.history}
         >
           {historyCaption ? (
-            <p id={captionId} className="px-1 text-xs text-fg-muted" data-testid={captionTestId}>
+            <p id={captionId} className="px-text text-xs text-fg-muted" data-testid={captionTestId}>
               {historyCaption}
             </p>
           ) : null}
@@ -209,7 +209,7 @@ export function ChatLayout({
         )}
       >
         {/* 上端の行: 履歴の開閉（左端）・今の会話の名前・共有・ダウンロード・新しい会話（右端）。履歴を閉じていても使える。 */}
-        <div className={cn("@container/chat-toolbar flex shrink-0 items-center gap-2 border-b border-border px-3 py-2", share && "flex-wrap")} data-chat-toolbar="">
+        <div className={cn("@container/chat-toolbar flex shrink-0 items-center gap-action border-b border-border px-frame py-action", share && "flex-wrap")} data-chat-toolbar="">
           <Button
             ref={history.toggleRef}
             type="button"
@@ -224,7 +224,7 @@ export function ChatLayout({
             disabled={historyToggleDisabled}
             onClick={history.toggle}
           />
-          <div className="flex min-w-0 flex-1 flex-col gap-1 @2xl/chat-toolbar:flex-row @2xl/chat-toolbar:items-center @2xl/chat-toolbar:gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-text @2xl/chat-toolbar:flex-row @2xl/chat-toolbar:items-center @2xl/chat-toolbar:gap-action">
             {conversationTitle ? (
               <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-fg" title={conversationTitle} data-testid={ids.title}>
                 {conversationTitle}
@@ -235,7 +235,7 @@ export function ChatLayout({
             {targetSelector ? <div className="min-w-0 flex-1 @2xl/chat-toolbar:ml-auto @2xl/chat-toolbar:max-w-[28rem]" data-chat-target-selector="">{targetSelector}</div> : null}
           </div>
           {/* 「共有」が増えると対象の選択欄の文字が切れるので、狭い行（375px）では操作のボタンを 2 行目に分ける（#7303）。 */}
-          <div className={cn("flex items-center gap-2", share && "basis-full justify-end @md/chat-toolbar:basis-auto")}>
+          <div className={cn("flex items-center gap-action", share && "basis-full justify-end @md/chat-toolbar:basis-auto")}>
             {share}
             {download}
             <Button
@@ -256,7 +256,7 @@ export function ChatLayout({
         </div>
         {/* 「新しい会話」の結果は、起点の行の直下に全幅で出す（messaging.md §10.1。#6207）。 */}
         {newConversation.result ? (
-          <div className="shrink-0 border-b border-border px-3 py-2">{newConversation.result}</div>
+          <div className="shrink-0 border-b border-border px-frame py-action">{newConversation.result}</div>
         ) : null}
 
         {/* 会話の欄。新しいメッセージを role="log" で知らせる（messaging.md §11.4）。 */}
@@ -293,7 +293,7 @@ export function ChatLayout({
           ) : null}
         </div>
 
-        <div ref={composerRef} className="shrink-0 space-y-2 border-t border-border p-3" data-testid={ids.composer}>
+        <div ref={composerRef} className="shrink-0 space-y-action border-t border-border p-frame" data-testid={ids.composer}>
           {composer}
         </div>
       </section>

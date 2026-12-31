@@ -101,7 +101,7 @@ export function SearchablePopover({
       // Portal でも React のイベントは祖先（表の行など）へ伝わるため、ここで止める。
       onClick={(event) => event.stopPropagation()}
     >
-      <div className="border-b border-border p-2">
+      <div className="border-b border-border p-action">
         <SearchField
           ref={search.inputRef}
           id={search.id}

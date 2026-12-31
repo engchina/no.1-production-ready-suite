@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
+import { FIELD_BOX_AUTO_TEXT_CLASS } from "./control-size";
 
 export interface FieldActionRowProps {
   /** 入力欄（TextField / TextareaField / SearchField / SelectField など 1 つ）。行の残りの幅を埋める。 */
@@ -36,18 +37,19 @@ export function FieldActionRow({ children, actions, footer, fit = false, classNa
   return (
     <div
       className={cn(
-        "min-w-0 space-y-1.5 -mr-[var(--form-grid-row-extend)] [--field-row-extend:var(--form-grid-row-extend)]",
+        "min-w-0 space-y-action",
+        FIELD_BOX_AUTO_TEXT_CLASS,
         className
       )}
       data-testid={props["data-testid"]}
     >
       <div
-        className="flex min-w-0 max-w-[calc(100%_-_var(--field-row-extend,0px))] flex-col gap-2 sm:flex-row sm:items-end"
+        className="flex min-w-0 max-w-[calc(100%_-_var(--field-row-extend,0px))] flex-col gap-action sm:flex-row sm:items-end"
         data-field-action-row=""
       >
         <div className={fit ? "min-w-0 max-w-full" : "min-w-0 flex-1 [&>*]:w-full"}>{children}</div>
         {actions === null || actions === undefined || actions === false ? null : (
-          <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-end [&>*]:w-full sm:[&>*]:w-auto">
+          <div className="flex shrink-0 flex-col gap-action sm:flex-row sm:items-end [&>*]:w-full sm:[&>*]:w-auto">
             {actions}
           </div>
         )}

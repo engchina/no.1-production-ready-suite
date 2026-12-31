@@ -116,7 +116,7 @@ export function SelectAiFeedbackAddPanel({
   return (
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-block">
-        <div className="space-y-action">
+        <div className="space-y-text">
           <CardTitle className="flex items-center gap-action">
             <MessageSquareText size={20} aria-hidden="true" />
             {t("nl2sql.selectAiFeedbackAdd.title")}

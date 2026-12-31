@@ -128,7 +128,7 @@ function ToolCard({ tool }: { tool: ToolDefinition }) {
   return (
     <Card className="min-w-0">
       <CardHeader className="flex-row items-start justify-between gap-block">
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-text">
           <CardTitle>{tool.name}</CardTitle>
           <CardDescription>{tool.description}</CardDescription>
         </div>

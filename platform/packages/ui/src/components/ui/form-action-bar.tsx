@@ -94,13 +94,11 @@ function ActionContent({ action, iconSize = 16 }: { action: FormActionDescriptor
 function VisibleAction({
   action,
   variant,
-  className: extraClassName,
 }: {
   action: FormActionDescriptor;
   variant: "primary" | "secondary";
-  className?: string;
 }) {
-  const className = cn("w-full whitespace-nowrap sm:w-auto", extraClassName);
+  const className = "w-full whitespace-nowrap sm:w-auto";
   const [focused, setFocused] = useState(false);
   // 押した後に押せなくなる操作（保存して変更が無くなった「保存」、押した「変更を破棄」）は、フォーカスを持つ間は
   // ネイティブの disabled にせず aria-disabled で止め、フォーカスをボタンに残す（body へ外さない。buttons.md §8・#355。
@@ -361,9 +359,9 @@ export function FormActionBar({
       data-testid={testId}
       // e2e がフォームの確定の行を見分ける目印（画面に貼り付かず、PageHeader に重ならないことを確かめる。#2715）。
       data-form-action-bar=""
-      className="grid min-w-0 gap-2 border-t border-border pt-4"
+      className="grid min-w-0 gap-action border-t border-border pt-block"
     >
-      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="flex min-w-0 flex-col gap-action sm:flex-row sm:flex-wrap sm:items-center">
         {primaryActions.map((action) => (
           <VisibleAction key={action.id} action={action} variant="primary" />
         ))}
@@ -372,7 +370,9 @@ export function FormActionBar({
         ))}
         {restoreDefaultsAction ? (
           // 使う頻度が低く、編集中の内容を置き換えるので、保存・変更を破棄から少し離す（縦に積む sm 未満は上、横の sm 以上は左）。
-          <VisibleAction action={restoreDefaultsAction} variant="secondary" className="mt-2 sm:ml-2 sm:mt-0" />
+          <div className="grid pt-action sm:pl-action sm:pt-0">
+            <VisibleAction action={restoreDefaultsAction} variant="secondary" />
+          </div>
         ) : null}
         {status ? <div className="min-w-0 sm:flex-1">{status}</div> : null}
         <DangerActionsMenu actions={dangerActions} moreLabel={moreLabel} context={ariaLabel} />

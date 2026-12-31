@@ -11,8 +11,6 @@ export interface InfoChipProps {
   /** リストは `li`、用語の値は `dd`。 */
   as?: "span" | "li" | "dd";
   tone?: "neutral" | "info";
-  /** `sm`: 一覧・工程の行の小さな印（px-2 py-0.5）。`md`: カードの中の補足（px-2.5 py-1）。 */
-  size?: "sm" | "md";
   /** 文字の色・太さ・`tnum` だけを足す（既定は `text-fg-muted`）。折り返し・幅・角丸は変えない。 */
   className?: string;
   "data-testid"?: string;
@@ -34,7 +32,6 @@ export function InfoChip({
   children,
   icon: Icon,
   as: Tag = "span",
-  size = "md",
   tone = "neutral",
   className,
   "data-testid": testId,
@@ -45,14 +42,13 @@ export function InfoChip({
       data-surface-tint={tone === "info" ? "info" : undefined}
       data-testid={testId}
       className={cn(
-        "relative inline-flex min-w-0 max-w-full items-start gap-1 rounded-xl text-xs [overflow-wrap:anywhere]",
+        "relative inline-flex min-w-0 max-w-full items-start gap-text rounded-xl px-action py-text text-xs [overflow-wrap:anywhere]",
         tone === "info" ? "bg-info-subtle text-info-fg" : "border border-border bg-surface-sunken text-fg-muted",
-        size === "sm" ? "px-2 py-0.5" : "px-2.5 py-1",
         className
       )}
     >
       {/* アイコンは 1 行目の文字（行の高さ 16px）の中央にそろえる。折り返しても先頭に残る。 */}
-      {Icon ? <Icon size={14} className="mt-px shrink-0" aria-hidden /> : null}
+      {Icon ? <span className="pr-icon-line"><Icon size={14} aria-hidden /></span> : null}
       <span className="min-w-0">{children}</span>
     </Tag>
   );

@@ -459,7 +459,7 @@ export function SelectField<T extends string>({
             data-floating-menu-placement={position?.placement}
             className={cn(
               // 幅は欄の幅以上で、選択肢の名前が入る幅（w-max。上限は画面の幅。floating-menu の stretch。#5264）。
-              "fixed z-[var(--z-dropdown)] w-max max-h-64 overflow-auto overscroll-contain [scrollbar-gutter:stable] rounded-md border border-border bg-surface-raised p-1 shadow-[var(--shadow-popover)]",
+              "fixed z-[var(--z-dropdown)] w-max max-h-64 overflow-auto overscroll-contain [scrollbar-gutter:stable] rounded-md border border-border bg-surface-raised p-text shadow-[var(--shadow-popover)]",
               !position && "opacity-0"
             )}
             style={position?.style ?? { left: -9999, top: -9999 }}
@@ -493,7 +493,7 @@ export function SelectField<T extends string>({
                   // pointerdown で選ぶとタッチで一覧をスクロールしただけで選ばれるため、click で選ぶ。
                   onClick={() => selectOption(option)}
                   className={cn(
-                    "flex min-h-10 items-center gap-2 rounded-sm px-2.5 py-2 text-sm transition-colors",
+                    "flex min-h-10 items-center gap-action rounded-sm px-action py-action text-sm transition-colors",
                     optionDisabled
                       ? // 無効の選択肢は灰色の文字と禁止のカーソル。強調は地だけで示す（選べそうに見せない）。
                         cn("cursor-not-allowed text-fg-disabled", highlighted && "bg-surface-hover")
@@ -517,18 +517,18 @@ export function SelectField<T extends string>({
                   {/* 一覧の幅を広げるのは選択肢の名前（と印）だけ。折り返す名前・補足・選べない理由は w-0 min-w-full で
                       幅に数えず、決まった幅の中で省略・折り返す（#5264）。 */}
                   <span className={cn("min-w-0", wrapOptions && "w-0 flex-1")}>
-                    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="flex min-w-0 flex-wrap items-center gap-x-action gap-y-text">
                       <span className={cn("block", wrapOptions ? "whitespace-normal break-words" : "truncate")}>{option.label}</span>
                       {option.badge ? <StatusBadge variant="neutral" icon={false} label={option.badge} /> : null}
                     </span>
                     {option.description ? (
-                      <span className="mt-0.5 block w-0 min-w-full truncate text-xs font-normal text-fg-muted">
+                      <span className="block w-0 min-w-full truncate pt-text text-xs font-normal text-fg-muted">
                         {option.description}
                       </span>
                     ) : null}
                     {disabledReason ? (
                       // 理由は読める濃さ（fg-muted。4.5:1）にし、折り返して全文を見せる（一覧の中では Tooltip を出せない）。
-                      <span className="mt-0.5 block w-0 min-w-full whitespace-normal text-xs font-normal text-fg-muted" data-option-disabled-reason="">
+                      <span className="block w-0 min-w-full whitespace-normal pt-text text-xs font-normal text-fg-muted" data-option-disabled-reason="">
                         <MessageText text={disabledReason} />
                       </span>
                     ) : null}
@@ -547,7 +547,7 @@ export function SelectField<T extends string>({
     // 段の幅（width）は選択欄のボタンに付け、ラベルと必須の印はボタンの幅で折り返さない（#1746）。
     <div
       ref={rootRef}
-      className={cn("space-y-1.5", widthClasses.box, className)}
+      className={cn("space-y-action", widthClasses.box, className)}
       // 上にラベルを出している欄の目印（一覧のツールバーが、移行前の上のラベルの絞り込みを下端でそろえる。#1933）。
       data-field-label={labelHidden || inlineLabel ? undefined : "top"}
       data-filter-active={inlineLabel ? String(active) : undefined}
@@ -561,7 +561,7 @@ export function SelectField<T extends string>({
           focusPickerFromLabel(event);
         }}
         className={cn(
-          "flex items-center gap-2 text-sm font-medium text-fg",
+          "flex items-center gap-action text-sm font-medium text-fg",
           (labelHidden || inlineLabel) && "sr-only"
         )}
       >
@@ -593,7 +593,7 @@ export function SelectField<T extends string>({
           onKeyDown={handleKeyDown}
           className={cn(
             CONTROL_HEIGHT_CLASS[size],
-            "flex w-full cursor-pointer items-center justify-between gap-3 rounded-control border bg-surface px-3 text-left text-sm text-fg transition-colors",
+            "flex w-full cursor-pointer items-center justify-between gap-action rounded-control border bg-surface px-frame text-left text-sm text-fg transition-colors",
             "enabled:hover:bg-surface-hover forced-colors:border-[CanvasText] focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring",
             // TextField・SearchableSelectField の disabled と同じ地・文字（枠線は残して欄の形を見せる）。
             "disabled:cursor-not-allowed disabled:bg-surface-disabled disabled:text-fg-disabled",
@@ -602,7 +602,7 @@ export function SelectField<T extends string>({
           )}
         >
           {inlineLabel ? (
-            <span className="flex min-w-0 items-baseline gap-1">
+            <span className="flex min-w-0 items-baseline gap-text">
               {/* 読み上げ名はラベル（aria-labelledby）で読むので、ボタンの中のラベルは見た目だけにする。 */}
               <span aria-hidden className="shrink-0 whitespace-nowrap text-fg-muted" data-filter-select-label="">
                 {label}:

@@ -476,7 +476,7 @@ export function ListDetailLayout({
   const listContent = (
     <>
       {listHeader ? (
-        <div className={tableList ? undefined : "shrink-0 border-b border-border p-3"} data-list-detail-header="">
+        <div className={tableList ? undefined : "shrink-0 border-b border-border p-frame"} data-list-detail-header="">
           {listHeader}
         </div>
       ) : null}
@@ -485,7 +485,7 @@ export function ListDetailLayout({
       <div className={tableList ? "min-w-0" : "flex min-h-0 shrink flex-col overflow-y-auto"} data-list-detail-body="">{list}</div>
       {/* 中身が何も描かない（0 件の Pagination など）ときは、列の下の帯を出さない（empty:hidden。#2283）。 */}
       {listFooter ? (
-        <div className={tableList ? "empty:hidden" : "shrink-0 border-t border-border px-3 py-2 empty:hidden"} data-list-detail-footer="">
+        <div className={tableList ? "empty:hidden" : "shrink-0 border-t border-border px-frame py-action empty:hidden"} data-list-detail-footer="">
           {listFooter}
         </div>
       ) : null}
@@ -496,7 +496,7 @@ export function ListDetailLayout({
     <div
       ref={rootRef}
       className={cn(
-        "grid min-w-0 items-start gap-6",
+        "grid min-w-0 items-start gap-section",
         split && !collapsed && "grid-cols-[var(--list-detail-list-width)_0.75rem_minmax(0,1fr)] gap-0",
         className
       )}
@@ -515,7 +515,7 @@ export function ListDetailLayout({
           // 一覧の列: 画面の高さの中でスクロールし（sticky）、詳細はページと一緒にスクロールする。
           "min-w-0 outline-none",
           tableList
-            ? "grid gap-3"
+            ? "grid gap-block"
             : "sticky flex min-h-0 flex-col self-start overflow-hidden rounded-lg border border-border bg-surface shadow-[var(--shadow-card)]",
           // 2 ペイン: 測った高さ（見える高さ − 列の上端 − 下の余白）と、貼り付く見出しの下の位置（#2330）。
           // 1 ペイン: 画面の高さ − 2rem（md 未満はナビの上端のバー 3.5rem の分だけ低くする）。
@@ -531,7 +531,7 @@ export function ListDetailLayout({
         onKeyDown={onListKeyDown}
       >
         {tableList ? (
-          <Card className="grid min-w-0 gap-4 p-5" data-list-detail-card="">{listContent}</Card>
+          <Card className="grid min-w-0 gap-block p-card" data-list-detail-card="">{listContent}</Card>
         ) : listContent}
       </section>
       {split && !collapsed ? (
@@ -546,7 +546,7 @@ export function ListDetailLayout({
             aria-valuenow={listWidthRem}
             aria-valuetext={labels.widthValue(listWidthRem)}
             tabIndex={0}
-            className="group relative flex w-3 cursor-col-resize touch-none select-none justify-center self-stretch"
+            className="group relative flex w-3 cursor-col-resize touch-none select-none justify-center self-stretch py-frame"
             data-dragging={dragging ? "true" : "false"}
             data-testid={`list-detail-${id}-resizer`}
             onClick={onResizeClick}
@@ -554,7 +554,7 @@ export function ListDetailLayout({
             onPointerDown={onResizePointerDown}
           >
             <span
-              className="my-3 w-0.5 rounded-full bg-transparent transition-colors group-hover:bg-accent-fg group-focus-visible:bg-accent-fg group-data-[dragging=true]:bg-accent-fg motion-reduce:transition-none"
+              className="w-0.5 rounded-full bg-transparent transition-colors group-hover:bg-accent-fg group-focus-visible:bg-accent-fg group-data-[dragging=true]:bg-accent-fg motion-reduce:transition-none"
               aria-hidden="true"
             />
           </div>
@@ -572,7 +572,7 @@ export function ListDetailLayout({
         data-testid={`list-detail-${id}-detail`}
       >
         {toolbar ? (
-          <div className="flex min-h-12 items-center gap-2 border-b border-border px-3 py-2">
+          <div className="flex min-h-12 items-center gap-action border-b border-border px-frame py-action">
             {split ? (
               <Button
                 type="button"
@@ -587,10 +587,10 @@ export function ListDetailLayout({
                 onClick={() => setCollapsed(!collapsed)}
               />
             ) : null}
-            <div className="ml-auto flex min-w-0 items-center gap-1">{detailToolbar}</div>
+            <div className="ml-auto flex min-w-0 items-center gap-text">{detailToolbar}</div>
           </div>
         ) : null}
-        <div className="grid min-w-0 gap-4 p-5">{hasSelection ? detail : emptyDetail}</div>
+        <div className="grid min-w-0 gap-block p-card">{hasSelection ? detail : emptyDetail}</div>
       </section>
     </div>
   );
@@ -621,7 +621,7 @@ export interface ListDetailPagerProps {
 export function ListDetailPager({ onPrevious, onNext, labels: labelOverrides, disabled, testId }: ListDetailPagerProps) {
   const labels = { ...DEFAULT_LIST_DETAIL_PAGER_LABELS, ...labelOverrides };
   return (
-    <div className="flex items-center gap-1" role="group" aria-label={`${labels.previous} / ${labels.next}`} data-testid={testId}>
+    <div className="flex items-center gap-text" role="group" aria-label={`${labels.previous} / ${labels.next}`} data-testid={testId}>
       <Button
         type="button"
         variant="ghost"

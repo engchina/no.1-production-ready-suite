@@ -218,8 +218,8 @@ export function ProcessingIndicator({
 
   return (
     <div
-      className={`@container/processing pr-message-text grid w-full min-w-0 gap-2 ${
-        surface === "framed" ? `${PROCESSING_FRAME_CLASS} px-3 py-2` : ""
+      className={`@container/processing pr-message-text grid w-full min-w-0 gap-action ${
+        surface === "framed" ? `${PROCESSING_FRAME_CLASS} px-frame py-action` : ""
       } ${className}`}
       aria-busy={timing.active}
       data-processing-surface={surface}
@@ -232,9 +232,10 @@ export function ProcessingIndicator({
           {label}
         </span>
       ) : null}
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-action">
         {/* 印は折り返した文字の 1 行目の中心にそろえ（#2371）、1 行目を右の経過時間（高さ 1.75rem）の中央の高さに置く。 */}
-        <span className="flex min-w-0 shrink grow basis-40 items-start gap-2 pt-[calc((1.75rem-1lh)/2)] text-sm font-medium text-fg">
+        {/* eslint-disable-next-line design-system/spacing -- 経過時間の枠の高さから、1 行目の文字の中心を求める。 */}
+        <span className="flex min-w-0 shrink grow basis-40 items-start gap-action pt-[calc((1.75rem-1lh)/2)] text-sm font-medium text-fg">
           {timing.active && showActivityIcon ? (
             <span className="pr-icon-line">
               <Spinner size={16} className="text-accent-fg" />
@@ -254,9 +255,9 @@ export function ProcessingIndicator({
           </span>
         </span>
         {/* 右の列: 経過時間（と取り消し）だけ。 */}
-        <span className="flex shrink-0 items-center gap-2">
+        <span className="flex shrink-0 items-center gap-action">
           <span
-            className="inline-flex min-h-7 items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-fg-muted"
+            className="inline-flex min-h-7 items-center gap-action whitespace-nowrap rounded-md border border-border bg-surface px-action py-text text-xs font-medium text-fg-muted"
             role="timer"
             aria-live="off"
             aria-label={`${timing.active ? labels.elapsed : labels.duration} ${timing.elapsedClock}`}
@@ -319,7 +320,7 @@ export function TimedLoadingState({
 
   return (
     <section
-      className={`grid w-full min-w-0 gap-3 ${PROCESSING_FRAME_CLASS} p-3 ${className}`}
+      className={`grid w-full min-w-0 gap-block ${PROCESSING_FRAME_CLASS} p-frame ${className}`}
       aria-busy="true"
       aria-label={label}
       data-processing-placement={placement}

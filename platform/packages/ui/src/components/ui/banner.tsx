@@ -59,6 +59,7 @@ export function Banner({
             icon={X}
             onClick={onDismiss}
             aria-label={dismissLabel}
+            // eslint-disable-next-line design-system/spacing -- 枠の無い × を、枠の右上の角へ寄せる。
             className="-mr-2 -mt-2 shrink-0 text-current hover:enabled:bg-fg/5 active:enabled:bg-fg/10"
           />
         ) : null
@@ -133,7 +134,7 @@ export function CombinedBanner({ items, className, testId }: CombinedBannerProps
       ) : (
         <ul className={cn("divide-y", toneDivide[severity])}>
           {visible.map((item) => (
-            <li key={item.id} id={item.elementId} data-testid={item.testId} className="min-w-0 py-2.5 first:pt-0 last:pb-0">
+            <li key={item.id} id={item.elementId} data-testid={item.testId} className="min-w-0 py-action first:pt-0 last:pb-0">
               <BannerContent title={item.title} action={item.action} progress={item.progress}>
                 {item.children}
               </BannerContent>
@@ -166,7 +167,7 @@ function BannerFrame({
       data-surface-tint={severity}
       data-testid={testId}
       className={cn(
-        "pr-message-text flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-sm",
+        "pr-message-text flex items-start gap-action rounded-lg border px-frame py-frame text-sm",
         toneSurface[severity],
         className
       )}
@@ -194,19 +195,23 @@ function BannerContent({
   progress?: ReactNode;
 }) {
   return (
-    <>
+    <div className="space-y-action">
+      {title || children ? (
+      <div className="space-y-text">
       {title ? (
         <p className="font-medium leading-relaxed">
           <MessageText text={title} />
         </p>
       ) : null}
       {children ? (
-        <div className={cn("leading-relaxed text-fg/90", title && "mt-0.5")}>
+        <div className="leading-relaxed text-fg/90">
           {typeof children === "string" ? <MessageText text={children} /> : children}
         </div>
       ) : null}
-      {action ? <div className="mt-2 flex flex-wrap gap-2">{action}</div> : null}
-      {progress ? <div className="mt-2 min-w-0">{progress}</div> : null}
-    </>
+      </div>
+      ) : null}
+      {action ? <div className="flex flex-wrap gap-action">{action}</div> : null}
+      {progress ? <div className="min-w-0">{progress}</div> : null}
+    </div>
   );
 }

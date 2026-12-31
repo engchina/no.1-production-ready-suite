@@ -1040,7 +1040,7 @@ function ActiveFilterChips({ filters }: { filters: Record<string, string> }) {
       <p className="text-xs font-medium text-fg-muted">{t("search.filters.applied")}</p>
       <div className="flex flex-wrap gap-action">
         {chips.map((chip) => (
-          <InfoChip key={chip.key} size="sm" className="font-medium text-fg">
+          <InfoChip key={chip.key} className="font-medium text-fg">
             {chip.label}
           </InfoChip>
         ))}

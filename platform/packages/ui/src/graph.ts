@@ -16,7 +16,6 @@ export {
   GRAPH_NODE_CARD_SIZE,
   GRAPH_EDGE_MARKER,
   GraphLegend,
-  GraphSelectionDetails,
   type GraphControlsLabels,
   type GraphSearchLabels,
 } from "./components/graph/graph-canvas";

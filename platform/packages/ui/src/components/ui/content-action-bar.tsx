@@ -30,7 +30,7 @@ export function ContentActionBar({
   return (
     <div
       className={cn(
-        "flex min-w-0 max-w-full flex-wrap items-start justify-between gap-2",
+        "flex min-w-0 max-w-full flex-wrap items-start justify-between gap-action",
         !hasInfo && "items-center justify-end",
         className
       )}
@@ -39,7 +39,7 @@ export function ContentActionBar({
       {leading ? (
         <div className={infoClassName}>{leading}</div>
       ) : hasInfo ? (
-        <div className={cn(infoClassName, "space-y-1")}>
+        <div className={cn(infoClassName, "space-y-text")}>
           {title ? <div className="text-sm font-semibold text-fg">{title}</div> : null}
           {description ? (
             <div className="text-sm leading-6 text-fg-muted"><MessageText text={description} /></div>
@@ -51,7 +51,7 @@ export function ContentActionBar({
         role="group"
         aria-label={ariaLabel}
         className={cn(
-          "flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-2",
+          "flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-action",
           hasInfo && "ml-auto",
           !hasInfo && "w-full",
           actionsClassName

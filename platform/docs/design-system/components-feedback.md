@@ -214,7 +214,7 @@ export function Skeleton({ className, testId }: { className?: string; testId?: s
  *  rows の既定は { base: 5, md: 10 }。md 以上だけの行は CSS（hidden md:flex）で出し分け、最初の描画で高さが決まる。 */
 export function TableSkeleton({ rows, columns = 4, className, testId }: TableSkeletonProps);
 
-/** 表ではない行リスト（カードの行・履歴）の形。角丸の塊を gap-2 で並べる。 */
+/** 表ではない行リスト（カードの行・履歴）の形。角丸の塊を gap-action で並べる。 */
 export function ListSkeleton({ rows, rowClassName = "h-[3.5rem]", className, testId }: ListSkeletonProps);
 
 /** 設定カード・エディタの形。見出し → ラベル + 入力欄（--button-height-md）× fields → 右寄せの操作行。 */
@@ -373,7 +373,7 @@ toast.error(apiErrorMessage(error, t("…failed")));
 
 - 既定の文言（`DEFAULT_API_TRANSPORT_MESSAGES` / `DEFAULT_API_ERROR_DETAIL_LABELS`）は日本語。`ApiErrorDetailList` は「詳細」の折りたたみ（`Disclosure`）だけを出す（`defaultOpen` の既定は開く。処理・操作の失敗の面が使う）。`ErrorState` は `details` で同じ折りたたみを回復操作の後に置ける。
 - **「詳細」の既定**（messaging.md §10.3）: `ApiErrorBanner` は開く（処理・操作の失敗）。`ApiErrorState` と `DataLoadFailureState` は閉じる（読み取りの失敗。利用者が開く）。同じ場所に処理の結果の失敗を出す `ApiErrorState` だけ `detailsDefaultOpen` を渡す。
-- **`ErrorState` / `ApiErrorState` の `layout`**（messaging.md §3.6。#5904・#5929）: `region`（既定）はカード・一覧・パネル・`PageBody` の中の失敗の左揃えの帯（16px のアイコン。本文の隣に回復操作と「詳細」、狭い幅で折り返す）。`page` は画面全体を占める失敗（`AppShell` の外。`RequireAuth` のログインの状態の確認の失敗）の中央寄せの大きい形（24px のアイコン・`p-8`）。並び（本文 → 回復操作 → 「詳細」）・`role="alert"`・`focusRetry` は同じ。根の要素に `data-failure-layout`（`region` / `page`）と `testId` を出す。
+- **`ErrorState` / `ApiErrorState` の `layout`**（messaging.md §3.6。#5904・#5929）: `region`（既定）はカード・一覧・パネル・`PageBody` の中の失敗の左揃えの帯（16px のアイコン。本文の隣に回復操作と「詳細」、狭い幅で折り返す）。`page` は画面全体を占める失敗（`AppShell` の外。`RequireAuth` のログインの状態の確認の失敗）の中央寄せの大きい形（24px のアイコン・`p-section`）。並び（本文 → 回復操作 → 「詳細」）・`role="alert"`・`focusRetry` は同じ。根の要素に `data-failure-layout`（`region` / `page`）と `testId` を出す。
 - 単体テストは `packages/ui/tests/api-error.test.tsx`。製品の確認は各製品の API のラッパーのテストと e2e（`route.abort` で通信断）。
 
 ---

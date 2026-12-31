@@ -57,7 +57,7 @@ export function ChatReadOnlyNotice({
 }: ChatReadOnlyNoticeProps) {
   const labels = { ...DEFAULT_CHAT_READ_ONLY_NOTICE_LABELS, ...labelOverrides };
   return (
-    <div className="space-y-2" data-testid={`${testIdPrefix}-notice`} data-chat-read-only-notice="">
+    <div className="space-y-action" data-testid={`${testIdPrefix}-notice`} data-chat-read-only-notice="">
       <Banner
         severity="info"
         title={labels.title}

@@ -296,20 +296,20 @@ export function AnswerFileReview({
   const replaceBody = activity === "open" || activity === "original" || (activity === "reload" && !state);
   const listing = !!state && !replaceBody && !selectedFile && !manage;
   return (
-    <div className="space-y-2" data-testid="answer-file-review">
+    <div className="space-y-action" data-testid="answer-file-review">
       {!open && loadingRating && (
         // 回答ごとに出るので、経過時間つきの枠にせず、評価のボタンの形の骨組みだけを出す（#5921）。
-        <div className="flex gap-2" role="status" aria-label={t("fileReview.loading")}>
+        <div className="flex gap-action" role="status" aria-label={t("fileReview.loading")}>
           <Skeleton className="h-[var(--button-height-sm)] w-24" />
           <Skeleton className="h-[var(--button-height-sm)] w-32" />
         </div>
       )}
       {!readOnly && !(!open && loadingRating) && (
-        <div role="group" aria-labelledby={selectionId + "-question"} className="space-y-1.5">
+        <div role="group" aria-labelledby={selectionId + "-question"} className="space-y-action">
           <p id={selectionId + "-question"} className="text-sm">
             {t("fileReview.question")}
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-action">
             {(["helpful", "not_helpful"] as const).map((value) => (
               <Button
                 key={value}
@@ -327,7 +327,7 @@ export function AnswerFileReview({
           </div>
           {currentRating === "not_helpful" && (
             <>
-              <div className="flex flex-wrap items-center gap-2" data-testid="file-review-next">
+              <div className="flex flex-wrap items-center gap-action" data-testid="file-review-next">
                 <Button
                   size="sm"
                   variant="secondary"
@@ -351,7 +351,7 @@ export function AnswerFileReview({
                   </Button>
                 )}
                 {details && hasDetails() && (
-                  <span className="inline-flex items-center gap-1 text-xs text-fg-muted" role="status">
+                  <span className="inline-flex items-center gap-text text-xs text-fg-muted" role="status">
                     <CheckCircle2 size={14} className="text-success-fg" aria-hidden />
                     {t("fileReview.detailsSaved")}
                   </span>
@@ -385,12 +385,12 @@ export function AnswerFileReview({
           onClose={close}
           title={title}
           closeLabel={t("fileReview.close")}
-          bodyClassName="flex min-h-0 flex-col gap-2"
+          bodyClassName="flex min-h-0 flex-col gap-action"
           footer={
-            <div className="space-y-2">
+            <div className="space-y-action">
               {errorView}
               {listing && (
-                <p className="flex flex-col text-xs text-fg-muted tnum sm:flex-row sm:flex-wrap sm:gap-x-3" role="status" aria-atomic="true">
+                <p className="flex flex-col text-xs text-fg-muted tnum sm:flex-row sm:flex-wrap sm:gap-x-action" role="status" aria-atomic="true">
                   <span>
                     {t("fileReview.selectionCountLimited", {
                       scope: t(query ? "fileReview.showing" : "fileReview.all", { shown: matching.length, total: groups.length }),
@@ -408,9 +408,9 @@ export function AnswerFileReview({
                     <span
                       id={selectionId + "-limit"}
                       data-testid="file-review-limit"
-                      className="flex basis-full items-start gap-1"
+                      className="flex basis-full items-start gap-text"
                     >
-                      <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
+                      <span className="pr-icon-line"><Info size={14} aria-hidden /></span>
                       <span>{t("fileReview.selectionLimit", { limit })}</span>
                     </span>
                   )}
@@ -426,7 +426,7 @@ export function AnswerFileReview({
                   disabled={busy}
                 />
               )}
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-action">
                 {listing && (
                   <Button
                     icon={MessageSquareText}
@@ -455,7 +455,7 @@ export function AnswerFileReview({
           {!replaceBody && state && (
             <div
               hidden={!!selectedFile || manage}
-              className={selectedFile || manage ? "hidden" : "flex h-full min-h-0 flex-col gap-2"}
+              className={selectedFile || manage ? "hidden" : "flex h-full min-h-0 flex-col gap-action"}
             >
               <RadioOptionGroup<Mode>
                 legend={t("fileReview.method")}
@@ -486,7 +486,7 @@ export function AnswerFileReview({
                 role="region"
                 aria-label={t("fileReview.candidates")}
                 tabIndex={0}
-                className="min-h-32 flex-1 space-y-2 overflow-y-auto overscroll-contain rounded-md border border-border bg-surface-sunken p-2"
+                className="min-h-32 flex-1 space-y-action overflow-y-auto overscroll-contain rounded-md border border-border bg-surface-sunken p-action"
               >
                 {!matching.length && (
                   <p className="text-sm text-fg-muted"><MessageText text={t(query ? "fileReview.noMatch" : "fileReview.none")} /></p>
@@ -500,13 +500,13 @@ export function AnswerFileReview({
                     <div
                       key={f.id}
                       className={
-                        "rounded-md border p-2 " +
+                        "rounded-md border p-action " +
                         (selected ? "border-primary bg-surface-selected" : "border-border bg-surface")
                       }
                     >
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start justify-between gap-action">
                         <label
-                          className={"flex min-w-0 items-baseline gap-2 text-sm font-medium " + (blocked ? "cursor-not-allowed text-fg-muted" : "")}
+                          className={"flex min-w-0 items-baseline gap-action text-sm font-medium " + (blocked ? "cursor-not-allowed text-fg-muted" : "")}
                         >
                           <input
                             type="checkbox"
@@ -551,7 +551,7 @@ export function AnswerFileReview({
                 })}
               </div>
               {Object.keys(excluded).length > 0 && (
-                <div className="flex shrink-0 flex-wrap gap-2">
+                <div className="flex shrink-0 flex-wrap gap-action">
                   <Button variant="ghost" size="sm" disabled={busy} onClick={() => setManage(true)}>
                     {t("fileReview.showManage", { count: Object.keys(excluded).length })}
                   </Button>
@@ -560,12 +560,12 @@ export function AnswerFileReview({
             </div>
           )}
           {!replaceBody && selectedFile && (
-            <div className="space-y-3 overflow-y-auto">
+            <div className="space-y-block overflow-y-auto">
               <h3 className="break-all font-semibold">{selectedFile.name}</h3>
               {[...selectedFile.hits]
                 .sort((a, b) => page(a) - page(b) || position(a) - position(b))
                 .map((hit) => (
-                  <section key={hit.chunk_id} className="space-y-1 border-t border-border pt-2">
+                  <section key={hit.chunk_id} className="space-y-text border-t border-border pt-action">
                     <p className="text-xs text-fg-muted">
                       {[
                         passagePageLabel(hit),
@@ -584,7 +584,7 @@ export function AnswerFileReview({
           )}
           {!replaceBody && manage &&
             Object.entries(excluded).map(([id, name]) => (
-              <div className="flex items-center justify-between gap-2" key={id}>
+              <div className="flex items-center justify-between gap-action" key={id}>
                 <span className="min-w-0 break-all">{name}</span>
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => restore([id])}>
                   {t("fileReview.restoreOne")}

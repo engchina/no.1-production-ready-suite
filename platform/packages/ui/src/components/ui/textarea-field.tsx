@@ -118,10 +118,10 @@ export function TextareaField({
   const fractionalRows = !Number.isInteger(rows);
 
   return (
-    <div className={cn("space-y-1.5", widthClasses.box, className)}>
+    <div className={cn("space-y-action", widthClasses.box, className)}>
       <label
         htmlFor={id}
-        className={cn("flex items-center gap-2 text-sm font-medium text-fg", labelHidden && "sr-only")}
+        className={cn("flex items-center gap-action text-sm font-medium text-fg", labelHidden && "sr-only")}
       >
         {label}
         {required && requiredLabel ? <RequiredBadge label={requiredLabel} aria-hidden={requiredAnnouncedByControl} /> : null}
@@ -145,7 +145,7 @@ export function TextareaField({
         }}
         className={cn(
           fieldControlClass,
-          "block py-2 leading-relaxed",
+          "block py-action leading-relaxed",
           widthClasses.control,
           resize === "none" ? "resize-none" : "resize-y",
           // 高さ = 行数 × 行の高さ + 上下の余白（py-2）+ 上下の枠線（border 1px）。
@@ -157,7 +157,7 @@ export function TextareaField({
         )}
       />
       {helper || countText ? (
-        <div className={cn("flex items-start justify-between gap-3", widthClasses.text)}>
+        <div className={cn("flex items-start justify-between gap-action", widthClasses.text)}>
           {helper ? (
             <p id={hintId} className="min-w-0 text-xs leading-relaxed text-fg-muted">
               <MessageText text={helper} />

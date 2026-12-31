@@ -186,7 +186,7 @@ export function ListToolbar({
     >
       <div
         className={cn(
-          "flex min-w-0 flex-col gap-2 @2xl:flex-row @2xl:flex-wrap @2xl:gap-x-6",
+          "flex min-w-0 flex-col gap-action @2xl:flex-row @2xl:flex-wrap @2xl:gap-x-section",
           // 右の群れ（件数・操作）は 1 行目（検索欄の行）にそろえる。上のラベルの欄があるあいだは下端（移行前の形）。
           "@2xl:items-start @2xl:has-[[data-field-label=top]]:items-end"
         )}
@@ -194,7 +194,7 @@ export function ListToolbar({
         {hasStart ? (
           <div
             className={cn(
-              "flex min-w-0 flex-col gap-2 @md:flex-row @md:flex-wrap @md:gap-x-3",
+              "flex min-w-0 flex-col gap-action @md:flex-row @md:flex-wrap @md:gap-x-action",
               // 絞り込みが 2 行に折り返しても、右の群れ（件数・操作）を 1 行目の右端に残す（#6122）。
               // 検索欄があるときは検索欄の段の幅（lg）を下限にし、狭い枠で検索欄が縮まないようにする。
               search ? "@2xl:flex-1 @2xl:basis-[var(--field-width-lg)]" : "@2xl:flex-1",
@@ -212,7 +212,7 @@ export function ListToolbar({
               </div>
             ) : null}
             {sheetMode ? (
-              <div className="flex flex-wrap items-center gap-2" data-list-toolbar-filters-trigger="">
+              <div className="flex flex-wrap items-center gap-action" data-list-toolbar-filters-trigger="">
                 <Button
                   type="button"
                   variant="secondary"
@@ -233,7 +233,7 @@ export function ListToolbar({
               <FieldWidthScopeProvider scope="container">
                 {filters}
                 {secondaryFilters ? (
-                  <div className="flex min-w-0 flex-wrap items-center gap-3 basis-full" data-list-toolbar-secondary-filters="">
+                  <div className="flex min-w-0 flex-wrap items-center gap-action basis-full" data-list-toolbar-secondary-filters="">
                     {secondaryFilters}
                     {clearButton}
                   </div>
@@ -244,7 +244,7 @@ export function ListToolbar({
         ) : null}
         {hasEnd ? (
           <div
-            className="flex min-w-0 flex-wrap items-center gap-2 @2xl:ml-auto @2xl:min-h-[var(--control-height-md)] @2xl:shrink-0 @2xl:justify-end"
+            className="flex min-w-0 flex-wrap items-center gap-action @2xl:ml-auto @2xl:min-h-[var(--control-height-md)] @2xl:shrink-0 @2xl:justify-end"
             data-list-toolbar-end=""
           >
             {count ? <ListCount {...count} /> : null}
@@ -264,7 +264,7 @@ export function ListToolbar({
           data-testid={testId ? `${testId}-filters-sheet` : undefined}
           // 確定の操作はシートの下端に固定する（絞り込みが多くても本文と一緒にスクロールして隠れない）。
           footer={
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-action">
               <Button type="button" variant="primary" size="md" onClick={() => setSheetOpen(false)}>
                 {labels.showResults(matchedText)}
               </Button>
@@ -272,7 +272,7 @@ export function ListToolbar({
             </div>
           }
         >
-          <div className="flex flex-col gap-3" data-list-toolbar-sheet-filters="">
+          <div className="flex flex-col gap-block" data-list-toolbar-sheet-filters="">
             {/* シートの中は @container の外なので、container の基準の欄は全幅になる。 */}
             <FieldWidthScopeProvider scope="container">{filters}{secondaryFilters}</FieldWidthScopeProvider>
           </div>

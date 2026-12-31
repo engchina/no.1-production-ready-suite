@@ -86,7 +86,7 @@ export function chatAttachmentNoticeItem(
     severity: "warning",
     title: "添付ファイルの一部を使っていません",
     children: (
-      <ul className="space-y-1">
+      <ul className="space-y-text">
         {[...files].map(([id, file]) => (
           <li key={id} className="break-words">
             <MessageText text={`${file.name ? `${file.name}: ` : ""}${[...file.texts].join("")}`} />

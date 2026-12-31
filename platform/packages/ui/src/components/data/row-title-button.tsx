@@ -184,7 +184,7 @@ export function RowTitleButton({
       */}
       {subtitle ? " " : null}
       {subtitle ? (
-        <span id={subtitleId} className="mt-0.5 block text-xs leading-5 text-fg-muted [overflow-wrap:anywhere]">
+        <span id={subtitleId} className="block pt-text text-xs leading-5 text-fg-muted [overflow-wrap:anywhere]">
           {subtitle}
         </span>
       ) : null}

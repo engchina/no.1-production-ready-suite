@@ -98,10 +98,10 @@ describe("TableSkeleton", () => {
   it("既定は表頭 + 10 行（6〜10 行目は md 以上だけ）× 4 列で、読み上げない", () => {
     const html = renderToStaticMarkup(<TableSkeleton testId="t" />);
     expect(html).toMatch(/^<div class="overflow-hidden rounded-md border border-border bg-surface" aria-hidden="true" data-testid="t" data-skeleton="table">/);
-    expect(html).toContain('class="flex h-[var(--button-height-sm)] items-center gap-4 bg-surface-sunken px-3"');
+    expect(html).toContain('class="flex h-[var(--button-height-sm)] items-center gap-block bg-surface-sunken px-frame"');
     expect(count(html, /data-skeleton-row="base"/g)).toBe(5);
     expect(count(html, /data-skeleton-row="md"/g)).toBe(5);
-    expect(count(html, /data-skeleton-row="md" class="h-\[var\(--table-row-height\)\] items-center gap-4 border-t border-border\/70 px-3 hidden md:flex"/g)).toBe(5);
+    expect(count(html, /data-skeleton-row="md" class="h-\[var\(--table-row-height\)\] items-center gap-block border-t border-border\/70 px-frame hidden md:flex"/g)).toBe(5);
     // 表頭 4 本 + 10 行 × 4 列
     expect(count(html, /bg-surface-hover/g)).toBe(4 + 10 * 4);
     expect(html).not.toContain('role="status"');
@@ -124,7 +124,7 @@ describe("TableSkeleton", () => {
 describe("ListSkeleton", () => {
   it("既定は 3.5rem の塊を 10 個（6〜10 個目は md 以上だけ）", () => {
     const html = renderToStaticMarkup(<ListSkeleton testId="l" />);
-    expect(html).toMatch(/^<div class="grid gap-2" aria-hidden="true" data-testid="l" data-skeleton="list">/);
+    expect(html).toMatch(/^<div class="grid gap-action" aria-hidden="true" data-testid="l" data-skeleton="list">/);
     expect(count(html, /h-\[3\.5rem\] block/g)).toBe(5);
     expect(count(html, /h-\[3\.5rem\] hidden md:block/g)).toBe(5);
   });
@@ -171,7 +171,7 @@ describe("FieldSkeleton（#4654）", () => {
 
   it("既定はラベルの棒と md の高さの欄で、読み上げない", () => {
     const html = renderToStaticMarkup(<FieldSkeleton testId="f" />);
-    expect(html).toMatch(/^<div class="space-y-1\.5 w-full" aria-hidden="true" data-testid="f" data-skeleton="field">/);
+    expect(html).toMatch(/^<div class="space-y-action w-full" aria-hidden="true" data-testid="f" data-skeleton="field">/);
     expect(count(html, /bg-surface-hover/g)).toBe(2);
     expect(html).toContain("h-[1lh] w-24 text-sm");
     expect(html).toContain(CONTROL_HEIGHT_CLASS.md);
@@ -255,7 +255,7 @@ describe("FieldSkeleton（#4654）", () => {
 describe("ChatSkeleton（#1153）", () => {
   it("既定は質問（右寄せ）と回答の組を 2 つ。読み上げない", () => {
     const html = renderToStaticMarkup(<ChatSkeleton testId="c" />);
-    expect(html).toMatch(/^<div class="grid gap-4" aria-hidden="true" data-testid="c" data-skeleton="chat">/);
+    expect(html).toMatch(/^<div class="grid gap-block" aria-hidden="true" data-testid="c" data-skeleton="chat">/);
     expect(count(html, /data-skeleton-part="turn"/g)).toBe(2);
     expect(count(html, /ml-auto h-12 max-w-\[85%\] w-2\/3" data-skeleton-part="question"/g)).toBe(1);
     expect(count(html, /ml-auto h-12 max-w-\[85%\] w-1\/2" data-skeleton-part="question"/g)).toBe(1);

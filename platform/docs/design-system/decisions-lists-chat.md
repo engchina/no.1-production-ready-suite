@@ -160,7 +160,7 @@ RAG の文書インデックス（ファイル名）・ナレッジベース（�
 
 | 決めたこと | 理由 |
 |---|---|
-| 指標のタイルは共有の `MetricTile`（`label`・`value`・`detail`・`secondaryDetail`）。製品で手書きしない（lint が `border-l-2 border-accent-emphasis pl-3` の手書きを止める） | 同じ形を 1 つの実装にし、直すときに 1 か所で済む |
+| 指標のタイルは共有の `MetricTile`（`label`・`value`・`detail`・`secondaryDetail`）。製品で手書きしない（lint が `border-l-2 border-accent-emphasis pl-frame` の手書きを止める） | 同じ形を 1 つの実装にし、直すときに 1 か所で済む |
 | ラベルは切らず、タイルの幅に入らなければ折り返す | 指標の名前は数の意味そのもの。切ると何の数か分からない |
 | 補足が無くても 1 行分の高さを取る | 並んだタイルの下端がそろう |
 | 並び（grid の列の数）は製品が決める | 画面ごとに指標の数が違う |
@@ -249,7 +249,7 @@ LLM の回答など Markdown で書かれた本文は、この部品で描きま
 | リンクは `http(s)` / `mailto` だけ。`http(s)` は新しいタブ（`rel="noopener noreferrer"`）で、読み上げに「（新しいタブで開きます）」（`labels.newTab`）を足す。ほかの scheme（`javascript:` など）・相対の URL はリンクにせず文字のまま。色は `--color-accent-fg` と下線（色だけに頼らない） | 回答の中のリンクは外部の資料。画面の作業を失わない。押せることを下線でも示す |
 | 見出しの段は本文の `#` の数をそのまま使わず、本文の最上位の見出しを `headingLevel`（既定 h3。置く場所の見出しの下）にして下を 1 段ずつ下げる。最上位は 16px / 600（`--text-section-title` の大きさ）、その下は 14px / 600 | LLM は `###` から書き始めることが多く、そのままだと見出しの段が飛ぶ。本文（14px）より 1 段だけ大きくし、ページ・カードの見出しを越えない |
 | 段落の中の改行は改行のまま（空白にまとめない）。文は `.pr-message-text` で文節で折り返し、長い URL・語は枠の中で折り返す | 日本語の回答は改行を区切りに使う。375px でもページを横にはみ出さない（#899 と同じ） |
-| コードブロックは `bg-surface-sunken`・`border`・`rounded-md`・`p-3`・等幅 12px で、長い行は**枠の中で**横にスクロールする（折り返さない）。スクロールする枠はフォーカスを受ける（`tabIndex=0`） | コードの行を折り返すと読み違える。キーボードでも横に動かせる（axe の scrollable-region-focusable） |
+| コードブロックは `bg-surface-sunken`・`border`・`rounded-md`・`p-frame`・等幅 12px で、長い行は**枠の中で**横にスクロールする（折り返さない）。スクロールする枠はフォーカスを受ける（`tabIndex=0`） | コードの行を折り返すと読み違える。キーボードでも横に動かせる（axe の scrollable-region-focusable） |
 | 引用は左の罫線（`--color-border-strong`）と淡色の文字、箇条書きの記号は淡色 | 本文との区別を罫線と字下げでも示す |
 
 - 解析は `parseMarkdownBlocks` / `parseMarkdownInline`（`packages/ui/src/lib/markdown.ts`）。単体テストは `packages/ui/tests/markdown-text.test.tsx`。

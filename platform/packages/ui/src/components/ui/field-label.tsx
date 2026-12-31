@@ -63,11 +63,9 @@ export function FieldLabel({
     >
       {label}
       {required ? (
-        <RequiredBadge
-          label={requiredLabel}
-          aria-hidden={requiredAnnouncedByControl}
-          className="ml-2 align-middle"
-        />
+        <span className="pl-action">
+          <RequiredBadge label={requiredLabel} aria-hidden={requiredAnnouncedByControl} className="align-middle" />
+        </span>
       ) : null}
       {children}
     </label>
@@ -96,11 +94,9 @@ export function FieldLegend({
     <legend id={id} className={cn("text-sm font-semibold text-fg", className)}>
       {children}
       {required ? (
-        <RequiredBadge
-          label={requiredLabel}
-          aria-hidden={requiredAnnouncedByControl}
-          className="ml-2 align-middle"
-        />
+        <span className="pl-action">
+          <RequiredBadge label={requiredLabel} aria-hidden={requiredAnnouncedByControl} className="align-middle" />
+        </span>
       ) : null}
     </legend>
   );
@@ -154,7 +150,7 @@ export function Fieldset({
       aria-required={announcedByGroup && required ? true : undefined}
       aria-invalid={announcedByGroup && error ? true : undefined}
       aria-describedby={describedBy}
-      className={cn("min-w-0 space-y-2", className)}
+      className={cn("min-w-0 space-y-action", className)}
     >
       <FieldLegend
         required={required}
@@ -166,7 +162,7 @@ export function Fieldset({
       </FieldLegend>
       {/* fieldset の直下は legend と、この常設の入れ物だけにする。直下の要素（補足・エラー）が出し入れされると、
           Chromium が中の container query の入れ物（FormGrid など）の中身を描かないことがある（#6065・#6083）。 */}
-      <div data-fieldset-body className="space-y-2">
+      <div data-fieldset-body className="space-y-action">
         {helper ? (
           <p id={hintId} className="text-xs leading-relaxed text-fg-muted">
             <MessageText text={helper} />

@@ -448,7 +448,7 @@ import { MetricTile } from "@production-ready/ui";
 | `secondaryDetail` | `ReactNode?` | 補足の 2 行目 |
 | `className` / `testId` | | 置き場所の調整・`data-testid` |
 
-- 製品で同じ形（`border-l-2 border-accent-emphasis pl-3`）を手書きしない（adherence の lint）。
+- 製品で同じ形（`border-l-2 border-accent-emphasis pl-frame`）を手書きしない（adherence の lint）。
 - 使う画面: RAG の利用者フィードバックの集計、Agent の品質評価の評価結果・利用状況・フィードバック（利用者の評価・確かめるべき実行）。
 
 ---

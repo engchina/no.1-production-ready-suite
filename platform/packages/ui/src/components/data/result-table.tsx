@@ -442,16 +442,16 @@ export function ResultTable({
   const notice = [truncatedNotice, fullResult?.hint].filter(Boolean).join("");
 
   return (
-    <div className={cn("grid min-w-0 gap-3", className)} data-testid={testId}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+    <div className={cn("grid min-w-0 gap-block", className)} data-testid={testId}>
+      <div className="flex flex-wrap items-center justify-between gap-action">
+        <div className="flex min-w-0 flex-wrap items-center gap-action">
           <p className="text-sm font-medium text-fg" role="status" data-testid={testIdOf("summary")}>
             {summary}
           </p>
           {meta}
         </div>
         {rowCount > 0 || actions ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-action">
             {rowCount > 0 ? (
               <>
                 <Button
@@ -533,13 +533,13 @@ export function ResultTable({
           size="wide"
           returnFocusRef={viewAllRef}
           headerActions={csvButton("all-csv")}
-          bodyClassName="gap-3"
+          bodyClassName="gap-block"
           data-testid={testIdOf("sheet")}
         >
           {/* 閉じている間は表を描かない（ターンごとに全行の表を描かない）。 */}
           {sheetOpen ? (
             <>
-              <div className="flex flex-wrap items-end justify-between gap-2">
+              <div className="flex flex-wrap items-end justify-between gap-action">
                 <p className="text-sm text-fg">{summary}</p>
               </div>
               {/* 表をシートの下端まで伸ばすので、打ち切りの注記は表の前に置く（#7462）。 */}

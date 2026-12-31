@@ -37,7 +37,7 @@ export function ServerPagedDataTable<T>({
   ...props
 }: ServerPagedDataTableProps<T>) {
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2" aria-busy={stale || undefined}>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-action" aria-busy={stale || undefined}>
       <DataTable<T>
         {...props}
         rows={page.items}

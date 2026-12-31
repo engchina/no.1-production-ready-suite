@@ -228,17 +228,17 @@ export function RunFactList({ facts, className, testId }: { facts: readonly RunF
   return (
     <dl
       className={cn(
-        "grid min-w-0 gap-x-6 gap-y-3 text-sm [grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr))]",
+        "grid min-w-0 gap-x-section gap-y-block text-sm [grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr))]",
         className
       )}
       data-testid={testId}
     >
       {facts.map((fact) => (
-        <div key={fact.id} className={cn("min-w-0", fact.wide && "col-span-full")} data-run-fact={fact.id}>
+        <div key={fact.id} className={cn("min-w-0 space-y-text", fact.wide && "col-span-full")} data-run-fact={fact.id}>
           <dt className="text-xs text-fg-muted">{fact.label}</dt>
           <dd
             className={cn(
-              "mt-0.5 text-fg [overflow-wrap:anywhere]",
+              "text-fg [overflow-wrap:anywhere]",
               fact.mono && cn(RUN_FACT_IDENTIFIER_CLASS, "leading-5"),
               fact.tabular && "tnum"
             )}
@@ -355,8 +355,8 @@ export function RunSummary({
 
   return (
     <Card className="min-w-0" data-run-summary="" data-testid={testId}>
-      <CardHeader className="flex-row flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2" data-run-summary-heading="">
+      <CardHeader className="flex-row flex-wrap items-start justify-between gap-x-block gap-y-action">
+        <div className="flex min-w-0 flex-wrap items-center gap-action" data-run-summary-heading="">
           <CardTitle>{labels.summary}</CardTitle>
           {showBadges ? <><RunStatusBadge status={status} label={statusLabel} labels={labels.status} />{badges}</> : null}
         </div>
@@ -364,9 +364,9 @@ export function RunSummary({
       </CardHeader>
       <CardContent className="grid min-w-0">
         {alert}
-        <div className="min-w-0" data-run-question="">
+        <div className="min-w-0 space-y-text" data-run-question="">
           <p className="text-xs text-fg-muted">{labels.question}</p>
-          <div className="mt-1 whitespace-pre-wrap text-sm text-fg [overflow-wrap:anywhere]">{question}</div>
+          <div className="whitespace-pre-wrap text-sm text-fg [overflow-wrap:anywhere]">{question}</div>
         </div>
         <RunFactList facts={facts} />
       </CardContent>
@@ -400,7 +400,7 @@ export interface RunDetailSectionProps {
 
 /** 3製品の処理経過の外枠。回答のカードとは上下に分け、配色と余白を共有する。 */
 export function RunProgressCard({className, ...props}: ComponentProps<typeof Card>) {
-  return <Card className={cn("grid min-w-0 gap-4 p-5", className)} data-run-progress-card="" {...props} />;
+  return <Card className={cn("grid min-w-0 gap-block p-card", className)} data-run-progress-card="" {...props} />;
 }
 
 /** 詳細の 1 つの節（カード）。見出しの大きさと余白を 3 製品で同じにする。 */
@@ -430,7 +430,7 @@ export function RunDetailSection({
         className="bg-surface shadow-[var(--shadow-card)]"
         // 1 列の grid（minmax(0, 1fr)）で長い内容が区画の幅を押し広げないようにする。
         // 余白はカードと同じ 1.25rem にする（カードと並ぶ区画。#7515）。
-        contentClassName="grid min-w-0 grid-cols-1 border-t border-border p-5"
+        contentClassName="grid min-w-0 grid-cols-1 border-t border-border p-card"
         data-run-detail-section=""
         data-testid={testId}
       >
@@ -441,13 +441,13 @@ export function RunDetailSection({
   }
   return (
     <Card className="min-w-0" data-run-detail-section="" data-testid={testId}>
-      <CardHeader className="flex-row flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <CardHeader className="flex-row flex-wrap items-start justify-between gap-x-block gap-y-action">
+        <div className="min-w-0 space-y-text">
+          <div className="flex min-w-0 flex-wrap items-center gap-action">
             <CardTitle>{title}</CardTitle>
             {meta}
           </div>
-          {description ? <CardDescription className="mt-1">{description}</CardDescription> : null}
+          {description ? <CardDescription>{description}</CardDescription> : null}
         </div>
         {actions ? <div className="min-w-0">{actions}</div> : null}
       </CardHeader>
@@ -523,7 +523,7 @@ export function RunProcessDetails({
       data-run-process-details=""
       data-testid={testId}
     >
-      <section aria-label={typeof title === "string" ? title : DEFAULT_RUN_DETAIL_LABELS.processDetails} className="grid min-w-0 gap-1">
+      <section aria-label={typeof title === "string" ? title : DEFAULT_RUN_DETAIL_LABELS.processDetails} className="grid min-w-0 gap-text">
       {description ? <p className="text-xs text-fg-muted"><MessageText text={description} /></p> : null}
       {metadata ? <>
         <ProcessIdentifierRow label="Trace ID" value={traceId ?? null} trace />
@@ -552,7 +552,7 @@ export function RunTimelineProduct({ product }: { product: string }) {
     <>
       {" "}
       <span
-        className="inline-block rounded-sm border border-border px-1 align-baseline leading-4 text-fg-muted"
+        className="inline-block rounded-sm border border-border px-text align-baseline leading-4 text-fg-muted"
         data-run-timeline-product=""
       >
         {product}
@@ -835,18 +835,18 @@ export function RunTimeline({
 
   const exploreAction = steps.length ? <Button id={`${idPrefix}-explore`} variant="secondary" size="sm" icon={Waypoints} onClick={() => setExploring(true)}>{explorerLabels?.open ?? DEFAULT_TRACE_EXPLORER_LABELS.open}</Button> : null;
 
-  if (exploring) return <div className="grid min-w-0 gap-3"><TraceExplorer loadCallBody={loadCallBody} steps={steps} hierarchyOrdered formatDuration={formatDuration} onClose={() => { setExploring(false); requestAnimationFrame(() => document.getElementById(`${idPrefix}-explore`)?.focus()); }} labels={labelsInput} explorerLabels={explorerLabels} size={size} />{footer}</div>;
+  if (exploring) return <div className="grid min-w-0 gap-block"><TraceExplorer loadCallBody={loadCallBody} steps={steps} hierarchyOrdered formatDuration={formatDuration} onClose={() => { setExploring(false); requestAnimationFrame(() => document.getElementById(`${idPrefix}-explore`)?.focus()); }} labels={labelsInput} explorerLabels={explorerLabels} size={size} />{footer}</div>;
 
   return (
     <div
-      className="@container grid min-w-0 gap-2"
+      className="@container grid min-w-0 gap-action"
       data-run-timeline=""
       data-run-timeline-bars={showBars ? "true" : "false"}
       data-testid={testId}
     >
       {steps.length ? (
         // 見出しと「軌跡を調べる」は、軌跡の調査の見出しと「経過に戻る」と同じ形・位置（#5360）。
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-action">
           <h3 id={`${idPrefix}-heading`} className="text-sm font-semibold text-fg" data-run-timeline-heading="">{labels.timeline}</h3>
           {exploreAction}
         </div>
@@ -861,7 +861,7 @@ export function RunTimeline({
       ) : null}
       {collapsed.keep === "end" ? toggle : null}
       <RunTimelineViewport depth={Math.max(0, ...steps.map(step => stepLevel(step.level)))} label={labels.timeline}>
-      <ol id={listId} className={cn("grid min-w-0", size === "sm" ? "gap-1.5" : "gap-1")} aria-labelledby={steps.length ? `${idPrefix}-heading` : undefined} aria-label={steps.length ? undefined : labels.timeline}>
+      <ol id={listId} className={cn("grid min-w-0", size === "sm" ? "gap-action" : "gap-text")} aria-labelledby={steps.length ? `${idPrefix}-heading` : undefined} aria-label={steps.length ? undefined : labels.timeline}>
         {collapsed.visible.map(({ item: step, index }) => {
           if (renderRunningStep && step.status === "running" && !hasChildren[index]) return <li key={step.id} className="min-w-0">{renderRunningStep(step)}</li>;
           const duration = stepDurationMs(step);
@@ -889,7 +889,7 @@ export function RunTimeline({
               <RunStepSummary step={step} size={size} statusLabel={labels.stepStatus[step.retry ?? step.status]} bar={bar} showBars={showBars}
                 spin={spinRunning && !hasChildren[index]} surface="timeline" formatDuration={formatDuration}
                 renderName={hasDetails ? name => <button type="button" aria-expanded={open} aria-controls={regionId}
-                  className="pr-touch-target relative inline-flex min-w-0 max-w-full flex-1 cursor-pointer items-start gap-1 rounded-sm text-left hover:underline hover:underline-offset-2"
+                  className="pr-touch-target relative inline-flex min-w-0 max-w-full flex-1 cursor-pointer items-start gap-text rounded-sm text-left hover:underline hover:underline-offset-2"
                   data-run-timeline-toggle=""
                   data-testid={stepTestId ? `${stepTestId}-toggle` : undefined}
                   onClick={() => setExpanded(current => ({...current, [step.id]: !current[step.id]}))}>
@@ -899,17 +899,17 @@ export function RunTimeline({
                 <div
                   id={regionId}
                   hidden={!open}
-                  className="mt-2 mb-1 ml-6 grid min-w-0 gap-2 rounded-md border border-border bg-surface-sunken p-3 text-sm"
+                  className="pb-text pl-section pt-action"
                   data-run-timeline-details=""
                   data-testid={stepTestId ? `${stepTestId}-details` : undefined}
                 >
                   {open ? (
-                    <>
+                    <div className="grid min-w-0 gap-action rounded-md border border-border bg-surface-sunken p-frame text-sm">
                       {details ? (
                         <RunStepDetailsView spanId={step.id} loadCallBody={loadCallBody} details={details} labels={{ truncated: labels.stepDetailsTruncated }} timing={{ startedAt: step.startedAt, finishedAt: step.finishedAt, durationMs: duration }} />
                       ) : null}
                       {step.children}
-                    </>
+                    </div>
                   ) : null}
                 </div>
               ) : null}
@@ -921,7 +921,7 @@ export function RunTimeline({
       {collapsed.keep === "start" ? toggle : null}
       {footer ? (
         // 中身が空（一部の記録の案内も処理の詳細も無い）なら枠線ごと隠す。
-        <div className="grid min-w-0 gap-2 border-t border-border pt-3 empty:hidden" data-run-timeline-footer="">
+        <div className="grid min-w-0 gap-action border-t border-border pt-block empty:hidden" data-run-timeline-footer="">
           {footer}
         </div>
       ) : null}
@@ -1024,7 +1024,7 @@ export function RunTimelineSection({
           variant="plain"
           size="md"
           summary={
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 tnum">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-action gap-y-text tnum">
               <span className="font-semibold">{title}</span>
               <span>{active
                 ? labels.timelineRunning(steps.filter((step) => FINISHED_STEP_STATUSES.has(step.status)).length)
@@ -1096,7 +1096,7 @@ function RunTimelineElapsed({
   const timing = useOperationTiming({ active: true, operationKey: "run-timeline-total", startedAt });
   return (
     <span
-      className="ml-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap pl-3 text-xs font-normal leading-5 text-fg-muted"
+      className="ml-auto inline-flex shrink-0 items-center gap-action whitespace-nowrap pl-frame text-xs font-normal leading-5 text-fg-muted"
       role="timer"
       aria-live="off"
       aria-label={`${label} ${timing.elapsedClock}`}
@@ -1193,7 +1193,7 @@ export function RunDetailLayout({ summary, answer, timeline, evidence, feedback,
   );
   return (
     <RunDetailActivityContext.Provider value={activity}>
-      <div className="grid min-w-0 content-start gap-6 [&>*]:min-w-0" data-run-detail="" data-testid={testId}>
+      <div className="grid min-w-0 content-start gap-section [&>*]:min-w-0" data-run-detail="" data-testid={testId}>
         {summary}
         {timeline}
         {answer}
@@ -1208,16 +1208,16 @@ export function RunDetailLayout({ summary, answer, timeline, evidence, feedback,
 /** 詳細の読み込み中の形（概要のカード + 2 つの節）。`TimedLoadingState` の子に置く。 */
 export function RunDetailSkeleton({ testId }: { testId?: string }) {
   return (
-    <div className="grid min-w-0 gap-6" aria-hidden="true" data-testid={testId}>
-      <div className="grid gap-4 rounded-lg border border-border bg-surface p-5">
-        <div className="flex items-center gap-2">
+    <div className="grid min-w-0 gap-section" aria-hidden="true" data-testid={testId}>
+      <div className="grid gap-block rounded-lg border border-border bg-surface p-card">
+        <div className="flex items-center gap-action">
           <Skeleton className="h-4 w-16" />
           <Skeleton className="h-5 w-20 rounded-full" />
         </div>
         <Skeleton className="h-4 w-3/4" />
-        <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr))]">
+        <div className="grid gap-block [grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr))]">
           {Array.from({ length: 6 }, (_, index) => (
-            <div key={index} className="grid gap-1">
+            <div key={index} className="grid gap-text">
               <Skeleton className="h-3 w-16" />
               <Skeleton className="h-4 w-28" />
             </div>
@@ -1225,7 +1225,7 @@ export function RunDetailSkeleton({ testId }: { testId?: string }) {
         </div>
       </div>
       {Array.from({ length: 2 }, (_, index) => (
-        <div key={index} className="grid gap-4 rounded-lg border border-border bg-surface p-5">
+        <div key={index} className="grid gap-block rounded-lg border border-border bg-surface p-card">
           <Skeleton className="h-4 w-24" />
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-4 w-2/3" />
@@ -1238,7 +1238,7 @@ export function RunDetailSkeleton({ testId }: { testId?: string }) {
 /** 識別子は全文を表示し、コピーの対象はラベルを含まない ID だけにする。 */
 function ProcessIdentifierRow({ label, value, trace = false }: { label: string; value: string | null; trace?: boolean }) {
   const labels = useTraceDetailsLabels().processMetadata ?? DEFAULT_TRACE_DETAILS_LABELS.processMetadata!;
-  return <div className="flex min-w-0 items-center gap-2 text-xs leading-5" data-process-identifier={label} data-trace-id-row={trace ? "" : undefined}>
+  return <div className="flex min-w-0 items-center gap-action text-xs leading-5" data-process-identifier={label} data-trace-id-row={trace ? "" : undefined}>
     <span className="shrink-0 text-fg-muted">{label}:{" "}</span>
     <span className="min-w-0 break-all font-mono text-fg">{value || "—"}</span>
     {value ? <CopyButton inline type="button" variant="ghost" size="sm" iconOnly className="shrink-0" text={value}
@@ -1257,10 +1257,10 @@ export function RunUsedModels({ models, events = [] }: { models: readonly { labe
   });
   const used = [...models, ...recorded].filter((model, index, all) => all.findIndex(other => (other.modelId ?? other.value) === (model.modelId ?? model.value)) === index);
   const labels = useTraceDetailsLabels().processMetadata ?? DEFAULT_TRACE_DETAILS_LABELS.processMetadata!;
-  return <div className="grid min-w-0 gap-1 text-xs leading-5" data-testid="answer-models" data-run-used-models="">
+  return <div className="grid min-w-0 gap-text text-xs leading-5" data-testid="answer-models" data-run-used-models="">
     <span className="font-medium text-fg-muted">{labels.models}</span>
-    {used.length ? <dl className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">{used.map((model, index) =>
-      <div key={`${model.label}-${index}`} className="flex min-w-0 flex-wrap items-baseline gap-1.5">
+    {used.length ? <dl className="flex min-w-0 flex-wrap gap-x-block gap-y-text">{used.map((model, index) =>
+      <div key={`${model.label}-${index}`} className="flex min-w-0 flex-wrap items-baseline gap-action">
         {model.label ? <dt className="text-fg-muted">{model.label}</dt> : null}
         <dd className={cn("min-w-0 break-all font-medium text-fg", (model.valueKind === "identifier" || (!model.valueKind && model.modelId === model.value)) && "font-mono")} title={"title" in model ? model.title : undefined}>{model.value}</dd>
       </div>)}</dl> : <span className="text-fg-muted">—</span>}
@@ -1269,7 +1269,7 @@ export function RunUsedModels({ models, events = [] }: { models: readonly { labe
 
 /** Trace ID とコピーのボタン。ID の文字列だけを折り返し、ボタンを同じ行に保つ（375px。#3219）。 */
 function TraceIdRow({ traceId, labels }: { traceId: string; labels: TraceDetailsLabels }) {
-  return <div className="flex min-w-0 items-center gap-2" data-trace-id-row="">
+  return <div className="flex min-w-0 items-center gap-action" data-trace-id-row="">
     <span className="min-w-0 break-all font-mono text-xs text-fg-muted">Trace ID: {traceId}</span>
     <CopyButton type="button" variant="ghost" size="sm" iconOnly className="shrink-0" text={traceId} label={labels.copy} copiedMessage={labels.copied} failedMessage={labels.copyFailed} />
   </div>;
@@ -1278,7 +1278,7 @@ function TraceIdRow({ traceId, labels }: { traceId: string; labels: TraceDetails
 function TraceSegmentContent({ summary, labels }: { summary: unknown; labels: TraceDetailsLabels }) {
   const trace = traceTimeline(summary, labels);
   const notSampled = summary && typeof summary === "object" && "sampled" in summary && summary.sampled === false;
-  return trace ? <div className="grid min-w-0 gap-2">
+  return trace ? <div className="grid min-w-0 gap-action">
     <p className="text-xs text-fg-muted"><MessageText text={trace.steps.length === 0 ? labels.empty : trace.partial ? labels.partial : labels.measured} /></p>
     {notSampled ? <p className="text-xs text-fg-muted">{labels.notSampled}</p> : null}
     {trace.traceId ? <TraceIdRow traceId={trace.traceId} labels={labels} /> : null}
@@ -1302,7 +1302,7 @@ export function TraceDetails({ summary }: { summary: unknown }) {
     ? summary.filter(segment => segment && typeof segment === "object" && !Array.isArray(segment)).slice(0, 1000)
     : [summary];
   return <Disclosure variant="plain" size="sm" summary={labels.title} open={open} onOpenChange={setOpen} summaryProps={{ "data-testid": "trace-details-toggle" }}>
-    {open ? <div className="grid min-w-0 grid-cols-1 gap-3" data-testid="trace-details">
+    {open ? <div className="grid min-w-0 grid-cols-1 gap-block" data-testid="trace-details">
       {segments.length === 0 ? <p className="text-xs text-fg-muted"><MessageText text={labels.empty} /></p> : null}
       {segments.length === 1 ? <TraceSegmentContent summary={segments[0]} labels={labels} /> : segments.map((segment, index) => <div key={segment && typeof segment === "object" && "root_span_id" in segment && typeof segment.root_span_id === "string" ? segment.root_span_id : index}>
         <TraceSegmentDetails summary={segment} labels={labels} title={labels.segment(index + 1, segments.length)} defaultOpen={index === segments.length - 1} />

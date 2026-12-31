@@ -78,7 +78,7 @@ export function Toaster({ dismissLabel = "閉じる", regionLabel = "通知" }: 
       aria-live="polite"
       aria-relevant="additions"
       data-toast-placement={placement.mode}
-      className="pointer-events-none fixed z-[var(--z-toast)] flex flex-col gap-2 overflow-y-auto"
+      className="pointer-events-none fixed z-[var(--z-toast)] flex flex-col gap-action overflow-y-auto"
       style={placement.style as CSSProperties}
     >
       {toasts.map((item) => (
@@ -125,18 +125,18 @@ function ToastCard({
       onPointerLeave={() => onEngage(hoverKey, false)}
       onFocus={() => onEngage(focusKey, true)}
       onBlur={handleBlur}
-      className="pr-message-text animate-toast-in pointer-events-auto flex items-start gap-2.5 rounded-lg border border-border bg-surface-raised px-3.5 py-3 shadow-[var(--shadow-toast)]"
+      className="pr-message-text animate-toast-in pointer-events-auto flex items-start gap-action rounded-lg border border-border bg-surface-raised px-frame py-frame shadow-[var(--shadow-toast)]"
     >
       {/* 状態のアイコンは見出しの 1 行目の中心にそろえる（見出しと同じ文字の大きさと行の高さの箱。#2371）。 */}
       <span className={cn("pr-icon-line text-sm leading-relaxed", toneText[item.tone])}>
         <Icon size={16} aria-hidden />
       </span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 space-y-text">
         <p className="text-sm font-medium leading-relaxed text-fg">
           <MessageText text={item.message} />
         </p>
         {item.description ? (
-          <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">
+          <p className="text-xs leading-relaxed text-fg-muted">
             <MessageText text={item.description} />
           </p>
         ) : null}
@@ -149,7 +149,6 @@ function ToastCard({
               item.action?.onClick();
               dismiss(item.id);
             }}
-            className="mt-1.5"
           >
             {item.action.label}
           </Button>
@@ -164,6 +163,7 @@ function ToastCard({
         icon={X}
         onClick={() => dismiss(item.id)}
         aria-label={dismissLabel}
+        // eslint-disable-next-line design-system/spacing -- 枠の無い × を、枠の右上の角へ寄せる。
         className="-mr-2 -mt-2 text-fg-muted hover:enabled:text-fg"
       />
     </div>

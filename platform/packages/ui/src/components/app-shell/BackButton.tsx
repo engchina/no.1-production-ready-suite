@@ -19,6 +19,7 @@ export function BackButton(
       size="sm"
       icon={ArrowLeft}
       tooltip={false}
+      // eslint-disable-next-line design-system/spacing -- 枠の無いボタンの文字を、下の見出しの左端にそろえる。
       className="-ml-[var(--button-padding-sm)] text-fg-muted hover:enabled:text-fg"
       {...props}
     />

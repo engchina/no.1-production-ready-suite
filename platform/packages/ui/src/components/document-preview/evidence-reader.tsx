@@ -168,10 +168,10 @@ export function EvidenceReader({ readingKey, loadWindow, enabled = true, highlig
     setRequest(old => ({ key: readingKey, input: { ...(old.key === readingKey && old.input.occurrence !== undefined && Object.keys(input).length ? { occurrence: old.input.occurrence } : {}), ...input }, reference, serial: old.serial + 1 }));
   };
   // 版の失効（#4092）: どの操作も同じ結果になるので、案内だけを出す（保存した抜粋はパネルの要約に残る）。
-  if (state.key === readingKey && isSourceVersionStale(state.error)) return <div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="evidence-reader"><SourceVersionStaleNotice /></div>;
+  if (state.key === readingKey && isSourceVersionStale(state.error)) return <div className="flex min-h-0 flex-1 flex-col gap-action" data-testid="evidence-reader"><SourceVersionStaleNotice /></div>;
   const blocks = active.flatMap(window => window.blocks).filter((block, index, all) => all.findIndex(other => other.id === block.id && other.offset === block.offset) === index);
-  return <div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="evidence-reader">
-    <div className="flex flex-wrap items-center gap-2">
+  return <div className="flex min-h-0 flex-1 flex-col gap-action" data-testid="evidence-reader">
+    <div className="flex flex-wrap items-center gap-action">
       <Button size="sm" variant="secondary" onClick={() => read()} disabled={state.pending}><LocateFixed size={14} aria-hidden />{purpose === "selection" ? "選択位置に戻る" : labels.anchor}</Button>
       <Button size="sm" variant="secondary" onClick={() => read({ scope: "section" })} disabled={state.pending || !current?.section_path.length}>{labels.section}</Button>
       <Button size="sm" variant="secondary" onClick={() => read({ scope: "parent" })} disabled={state.pending || !current?.section_path.length}>{labels.parent}</Button>
@@ -188,7 +188,7 @@ export function EvidenceReader({ readingKey, loadWindow, enabled = true, highlig
     </form> : null}
     {current && !current.occurrence_count && (current.anchor_status !== "exact" || !highlight) ? <p className="text-sm text-fg-muted" role="status"><MessageText text={current.anchor_status === "unresolved" || !highlight ? labels.unresolved : purpose === "selection" ? "保存された要素の範囲を表示しています。" : labels.approximate} /></p> : null}
     {current?.outline.length ? <Disclosure summary={labels.outline} className="shrink-0" open={outline.key === readingKey && outline.open} onOpenChange={open => setOutline({ key: readingKey, open })} summaryProps={{ "data-testid": "evidence-reader-outline-toggle" }} contentClassName="max-h-[min(12rem,20dvh)] overflow-y-auto overscroll-contain" data-testid="evidence-reader-outline">
-      <nav aria-label={labels.outline} className="flex flex-col items-start gap-1">
+      <nav aria-label={labels.outline} className="flex flex-col items-start gap-text">
         {current.outline.map(item => <Button key={item.id} variant="ghost" size="sm" className="max-w-full whitespace-normal text-left" disabled={state.pending} onClick={() => read({ scope: "section", section_id: item.id })}>{item.title}</Button>)}
       </nav>
     </Disclosure> : null}
@@ -197,12 +197,12 @@ export function EvidenceReader({ readingKey, loadWindow, enabled = true, highlig
     {/* 本文を出したままの読み直しは本文の上に 1 行（#5415）。最初の読み込みは本文の領域の中に置く（#5435）。 */}
     {state.pending && blocks.length ? <TimedLoadingState label={labels.loading} operationKey={`${readingKey}:${request.serial}`} testId="evidence-reader-loading" /> : null}
     <Button variant="secondary" size="sm" disabled={!first?.previous_cursor || state.pending} onClick={() => read({ cursor: first!.previous_cursor!, direction: "before" })}><ArrowLeft size={14} aria-hidden />{labels.before}</Button>
-    <div ref={viewport} role="region" aria-label={labels.body} tabIndex={0} aria-busy={state.pending} data-surface-tint={state.pending && blocks.length ? "neutral" : undefined} className={`${outline.key === readingKey && outline.open && !state.pending ? "min-h-[min(16rem,30dvh)]" : "min-h-0"} flex-1 space-y-4 overflow-y-auto overscroll-contain [overflow-anchor:none] ${state.pending && blocks.length ? "bg-surface-sunken" : ""}`} data-testid="evidence-reader-content">
+    <div ref={viewport} role="region" aria-label={labels.body} tabIndex={0} aria-busy={state.pending} data-surface-tint={state.pending && blocks.length ? "neutral" : undefined} className={`${outline.key === readingKey && outline.open && !state.pending ? "min-h-[min(16rem,30dvh)]" : "min-h-0"} flex-1 space-y-block overflow-y-auto overscroll-contain [overflow-anchor:none] ${state.pending && blocks.length ? "bg-surface-sunken" : ""}`} data-testid="evidence-reader-content">
       {state.pending && !blocks.length ? (
         // 本文が出る場所を 1 つの灰色の枠で埋め、処理名と経過時間の 1 行と本文の行の形の Skeleton を置く（その場の占位。#5435）。
         // 灰色は枠だけに持たせる（領域には付けない）。
         <TimedLoadingState label={labels.loading} operationKey={`${readingKey}:${request.serial}`} testId="evidence-reader-loading" className="h-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
-          <div className="space-y-2 overflow-hidden" aria-hidden="true">{Array.from({ length: 4 }, () => ["w-full", "w-11/12", "w-full", "w-3/4"]).flat().map((width, index) => <Skeleton key={index} className={`h-4 ${width}`} />)}</div>
+          <div className="space-y-action overflow-hidden" aria-hidden="true">{Array.from({ length: 4 }, () => ["w-full", "w-11/12", "w-full", "w-3/4"]).flat().map((width, index) => <Skeleton key={index} className={`h-4 ${width}`} />)}</div>
         </TimedLoadingState>
       ) : null}
       {readerGroups(blocks).map(group => {
@@ -212,11 +212,11 @@ export function EvidenceReader({ readingKey, loadWindow, enabled = true, highlig
         // 章節名は空白を詰めて保存するので、空白（全角を含む）を詰めて比べる。
         const squash = (value: string | undefined) => value?.replace(/\s+/g, " ").trim();
         const leadIsHeading = group.items[0].kind === "title" && squash(group.items[0].text) === squash(group.heading?.at(-1));
-        return <section key={`group:${blockKey(group.items[0])}`} data-reader-group="" className="space-y-1">
+        return <section key={`group:${blockKey(group.items[0])}`} data-reader-group="" className="space-y-text">
           <p className="text-xs text-fg-muted">{currentBlock ? `${labels.current} · ` : ""}{group.cited ? purpose === "selection" ? "選択した原文の記録" : labels.cited : labels.context}</p>
           {group.heading?.length && !leadIsHeading ? <p className="text-sm font-semibold">{group.heading.join(" › ")}</p> : null}
-          {group.items.map((block, index) => <div key={blockKey(block)} data-reader-block={blockKey(block)} data-reader-cited={block.cited} data-reader-current={currentBlock === block} className="space-y-1">
-            {block.record ? <SourceRecordView record={block.record} cited={block.cited} highlight={highlight} fallback={block.text}/> : block.kind === "table" ? <div className="space-y-1"><ExcerptContent contentKind="table" text={block.text} highlights={highlight && block.cited ? block.highlights : undefined} tableLabel={labels.table} className="text-sm leading-relaxed" /></div> : <p lang={resolveContentLang(undefined, block.text)} className={`whitespace-pre-wrap break-words text-sm leading-relaxed ${leadIsHeading && index === 0 ? "font-semibold" : ""}`}><ReaderText block={block} highlight={highlight} disabled={state.pending} onReference={cursor => read({ cursor, direction: "after" }, true)} /></p>}
+          {group.items.map((block, index) => <div key={blockKey(block)} data-reader-block={blockKey(block)} data-reader-cited={block.cited} data-reader-current={currentBlock === block} className="space-y-text">
+            {block.record ? <SourceRecordView record={block.record} cited={block.cited} highlight={highlight} fallback={block.text}/> : block.kind === "table" ? <div className="space-y-text"><ExcerptContent contentKind="table" text={block.text} highlights={highlight && block.cited ? block.highlights : undefined} tableLabel={labels.table} className="text-sm leading-relaxed" /></div> : <p lang={resolveContentLang(undefined, block.text)} className={`whitespace-pre-wrap break-words text-sm leading-relaxed ${leadIsHeading && index === 0 ? "font-semibold" : ""}`}><ReaderText block={block} highlight={highlight} disabled={state.pending} onReference={cursor => read({ cursor, direction: "after" }, true)} /></p>}
           </div>)}
         </section>;
       })}

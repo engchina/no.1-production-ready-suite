@@ -27,7 +27,7 @@ export function FormStatus({
     <p
       role={toneRole(tone)}
       className={cn(
-        "pr-message-text inline-flex min-w-0 items-start gap-1.5 leading-relaxed",
+        "pr-message-text inline-flex min-w-0 items-start gap-action leading-relaxed",
         size === "xs" ? "text-xs" : "text-sm font-medium",
         toneText[tone],
         className

@@ -622,8 +622,10 @@ export function SqlToQuestionPage() {
               {sqlGenerationLoading && <ProcessingIndicator active label={t("sqlToQuestion.actions.regenerateSql")} operationKey="structure-to-sql" placement="action" activityIcon="none" />}
               {regenerated && (
                 <section className="grid min-w-0 gap-action" aria-label={t("sqlToQuestion.regenerated.title")}>
-                  <h3 className="font-semibold">{t("sqlToQuestion.regenerated.title")}</h3>
-                  <p className="text-sm text-fg-muted">{t("sqlToQuestion.regenerated.at", { at: regenerated.at })}</p>
+                  <div className="space-y-text">
+                    <h3 className="font-semibold">{t("sqlToQuestion.regenerated.title")}</h3>
+                    <p className="text-sm text-fg-muted">{t("sqlToQuestion.regenerated.at", { at: regenerated.at })}</p>
+                  </div>
                   {regenerated.signature !== structureSignature && <FormStatus tone="warning" message={t("sqlToQuestion.regenerated.stale")} />}
                   <CodeBlock language="sql" label={t("common.sqlText")}>{regenerated.sql}</CodeBlock>
                   <p className="text-sm">{regenerated.explanation}</p>
@@ -666,8 +668,10 @@ export function SqlToQuestionPage() {
                 {questionSqlLoading && <ProcessingIndicator active label={t("sqlToQuestion.actions.questionSql")} operationKey="question-to-sql" placement="action" activityIcon="none" />}
                 {questionSql && (
                   <section className="grid min-w-0 gap-action" aria-label={t("sqlToQuestion.questionSql.title")}>
-                    <h3 className="font-semibold">{t("sqlToQuestion.questionSql.title")}</h3>
-                    <p className="text-sm text-fg-muted">{t("sqlToQuestion.regenerated.at", { at: questionSql.at })}</p>
+                    <div className="space-y-text">
+                      <h3 className="font-semibold">{t("sqlToQuestion.questionSql.title")}</h3>
+                      <p className="text-sm text-fg-muted">{t("sqlToQuestion.regenerated.at", { at: questionSql.at })}</p>
+                    </div>
                     <CodeBlock language="sql" label={t("common.sqlText")}>{questionSql.sql}</CodeBlock>
                     <p className="text-sm">{questionSql.explanation}</p>
                     <TextList label={t("sqlToQuestion.result.warnings")} items={questionSql.warnings ?? []} />

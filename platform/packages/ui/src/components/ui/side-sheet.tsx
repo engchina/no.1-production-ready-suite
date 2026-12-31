@@ -200,7 +200,7 @@ export function SideSheet({
         )}
         onKeyDown={onPanelKeyDown}
       >
-        {headerHidden ? null : <div className="flex shrink-0 items-center gap-2 border-b border-border py-2 pl-4 pr-2">
+        {headerHidden ? null : <div className="flex shrink-0 items-center gap-action border-b border-border py-action pl-frame pr-action">
           <h2 id={titleId} className="min-w-0 flex-1 truncate text-base font-semibold text-fg">
             {title}
           </h2>
@@ -209,11 +209,11 @@ export function SideSheet({
           <Button type="button" variant="ghost" size="sm" iconOnly icon={X} aria-label={closeLabel} onClick={onClose} />
         </div>}
         {/* data-side-sheet-body: 中の最後の表が、この領域の下端（footer の直上）まで伸びる基準（DataTable の growToViewport。#7430）。 */}
-        <div data-side-sheet-body="" className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [scrollbar-gutter:stable] p-3", bodyClassName)}>
+        <div data-side-sheet-body="" className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [scrollbar-gutter:stable] p-frame", bodyClassName)}>
           {children}
         </div>
         {footer ? (
-          <div data-side-sheet-footer="" className="shrink-0 border-t border-border p-3" data-testid={testId ? `${testId}-footer` : undefined}>
+          <div data-side-sheet-footer="" className="shrink-0 border-t border-border p-frame" data-testid={testId ? `${testId}-footer` : undefined}>
             {footer}
           </div>
         ) : null}

@@ -206,27 +206,27 @@ export function FeedbackControls<R extends string = string>({
     );
   };
   const ratingGroup = (
-    <div className={cn("flex", compact ? "gap-1" : "flex-wrap gap-2")} role="group" aria-label={labels.question}>
+    <div className={cn("flex", compact ? "gap-text" : "flex-wrap gap-action")} role="group" aria-label={labels.question}>
       {ratingButton("helpful")}
       {ratingButton("not_helpful")}
     </div>
   );
 
   return (
-    <div className={cn("min-w-0", className)} data-testid={testId}>
+    <div className={cn("min-w-0 space-y-action", className)} data-testid={testId}>
       {compact ? (
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-action">
           <span className="sr-only">{labels.question}</span>
           {ratingGroup}
         </div>
       ) : (
         // 問いを 1 行、その下に文字つきのボタン（`AnswerFileReview` と同じ並び）。保存済みの表示はボタンの後ろ。
-        <div className="space-y-1.5">
+        <div className="space-y-action">
           <p className="text-sm">{labels.question}</p>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-action">
             {ratingGroup}
             {value && !readOnly ? (
-              <span className="inline-flex items-center gap-1 text-xs text-fg-muted" role="status">
+              <span className="inline-flex items-center gap-text text-xs text-fg-muted" role="status">
                 <CheckCircle2 size={14} className="text-success-fg" aria-hidden />
                 {labels.savedInline}
               </span>
@@ -236,7 +236,7 @@ export function FeedbackControls<R extends string = string>({
       )}
 
       {readOnly && value?.rating === "not_helpful" && (savedReason || normalizeText(value.comment)) ? (
-        <div className="mt-2 space-y-1 text-sm text-fg-muted">
+        <div className="space-y-text text-sm text-fg-muted">
           {savedReason ? <p>{`${labels.reasonLegend}: ${savedReason}`}</p> : null}
           {normalizeText(value.comment) ? (
             <p className="whitespace-pre-wrap break-words">{`${labels.commentLabel}: ${value.comment?.trim()}`}</p>
@@ -246,7 +246,6 @@ export function FeedbackControls<R extends string = string>({
 
       {showReasons && !readOnly ? (
         <FeedbackDetailsForm<R>
-          className="mt-3"
           reasons={reasons}
           value={value}
           labels={labels}
@@ -263,7 +262,7 @@ export function FeedbackControls<R extends string = string>({
       ) : null}
 
       {error ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-danger-fg" role="alert">
+        <div className="flex flex-wrap items-center gap-action text-sm text-danger-fg" role="alert">
           <span><MessageText text={error} /></span>
           {lastSubmission ? (
             <Button
@@ -340,12 +339,13 @@ export function FeedbackDetailsForm<R extends string = string>({
   const [comment, setComment] = useState(value?.comment ?? "");
   const [correctedAnswer, setCorrectedAnswer] = useState(value?.correctedAnswer ?? "");
   return (
-    <fieldset className={cn("rounded-md border border-border bg-surface-sunken p-3", className)}>
+    <fieldset className={cn("rounded-md border border-border bg-surface-sunken p-frame", className)}>
       {/* 解決しなかった理由は必須（未選択では保存できない）。コメントと修正した回答は任意なので何も付けない（#531）。 */}
-      <FieldLegend required className="px-1 text-xs font-medium">
+      <FieldLegend required className="px-text text-xs font-medium">
         {labels.reasonLegend}
       </FieldLegend>
-      <div className="flex flex-wrap gap-1" role="group" aria-label={labels.reasonLegend}>
+      <div className="space-y-block">
+      <div className="flex flex-wrap gap-action" role="group" aria-label={labels.reasonLegend}>
         {reasons.map((reason) => (
           <ToggleChip
             key={reason.value}
@@ -360,7 +360,6 @@ export function FeedbackDetailsForm<R extends string = string>({
       <TextareaField
         id={commentId ?? `${autoId}-comment`}
         label={labels.commentLabel}
-        className="mt-3"
         value={comment}
         maxLength={commentMaxLength}
         rows={3}
@@ -373,7 +372,6 @@ export function FeedbackDetailsForm<R extends string = string>({
         <TextareaField
           id={correctedAnswerId ?? `${autoId}-corrected`}
           label={labels.correctedAnswerLabel ?? ""}
-          className="mt-3"
           value={correctedAnswer}
           maxLength={correctedAnswerMaxLength}
           rows={3}
@@ -383,7 +381,7 @@ export function FeedbackDetailsForm<R extends string = string>({
           onChange={(event) => setCorrectedAnswer(event.target.value)}
         />
       ) : null}
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+      <div className="flex flex-wrap items-center gap-action border-t border-border pt-block">
         <Button
           type="button"
           size="md"
@@ -408,6 +406,7 @@ export function FeedbackDetailsForm<R extends string = string>({
             {labels.cancel}
           </Button>
         ) : null}
+      </div>
       </div>
     </fieldset>
   );

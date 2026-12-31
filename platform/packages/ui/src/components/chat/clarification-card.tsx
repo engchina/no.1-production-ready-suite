@@ -279,12 +279,12 @@ export function ClarificationCard({
       data-ready={ready ? "true" : "false"}
       data-busy={busyAction ?? undefined}
       className={cn(
-        "grid min-w-0 gap-4",
+        "grid min-w-0 gap-block",
         variant === "card" && "rounded-md border border-border bg-surface p-4",
         className
       )}
     >
-      <header className="grid min-w-0 gap-1">
+      <header className="grid min-w-0 gap-text">
         {meta.length > 0 ? (
           <p className="text-xs font-medium text-fg-muted" data-testid={`${testId}-meta`}>
             {meta.join("・")}
@@ -294,7 +294,7 @@ export function ClarificationCard({
           ref={titleRef}
           id={titleId}
           tabIndex={-1}
-          className="pr-clarification-heading flex items-center gap-2 text-sm font-semibold leading-6 text-fg"
+          className="pr-clarification-heading flex items-center gap-action text-sm font-semibold leading-6 text-fg"
         >
           <MessageCircleQuestion size={16} aria-hidden className="shrink-0 text-accent-fg" />
           <span className="min-w-0"><MessageText text={labels.title} /></span>
@@ -339,8 +339,8 @@ export function ClarificationCard({
         {children}
         {error}
 
-        <div className="grid min-w-0 gap-2">
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="grid min-w-0 gap-action">
+          <div className="flex flex-col gap-action sm:flex-row sm:flex-wrap sm:items-center">
             <Button
               type="button"
               variant="primary"
@@ -520,8 +520,8 @@ function ClarificationItemFields({
       data-item-id={item.id}
       data-answered={isClarificationEntryAnswered(entry) ? "true" : "false"}
     >
-      <div className="grid min-w-0 gap-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="grid min-w-0 gap-text">
+        <div className="flex min-w-0 flex-wrap items-center gap-action">
           {/* legend は flex の子にできないため、名前は aria-labelledby で付ける。 */}
           <Prompt
             ref={promptRef}
@@ -547,7 +547,7 @@ function ClarificationItemFields({
 
       {item.options.length > 0 ? (
         // 列の数は置き場所の幅で決める（回答の枠の中と画面のパネルで同じ部品）。
-        <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-2">
+        <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-action">
           {item.options.map((option) => {
             const checked = entry.optionIds.includes(option.id);
             return (
@@ -557,7 +557,7 @@ function ClarificationItemFields({
                 data-testid={`${testId}-option`}
                 data-option-id={option.id}
                 className={cn(
-                  "flex min-h-[var(--control-height-touch)] min-w-0 cursor-pointer items-start gap-3 rounded-md border border-border-control bg-surface px-3 py-2 text-sm text-fg transition-colors",
+                  "flex min-h-[var(--control-height-touch)] min-w-0 cursor-pointer items-start gap-3 rounded-md border border-border-control bg-surface px-frame py-action text-sm text-fg transition-colors",
                   "hover:not-has-[:checked]:not-has-[:disabled]:bg-surface-hover has-[:checked]:border-accent-emphasis has-[:checked]:bg-accent-subtle",
                   // 処理中も選んだ内容は読めるよう、色は変えずに押せないことだけを示す。
                   "has-[:disabled]:cursor-not-allowed",

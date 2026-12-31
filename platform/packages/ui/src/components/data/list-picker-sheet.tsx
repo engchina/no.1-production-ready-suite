@@ -88,9 +88,9 @@ export function ListPickerSheet({
   const cannotSubmit = submitDisabled ?? selectedKeys.size === 0;
 
   const footer = (
-    <div className="grid min-w-0 gap-2">
+    <div className="grid min-w-0 gap-action">
       {status ? <div className="min-w-0">{status}</div> : null}
-      <div role="group" aria-label={actionsLabel} className="flex min-w-0 flex-wrap items-center gap-2">
+      <div role="group" aria-label={actionsLabel} className="flex min-w-0 flex-wrap items-center gap-action">
         <Button
           type="button"
           variant="primary"

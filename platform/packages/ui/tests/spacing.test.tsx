@@ -28,15 +28,15 @@ describe("間隔の 4 段（D-7515）", () => {
 describe("部品が持つ間隔と余白（D-7515）", () => {
   it("カードの中身は 1.25rem の余白と 1rem の間隔を持ち、上の余白は見出しが無いときだけ持つ", () => {
     const classes = classOf(renderToStaticMarkup(<CardContent />));
-    expect(classes).toEqual(expect.arrayContaining(["space-y-4", "p-5", "pt-0", "first:pt-5"]));
+    expect(classes).toEqual(expect.arrayContaining(["space-y-block", "p-card", "pt-0", "first:pt-card"]));
     const html = renderToStaticMarkup(<Card><CardHeader>見出し</CardHeader><CardContent>中身</CardContent></Card>);
-    expect(html).toContain("p-5 pb-4");
+    expect(html).toContain("p-card pb-block");
   });
 
   it("ページの節とページのタブは 1.5rem、カードの中のタブは 1rem 空ける", () => {
-    expect(classOf(renderToStaticMarkup(<PageBody />))).toContain("gap-6");
+    expect(classOf(renderToStaticMarkup(<PageBody />))).toContain("gap-section");
     const tab = classOf(renderToStaticMarkup(<TabPanel id="a" value="a" />));
-    expect(tab).toEqual(expect.arrayContaining(["space-y-6", "[[data-card]_&]:space-y-4"]));
+    expect(tab).toEqual(expect.arrayContaining(["space-y-section", "[[data-card]_&]:space-y-block"]));
   });
 
   it("タブの gap は、カードの中の既定も置き換える", () => {

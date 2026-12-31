@@ -110,7 +110,7 @@ export function ClarificationRecord({
         role="group"
         aria-labelledby={titleId}
         data-surface-tint="accent"
-        className="grid max-w-[85%] min-w-0 gap-1.5 rounded-md bg-accent-subtle px-3 py-2"
+        className="grid max-w-[85%] min-w-0 gap-1.5 rounded-md bg-accent-subtle px-frame py-action"
       >
         <p id={titleId} className="flex items-center gap-1.5 text-xs font-medium text-fg-muted">
           <ListChecks size={14} aria-hidden className="shrink-0" />

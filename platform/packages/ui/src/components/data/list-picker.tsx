@@ -585,7 +585,7 @@ export function ListPicker({
   const selectionBar =
     selectedItems !== undefined || hasBulk ? (
       <div
-        className="flex min-w-0 flex-wrap items-center justify-between gap-2"
+        className="flex min-w-0 flex-wrap items-center justify-between gap-action"
         data-testid={testId ? `${testId}-selection-bar` : undefined}
       >
         {hasBulk ? (
@@ -737,7 +737,7 @@ export function ListPicker({
   return (
     <section
       className={cn(
-        "min-w-0 gap-2 rounded-md border border-border bg-surface p-3",
+        "min-w-0 gap-action rounded-md border border-border bg-surface p-frame",
         fill ? "flex min-h-0 flex-1 flex-col" : "grid",
         className
       )}
@@ -747,7 +747,7 @@ export function ListPicker({
       data-list-picker=""
     >
       {title || description ? (
-        <div className="grid min-w-0 gap-0.5">
+        <div className="grid min-w-0 gap-text">
           {title ? (
             <Heading id={titleId} className="text-sm font-semibold text-fg">
               {title}
@@ -780,7 +780,7 @@ export function ListPicker({
           // 候補の行の並びは一覧の幅で切り替える（ITEM_ROW_LAYOUT_CLASS。#6318）。
           "@container/list-picker relative min-w-0 rounded-md border border-border bg-surface overscroll-contain [scrollbar-gutter:stable]",
           fill ? FILL_VIEWPORT_CLASS : fixedHeight ? FIXED_VIEWPORT_CLASS : INFORMATION_LIST_SCROLL_CLASS,
-          (loading || error || rows.length === 0) && "p-2"
+          (loading || error || rows.length === 0) && "p-action"
         )}
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
         data-testid={testId ? `${testId}-scroll-region` : undefined}
@@ -789,7 +789,7 @@ export function ListPicker({
             components-reference「読み込み中」）。一覧の下（フッター）に出すと、最初の読み込みと位置が変わる。 */}
         {(refreshing || stale) && !loading ? (
           <div className="pointer-events-none sticky left-0 top-0 z-10 h-0 w-full">
-            <div className="p-2">
+            <div className="p-action">
               <ProcessingIndicator
                 active
                 label={labels.refreshing}
@@ -865,14 +865,14 @@ function GroupHeader({
   return (
     <div
       data-surface-tint="neutral"
-      className="absolute inset-x-0 grid content-center gap-1.5 border-b border-border bg-surface-hover px-3 py-2"
+      className="absolute inset-x-0 grid content-center gap-action border-b border-border bg-surface-hover px-frame py-action"
       style={{ top }}
       data-list-picker-row="header"
       data-group-key={group.key}
       data-testid={testId ? `${testId}-${suffix}` : undefined}
     >
       <div
-        className="flex min-w-0 flex-wrap items-center gap-2"
+        className="flex min-w-0 flex-wrap items-center gap-action"
         data-testid={testId ? `${testId}-${suffix}-heading` : undefined}
       >
         <span className="min-w-0 truncate text-sm font-semibold text-fg" title={group.textValue}>
@@ -940,7 +940,7 @@ function PickerOption({
       // 淡青の面の上の補足（description / meta）を 4.5:1 にする（tokens/colors.css。#1671）。
       data-surface-tint={selected && !disabled ? "accent" : undefined}
       className={cn(
-        "absolute inset-x-0 border-b border-border px-3",
+        "absolute inset-x-0 border-b border-border px-frame",
         ITEM_ROW_LAYOUT_CLASS,
         ITEM_ROW_CLASS,
         disabled ? "cursor-not-allowed" : "cursor-pointer hover:bg-surface-hover",
@@ -956,7 +956,7 @@ function PickerOption({
     >
       {/* 選択の印は名前の 1 行目の中心にそろえる（補足のある行でも 2 行のまとまりの中央にしない。#2371）。
           印・名前・補足・理由・状態は行の grid の直下の項目（ITEM_ROW_LAYOUT_CLASS の area）。 */}
-      <span className="pr-icon-line mr-3 self-start text-sm leading-5 [grid-area:check]">
+      <span className="pr-icon-line self-start pr-frame text-sm leading-5 [grid-area:check]">
         <span
           aria-hidden="true"
           className={cn(
@@ -983,7 +983,7 @@ function PickerOption({
       {item.description ? (
         <span
           id={descriptionId}
-          className="mt-0.5 block min-w-0 truncate text-xs leading-4 text-fg-muted [grid-area:description]"
+          className="block min-w-0 truncate pt-text text-xs leading-4 text-fg-muted [grid-area:description]"
           title={typeof item.description === "string" ? item.description : undefined}
         >
           {item.description}
@@ -992,13 +992,13 @@ function PickerOption({
       {/* 選べない理由は中立の灰色のバッジで状態（meta）の左に置き、状態は右端に固定して行をまたいで列をそろえる（#5279）。 */}
       {item.disabled && item.disabledReason ? " " : null}
       {item.disabled && item.disabledReason ? (
-        <span id={reasonId} className="ml-3 flex items-center [grid-area:reason]" data-list-picker-reason="">
+        <span id={reasonId} className="flex items-center pl-frame [grid-area:reason]" data-list-picker-reason="">
           <StatusBadge variant="neutral" icon={Link} label={item.disabledReason} />
         </span>
       ) : null}
       {item.meta ? " " : null}
       {item.meta ? (
-        <span id={metaId} className="ml-3 flex items-center gap-2 [grid-area:meta]" data-list-picker-meta="">
+        <span id={metaId} className="flex items-center gap-action pl-frame [grid-area:meta]" data-list-picker-meta="">
           {item.meta}
         </span>
       ) : null}

@@ -109,7 +109,7 @@ describe("Disclosure", () => {
     expect(detailsTag).toContain('open=""');
     const content = card.slice(card.indexOf("</summary>"));
     expect(content).toMatch(/class="[^"]*border-t[^"]*"/);
-    expect(content).toMatch(/class="[^"]*\bp-3\b[^"]*"/);
+    expect(content).toMatch(/class="[^"]*\bp-frame\b[^"]*"/);
     const sunken = renderToStaticMarkup(<Disclosure summary="詳細" surface="sunken">本文</Disclosure>);
     expect(sunken).toContain("bg-surface-sunken");
     const danger = renderToStaticMarkup(<Disclosure summary="構成を解除" tone="danger">本文</Disclosure>);
@@ -126,7 +126,7 @@ describe("Disclosure", () => {
     expect(plain).toContain("items-start");
   });
 
-  it("内容の子どうしは既定で space-y-4（1rem）空き、contentClassName の space-y-N が既定を置き換える（#6265）", () => {
+  it("内容の子どうしは既定で space-y-block（1rem）空き、contentClassName の space-y-N が既定を置き換える（#6265）", () => {
     const contentClass = (html: string) => {
       const content = html.slice(html.indexOf("</summary>"));
       return (content.match(/class="([^"]*)"/)?.[1] ?? "").split(" ");
@@ -138,22 +138,22 @@ describe("Disclosure", () => {
           <p>2</p>
         </Disclosure>
       );
-      expect(contentClass(html)).toContain("space-y-4");
+      expect(contentClass(html)).toContain("space-y-block");
     }
     const tight = contentClass(
-      renderToStaticMarkup(<Disclosure summary="詳細" contentClassName="space-y-1">本文</Disclosure>)
+      renderToStaticMarkup(<Disclosure summary="詳細" contentClassName="space-y-text">本文</Disclosure>)
     );
-    expect(tight).toContain("space-y-1");
-    expect(tight).not.toContain("space-y-4");
+    expect(tight).toContain("space-y-text");
+    expect(tight).not.toContain("space-y-block");
     // grid の gap で空けるときは space-y-0 で既定を外す（gap と margin を足し合わせない）。
     const grid = contentClass(
-      renderToStaticMarkup(<Disclosure summary="詳細" contentClassName="grid gap-3 space-y-0">本文</Disclosure>)
+      renderToStaticMarkup(<Disclosure summary="詳細" contentClassName="grid gap-block space-y-0">本文</Disclosure>)
     );
-    expect(grid).toEqual(expect.arrayContaining(["grid", "gap-3", "space-y-0"]));
-    expect(grid).not.toContain("space-y-4");
+    expect(grid).toEqual(expect.arrayContaining(["grid", "gap-block", "space-y-0"]));
+    expect(grid).not.toContain("space-y-block");
     // 余白だけを渡しても既定の間隔は残る。
-    expect(contentClass(renderToStaticMarkup(<Disclosure summary="詳細" contentClassName="p-4">本文</Disclosure>))).toEqual(
-      expect.arrayContaining(["space-y-4", "p-4"])
+    expect(contentClass(renderToStaticMarkup(<Disclosure summary="詳細" contentClassName="p-block">本文</Disclosure>))).toEqual(
+      expect.arrayContaining(["space-y-block", "p-block"])
     );
   });
 

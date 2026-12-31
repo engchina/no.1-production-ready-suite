@@ -85,9 +85,9 @@ export function ChatSqlBlock({
 }: ChatSqlBlockProps) {
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">{badges}</div>
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-action">
+        <div className="flex flex-wrap items-center gap-action">{badges}</div>
+        <div className="flex flex-wrap items-center gap-action">
           <CopyButton
             size="sm"
             text={sql}
@@ -105,7 +105,7 @@ export function ChatSqlBlock({
         tabIndex={0}
         role="region"
         aria-label={labels.sql}
-        className="max-w-full overflow-x-auto rounded-md border border-border bg-canvas p-3 text-sm [scrollbar-gutter:stable]"
+        className="max-w-full overflow-x-auto rounded-md border border-border bg-canvas p-frame text-sm [scrollbar-gutter:stable]"
         data-testid={testId}
       >
         <code>{sql}</code>

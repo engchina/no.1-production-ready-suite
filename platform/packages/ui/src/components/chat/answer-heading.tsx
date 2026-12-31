@@ -74,7 +74,7 @@ export function ChatAnswerBody({
     // 見出しと本文の間は、節の見出しと箇条書きの間と同じ（`space-y-1.5`）。
     <section aria-labelledby={headingId} className={cn("min-w-0 space-y-1.5", className)} data-testid={testId}>
       {actions ? (
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-action">
           {heading}
           {actions}
         </div>

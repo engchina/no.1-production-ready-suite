@@ -4835,7 +4835,7 @@ test("SQL 生成の業務プロファイルの読み込み中は、領域の先�
   await expect(workspace.getByTestId("nl2sql-profile-select-skeleton")).toHaveCount(0);
   // 読み込み後の欄（ラベル + 欄）と高さ・幅がそろう（読み込み後に下を押し下げない。#4654）。
   const loadedField = await page.locator("#nl2sql-profile-select").evaluate((node) => {
-    const box = node.closest(".space-y-1\\.5")!.getBoundingClientRect();
+    const box = node.closest(".space-y-action")!.getBoundingClientRect();
     return { width: box.width, height: box.height };
   });
   expect(Math.abs(reservedField.height - loadedField.height)).toBeLessThanOrEqual(1);

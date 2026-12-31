@@ -59,13 +59,13 @@ export function GraphInspectorHeader({ kind, title, meta, as: Heading = "h3" }: 
   const chrome = useContext(ChromeContext);
   return (
     <div className="pr-graph-inspector-head">
-      <div className="min-w-0 flex-1 space-y-0.5 [overflow-wrap:anywhere]">
+      <div className="min-w-0 flex-1 space-y-text [overflow-wrap:anywhere]">
         {kind ? <p className="text-xs text-fg-muted">{kind}</p> : null}
         <Heading className="text-base font-semibold leading-snug">{title ?? chrome?.label}</Heading>
         {meta ? <p className="text-xs leading-relaxed text-fg-muted">{meta}</p> : null}
       </div>
       {chrome && (
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-text">
           {chrome.actions}
           <Button type="button" size="sm" variant="ghost" iconOnly icon={X} aria-label={chrome.closeLabel} onClick={chrome.onClose} />
         </div>

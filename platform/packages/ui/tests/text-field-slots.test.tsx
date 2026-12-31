@@ -11,11 +11,10 @@ import {
   clearTextField,
   hasTextValue,
   shouldClearOnEscape,
-  TEXT_FIELD_LEADING_PADDING_CLASS,
-  TEXT_FIELD_TRAILING_FALLBACK_PADDING_CLASS,
   TextField,
   type TextFieldProps,
 } from "../src/components/ui/text-field";
+import { TEXT_FIELD_LEADING_PADDING_CLASS, TEXT_FIELD_TRAILING_FALLBACK_PADDING_CLASS } from "../src/components/ui/control-size";
 import { cn } from "../src/lib/utils";
 
 // #384: TextField の先頭アイコン・後置スロット・クリアと、操作部品の角丸（--radius-control）。

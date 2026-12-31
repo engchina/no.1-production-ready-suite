@@ -289,7 +289,7 @@ export interface SideSheetProps {
   initialFocus?: "first" | "dialog";
   children: React.ReactNode;
   className?: string;
-  /** 本文（flex の縦並び・中でスクロール・p-3）への追加のクラス。 */
+  /** 本文（flex の縦並び・中でスクロール・p-frame）への追加のクラス。 */
   bodyClassName?: string;
   /** シートの data-testid。scrim は `<testId>-scrim`。 */
   "data-testid"?: string;
@@ -431,7 +431,8 @@ const { previous, next } = adjacentListItems(items, selection.selectedId, (item)
 - `Stack` の既定は `block`、`Row` の既定は `action`。`Row` は入りきらないと折り返す。
 - 列の並びを持つカードは、`CardContent` の中に grid の `div` を置く（`CardContent` を grid にして `gap` を渡すと、縦の間隔と足し合わさる）。
 - 図の中（Graph・Wiki・ER 図の描画領域）とチャットの会話の流れは対象外。図の周りのタブ・絞り込み・横のパネルは 4 段にそろえる。図の `TabPanel` は `gap="none"` で部品の間隔を消し、中身が持つ（`space-y-0` では、カードの中の既定が残る）。
-- 確かめ方: U（`packages/ui/tests/spacing.test.tsx`・`disclosure.test.tsx`）。画面側の数値は lint（`design-system/spacing`。`scripts/frontend-rules.test.mjs`）が止める。画面を直し終わった package から有効にし、今は `system-settings` と 3 製品の画面（共通部品の内部は #7515 の 6 本目で直す）。
+- 確かめ方: U（`packages/ui/tests/spacing.test.tsx`・`disclosure.test.tsx`）。数値と外側の余白は lint（`design-system/spacing`。`scripts/frontend-rules.test.mjs`）が、共通部品と 3 製品の画面で止める。
+- 共通部品の中も同じ段で書く。対象外のファイル（チャットの会話の流れ、ボタンと入力欄の内側、表のセル、図の中）は `packages/ui/eslint.config.mjs` に並べる。次の 3 つだけは、理由を書いて 1 行ずつ外す（利用者の承認が要る。D-6852）: 枠の無いボタンの文字を左端にそろえるような位置合わせの負の余白、部品の高さから計算する上下の余白、ページの端。
 
 ## CodeBlock — **新規**（#7509）
 

@@ -231,7 +231,7 @@ export function EvidenceWithheldNote({
   const withheld = Math.max(0, Math.trunc(count));
   if (!withheld) return null;
   return (
-    <p className={cn("flex min-w-0 items-start gap-2 text-sm text-fg-muted", className)} data-testid={testId}>
+    <p className={cn("flex min-w-0 items-start gap-action text-sm text-fg-muted", className)} data-testid={testId}>
       <span className="pr-icon-line shrink-0">
         <Lock size={TEXT_ICON_SIZE.sm} aria-hidden="true" />
       </span>
@@ -286,7 +286,7 @@ export function EvidenceCard({
   as: Element = "li",
 }: EvidenceCardProps & { as?: "li" | "div" }) {
   return (
-    <Element className="rounded-lg border border-border bg-surface p-3" data-testid="evidence-card">
+    <Element className="rounded-lg border border-border bg-surface p-frame" data-testid="evidence-card">
       <EvidenceSummaryBody item={item} index={index} labels={labels} excerpt="card" />
       <EvidenceActionRow>
         {leadingActions ? <EvidenceLeadingActions>{leadingActions}</EvidenceLeadingActions> : null}
@@ -303,7 +303,7 @@ export function EvidenceCard({
  */
 function EvidenceActionRow({ children }: { children?: ReactNode }) {
   return (
-    <div className="mt-2.5 flex flex-col gap-2 border-t border-border pt-2.5 not-has-[:not(:empty)]:hidden sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+    <div className="mt-2.5 flex flex-col gap-action border-t border-border pt-2.5 not-has-[:not(:empty)]:hidden sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
       {children}
     </div>
   );
@@ -314,7 +314,7 @@ function EvidenceActionRow({ children }: { children?: ReactNode }) {
  */
 function EvidenceLeadingActions({ children }: { children?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-2 not-has-[:not(:empty)]:hidden sm:flex-row sm:flex-wrap sm:items-center">
+    <div className="flex flex-col gap-action not-has-[:not(:empty)]:hidden sm:flex-row sm:flex-wrap sm:items-center">
       {children}
     </div>
   );
@@ -342,7 +342,7 @@ function EvidenceSummaryBody({
   return (
     <div className={cn("grid gap-3", showScores && "sm:grid-cols-[minmax(0,1fr)_176px] sm:items-start")}>
       <div data-testid="citation-main" className="min-w-0">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-action gap-y-1.5">
           <span
             data-surface-tint="accent"
             className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-subtle text-xs font-semibold text-accent-fg"
@@ -362,7 +362,7 @@ function EvidenceSummaryBody({
             <StatusBadge variant="neutral" icon={Layers} label={labels.contextBadge} />
           ) : null}
           {badges.length ? (
-            <span className="flex flex-wrap gap-1" data-testid="evidence-route-badges">
+            <span className="flex flex-wrap gap-text" data-testid="evidence-route-badges">
               {badges.map((badge) => (
                 <span
                   key={badge}
@@ -444,7 +444,7 @@ function EvidenceExcerptScroll({ label, children }: { label: string; children: R
       tabIndex={overflowing ? 0 : undefined}
       onScroll={measure}
       className={cn(
-        "relative max-h-[18dvh] overflow-y-auto pr-1 [scrollbar-gutter:stable] sm:max-h-[min(20rem,28dvh)]",
+        "relative max-h-[18dvh] overflow-y-auto pr-text [scrollbar-gutter:stable] sm:max-h-[min(20rem,28dvh)]",
         INFORMATION_TABLE_FOCUS_CLASS
       )}
       data-overflowing={overflowing ? "true" : "false"}
@@ -486,13 +486,13 @@ function EvidenceMetadata({ item, labels }: { item: EvidenceListItem; labels: Ev
           {chips.map((chip) => (
             <div key={chip.id} className="min-w-0 max-w-full">
               <dt className="sr-only">{chip.label}</dt>
-              <InfoChip as="dd" size="sm">{chip.value}</InfoChip>
+              <InfoChip as="dd">{chip.value}</InfoChip>
             </div>
           ))}
         </dl>
       ) : null}
       {tags.map((tag) => (
-        <InfoChip key={tag.id} size="sm" tone={tag.tone} icon={tag.icon}>
+        <InfoChip key={tag.id} tone={tag.tone} icon={tag.icon}>
           {tag.value}
         </InfoChip>
       ))}
@@ -501,7 +501,7 @@ function EvidenceMetadata({ item, labels }: { item: EvidenceListItem; labels: Ev
           href={item.sourceUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-xs font-medium text-accent-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          className="inline-flex items-center gap-text text-xs font-medium text-accent-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
         >
           {labels.openSource}
           <ExternalLink size={14} aria-hidden />
@@ -534,9 +534,9 @@ function EvidenceScores({
   return (
     <div
       data-testid="citation-score-panel"
-      className="w-full space-y-2 rounded-md border border-border bg-surface-sunken px-2.5 py-2 sm:w-[12.57rem] sm:shrink-0"
+      className="w-full space-y-action rounded-md border border-border bg-surface-sunken px-2.5 py-action sm:w-[12.57rem] sm:shrink-0"
     >
-      <div className="flex items-center justify-between gap-2 text-xs">
+      <div className="flex items-center justify-between gap-action text-xs">
         <span className="font-medium text-fg-muted">{labels.scoreRetrieval}</span>
         <span className="tnum shrink-0 text-fg">{formatEvidenceScore(score)}</span>
       </div>
@@ -551,8 +551,8 @@ function ScoreMeter({ label, value, labels }: { label: string; value: number | n
   }
   const valueText = formatEvidenceScore(value);
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2 text-xs">
+    <div className="space-y-text">
+      <div className="flex items-center justify-between gap-action text-xs">
         <span className="font-medium text-fg-muted">{label}</span>
         <span className="tnum shrink-0 text-fg">{valueText}</span>
       </div>
@@ -588,7 +588,7 @@ export function evidenceScoreMeterPercent(value: number | null): number {
 }
 
 /** 一覧の入れ物（一定の件数を超えたら一覧の中で縦にスクロールする。画面ごとに高さを書かない）。 */
-export const EVIDENCE_LIST_CLASS = "bounded-scroll-area-lg space-y-2 pr-1";
+export const EVIDENCE_LIST_CLASS = "bounded-scroll-area-lg space-y-action pr-text";
 
 export interface EvidenceListProps {
   items: readonly EvidenceListItem[];
@@ -623,7 +623,7 @@ export function EvidenceSourceButton({
   "data-testid"?: string;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-action">
       <Button
         type="button"
         variant="secondary"
@@ -727,7 +727,7 @@ export function AnswerEvidence({
       onOpenChange={onOpenChange}
       data-testid={testId}
     >
-      <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-action">
         <EvidenceWithheldNote count={withheldCount} labels={labels} />
         {items.length ? (
           <EvidenceList
@@ -817,7 +817,7 @@ export function EvidenceSourceSheet({
       returnFocusRef={returnFocusRef}
       // 読むためのパネルなので、開いたらパネルそのものへフォーカスする（キーボードで開いた直後の Escape 1 回で閉じる）。
       initialFocus="dialog"
-      bodyClassName="gap-3"
+      bodyClassName="gap-block"
       data-testid={testId}
     >
       {item ? (
@@ -831,7 +831,7 @@ export function EvidenceSourceSheet({
           ) : null}
           <section
             aria-label={labels.sourceSummary}
-            className="shrink-0 rounded-lg border border-border bg-surface p-3"
+            className="shrink-0 rounded-lg border border-border bg-surface p-frame"
             data-testid="evidence-source-summary"
           >
             <EvidenceSummaryBody

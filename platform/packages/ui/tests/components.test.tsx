@@ -219,12 +219,12 @@ describe("PageHeader", () => {
   it("PageBody は md 以上で通知の表示中だけページの末尾に通知の領域の高さを空け、下端に固定された入力欄の本文は空けない（#5388）", () => {
     const html = renderToStaticMarkup(<PageBody>本文</PageBody>);
     // md 未満（通知は上端）と、通知が無いとき（`--toast-reserve-bottom` が無い）は py-6 の 1.5rem。
-    expect(html).toContain(" py-6 ");
+    expect(html).toContain(" py-section ");
     // md 以上は `<Toaster/>` が通知の表示中だけ書く `--toast-reserve-bottom` と 1.5rem の大きい方（常時の 14rem は空けない）。
     expect(html).toContain("md:pb-[max(var(--space-6),var(--toast-reserve-bottom,0px))]");
     expect(html).not.toContain("md:pb-[var(--toast-reserve-bottom)]");
     // 下端に固定された入力欄（ChatLayout。埋め込みを除く）を持つ本文は 1.5rem に戻す（通知は入力欄の上に出る。#2103）。
-    expect(html).toContain("md:has-[[data-chat-layout]:not([data-chat-layout-embedded])]:pb-6");
+    expect(html).toContain("md:has-[[data-chat-layout]:not([data-chat-layout-embedded])]:pb-section");
     // 製品の className（pb-0 など）は md 未満の下の余白だけを上書きする（tailwind-merge は md: を別に扱う）。
     expect(renderToStaticMarkup(<PageBody className="pb-0">本文</PageBody>)).toContain(
       "md:pb-[max(var(--space-6),var(--toast-reserve-bottom,0px))]"
@@ -233,7 +233,7 @@ describe("PageHeader", () => {
 
   it("中身は PageBody と同じ計測コンテナに入る（ワイドモニタで左端が揃う）", () => {
     // 幅は常に全幅で、画面ごとに選ぶ引数は無い（#7507）。
-    const measure = "w-full min-w-0 max-w-none px-4 sm:px-6 lg:px-8";
+    const measure = "w-full min-w-0 max-w-none px-block sm:px-section lg:px-8";
     expect(renderToStaticMarkup(<PageHeader title="文書" />)).toContain(measure);
     expect(renderToStaticMarkup(<PageHeader title="文書" tabs={<span>タブ</span>} />).split(measure)).toHaveLength(3);
     expect(renderToStaticMarkup(<PageBody>本文</PageBody>)).toContain(measure);
@@ -342,6 +342,10 @@ describe("TextField", () => {
 });
 
 describe("RequiredBadge", () => {
+  it("上下の余白を持たない（ラベルの行より高くなると、必須の欄だけ入力欄が下がる。#7515）", () => {
+    expect(renderToStaticMarkup(<RequiredBadge />)).not.toMatch(/\b(p|py|pt|pb)-/);
+  });
+
   it("既定では読み上げ対象に含め（legend などで単体で使う）、aria-hidden を渡すと外す", () => {
     expect(renderToStaticMarkup(<RequiredBadge label="必須" />)).not.toContain("aria-hidden");
     expect(renderToStaticMarkup(<RequiredBadge label="必須" aria-hidden />)).toContain('aria-hidden="true"');
@@ -382,7 +386,7 @@ describe("SidebarAccountFooter", () => {
       />
     );
     // 列は minmax(0, 1fr)。auto の列は nowrap の名前の幅まで広がり、行がサイドバーの外へはみ出す。
-    expect(html).toMatch(/^<div class="grid grid-cols-1 gap-1">/);
+    expect(html).toMatch(/^<div class="grid grid-cols-1 gap-text">/);
     expect(html).toMatch(/<div class="[^"]*\bmin-w-0 flex-1\b[^"]*">/);
     expect(html).toMatch(/<div class="[^"]*\btruncate whitespace-nowrap\b[^"]*" title="system_admin">system_admin<\/div>/);
     // 見える行は表示名だけ、title と読み上げは「ロール: …」の全文。

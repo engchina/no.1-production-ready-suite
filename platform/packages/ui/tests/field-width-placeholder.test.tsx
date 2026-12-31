@@ -86,7 +86,7 @@ describe("幅の段（#1891）", () => {
     expect(html).not.toContain("@2xl:grid-cols-2");
     // 境 = lg（28rem）× 2 + 列の間（gap-x-6 = 1.5rem）。
     expect(FORM_GRID_TWO_COLUMN_MIN_REM).toBe(FIELD_WIDTH_REM.lg * 2 + 1.5);
-    expect(html).toContain("gap-x-6");
+    expect(html).toContain("gap-x-section");
     // 画面固有の列（className の grid-cols-*）を渡したら、既定の 2 列は付けない（広い境の既定が後から上書きしない）。
     const custom = renderToStaticMarkup(<FormGrid className="@2xl:grid-cols-[minmax(0,1fr)_auto]" />);
     expect(custom).not.toContain("@[57.5rem]:grid-cols-2");
@@ -133,7 +133,7 @@ describe("幅の段（#1891）", () => {
     expect(fit).toContain("max-w-full");
     // FormGrid の 2 列で行に 1 つの行は外枠を置き場所の行の幅まで広げ（footer の補足がその幅で折り返す）、
     // 入力欄と操作の行は広げない（#5817。ほかの置き場所では変数が 0）。
-    expect(fill).toMatch(/^<div class="min-w-0 space-y-1.5 -mr-\[var\(--form-grid-row-extend\)\] \[--field-row-extend:var\(--form-grid-row-extend\)\]"/);
+    expect(fill).toMatch(/^<div class="min-w-0 space-y-action -mr-\[var\(--form-grid-row-extend\)\] \[--field-row-extend:var\(--form-grid-row-extend\)\]"/);
     expect(fill).toContain('class="flex min-w-0 max-w-[calc(100%_-_var(--field-row-extend,0px))] flex-col');
   });
 

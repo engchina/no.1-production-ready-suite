@@ -269,7 +269,7 @@ function PreviewFrame({
 }) {
   const overlayRect = normalizeBboxForPreview(focusBbox, focusPageSize, focusBboxMode, focusBboxUnit);
   return (
-    <div className={cn("flex flex-col gap-2", sizing === "fill" ? "h-full min-h-0" : "flex-auto", className)}>
+    <div className={cn("flex flex-col gap-action", sizing === "fill" ? "h-full min-h-0" : "flex-auto", className)}>
       {focusBbox && overlayRect ? (
         <BboxLocator overlayRect={overlayRect} focusPage={focusPage} focusPageSize={focusPageSize} labels={labels} />
       ) : null}
@@ -336,9 +336,9 @@ function BboxLocator({
       data-surface-tint="info"
       role="status"
       aria-live="polite"
-      className="rounded-md border border-info-border bg-info-subtle p-3 text-info-fg"
+      className="rounded-md border border-info-border bg-info-subtle p-frame text-info-fg"
     >
-      <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[minmax(0,1fr)_4rem]">
+      <div className="grid grid-cols-1 items-center gap-block sm:grid-cols-[minmax(0,1fr)_4rem]">
         <p className="tnum min-w-0 break-words text-xs">
           {labels.bboxFocus({
             page: focusPage ?? "—",
@@ -402,8 +402,8 @@ function TextPreview({ sizing, loadText, loadTextRange, onTextRangeChange, fileN
   useEffect(() => { if (current && !current.error) onTextRangeChange?.(current); }, [current, onTextRangeChange]);
   if (current?.error != null) return <ApiErrorState error={current.error} fallback={labels.fetchError} onRetry={() => setAttempt(v => v + 1)} retryLabel={labels.retry} />;
   if (!current) return <TimedLoadingState label={labels.textLoading} operationKey="preview-text-load" testId="preview-text-loading"><Skeleton className="h-40 w-full" /></TimedLoadingState>;
-  return <div className={cn("flex min-h-0 flex-col gap-2", sizing !== "bounded" && "h-full")}>
-    {current.total > current.limit ? <div className="flex flex-wrap items-center justify-between gap-2" aria-label={labels.toolbar}>
+  return <div className={cn("flex min-h-0 flex-col gap-action", sizing !== "bounded" && "h-full")}>
+    {current.total > current.limit ? <div className="flex flex-wrap items-center justify-between gap-action" aria-label={labels.toolbar}>
       <Button size="sm" variant="secondary" icon={ArrowLeft} disabled={current.offset === 0} onClick={() => setOffset(current.previous_offset ?? Math.max(0, current.offset - current.limit))}>{labels.previousPage}</Button>
       <span className="text-xs text-fg-muted">{labels.textRange(current.offset + 1, Math.min(current.total, current.offset + [...current.text].length), current.total)}</span>
       <Button size="sm" variant="secondary" icon={ArrowRight} disabled={current.next_offset === null || (current.next_offset === undefined && current.offset + current.limit >= current.total)} onClick={() => setOffset(current.next_offset ?? current.offset + current.limit)}>{labels.nextPage}</Button>
@@ -448,9 +448,9 @@ function TextPreviewBody({
   }, [range, savedRanges, hasHighlight, scrollToQuote]);
 
   return (
-    <div className={cn("flex min-h-0 flex-col gap-2", sizing !== "bounded" && "h-full")}>
+    <div className={cn("flex min-h-0 flex-col gap-action", sizing !== "bounded" && "h-full")}>
       {hasHighlight ? (
-        <div className="flex shrink-0 items-center justify-between gap-2" data-testid="preview-text-highlight">
+        <div className="flex shrink-0 items-center justify-between gap-action" data-testid="preview-text-highlight">
           <p role="status" className="min-w-0 text-xs text-fg-muted">
             {labels.textHighlightStatus}
           </p>
@@ -466,7 +466,7 @@ function TextPreviewBody({
         // 本文は中でスクロールするので、Tab で届き矢印キーで動かせるようにする。
         tabIndex={0}
         className={cn(
-          "relative min-h-40 flex-1 overflow-auto rounded-md border border-border bg-surface p-4 text-sm leading-relaxed whitespace-pre-wrap break-words text-fg",
+          "relative min-h-40 flex-1 overflow-auto rounded-md border border-border bg-surface p-frame text-sm leading-relaxed whitespace-pre-wrap break-words text-fg",
           INFORMATION_TABLE_FOCUS_CLASS,
           sizing === "bounded" && INFORMATION_CARD_LIST_SCROLL_CLASS
         )}
@@ -508,7 +508,7 @@ function UnsupportedPreview({
   labels: DocumentPreviewLabels;
 }) {
   return (
-    <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-md border border-border bg-surface p-4 text-center text-fg-muted">
+    <div className="flex min-h-40 flex-col items-center justify-center gap-block rounded-md border border-border bg-surface p-frame text-center text-fg-muted">
       <FileQuestion size={24} aria-hidden />
       <p className="text-sm"><MessageText text={message} /></p>
       {url ? (

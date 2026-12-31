@@ -164,18 +164,18 @@ function FieldLoadFailure({
       data-failure-kind={kind}
       data-failure-layout="field"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-action gap-y-text">
         <p
           id={messageId}
           role="alert"
-          className="pr-message-text flex min-w-0 items-start gap-1.5 font-medium leading-relaxed text-danger-fg"
+          className="pr-message-text flex min-w-0 items-start gap-action font-medium leading-relaxed text-danger-fg"
         >
           <span className="pr-icon-line">
             <AlertCircle size={16} aria-hidden />
           </span>
           <MessageText text={message} />
         </p>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-action">
           {hasDetails ? (
             <Button
               type="button"
@@ -207,14 +207,16 @@ function FieldLoadFailure({
         <div
           id={regionId}
           hidden={!open}
-          className="mt-1 grid min-w-0 gap-2 rounded-md border border-border bg-surface-sunken p-3"
+          className="pt-text"
         >
+          <div className="grid min-w-0 gap-action rounded-md border border-border bg-surface-sunken p-frame">
           {cause ? (
             <p className="leading-relaxed text-fg">
               <MessageText text={cause} />
             </p>
           ) : null}
           <ApiErrorDetailItems details={details} />
+          </div>
         </div>
       ) : null}
     </div>

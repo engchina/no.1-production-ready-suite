@@ -66,8 +66,8 @@ export function ExcludedSources({ items, labels, onRestore, disabled, testId = "
   return (
     <>
       {items.length > 0 && (
-        <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted" data-testid={testId}>
-          <span className="flex min-w-0 items-center gap-1" role="status">
+        <p className="flex min-w-0 flex-wrap items-center gap-x-action gap-y-text text-xs text-fg-muted" data-testid={testId}>
+          <span className="flex min-w-0 items-center gap-text" role="status">
             <FilterX size={14} className="shrink-0" aria-hidden />
             <span>{labels.notice}</span>
           </span>
@@ -88,11 +88,11 @@ export function ExcludedSources({ items, labels, onRestore, disabled, testId = "
         title={labels.title}
         closeLabel={labels.close}
         returnFocusRef={opener}
-        bodyClassName="flex min-h-0 flex-col gap-2"
+        bodyClassName="flex min-h-0 flex-col gap-action"
         footer={
-          <div className="space-y-2">
+          <div className="space-y-action">
             {error && <Banner severity="danger">{error}</Banner>}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-action">
               <Button
                 icon={RotateCcw}
                 loading={restoring === "all"}
@@ -109,9 +109,9 @@ export function ExcludedSources({ items, labels, onRestore, disabled, testId = "
         }
       >
         <p className="shrink-0 text-sm text-fg-muted"><MessageText text={labels.help} /></p>
-        <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain" aria-label={labels.title}>
+        <ul className="min-h-0 flex-1 space-y-action overflow-y-auto overscroll-contain" aria-label={labels.title}>
           {items.map((item) => (
-            <li key={item.id} className="flex items-center justify-between gap-2 rounded-md border border-border bg-surface p-2">
+            <li key={item.id} className="flex items-center justify-between gap-action rounded-md border border-border bg-surface p-action">
               <span className="min-w-0 break-all text-sm">{item.name}</span>
               <Button
                 variant="secondary"

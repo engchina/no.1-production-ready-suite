@@ -63,7 +63,7 @@ describe("IdentifierText", () => {
         copy={{ label: "実行 ID をコピー", copiedMessage: "実行 ID をコピーしました。", failedMessage: "実行 ID をコピーできませんでした。" }}
       />
     );
-    expect(html).toMatch(/^<span class="flex min-w-0 items-center gap-1" data-identifier-row="">/);
+    expect(html).toMatch(/^<span class="flex min-w-0 items-center gap-text" data-identifier-row="">/);
     expect(html).toContain('title="run_0123456789abcdef" class="w-0 min-w-0 flex-1 truncate font-mono"');
     expect(html).toMatch(/<button[^>]*aria-label="実行 ID をコピー"/);
     expect(html).toMatch(/<button[^>]*data-copy-inline=""/);
@@ -92,7 +92,7 @@ describe("名前を持つ要素の中の識別子（inAccessibleName。#6353）"
   it("IdentifierList は並びを aria-hidden にし、元の値を「, 」でつないだ 1 つの文を sr-only で残す", () => {
     const html = renderToStaticMarkup(<IdentifierList values={["rag__search", "echo"]} inAccessibleName />);
     expect(html).toBe(
-      '<span class="flex min-w-0 flex-wrap gap-x-1.5 font-mono relative">' +
+      '<span class="flex min-w-0 flex-wrap gap-x-action font-mono relative">' +
         '<span class="min-w-0" aria-hidden="true"><span data-identifier="wrap" class="font-mono [overflow-wrap:break-word]">rag__<wbr/>search</span>,</span>' +
         '<span class="min-w-0" aria-hidden="true"><span data-identifier="wrap" class="font-mono [overflow-wrap:break-word]">echo</span></span>' +
         '<span class="sr-only select-none" data-identifier-label="">rag__search, echo</span>' +
@@ -105,7 +105,7 @@ describe("IdentifierList", () => {
   it("識別子ごとに分け、区切りの「,」を直前の識別子から離さない", () => {
     const html = renderToStaticMarkup(<IdentifierList values={["rag__search", "echo"]} className="text-fg-muted" />);
     expect(html).toBe(
-      '<span class="flex min-w-0 flex-wrap gap-x-1.5 font-mono text-fg-muted">' +
+      '<span class="flex min-w-0 flex-wrap gap-x-action font-mono text-fg-muted">' +
         '<span class="min-w-0"><span data-identifier="wrap" class="font-mono [overflow-wrap:break-word]">rag__<wbr/>search</span>,</span>' +
         '<span class="min-w-0"><span data-identifier="wrap" class="font-mono [overflow-wrap:break-word]">echo</span></span>' +
         "</span>"

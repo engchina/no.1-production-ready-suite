@@ -60,7 +60,7 @@ export function FormGrid({ columns = 2, width = "form", className, children, ...
         {...props}
         data-form-grid-lone={defaultColumns ? "" : undefined}
         className={cn(
-          "grid min-w-0 grid-cols-1 gap-x-6 gap-y-4",
+          "grid min-w-0 grid-cols-1 gap-x-section gap-y-block",
           width === "form" && "max-w-[var(--form-max-width)]",
           defaultColumns && "@[57.5rem]:grid-cols-2",
           className

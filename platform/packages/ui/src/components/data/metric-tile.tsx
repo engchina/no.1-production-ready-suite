@@ -27,12 +27,12 @@ export interface MetricTileProps {
  */
 export function MetricTile({ label, value, detail, secondaryDetail, className, testId }: MetricTileProps) {
   return (
-    <div className={cn("min-w-0 border-l-2 border-accent-emphasis pl-3", className)} data-metric-tile="" data-testid={testId}>
+    <div className={cn("min-w-0 space-y-text border-l-2 border-accent-emphasis pl-frame", className)} data-metric-tile="" data-testid={testId}>
       <p className="text-xs text-fg-muted [overflow-wrap:break-word]" data-metric-label="">
         {label}
       </p>
-      <p className="mt-0.5 text-xl font-semibold tabular-nums text-fg">{value}</p>
-      <p className="mt-0.5 min-h-4 text-xs tabular-nums text-fg-muted">{detail ? <MessageText text={detail} /> : " "}</p>
+      <p className="text-xl font-semibold tabular-nums text-fg">{value}</p>
+      <p className="min-h-4 text-xs tabular-nums text-fg-muted">{detail ? <MessageText text={detail} /> : " "}</p>
       {secondaryDetail ? <p className="text-xs tabular-nums text-fg-muted">{secondaryDetail}</p> : null}
     </div>
   );

@@ -23,7 +23,7 @@ export function ToggleChip({
       type="button"
       aria-pressed={selected}
       className={cn(
-        "pr-touch-target relative cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring forced-colors:border-[CanvasText]",
+        "pr-touch-target relative cursor-pointer rounded-full px-frame py-text text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring forced-colors:border-[CanvasText]",
         selected
           ? "border border-transparent bg-accent-emphasis text-fg-on-accent forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none"
           : "border border-border-control bg-surface text-fg-muted hover:bg-surface-hover hover:text-fg",

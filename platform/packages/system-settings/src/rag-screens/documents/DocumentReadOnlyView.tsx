@@ -41,7 +41,7 @@ export function DocumentReadOnlyView({
             {document.knowledge_bases.length ? (
               <span className="flex flex-wrap gap-action">
                 {document.knowledge_bases.map((base) => (
-                  <InfoChip key={base.id} size="sm" className="font-medium text-fg">{base.name}</InfoChip>
+                  <InfoChip key={base.id} className="font-medium text-fg">{base.name}</InfoChip>
                 ))}
               </span>
             ) : "—"}

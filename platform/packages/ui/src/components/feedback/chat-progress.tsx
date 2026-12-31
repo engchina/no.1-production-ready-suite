@@ -245,7 +245,7 @@ function lastRunningStep(
 /** 畳んだ見出し（アイコンは文字と同じ色。失敗は danger の色とアイコンで示す）。 */
 function SummaryText({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
   return (
-    <span className="inline-flex min-w-0 items-start gap-1.5 leading-5">
+    <span className="inline-flex min-w-0 items-start gap-action leading-5">
       <span className="pr-icon-line">
         <Icon size={TEXT_ICON_SIZE.xs} className="shrink-0" aria-hidden="true" />
       </span>
@@ -345,7 +345,7 @@ function HeaderTimer({
   });
   return (
     <span
-      className="ml-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap pl-3 text-xs font-normal leading-5 text-fg-muted"
+      className="ml-auto inline-flex shrink-0 items-center gap-action whitespace-nowrap pl-frame text-xs font-normal leading-5 text-fg-muted"
       role="timer"
       aria-live="off"
       aria-label={`${labels.elapsed} ${total.elapsedClock}`}
@@ -538,7 +538,7 @@ export function ChatProgress({
           summaryClassName="w-full text-fg-muted"
         >
           {/* 1 本のタイムライン: 始まった段階を開始順に並べ、今の段階の行をその位置に出す（#2309 / #2840）。 */}
-          <div className="grid min-w-0 gap-1.5">
+          <div className="grid min-w-0 gap-action">
             <StepList loadCallBody={loadCallBody} steps={started} bars={false} footer={footer} labels={labels} testId={testId}
               renderRunningStep={(timelineStep) => {
                 const step = started.find((item) => item.id === timelineStep.id)!;

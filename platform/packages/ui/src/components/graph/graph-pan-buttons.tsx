@@ -44,7 +44,7 @@ export function GraphPanButtons({
 }) {
   const text = { ...DEFAULT_GRAPH_PAN_LABELS, ...labels };
   return (
-    <div role="group" aria-label={text.group} className="flex shrink-0 items-center gap-1" data-testid={testId}>
+    <div role="group" aria-label={text.group} className="flex shrink-0 items-center gap-text" data-testid={testId}>
       {DIRECTIONS.map(({ id, icon }) => (
         <Button key={id} type="button" size="sm" variant="ghost" iconOnly icon={icon} aria-label={text[id]} tooltip={text[id]}
           onClick={() => onPan(id)} data-testid={testId ? `${testId}-${id}` : undefined} />

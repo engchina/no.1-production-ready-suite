@@ -108,7 +108,7 @@ function MenuItems({
               danger &&
                 index > 0 &&
                 actions[index - 1]?.tone !== "danger" &&
-                "mt-1 border-t border-border pt-1"
+                "border-t border-border pt-text"
             )}
           >
             <Button
@@ -139,7 +139,7 @@ function MenuItems({
               <span>{action.label}</span>
             </Button>
             {reasonId ? (
-              <div id={reasonId} className="max-w-60 px-[var(--button-padding-sm)] pb-2 text-xs leading-relaxed break-words text-fg-muted">
+              <div id={reasonId} className="max-w-60 px-frame pb-action text-xs leading-relaxed break-words text-fg-muted">
                 <MessageText text={action.disabledReason} />
               </div>
             ) : null}
@@ -235,7 +235,7 @@ export function ObjectActionBar({
 
   return (
     <div
-      className="relative flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:justify-end"
+      className="relative flex flex-col gap-action sm:flex-row sm:flex-wrap xl:justify-end"
       role="group"
       aria-label={ariaLabel}
       data-testid={testId}

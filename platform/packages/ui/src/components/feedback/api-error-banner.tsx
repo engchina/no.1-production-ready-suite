@@ -31,9 +31,9 @@ export interface ApiErrorDetailListProps {
 export function ApiErrorDetailItems({ details }: { details: readonly ApiErrorDetail[] }) {
   if (details.length === 0) return null;
   return (
-    <dl className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
+    <dl className="flex min-w-0 flex-wrap gap-x-block gap-y-text text-xs text-fg-muted">
       {details.map((item) => (
-        <div key={item.label} className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1.5">
+        <div key={item.label} className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-action">
           <dt className="break-words font-medium text-fg">{item.label}</dt>
           <dd className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">{item.value}</dd>
         </div>
@@ -113,7 +113,7 @@ export function ApiErrorBanner({
     <div className={cn("min-w-0", className)} data-testid={testId}>
       <Banner severity="danger" title={summary ?? presentation.summary} action={action}>
         {next || presentation.details.length > 0 ? (
-          <div className="min-w-0 space-y-2">
+          <div className="min-w-0 space-y-action">
             {next ? <p><MessageText text={next} /></p> : null}
             <ApiErrorDetailList details={presentation.details} label={labels.details} />
           </div>

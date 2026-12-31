@@ -428,10 +428,10 @@ export function SearchableMultiSelect({
           onKeyDown: handleSearchKeyDown,
         }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border px-3 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-action gap-y-text border-b border-border px-frame py-action">
           <span className="tnum text-xs text-fg-muted">{searching ? labels.searching : countText}</span>
           {canHide && labels.hideHideable ? (
-            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-fg-muted">
+            <label className="flex cursor-pointer items-center gap-action text-xs text-fg-muted">
               <input
                 type="checkbox"
                 checked={hideHideable}
@@ -453,7 +453,7 @@ export function SearchableMultiSelect({
             aria-multiselectable
             aria-busy={searching || undefined}
             aria-activedescendant={active >= 0 ? searchableOptionId(listboxId, active) : undefined}
-            className="bounded-scroll-area min-h-0 overscroll-contain py-1"
+            className="bounded-scroll-area min-h-0 overscroll-contain py-text"
           >
             {visible.map((option, index) => (
               <SearchableOptionRow
@@ -481,7 +481,7 @@ export function SearchableMultiSelect({
         )}
 
         {canCreate ? (
-          <div className="border-t border-border px-3 py-1.5">
+          <div className="border-t border-border px-frame py-action">
             <Button
               type="button"
               size="sm"
@@ -497,7 +497,7 @@ export function SearchableMultiSelect({
         ) : null}
 
         {remote?.hasMore ? (
-          <div className="border-t border-border px-3 py-1.5">
+          <div className="border-t border-border px-frame py-action">
             <Button
               type="button"
               size="sm"
@@ -516,13 +516,13 @@ export function SearchableMultiSelect({
         {/* 下部の行: 左に「N 件選択中」（折り返さない）、右に操作の組（表示中をすべて選択・クリア・完了）。
             幅が足りない（375px など）ときは件数の文と操作の組を 2 段にし、操作の組は分けない（#2091）。 */}
         <div
-          className="@container flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-t border-border px-3 py-1.5"
+          className="@container flex flex-wrap items-center justify-between gap-x-action gap-y-action border-t border-border px-frame py-action"
           data-searchable-panel-footer=""
         >
           <span className="tnum shrink-0 whitespace-nowrap text-xs text-fg-muted">{footerText}</span>
           {/* 狭い一覧ではボタンの左右の余白を詰め、件数を先に折り返す。タッチ時の最小幅・高さと操作間の隙間は保つ。 */}
           <span
-            className="ml-auto flex flex-wrap items-center justify-end gap-1 @max-sm:[&>button]:px-2 @max-xs:[&>button]:px-1"
+            className="ml-auto flex flex-wrap items-center justify-end gap-text @max-sm:[&>button]:px-action @max-xs:[&>button]:px-text"
             data-searchable-panel-actions=""
           >
             <Button
@@ -566,7 +566,7 @@ export function SearchableMultiSelect({
     <div
       ref={rootRef}
       // 親が grid / flex でも親の幅に収める（chip の名前は折り返すため、min-content を親の幅に縛る。#1794）。
-      className={cn("min-w-0 space-y-1.5", fieldWidthClass(width, widthScope), className)}
+      className={cn("min-w-0 space-y-action", fieldWidthClass(width, widthScope), className)}
       data-searchable-multi-select=""
     >
       {ownLabel ? (
@@ -578,7 +578,7 @@ export function SearchableMultiSelect({
             if (open) close(false);
             focusPickerFromLabel(event);
           }}
-          className={cn("flex items-center gap-2 text-sm font-medium text-fg", labelHidden && "sr-only")}
+          className={cn("flex items-center gap-action text-sm font-medium text-fg", labelHidden && "sr-only")}
         >
           {label}
           {/* ボタンは aria-required を持てない（axe の aria-allowed-attr）ので、タグを読み上げ対象に残す（#1595）。 */}
@@ -600,7 +600,7 @@ export function SearchableMultiSelect({
         onKeyDown={handleButtonKeyDown}
         className={cn(
           CONTROL_HEIGHT_CLASS.md,
-          "flex w-[min(100%,var(--searchable-field-max-width))] cursor-pointer items-center justify-between gap-3 rounded-control border bg-surface px-3 text-left text-sm text-fg transition-colors",
+          "flex w-[min(100%,var(--searchable-field-max-width))] cursor-pointer items-center justify-between gap-action rounded-control border bg-surface px-frame text-left text-sm text-fg transition-colors",
           "enabled:hover:bg-surface-hover forced-colors:border-[CanvasText] focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring",
           "disabled:cursor-not-allowed disabled:bg-surface-disabled disabled:text-fg-disabled",
           error || invalid ? "border-danger-fg" : "border-border-control"
@@ -610,7 +610,7 @@ export function SearchableMultiSelect({
             高さはボタンの段で固定する。w-0 flex-1 で要約の長さを欄の幅（親の grid・flex の列）に数えない（長い名前で列を広げない）。 */}
         <span
           id={valueId}
-          className={cn("flex w-0 min-w-0 flex-1 items-center gap-1", chips.length === 0 && !disabled && "text-fg-muted")}
+          className={cn("flex w-0 min-w-0 flex-1 items-center gap-text", chips.length === 0 && !disabled && "text-fg-muted")}
           title={chips.length > 0 ? chips.map((option) => option.label).join(labels.summarySeparator) : undefined}
           data-searchable-summary=""
         >
@@ -646,19 +646,19 @@ export function SearchableMultiSelect({
       {chips.length > 0 ? (
         <ul
           aria-label={labels.selectedList(label)}
-          className="flex max-h-32 max-w-[var(--searchable-field-max-width)] flex-wrap gap-1.5 overflow-y-auto [scrollbar-gutter:stable]"
+          className="flex max-h-32 max-w-[var(--searchable-field-max-width)] flex-wrap gap-action overflow-y-auto [scrollbar-gutter:stable]"
           data-searchable-chips=""
         >
           {chips.map((option) => (
             <li
               key={option.value}
               data-surface-tint="info"
-              className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-md border border-accent-emphasis bg-info-subtle py-0.5 pl-2 pr-0.5 text-xs font-medium text-fg"
+              className="inline-flex min-h-7 max-w-full items-center gap-action rounded-md border border-accent-emphasis bg-info-subtle py-text pl-action pr-text text-xs font-medium text-fg"
             >
               {/* 名前は切らずに折り返す（選択の完全な表示）。 */}
               <span className="min-w-0 [overflow-wrap:anywhere]">{option.label}</span>
               {option.badge ? (
-                <span className="shrink-0 rounded-sm bg-surface-sunken px-1 py-0.5 text-xs font-medium text-accent-fg">
+                <span className="shrink-0 rounded-sm bg-surface-sunken px-text py-text text-xs font-medium text-accent-fg">
                   {option.badge}
                 </span>
               ) : null}

@@ -194,7 +194,7 @@ export function useChatHistoryActions({
     cancelRename,
     renderEditor: (item) =>
       editingId === item.id && renameAllowed(item) ? (
-        <div className="flex items-start gap-1">
+        <div className="flex items-start gap-text">
           <TextField
             ref={inputRef}
             id={`${idPrefix}-${item.id}`}
