@@ -39,7 +39,7 @@ export function Dropzone({
 
   return (
     <Card>
-      <CardContent className="pt-5">
+      <CardContent>
         <FileDropzone
           label={t("upload.file")}
           hint={

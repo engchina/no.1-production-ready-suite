@@ -180,7 +180,7 @@ export function QuestionTemplateEditor({
         status={kindBadge}
         back={{ label: m.back, onClick: () => void back(), disabled: save.isPending, testId: "question-template-back" }}
       />
-      <PageBody className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1">
         {readOnly ? (
           <Banner severity="info">{saved.kind === "shared" ? m.readOnlyShared : m.readOnlyOthers}</Banner>
         ) : null}

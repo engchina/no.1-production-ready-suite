@@ -732,7 +732,7 @@ export function EvaluationPage() {
             </CardTitle>
             <CardDescription>{t("qualityEvaluation.recent.description")}</CardDescription>
           </CardHeader>
-          <CardContent className="grid min-w-0 gap-3">
+          <CardContent className="grid min-w-0">
             {deleteJobMutation.error ? (
               <ApiErrorBanner
                 error={deleteJobMutation.error}
@@ -797,7 +797,7 @@ export function EvaluationPage() {
         {/* 空の案内は画面に 1 つだけ: 評価が 1 件も無ければ「過去の評価」の案内、あれば選ぶまでこの案内（D-7494）。 */}
         {!currentJobId && recentJobsTotal > 0 ? (
           <Card className="min-w-0">
-            <CardContent className="pt-5">
+            <CardContent>
               <EmptyState
                 title={t("qualityEvaluation.summary.emptyTitle")}
                 hint={t("qualityEvaluation.summary.emptyHint")}
@@ -875,7 +875,7 @@ export function EvaluationPage() {
                 {t("qualityEvaluation.action.download")}
               </Button>
             </CardHeader>
-            <CardContent className="grid min-w-0 gap-4">
+            <CardContent className="grid min-w-0">
               {downloading === "results" ? (
                 // 結果の Excel は件数に比例して生成に数秒以上かかる。スピナーはボタンの loading が担う。
                 <ProcessingIndicator
@@ -907,7 +907,7 @@ export function EvaluationPage() {
             <CardHeader>
               <CardTitle id="quality-evaluation-details">{t("qualityEvaluation.details.title")}</CardTitle>
             </CardHeader>
-            <CardContent className="grid min-w-0 gap-3">
+            <CardContent className="grid min-w-0">
               {resultsQuery.isError ? (
                 <ErrorState
                   message={t("qualityEvaluation.error.load")}

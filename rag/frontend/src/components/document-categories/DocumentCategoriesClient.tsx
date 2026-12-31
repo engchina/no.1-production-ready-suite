@@ -429,7 +429,7 @@ export function DocumentCategoriesClient() {
       <PageHeader title={t("nav.documentCategories")} subtitle={t("documentCategories.subtitle")} />
       <PageBody>
         <Card>
-          <CardContent className="space-y-3 pt-5">
+          <CardContent>
             <p className="text-xs leading-relaxed text-fg-muted">{t("documentCategories.description")}</p>
             <ListToolbar
               search={

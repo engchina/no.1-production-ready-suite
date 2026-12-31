@@ -216,7 +216,7 @@ function McpConnectionToolsPanel({ connection }: { connection: McpConnectionSett
       description={t(a2a ? "settings.mcpConnections.toolsDescriptionA2a" : "settings.mcpConnections.toolsDescription")}
     >
       <Card className="min-w-0">
-        <CardContent className="space-y-4 pt-5">
+        <CardContent>
           <div className="flex flex-wrap items-center gap-3">
             <Button
               variant="secondary"
@@ -678,7 +678,7 @@ export function McpConnectionsPage() {
               : []
           }
         />
-        <PageBody className="space-y-6">
+        <PageBody>
           <NonPersistentStorageNotice />
           <Section title={t("settings.mcpConnections.title")} description={t("settings.mcpConnections.description")}>
             <ListToolbar
@@ -932,7 +932,7 @@ function McpConnectionEditor({
         // 一覧へ戻るは左上（#618）。確定（作成・保存と変更を破棄）はフォームの末尾の FormActionBar（#1786）。
         back={{ label: t("common.backToList"), ariaLabel: t("editor.backToListOf", { list: listTitle }), onClick: () => void back(), testId: "editor-back" }}
       />
-      <PageBody className="space-y-6">
+      <PageBody>
         {connection ? (
           <Card className="min-w-0">
             <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
@@ -947,7 +947,7 @@ function McpConnectionEditor({
                 testId="mcp-server-object-actions"
               />
             </CardHeader>
-            <CardContent className="grid min-w-0 grid-cols-1 gap-3">
+            <CardContent className="grid min-w-0 grid-cols-1">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge
                   variant={connection.configured ? "success" : "warning"}
@@ -978,7 +978,7 @@ function McpConnectionEditor({
             <div data-fieldset-body className="space-y-6">
               <Section title={t("mcpServers.connection")}>
                 <Card className="min-w-0">
-                  <CardContent className="pt-5">
+                  <CardContent>
                     <FormGrid>
                       {/* 追加の画面の既定値（AIDP を配備した構成だけ。選ぶとプロトコル・認証・URL の雛形が入る。#5932）。 */}
                       {!editingId && presets.length ? (
@@ -1128,7 +1128,7 @@ function McpConnectionEditor({
               </Section>
               <Section title={t("settings.mcpConnections.authSection")}>
                 <Card className="min-w-0">
-                  <CardContent className="pt-5">
+                  <CardContent>
                     <FormGrid>
                       <SelectField<McpAuthMode>
                         id="mcp-server-auth-mode"

@@ -91,7 +91,6 @@ export function DocumentVersionEditor({ document: doc }: { document: DocumentDet
       description={superseded
         ? t("documents.version.replaced", { name: doc.superseded_by_file_name || t("documents.version.hidden") })
         : t("documents.version.current")}
-      contentClassName="space-y-3"
       data-testid="document-version"
     >
       <p className="text-sm text-fg-muted"><MessageText text={t("documents.version.description")} /></p>

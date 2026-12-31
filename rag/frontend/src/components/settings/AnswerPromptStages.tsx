@@ -30,7 +30,7 @@ export function AnswerPromptStages({
         </CardTitle>
         <CardDescription>{t(descriptionKey)}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
       {groupStagesByPhase(stages).map((group, index) => {
         const headingId = `answer-prompt-phase-${index}`;
         return (

@@ -98,7 +98,7 @@ export function SandboxCard({ data }: { data: SandboxData }) {
         <StatusBadge {...sandboxBadge(data)} />
       </CardHeader>
       {admin || data.enabled ? (
-        <CardContent className="space-y-5">
+        <CardContent>
           {admin ? (
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0 space-y-1">

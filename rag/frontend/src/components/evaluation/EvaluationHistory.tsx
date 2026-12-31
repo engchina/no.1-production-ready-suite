@@ -103,7 +103,7 @@ export function EvaluationHistory({
           </CardTitle>
           <CardDescription>{t("evaluation.history.description")}</CardDescription>
         </CardHeader>
-        <CardContent className="grid min-w-0 gap-3">
+        <CardContent className="grid min-w-0">
           {query.isPending ? (
             <TimedLoadingState
               label={t("evaluation.history.loading")}
@@ -300,7 +300,7 @@ export function EvaluationHistory({
       </Card>
       {noSelection && page && page.total > 0 ? (
         <Card>
-          <CardContent className="pt-5">
+          <CardContent>
             <EmptyState title={t("evaluation.result.empty")} hint={t("evaluation.result.emptyHint")} />
           </CardContent>
         </Card>

@@ -41,7 +41,7 @@ export function AgentDraftAssistant({
   return (
     <Section title={t("agent.draftAssistant.title")} description={t("agent.draftAssistant.description")}>
       <Card className="min-w-0">
-        <CardContent className="space-y-3 pt-5" data-testid="agent-draft-assistant">
+        <CardContent data-testid="agent-draft-assistant">
           <TextareaField
             id="agent-draft-description"
             label={t("agent.draftAssistant.label")}

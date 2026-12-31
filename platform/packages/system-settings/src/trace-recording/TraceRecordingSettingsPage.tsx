@@ -144,7 +144,7 @@ export function TraceRecordingSettingsPage({
               </CardTitle>
               <CardDescription>{m.settingsDescription}</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-5">
+            <CardContent>
               {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
                   フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
               <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">

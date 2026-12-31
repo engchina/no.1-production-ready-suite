@@ -470,7 +470,7 @@ export function AuditLogPage({ api, runHref }: AuditLogPageProps) {
             <CardHeader>
               <CardTitle>{LIST_LABELS[category]}</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent>
               <ListToolbar
                 search={
                   <SearchField

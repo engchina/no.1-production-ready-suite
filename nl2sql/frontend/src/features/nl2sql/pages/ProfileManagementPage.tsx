@@ -988,7 +988,7 @@ function ProfileEditor({
               />
             ) : null}
           </CardHeader>
-          <CardContent className="grid min-w-0 grid-cols-1 gap-4">
+          <CardContent className="grid min-w-0 grid-cols-1">
             <OperationErrorBanner
               error={deleteError}
               operation={t(
@@ -2222,7 +2222,7 @@ export function ProfileManagementPage() {
         }
       />
 
-      <PageBody className="grid gap-4">
+      <PageBody className="grid">
         <PageNotice
           notice={workspaceNotice}
           action={workspaceNoticeAction}
@@ -2280,7 +2280,7 @@ export function ProfileManagementPage() {
                 editor
               ) : (
                 <Card>
-                  <CardContent className="pt-5">
+                  <CardContent>
                     {profileDetailQuery.isError ? (
                       <ErrorState
                         message={profileDetailQuery.error instanceof Error ? profileDetailQuery.error.message : t("profiles.error.load")}

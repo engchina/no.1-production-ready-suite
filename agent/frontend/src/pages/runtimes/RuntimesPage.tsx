@@ -108,7 +108,7 @@ export function RuntimesPage() {
                       label={data.ready ? t("runtime.builtin.ready") : t("runtime.builtin.notReady")}
                     />
                   </CardHeader>
-                  <CardContent className="space-y-4">
+                  <CardContent>
                     <dl className={RUNTIME_FACTS_CLASS}>
                       <dt className="text-fg-muted">{t("runtime.builtin.sdk")}</dt>
                       <dd className="break-words">
@@ -200,7 +200,7 @@ function StorageCard({ status }: { status: RuntimeStorageStatus }) {
           label={status.persistent ? t("storage.card.persistent") : t("storage.card.notPersistent")}
         />
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
         <dl className={RUNTIME_FACTS_CLASS}>
           <dt className="text-fg-muted">{t("storage.card.backend")}</dt>
           <dd data-testid="runtime-storage-backend">{t(`storage.backend.${status.backend}`)}</dd>

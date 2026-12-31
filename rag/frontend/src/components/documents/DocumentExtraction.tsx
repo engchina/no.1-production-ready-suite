@@ -673,7 +673,6 @@ function VisionDetails({
       summary={t("flow.extraction.vision.details")}
       size="sm"
       className="mt-1"
-      contentClassName="space-y-2"
     >
       {cropUrl ? (
         <img

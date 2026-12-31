@@ -153,7 +153,7 @@ function ExecutableDirectSqlPage() {
   return (
     <>
       <PageHeader title={t("nav.directSql")} subtitle={t("nl2sql.sqlRunner.description")} />
-      <PageBody className="grid gap-4" data-testid="nl2sql-direct-sql">
+      <PageBody className="grid" data-testid="nl2sql-direct-sql">
         <section className="grid gap-4 rounded-md border border-border bg-surface p-4">
           {/* 入力の並び（SQL・ファイル・取得件数上限と操作）は FormGrid の読みやすい幅（60rem）まで。結果はカードの幅で出す（#1891）。 */}
           <FormGrid columns={1}>

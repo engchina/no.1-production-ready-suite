@@ -173,7 +173,7 @@ export function LanguagePackFieldsPanel({
             />
           ) : null}
           {grouped ? (
-            <TabPanel idPrefix={`${idPrefix}-group`} id={currentGroup.id} value={currentGroup.id} className="space-y-4">
+            <TabPanel idPrefix={`${idPrefix}-group`} id={currentGroup.id} value={currentGroup.id}>
               {sectionTabs}
             </TabPanel>
           ) : (

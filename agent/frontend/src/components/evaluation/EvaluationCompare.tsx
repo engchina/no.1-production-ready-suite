@@ -205,7 +205,7 @@ export function EvaluationCompare({
         <CardTitle>{t("evaluation.compare.title")}</CardTitle>
         <CardDescription>{t("evaluation.compare.description")}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
         {jobs.isLoading ? (
           listLoading ? (
             <div aria-busy="true" aria-label={t("loading.evaluationCompareOptions")} data-testid="evaluation-compare-options-loading">

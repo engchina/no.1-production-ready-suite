@@ -136,7 +136,7 @@ export function KnowledgeBaseExtractionFields({
           {t("knowledgeBases.extractionFields.title")}
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent>
         <p className="text-xs leading-relaxed text-fg-muted">
           {t("knowledgeBases.extractionFields.description")}
         </p>

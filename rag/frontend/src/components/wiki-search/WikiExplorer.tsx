@@ -577,9 +577,9 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
           data-full={full ? "true" : undefined}
         >
           <div className="wiki-explorer-main pr-graph-main p-3">
-            {searchMode && <TabPanel id="results" value={view} idPrefix="wiki-view" className="wiki-explorer-results-tabpanel">{resultsPanel}</TabPanel>}
-            <TabPanel id="graph" value={view} idPrefix="wiki-view">{graphPanel}</TabPanel>
-            <TabPanel id="list" value={view} idPrefix="wiki-view">{listPanel}</TabPanel>
+            {searchMode && <TabPanel id="results" value={view} idPrefix="wiki-view" className="space-y-0 wiki-explorer-results-tabpanel">{resultsPanel}</TabPanel>}
+            <TabPanel className="space-y-0" id="graph" value={view} idPrefix="wiki-view">{graphPanel}</TabPanel>
+            <TabPanel className="space-y-0" id="list" value={view} idPrefix="wiki-view">{listPanel}</TabPanel>
           </div>
           {!narrow && inspectorFrame}
         </div>

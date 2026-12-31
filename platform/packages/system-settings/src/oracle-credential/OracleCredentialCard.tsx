@@ -136,7 +136,7 @@ export function OracleCredentialCard({
           ) : null}
         </div>
       </CardHeader>
-      <CardContent className="space-y-5 p-6">
+      <CardContent>
         {status.isPending ? (
           // 読み込み中は経過時間と、要約・欄・確認語の行の形の Skeleton を出す（UX 契約 messaging.md §3.6）。
           <TimedLoadingState

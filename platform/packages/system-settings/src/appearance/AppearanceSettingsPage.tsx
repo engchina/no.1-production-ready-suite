@@ -47,7 +47,7 @@ export function AppearanceSettingsPage({
   return (
     <>
       <PageHeader title={m.title} />
-      <PageBody className="grid gap-4">
+      <PageBody className="grid">
         <Card>
           <CardHeader>
             <CardTitle>{m.themeLabel}</CardTitle>

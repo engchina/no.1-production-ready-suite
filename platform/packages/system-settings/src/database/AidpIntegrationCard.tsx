@@ -125,7 +125,7 @@ export function AidpIntegrationCard({
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-5">
+      <CardContent>
         {query.isPending ? (
           // 最初の読み込みは経過時間付きで示し、下を内容の形の Skeleton で覆う（docs/agents/ui.md「読み込み中」）。
           <TimedLoadingState

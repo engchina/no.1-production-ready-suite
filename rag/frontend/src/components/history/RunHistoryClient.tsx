@@ -102,7 +102,7 @@ export function RunHistoryDetailClient({ runId }: { runId: string }) {
           },
         ]}
       />
-      <PageBody className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1">
         {detail.isError ? (
           <ApiErrorState
             error={detail.error}

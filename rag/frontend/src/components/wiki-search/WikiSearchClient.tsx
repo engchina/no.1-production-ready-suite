@@ -300,7 +300,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
   if (manual && profiles.isSuccess && profiles.data.items.length === 0) {
     return (
       <Card>
-        <CardContent className="pt-5">
+        <CardContent>
           <EmptyState
             title={t("search.searchAnswerProfileRequired.title")}
             hint={t("search.searchAnswerProfileRequired.hint")}
@@ -326,7 +326,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
       {/* ナレッジベース詳細は図の上の欄でナレッジベースの中を検索する（#5922）。質問の欄は Wiki 検索だけ。 */}
       {manual && (!screen.full || showQuestion) && (
         <Card>
-          <CardContent className="pt-4">{inputs}</CardContent>
+          <CardContent>{inputs}</CardContent>
         </Card>
       )}
       {manual && (profiles.isPending || scopePending) && (
@@ -345,7 +345,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
       ))}
       {noKbs ? (
         <Card>
-          <CardContent className="pt-5">
+          <CardContent>
             <EmptyState title={t("wiki.search.noScope")} />
           </CardContent>
         </Card>
@@ -389,7 +389,7 @@ export function WikiWorkspace({ knowledgeBaseId, kbName }: { knowledgeBaseId?: s
         manual && !profiles.isPending && !profiles.isError && !scopePending && !available.isError && (
           // 検索前の案内は RAG 検索と同じ箱と文にする。プロファイルが未選択でも同じ案内を出す（#6243・#7159）。
           <Card>
-            <CardContent className="pt-5">
+            <CardContent>
               <EmptyState title={t("search.initialPrompt")} />
             </CardContent>
           </Card>

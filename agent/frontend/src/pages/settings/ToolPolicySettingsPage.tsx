@@ -368,7 +368,7 @@ export function ToolPolicySettingsPage() {
               <CardTitle>{t("nav.settingsToolPolicy")}</CardTitle>
               <CardDescription>{t("page.settings.toolPolicy.subtitle")}</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-5">
+            <CardContent>
               <SelectField<"approval" | "deny">
                 id="tool-policy-default-mode"
                 label={t("settings.toolPolicy.defaultMode")}
@@ -454,7 +454,7 @@ function ToolPolicySkeleton() {
         <CardTitle>{t("nav.settingsToolPolicy")}</CardTitle>
         <CardDescription>{t("page.settings.toolPolicy.subtitle")}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-5">
+      <CardContent>
         <FieldSkeleton width="md" fieldLabel={t("settings.toolPolicy.defaultMode")} />
         <Skeleton className="h-[var(--control-height-md)] w-full sm:w-[var(--field-width-lg)]" />
         <TableSkeleton columns={4} />

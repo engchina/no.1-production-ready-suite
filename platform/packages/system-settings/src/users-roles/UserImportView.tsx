@@ -261,7 +261,7 @@ export function UserImportView({
           testId: "security-users-back",
         }}
       />
-      <PageBody className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1">
         <Card data-testid="user-import-source">
           <CardHeader>
             <CardTitle>{t("security.userImport.source")}</CardTitle>
@@ -352,7 +352,7 @@ export function UserImportView({
                   {t(problems.length ? "security.userImport.problemList" : "security.userImport.review")}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="grid gap-4">
+              <CardContent className="grid">
                 {problems.length > 0 ? (
                   <>
                     <Banner

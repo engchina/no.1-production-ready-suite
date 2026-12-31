@@ -68,7 +68,7 @@ export function ChatHistoryTabs({
     staleTime: 0,
   });
   const items = received.data?.items ?? [];
-  const panelClass = "flex min-h-0 flex-1 flex-col gap-3";
+  const panelClass = "flex min-h-0 flex-1 flex-col";
   return (
     <>
       <Tabs

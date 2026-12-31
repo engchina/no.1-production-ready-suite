@@ -276,7 +276,7 @@ function ChunkingCard({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-5">
+      <CardContent>
         <RadioOptionGroup<ChunkingStrategyName>
           id="settings-chunking-strategy"
           legend={t("settings.chunking.strategy")}

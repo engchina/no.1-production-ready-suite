@@ -373,7 +373,7 @@ export function ApprovalsPage() {
                 <CardHeader>
                   <CardTitle>{t("approval.list")}</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-4">
+                <CardContent>
                   <ListToolbar
                     search={
                       <ListSearchField
@@ -469,7 +469,7 @@ export function ApprovalsPage() {
                       testId="approval-object-actions"
                     />
                   </CardHeader>
-                  <CardContent className="space-y-4">
+                  <CardContent>
                     <dl className="grid gap-4 sm:grid-cols-2">
                       <ApprovalFact label={t("run.form.goal")} value={selected.run.goal} className="sm:col-span-2" />
                       <ApprovalFact
@@ -521,7 +521,7 @@ export function ApprovalsPage() {
                   <CardHeader>
                     <CardTitle>{t("approval.relatedRun")}</CardTitle>
                   </CardHeader>
-                  <CardContent className="space-y-4">
+                  <CardContent>
                     <dl className="grid gap-4 sm:grid-cols-2">
                       <ApprovalFact label={t("audit.runId")} value={selected.run.id} mono />
                       <ApprovalFact label={t("audit.runStatus")} value={runStatusView(selected.run.status).label} />

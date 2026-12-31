@@ -109,7 +109,7 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId
             </span>
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent>
           <KnowledgeBaseDocuments knowledgeBase={kb} canAssign={isActive} />
         </CardContent>
       </Card>

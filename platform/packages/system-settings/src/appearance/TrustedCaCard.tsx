@@ -203,7 +203,7 @@ export function TrustedCaCard({ api, messages: m }: TrustedCaCardProps) {
         <CardTitle>{m.trustedCaTitle}</CardTitle>
         <CardDescription>{m.trustedCaDescription}</CardDescription>
       </CardHeader>
-      <CardContent className="grid min-w-0 gap-4">
+      <CardContent className="grid min-w-0">
         <FileDropzone
           variant="compact"
           controlClassName={FIELD_WIDTH_CLASS.lg}

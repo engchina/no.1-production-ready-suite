@@ -1479,7 +1479,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
             // 使える業務 Agent が無い案内は会話の欄の外に単独で出る。灰色の地に直接置かず、白い箱に入れる
             // （チャットで同じ形。#6248）。
             <Card>
-              <CardContent className="pt-5">{targetSelector}</CardContent>
+              <CardContent>{targetSelector}</CardContent>
             </Card>
           ))}
       </PageBody>

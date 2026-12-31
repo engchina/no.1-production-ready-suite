@@ -754,7 +754,7 @@ function SuiteSummary({ query }: { query: ReturnType<typeof useEvaluationSetting
   const thresholdEntries = orderedThresholdEntries(status?.thresholds ?? query.data?.thresholds);
   return (
     <Card className="min-w-0" data-testid="evaluation-suite">
-      <CardContent className="space-y-2 py-3">
+      <CardContent>
         {query.isPending ? (
           <TimedLoadingState
             label={t("settings.loading")}
@@ -892,7 +892,7 @@ function EvaluationResult({
           ) : null}
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
         {exportContext ? (
           <p className="text-xs text-fg-muted" data-testid="evaluation-export-helper">
             <MessageText text={t(

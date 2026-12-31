@@ -186,7 +186,7 @@ function DataScopeCard({
           />
         </div>
       </CardHeader>
-      <CardContent className="grid min-w-0 gap-4">
+      <CardContent className="grid min-w-0">
         {candidates.isLoading ? (
           <TimedLoadingState label={t(keys.loading)} testId={`agent-data-scope-${connection}-loading`}>
             <FormSkeleton fields={1} title={false} actions={false} />

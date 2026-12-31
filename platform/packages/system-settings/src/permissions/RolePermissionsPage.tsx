@@ -705,7 +705,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
     return (
       <>
         <PageHeader title={m.title} back={back} />
-        <PageBody className="grid gap-4">
+        <PageBody className="grid">
           {loadError ? (
             <Banner severity="danger">{loadError}</Banner>
           ) : (
@@ -734,7 +734,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
           // 一覧へ戻るは左上（#618）。保存はフォームの末尾の FormActionBar（#1786）。
           back={back}
         />
-        <PageBody className="grid grid-cols-1 gap-5">
+        <PageBody className="grid grid-cols-1">
           <CombinedBanner
             items={[
               ...loadItems,
@@ -895,7 +895,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
 
             {targets.map((target) => (
               <Card key={target.key} data-testid={`security-permissions-target-${target.key}`}>
-                <CardContent className="pt-4">
+                <CardContent>
                   <TargetFieldset
                     target={target}
                     knownItems={targetItems[target.key] ?? []}
@@ -972,7 +972,7 @@ export function RolePermissionsPage<R extends PermissionRole = PermissionRole>({
         actionsLabel={m.actionsLabel}
         actionsTestId="security-permissions-actions"
       />
-      <PageBody className="grid grid-cols-1 gap-4">
+      <PageBody className="grid grid-cols-1">
         {banners}
         <section className="grid min-w-0 gap-3" aria-label={m.listTitle} data-testid="security-permissions-list">
           {/* 件数はツールバーの右の ListCount 1 か所（#1891）。件数の読み上げは検索欄の resultCountLabel が行う。 */}

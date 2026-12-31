@@ -84,14 +84,16 @@ export function SignalsSkeleton() {
   return (
     <div className="space-y-4">
       <Card>
-        <CardContent className="grid grid-cols-2 gap-4 pt-4 xl:grid-cols-3">
-          {Array.from({ length: 3 }, (_, index) => (
-            <Skeleton key={index} className="h-16" />
-          ))}
+        <CardContent>
+          <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
+            {Array.from({ length: 3 }, (_, index) => (
+              <Skeleton key={index} className="h-16" />
+            ))}
+          </div>
         </CardContent>
       </Card>
       <Card>
-        <CardContent className="pt-4">
+        <CardContent>
           <TableSkeleton columns={6} />
         </CardContent>
       </Card>
@@ -132,7 +134,7 @@ export function SignalsContent({
   if (summary.runs === 0 && !selectedId) {
     return (
       <Card>
-        <CardContent className="pt-4">
+        <CardContent>
           <EmptyState title={t("feedback.signals.empty.title")} hint={t("feedback.signals.empty.hint")} />
           <ReportSourceNote source={report.source} />
         </CardContent>
@@ -147,31 +149,33 @@ export function SignalsContent({
           <CardDescription>{t("feedback.signals.summary.description")}</CardDescription>
           <ReportSourceNote source={report.source} />
         </CardHeader>
-        <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-          <div className="grid grid-cols-2 gap-x-5 gap-y-4 self-start sm:grid-cols-3 lg:grid-cols-2" data-testid="signals-summary">
-            <MetricTile
-              label={t("feedback.signals.summary.flagged")}
-              value={formatNumber(summary.flagged)}
-              detail={countDelta(summary.flagged, previous.flagged)}
-            />
-            <MetricTile
-              label={t("feedback.signals.summary.flaggedRate")}
-              value={formatRate(summary.flagged_rate)}
-              detail={rateDelta(summary.flagged_rate, previous.flagged_rate, t("feedback.signals.summary.noPrevious"))}
-            />
-            <MetricTile
-              label={t("feedback.signals.summary.runs")}
-              value={formatNumber(summary.runs)}
-              detail={countDelta(summary.runs, previous.runs)}
-            />
+        <CardContent>
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+            <div className="grid grid-cols-2 gap-x-5 gap-y-4 self-start sm:grid-cols-3 lg:grid-cols-2" data-testid="signals-summary">
+              <MetricTile
+                label={t("feedback.signals.summary.flagged")}
+                value={formatNumber(summary.flagged)}
+                detail={countDelta(summary.flagged, previous.flagged)}
+              />
+              <MetricTile
+                label={t("feedback.signals.summary.flaggedRate")}
+                value={formatRate(summary.flagged_rate)}
+                detail={rateDelta(summary.flagged_rate, previous.flagged_rate, t("feedback.signals.summary.noPrevious"))}
+              />
+              <MetricTile
+                label={t("feedback.signals.summary.runs")}
+                value={formatNumber(summary.runs)}
+                detail={countDelta(summary.runs, previous.runs)}
+              />
+            </div>
+            <SignalCounts summary={summary} previous={previous} />
           </div>
-          <SignalCounts summary={summary} previous={previous} />
         </CardContent>
       </Card>
 
       {report.total === 0 && !selectedId ? (
         <Card className="min-w-0">
-          <CardContent className="pt-4">
+          <CardContent>
             {filtered ? (
               <EmptyState
                 title={t("feedback.signals.noMatch.title")}

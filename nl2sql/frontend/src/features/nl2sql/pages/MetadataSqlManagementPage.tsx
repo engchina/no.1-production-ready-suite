@@ -548,7 +548,7 @@ function MetadataSqlManagementPage({ mode }: { mode: MetadataMode }) {
           },
         ]}
       />
-      <PageBody className="grid gap-4">
+      <PageBody className="grid">
         <RetryPageNotice
           notice={
             message

@@ -618,7 +618,7 @@ export function SystemTablesCard({
         </div>
       </CardHeader>
 
-      <CardContent className="min-w-0 space-y-5 p-6">
+      <CardContent>
         {statusQuery.isPending ? (
           <TimedLoadingState
             label={text("settings.database.systemTables.loading")}
@@ -1091,7 +1091,6 @@ function SystemTablesDetails({
     <Disclosure
       summary={text("settings.database.systemTables.details.title", counts)}
       summaryClassName="px-4 py-3 font-medium"
-      contentClassName="p-4"
     >
         {/* 適用済みは件数だけにする（migration は増え続け、全件を並べても判断に使えない）。
             未適用・不一致は「作成・更新」で直す対象なので名前を出す（#658）。 */}

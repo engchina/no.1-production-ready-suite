@@ -877,7 +877,7 @@ export function ModelSettingsPage({
                   {t("settings.model.enterprise.description")}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-5">
+              <CardContent>
                 {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
                     フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
                 <fieldset disabled={operationBusy} aria-busy={operationBusy} className="min-w-0">
@@ -967,7 +967,7 @@ export function ModelSettingsPage({
                   {t("settings.model.enterprise.modelsDescription")}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-5">
+              <CardContent>
                 {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
                     フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
                 <fieldset disabled={operationBusy} aria-busy={operationBusy} className="min-w-0">
@@ -1038,7 +1038,7 @@ export function ModelSettingsPage({
                   {t("settings.model.genai.description")}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-5">
+              <CardContent>
                 {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
                     フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
                 <fieldset disabled={operationBusy} aria-busy={operationBusy} className="min-w-0">
@@ -1811,7 +1811,7 @@ function ModelCatalogEditor({
         summary={t("settings.model.enterprise.parameterHelp")}
         defaultOpen={false}
         data-testid="model-parameter-help"
-        contentClassName="space-y-3 border-t border-border p-3"
+        contentClassName="border-t border-border"
       >
         <dl className="grid gap-x-4 gap-y-2 text-xs leading-relaxed sm:grid-cols-[8rem_minmax(0,1fr)]">
           {(

@@ -283,7 +283,8 @@ export function TabPanel({
       id={`${idPrefix}-panel-${id}`}
       aria-labelledby={`${idPrefix}-tab-${id}`}
       tabIndex={0}
-      className={cn("min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring", className)}
+      className={cn(// 中身の間隔（#7515）: ページのタブはカードどうしの 1.5rem、カードの中のタブはまとまりどうしの 1rem。
+        "min-w-0 space-y-6 [[data-card]_&]:space-y-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring", className)}
     >
       {children}
     </div>

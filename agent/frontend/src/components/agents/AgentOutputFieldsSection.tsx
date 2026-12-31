@@ -70,7 +70,7 @@ export function AgentOutputFieldsSection({
   return (
     <Section title={t("agent.output.title")} description={t("agent.output.description")}>
       <Card className="min-w-0">
-        <CardContent className="space-y-4 pt-5" data-testid="agent-output-fields">
+        <CardContent data-testid="agent-output-fields">
           {value.length === 0 ? (
             <EmptyState title={t("agent.output.empty")} hint={t("agent.output.emptyHint")} />
           ) : (

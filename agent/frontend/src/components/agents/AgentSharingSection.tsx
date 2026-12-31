@@ -117,7 +117,7 @@ export function AgentSharingSection({
     return (
       <Section title={t("agent.share.reviewTitle")} description={t("agent.share.reviewDescription")}>
         <Card className="min-w-0">
-          <CardContent className="space-y-3 pt-5" data-testid="agent-share-review">
+          <CardContent data-testid="agent-share-review">
             <p className="text-sm text-fg">
               {t("agent.share.reviewRequested", { name: ownerName, date: formatDate(request.requested_at) })}
             </p>
@@ -171,7 +171,7 @@ export function AgentSharingSection({
   return (
     <Section title={t("agent.share.title")} description={t("agent.share.description")}>
       <Card className="min-w-0">
-        <CardContent className="space-y-3 pt-5" data-testid="agent-share">
+        <CardContent data-testid="agent-share">
           {requested && request ? (
             <Banner severity="info">{t("agent.share.pending", { date: formatDate(request.requested_at) })}</Banner>
           ) : (

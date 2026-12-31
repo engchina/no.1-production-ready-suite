@@ -182,7 +182,7 @@ function KnowledgeBaseList({
             : []
         }
       />
-      <PageBody className="grid grid-cols-1 gap-5">
+      <PageBody className="grid grid-cols-1">
         {load.phase === "stale" ? (
           <DataLoadStaleNotice
             error={query.error}

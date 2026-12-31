@@ -579,7 +579,7 @@ function EvaluationOverview({
             </CardTitle>
             <CardDescription>{t("evaluation.sets.description")}</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent>
             {agentsLoading ? (
               // 業務 Agent が決まるまで評価セットを取得できない。「評価セットはまだありません」と言わず、
               // 経過時間を 1 か所だけ出し、欄の行と表の形で寸法を予約する（#4649）。
@@ -754,7 +754,7 @@ function EvaluationOverview({
         ) : jobs.data && jobs.data.total > 0 ? (
           // 評価を選ぶまでの案内（1 件も無ければ過去の評価の案内だけ。D-7494）。
           <Card>
-            <CardContent className="pt-5">
+            <CardContent>
               <EmptyState title={t("evaluation.result.empty")} hint={t("evaluation.result.emptyHint")} />
             </CardContent>
           </Card>
@@ -953,7 +953,7 @@ function JobView({
             </Button>
           ) : null}
         </CardHeader>
-        <CardContent className="grid min-w-0 gap-4">
+        <CardContent className="grid min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <StatusBadge variant={jobStatusVariant(job.status)} label={jobStatusLabel(job.status)} />
             <span className="text-sm font-semibold tabular-nums text-fg">
@@ -1013,7 +1013,7 @@ function JobView({
             })}
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent>
           {downloadFailure ? (
             <div data-testid="evaluation-results-download-error">
               <Banner severity="danger" title={t("evaluation.results.downloadFailed")}>

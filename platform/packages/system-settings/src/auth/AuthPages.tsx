@@ -349,7 +349,7 @@ export function PasswordChangePage({ brand, routes, entryRoute, messages, descri
             <CardTitle>{m.passwordTitle}</CardTitle>
             <p className="text-sm leading-6 text-fg-muted">{m.passwordNotAllowedSubtitle}</p>
           </CardHeader>
-          <CardContent className="space-y-5">
+          <CardContent>
             <Banner severity="warning">{m.passwordNotAllowed}</Banner>
             <div className="grid gap-2 sm:grid-cols-2">
               <Button type="button" size="lg" className="w-full whitespace-nowrap" variant="secondary" onClick={handleBack} icon={ArrowLeft}>
@@ -422,7 +422,7 @@ export function ForbiddenPage({ brand, entryRoute, messages }: ForbiddenPageProp
         <CardHeader>
           <CardTitle>{m.forbiddenTitle}</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-5">
+        <CardContent>
           <Banner severity="warning">
             <p>{m.forbiddenDescription}</p>
             {typeof requestId === "string" && requestId ? (

@@ -160,7 +160,7 @@ function NewRunPage({ editor }: { editor: EditorRoute }) {
               <CardHeader>
                 <CardTitle>{t("run.form.submit")}</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-4">
+              <CardContent>
                 <TargetSelectField
                   placement="form"
                   labels={searchableSelectLabels()}
@@ -279,7 +279,7 @@ function RunFormSkeleton({ draftSwitch }: { draftSwitch: boolean }) {
       <CardHeader>
         <CardTitle>{t("run.form.submit")}</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
         <FieldSkeleton width="lg" fieldLabel={t("run.form.agent")} />
         {/* 下書きで実行するスイッチの行（1 行の高さ）。 */}
         {draftSwitch ? <Skeleton className="h-[1lh] w-40 text-base" /> : null}

@@ -247,7 +247,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
       { id: "evidence", label: t("graph.evidence"), count: evidence.length },
     ]} />
     <div className="pr-graph-inspector-body text-sm">
-      <TabPanel idPrefix="graph-inspector" id="detail" value={tab}>
+      <TabPanel className="space-y-0" idPrefix="graph-inspector" id="detail" value={tab}>
         {node ? <>
           {node.ranks.graph != null && <p className="text-xs text-fg-muted">{t("graph.rank", { rank: node.ranks.graph })}</p>}
           {connected.length ? <ul className="divide-y divide-border">{connected.map((e) => relationRow(e, node))}</ul> : t("graph.emptyRelations")}
@@ -256,7 +256,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
             t(i ? "graph.to" : "graph.from"), id + i))}
         </div>}
       </TabPanel>
-      <TabPanel idPrefix="graph-inspector" id="evidence" value={tab}>
+      <TabPanel className="space-y-0" idPrefix="graph-inspector" id="evidence" value={tab}>
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-2 break-words border-b border-border py-3">
           <GraphSource heading={sourceLabels.headings.get(e.id)} source={e} />
           <SourceQuote>{e.text}</SourceQuote>
@@ -363,7 +363,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
             {!!removed?.size && <Button variant="secondary" size="sm" onClick={onRestore}>{t("graph.restore")}</Button>}
           </div>
           {!nodes.length && !!loaded.nodes.length && view !== "sources" && <p role="status" className="text-sm text-fg-muted"><MessageText text={t("graph.noneMatching")} /></p>}
-          <TabPanel idPrefix="graph-results" id="graph" value={view} keepMounted={graphOpened}>
+          <TabPanel className="space-y-0" idPrefix="graph-results" id="graph" value={view} keepMounted={graphOpened}>
             <GraphExplorer ref={camera} testId="semantic-graph" nodes={drawnNodes} edges={drawnEdges}
               toolbar={find && <GraphFind kbId={find.kbId} initialName={find.initialName} onFound={receive} />}
               layouts={{ labels: layoutLabels, container: layoutSlot,
@@ -373,7 +373,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
               onExpand={(id) => expand(id)} onOpen={(id) => choose([id])} onCollapse={onCollapse} onConnect={path}
               onRemove={(ids) => { onHide(ids); choose([]); }} />
           </TabPanel>
-          <TabPanel idPrefix="graph-results" id="sources" value={view} className={column}>
+          <TabPanel idPrefix="graph-results" id="sources" value={view} className={`space-y-0 ${column}`}>
             <ListScrollRegion className={region} label={t("graph.sources")}>
               {originals.map((ref) => <article key={ref.id} className="space-y-2 break-words border-b border-border py-3 last:border-0">
                 <GraphSource heading={sourceLabels.headings.get(ref.id)} source={ref} />
@@ -383,7 +383,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
             </ListScrollRegion>
             {!originals.length && <p role="status" className="text-sm text-fg-muted"><MessageText text={t("graph.noneMatching")} /></p>}
           </TabPanel>
-          <TabPanel idPrefix="graph-results" id="list" value={view} className={column}>
+          <TabPanel idPrefix="graph-results" id="list" value={view} className={`space-y-0 ${column}`}>
             {!!listRows.length && <div className={`space-y-2 ${column}`}>
               <ListCount total={listRows.length} />
               <DataTable

@@ -337,7 +337,7 @@ export function RunStepDetailsView(props: RunStepDetailsViewProps) {
       { id: "reasoning", label: labels.reasoning }, { id: "output", label: labels.output }, { id: "schema", label: labels.schema },
       ...(props.showTiming === false ? [] : [{ id: "timing", label: labels.timing }]),
     ]} />
-    <TabPanel idPrefix={id} id={tab} value={tab}>
+    <TabPanel className="space-y-0" idPrefix={id} id={tab} value={tab}>
       {tab === "overview" && overviewEmpty ? <p className="text-xs text-fg-muted"><MessageText text={props.stepStatus === "skipped" && !call ? labels.skipped : call?.capture_enabled === false ? labels.disabled : labels.notRecorded} /></p> : tab === "overview" ? <RunStepDetailsBody {...props} details={{ ...props.details, fields: [...(props.details.fields ?? []), ...Object.entries(props.showStatistics === false ? {} : presentation?.stats ?? {}).flatMap(([key, value]) => callStatisticField(key, value, labels) ?? [])] }} testId={undefined} /> :
         tab === "timing" ? <RunStepDetailsBody details={{ fields: [
           { label: labels.startedAt, value: props.timing?.startedAt ? formatRunDateTime(props.timing.startedAt, { seconds: true, timeZone: true }) : labels.notRecorded, mono: Boolean(props.timing?.startedAt) },

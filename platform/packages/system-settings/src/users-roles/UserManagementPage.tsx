@@ -966,7 +966,7 @@ export function UserManagementPage({
     return (
       <>
         <PageHeader title={t("nav.securityUsers")} back={back} />
-        <PageBody className="grid gap-4">
+        <PageBody className="grid">
           {initialLoadFailed ? (
             <ErrorState message={loadError} onRetry={() => void load()} />
           ) : (
@@ -1007,7 +1007,7 @@ export function UserManagementPage({
           // 一覧へ戻るは左上（#618）。確定（作成・保存）はフォームの末尾の FormActionBar（#1786）。
           back={back}
         />
-        <PageBody className="grid grid-cols-1 gap-5">
+        <PageBody className="grid grid-cols-1">
           <CombinedBanner
             items={[
               !initialLoadFailed && { id: "load", severity: "danger", children: loadError },
@@ -1213,7 +1213,7 @@ export function UserManagementPage({
                   {t("security.users.section.signIn")}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="grid gap-4">
+              <CardContent className="grid">
                 <dl className="grid gap-3 md:grid-cols-3">
                   <SecurityDetailField label={t("security.common.status")}>
                     {userStatusLabel(editingUser)}
@@ -1319,7 +1319,7 @@ export function UserManagementPage({
         actionsLabel={t("security.users.actionsLabel")}
         actionsTestId="security-users-actions"
       />
-      <PageBody className="grid grid-cols-1 gap-4">
+      <PageBody className="grid grid-cols-1">
         {/* 読み込み（表示の更新）の失敗はページの状態なので、本文の先頭に出す。 */}
         {loadError && !initialLoadFailed ? <Banner severity="danger">{loadError}</Banner> : null}
         {initialLoadFailed ? (

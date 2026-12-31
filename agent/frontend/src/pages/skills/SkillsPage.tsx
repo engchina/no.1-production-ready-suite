@@ -391,7 +391,7 @@ function SkillEditor({
         // 一覧へ戻るは左上（#618）。確定（作成・保存と変更を破棄）はフォームの末尾の FormActionBar（#1786）。
         back={{ label: t("common.backToList"), ariaLabel: t("editor.backToListOf", { list: t("skills.title") }), onClick: () => void back(), testId: "editor-back" }}
       />
-      <PageBody className="space-y-6">
+      <PageBody>
         {skill ? (
           // 見出しはタイトルと対象の操作だけにし、利用者が書いた説明は状態の下の本文に全文で出す（#4537）。
           <Card className="min-w-0">
@@ -407,7 +407,7 @@ function SkillEditor({
                 testId="skill-object-actions"
               />
             </CardHeader>
-            <CardContent className="grid min-w-0 grid-cols-1 gap-3">
+            <CardContent className="grid min-w-0 grid-cols-1">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge variant={skillSourceVariant(skill.source)} label={skillSourceLabel(skill.source)} icon={false} />
                 <StatusBadge
@@ -432,7 +432,7 @@ function SkillEditor({
             <Section title={t("skills.basic")}>
               <Card className="min-w-0">
                 {/* 通常の欄は FormGrid の既定幅、指示だけ所属カードの全幅にする。 */}
-                <CardContent className="space-y-4 pt-5">
+                <CardContent>
                   <FormGrid>
                     {/* ID は作成時だけ入力でき、必須（backend の create_agent_skill と送信ガード）。 */}
                     <TextField
@@ -506,7 +506,7 @@ function SkillEditor({
             </Section>
             <Section title={t("skills.dependencies")}>
               <Card className="min-w-0">
-                <CardContent className="pt-5">
+                <CardContent>
                   <FormGrid columns={1}>
                     <TextareaField
                       id="skill-mcp-requirements"
@@ -666,7 +666,7 @@ function SkillReadOnlyDetail({ skill }: { skill: AgentSkill }) {
       <Section title={t("skills.instructions")}>
         <Card className="min-w-0">
           <CardContent
-            className={`space-y-3 pt-5 ${INFORMATION_CARD_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
+            className={`${INFORMATION_CARD_LIST_SCROLL_CLASS} ${INFORMATION_TABLE_FOCUS_CLASS}`}
             role="region"
             aria-label={t("skills.instructions")}
             tabIndex={0}
@@ -684,10 +684,12 @@ function SkillReadOnlyDetail({ skill }: { skill: AgentSkill }) {
       </Section>
       <Section title={t("skills.dependencies")}>
         <Card className="min-w-0">
-          <CardContent className="grid min-w-0 gap-4 pt-5 md:grid-cols-2">
-            <JsonPanel title={t("skills.mcpRequirements")} value={skill.mcp_requirements} />
-            {/* SKILL.md と同じディレクトリの references/ の参照文書（本文は Run のときだけ読む。#1803）。 */}
-            <JsonPanel title={t("skills.references")} value={skill.references} />
+          <CardContent>
+            <div className="grid min-w-0 gap-4 md:grid-cols-2">
+              <JsonPanel title={t("skills.mcpRequirements")} value={skill.mcp_requirements} />
+              {/* SKILL.md と同じディレクトリの references/ の参照文書（本文は Run のときだけ読む。#1803）。 */}
+              <JsonPanel title={t("skills.references")} value={skill.references} />
+            </div>
           </CardContent>
         </Card>
       </Section>

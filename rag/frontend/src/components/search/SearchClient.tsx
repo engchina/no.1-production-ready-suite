@@ -613,7 +613,7 @@ export function SearchClient() {
         <section className="space-y-6">
           {searchAnswerProfilesQuery.isLoading ? (
             <Card>
-              <CardContent className="pt-5">
+              <CardContent>
                 <TimedLoadingState
                   label={t("search.searchAnswerProfileLoading")}
                   operationKey="search-search-answer-profiles-load"
@@ -631,7 +631,7 @@ export function SearchClient() {
             />
           ) : searchAnswerProfiles.length === 0 ? (
             <Card>
-              <CardContent className="pt-5">
+              <CardContent>
                 <EmptyState
                   title={t("search.searchAnswerProfileRequired.title")}
                   hint={t("search.searchAnswerProfileRequired.hint")}
@@ -647,7 +647,7 @@ export function SearchClient() {
             <>
           {/* 検索条件。プロファイル・詳細条件・入力欄の上の設定・質問の入力欄を 1 カードへ収める（#1778・#7469）。 */}
           <Card>
-            <CardContent className="space-y-3 pt-4">
+            <CardContent>
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
                   <div className="min-w-0 flex-1 basis-60">
@@ -864,7 +864,7 @@ export function SearchClient() {
           {/* 状態別表示 */}
           {phase === "idle" ? (
             <Card>
-              <CardContent className="pt-5">
+              <CardContent>
                 <EmptyState title={t("search.sendPrompt")} />
               </CardContent>
             </Card>
@@ -900,7 +900,7 @@ export function SearchClient() {
                 <>
                 {processView}
                 <Card>
-                  <CardContent className="space-y-3 pt-4">
+                  <CardContent>
                     {answerModel ? (
                       <h3
                         className="min-w-0 border-b border-border pb-2 text-sm font-semibold text-fg [overflow-wrap:anywhere]"
@@ -1001,7 +1001,7 @@ export function SearchClient() {
                 <Banner severity="info">{t("search.clarificationHint")}</Banner>
               ) : noResults ? (
                 <Card>
-                  <CardContent className="pt-5">
+                  <CardContent>
                     <EmptyState title={t("search.noResults")} hint={t("search.noResultsHint")} />
                   </CardContent>
                 </Card>

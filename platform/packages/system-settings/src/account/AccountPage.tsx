@@ -106,7 +106,7 @@ export function AccountPage({ loginRoute, apiKeys, answerStyleApi, describePassw
         }
       />
       <PageBody>
-        <TabPanel idPrefix={TAB_ID_PREFIX} id="api-keys" value={tab} className="grid content-start gap-6">
+        <TabPanel idPrefix={TAB_ID_PREFIX} id="api-keys" value={tab} className="grid content-start">
           <MyApiKeysPanel
             api={apiKeys.api}
             endpoints={apiKeys.endpoints}
@@ -116,7 +116,7 @@ export function AccountPage({ loginRoute, apiKeys, answerStyleApi, describePassw
             agentScopeFailure={apiKeys.agentScopeFailure}
           />
         </TabPanel>
-        <TabPanel idPrefix={TAB_ID_PREFIX} id="password" value={tab} className="grid content-start gap-6">
+        <TabPanel idPrefix={TAB_ID_PREFIX} id="password" value={tab} className="grid content-start">
           {user?.debug_mode ? (
             <div data-testid="account-password-local">
               <Banner severity="info">{m.accountPasswordLocal}</Banner>
@@ -130,7 +130,7 @@ export function AccountPage({ loginRoute, apiKeys, answerStyleApi, describePassw
           )}
         </TabPanel>
         {answerStyleApi ? (
-          <TabPanel idPrefix={TAB_ID_PREFIX} id="answer-style" value={tab} className="grid content-start gap-6">
+          <TabPanel idPrefix={TAB_ID_PREFIX} id="answer-style" value={tab} className="grid content-start">
             <AnswerStylePanel api={answerStyleApi} />
           </TabPanel>
         ) : null}

@@ -111,7 +111,7 @@ export function ToolsPage() {
               ) : (
                 // 詳細の箱（ToolCard）と同じ場所に出るので、同じ白い箱に入れる（#6248）。
                 <Card className="min-w-0">
-                  <CardContent className="pt-5">
+                  <CardContent>
                     <EmptyState title={t("common.empty.title")} hint={t("tool.selectHint")} />
                   </CardContent>
                 </Card>
@@ -134,7 +134,7 @@ function ToolCard({ tool }: { tool: ToolDefinition }) {
         </div>
         <StatusBadge {...permissionView(tool.permission_level)} icon={false} />
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent>
         <div className="flex flex-wrap gap-2">
           {tool.audit_tags.map((tag) => (
             <span key={tag} className="min-w-0 max-w-full rounded-md border border-border px-2 py-1 text-xs text-fg-muted [overflow-wrap:anywhere]">

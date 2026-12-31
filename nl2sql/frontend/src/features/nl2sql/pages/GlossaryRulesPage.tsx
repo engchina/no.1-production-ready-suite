@@ -199,7 +199,7 @@ export function GlossaryRulesPage() {
           },
         ]}
       />
-      <PageBody className="grid gap-4">
+      <PageBody className="grid">
         <PageNotice notice={errorText ? { tone: "danger", message: errorText } : null} />
 
         <DbObjectManagementPanelShell

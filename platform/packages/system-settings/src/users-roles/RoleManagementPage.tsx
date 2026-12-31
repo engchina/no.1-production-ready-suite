@@ -636,7 +636,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
     return (
       <>
         <PageHeader title={t("nav.securityRoles")} back={back} />
-        <PageBody className="grid gap-4">
+        <PageBody className="grid">
           {initialLoadFailed ? (
             <ErrorState message={loadError} onRetry={() => void load()} />
           ) : (
@@ -664,7 +664,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
           // 一覧へ戻るは左上（#618）。確定（作成・保存）はフォームの末尾の FormActionBar（#1786）。
           back={back}
         />
-        <PageBody className="grid grid-cols-1 gap-5">
+        <PageBody className="grid grid-cols-1">
           {loadErrorBanner}
           {editingRole?.role_code === SYSTEM_ADMIN_ROLE_CODE ? (
             <Banner severity="info">{t("security.roles.systemAdminNotice")}</Banner>
@@ -825,7 +825,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
         actionsLabel={t("security.roles.actionsLabel")}
         actionsTestId="security-roles-actions"
       />
-      <PageBody className="grid grid-cols-1 gap-4">
+      <PageBody className="grid grid-cols-1">
         {loadErrorBanner}
         {initialLoadFailed ? (
           <ErrorState message={loadError} onRetry={() => void load()} />

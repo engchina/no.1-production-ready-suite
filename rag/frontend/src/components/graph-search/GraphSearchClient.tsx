@@ -73,7 +73,7 @@ export function GraphSearchClient() {
     <PageHeader title={t("nav.graphSearch")} subtitle={t("graph.subtitle")} />
     <PageBody>
       {profiles.isSuccess && !profiles.data.items.length ?
-        <Card><CardContent className="pt-5"><EmptyState title={t("search.searchAnswerProfileRequired.title")} hint={t("search.searchAnswerProfileRequired.hint")} /></CardContent></Card> :
+        <Card><CardContent><EmptyState title={t("search.searchAnswerProfileRequired.title")} hint={t("search.searchAnswerProfileRequired.hint")} /></CardContent></Card> :
         <GraphScreen picker={picker} notes={notes} saved={input} onSave={patch} required={required} waiting={!profiles.isSuccess || !!profile}
           guide={!profiles.isError && !scope.isError && !unavailable && !(profile && scope.isSuccess && !kbs.length)}
           workspace={valid ? {
@@ -117,7 +117,7 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
       {screen.action}
     </div>}
     {(asking || setup) && <Card className="pr-graph-question">
-      <CardContent className="space-y-3 pt-4">
+      <CardContent>
         <div className="flex flex-wrap items-start gap-3">
           {setup && picker}
           <div ref={setControls} className="contents" />
@@ -131,7 +131,7 @@ function GraphScreen({ picker, notes, guide, workspace, saved, onSave, required,
         </FieldActionRow></div>}
       </CardContent>
     </Card>}
-    {guide && face === "start" && <Card><CardContent className="pt-5">
+    {guide && face === "start" && <Card><CardContent>
       <EmptyState title={t("search.initialPrompt")} />
     </CardContent></Card>}
     {workspace && <GraphWorkspace ref={search} key={key} {...props} scope={workspace.scope} screen={screen}
