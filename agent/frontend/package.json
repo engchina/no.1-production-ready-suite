@@ -22,7 +22,7 @@
     "@fontsource/roboto": "^5.3.1",
     "@production-ready/system-settings": "file:../../platform/packages/system-settings",
     "@production-ready/ui": "file:../../platform/packages/ui",
-    "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-query": "^5.108.10",
     "cytoscape": "^3.35.1",
     "cytoscape-fcose": "^2.2.0",
     "lucide-react": "^1.96.0",
