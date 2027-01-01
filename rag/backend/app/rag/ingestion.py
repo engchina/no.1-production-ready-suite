@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from io import BytesIO
 from pathlib import Path
 from time import perf_counter
+from typing import Any
 from uuid import uuid4
 
 from pr_backend_core.bounded_calls import (
@@ -62,7 +63,7 @@ from app.clients.oci_enterprise_ai import (
     OciEnterpriseAiClient,
 )
 from app.clients.oci_genai import OciGenAiClient
-from app.clients.oracle import OracleClient
+from app.clients.oracle import IngestionJobFence, OracleClient
 from app.clients.parser_service import (
     PARSER_ENGINE_ROADMAP_REASON,
     PARSER_ENGINE_ROADMAP_WARNING,
@@ -640,6 +641,7 @@ class IngestionPipeline:
         recipe_id: str | None = None,
         recipe_revision: int | None = None,
         build_id: str | None = None,
+        job_fence: IngestionJobFence | None = None,
     ) -> None:
         # 解析開始後の設定保存で、この版の用途とIDを変えない。
         self._settings = (settings or get_settings()).model_copy()
@@ -647,6 +649,10 @@ class IngestionPipeline:
         self._recipe_revision = recipe_revision
         # 再構築の識別子（job と試行）。検索に出している版の抽出を上書きしないために使う（#4115）。
         self._build_id = build_id
+        # job を手放した後の書き込みを止める(#7606)。job の外の取込は持たない。
+        self._fence_kwargs: dict[str, Any] = (
+            {"job_fence": job_fence} if job_fence is not None else {}
+        )
         # ``record_outcome=False`` で索引まで終えた取込の、記録していない成功の内容(#504)。
         # 公開の工程(ingest / chunk_reviewed / index_chunked)の開始で空に戻す。
         self.deferred_success_outcome: IngestionSuccessOutcome | None = None
@@ -1483,7 +1489,7 @@ class IngestionPipeline:
                     # 設定で自動進行)で EXTRACT ジョブを別途投入して parse へ進む。
                     # candidate モードはゲートを無視して必ず索引まで進める。
                     if self._recipe_id is not None:
-                        await self._oracle.update_document_recipe_status(
+                        await self._update_recipe_status(
                             recipe_id=self._recipe_id,
                             status=FileStatus.PREPROCESSED,
                         )
@@ -1498,7 +1504,7 @@ class IngestionPipeline:
                     return detail
                 await _raise_if_cancelled(cancel_checker)
                 if self._recipe_id is not None:
-                    await self._oracle.update_document_recipe_status(
+                    await self._update_recipe_status(
                         recipe_id=self._recipe_id,
                         status=FileStatus.INGESTING,
                     )
@@ -1778,7 +1784,7 @@ class IngestionPipeline:
             ):
                 # REVIEW で止める前に抽出をレシピへ保存済み。プレビュー・後段 CHUNK で再利用する。
                 await _raise_if_cancelled(cancel_checker)
-                await self._oracle.update_document_recipe_status(
+                await self._update_recipe_status(
                     recipe_id=recipe_id,
                     status=FileStatus.REVIEW,
                     active_extraction_recipe_id=extraction_recipe_id,
@@ -1899,7 +1905,7 @@ class IngestionPipeline:
             extraction=extraction.to_document_payload(),
             status="materialized",
         )
-        await self._oracle.update_document_recipe_status(
+        await self._update_recipe_status(
             recipe_id=self._recipe_id,
             status=FileStatus.INGESTING,
             active_extraction_recipe_id=extraction_recipe_id,
@@ -1950,7 +1956,7 @@ class IngestionPipeline:
         # 開始時の status も cancel を確かめてから書く(#305)。
         await _raise_if_cancelled(cancel_checker)
         if self._recipe_id is not None:
-            await self._oracle.update_document_recipe_status(
+            await self._update_recipe_status(
                 recipe_id=self._recipe_id,
                 status=FileStatus.CHUNKING,
             )
@@ -1985,7 +1991,7 @@ class IngestionPipeline:
             )
             await _raise_if_cancelled(cancel_checker)
             if self._recipe_id is not None:
-                await self._oracle.update_document_recipe_status(
+                await self._update_recipe_status(
                     recipe_id=self._recipe_id,
                     status=FileStatus.CHUNKED,
                 )
@@ -2075,7 +2081,7 @@ class IngestionPipeline:
         # 開始時の status も cancel を確かめてから書く(#305)。
         await _raise_if_cancelled(cancel_checker)
         if self._recipe_id is not None:
-            await self._oracle.update_document_recipe_status(
+            await self._update_recipe_status(
                 recipe_id=self._recipe_id,
                 status=FileStatus.INDEXING,
             )
@@ -2556,7 +2562,7 @@ class IngestionPipeline:
             original_object_storage_path=original_object_storage_path,
             fallback_content_type=fallback_content_type,
         )
-        await self._oracle.update_document_recipe_status(
+        await self._update_recipe_status(
             recipe_id=self._recipe_id,
             status=FileStatus.PREPROCESSED,
             preprocess_artifact=artifact,
@@ -3678,6 +3684,12 @@ class IngestionPipeline:
             )
             return []
 
+    async def _update_recipe_status(self, **updates: Any) -> None:
+        """レシピの状態を書く。この実行が job を手放していたら、取り消しと同じく止める。"""
+        written = await self._oracle.update_document_recipe_status(**updates, **self._fence_kwargs)
+        if written is False:
+            raise IngestionCancelledError(INGESTION_JOB_CANCELLED_MESSAGE)
+
     async def _safe_replace_ingestion_segments(
         self,
         document_id: str,
@@ -3687,7 +3699,7 @@ class IngestionPipeline:
         if not callable(replace_segments):
             return
         try:
-            await replace_segments(document_id, segments)
+            await replace_segments(document_id, segments, **self._fence_kwargs)
         except Exception as exc:
             logger.info(
                 "ingestion_segment_checkpoint_replace_skipped",
@@ -3704,7 +3716,7 @@ class IngestionPipeline:
             return
         cleaned_updates = {key: value for key, value in updates.items() if value is not None}
         try:
-            await update_segment(segment_id, **cleaned_updates)
+            await update_segment(segment_id, **cleaned_updates, **self._fence_kwargs)
         except Exception as exc:
             logger.info(
                 "ingestion_segment_checkpoint_update_skipped",

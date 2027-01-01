@@ -3105,8 +3105,11 @@ class OracleClient:
         error_message: str | None = None,
         preprocess_artifact: DocumentPreprocessArtifact | None = None,
         active_extraction_recipe_id: str | None = None,
-    ) -> None:
-        """レシピ単位の工程状態と成果物ポインタを更新する。
+        job_fence: IngestionJobFence | None = None,
+    ) -> bool:
+        """レシピ単位の工程状態と成果物ポインタを更新する。書いたら True。
+
+        ``job_fence`` を渡すと、その実行が job を手放していなければ書く(``_job_run_may_write``)。
 
         抽出のポインタを移すときは、どこからも参照されなくなった前の抽出を同じ transaction で消す
         (投入では消さないため、ここで消さないと残り続ける。#7605)。
@@ -3124,7 +3127,9 @@ class OracleClient:
             "active_extraction_recipe_id": active_extraction_recipe_id,
         }
 
-        def operation(connection: OracleConnectionProtocol) -> None:
+        def operation(connection: OracleConnectionProtocol) -> bool:
+            if job_fence is not None and not _job_run_may_write(connection, job_fence):
+                return False
             previous = (
                 _fetch_one(
                     connection,
@@ -3168,8 +3173,9 @@ class OracleClient:
                     document_id=str(previous["document_id"]),
                     extraction_recipe_id=str(previous["active_extraction_recipe_id"]),
                 )
+            return True
 
-        await self._run_transaction(operation)
+        return await self._run_transaction(operation, retry_deadlocks=True)
 
     async def activate_recipe_chunk_set(
         self,
@@ -5026,9 +5032,16 @@ class OracleClient:
         self,
         document_id: str,
         segments: Sequence[IngestionSegment],
+        *,
+        job_fence: IngestionJobFence | None = None,
     ) -> list[IngestionSegment]:
-        """指定 document の segment checkpoint を置換する。"""
-        return await self._replace_ingestion_segments_with_oracle(document_id, segments)
+        """指定 document の segment checkpoint を置換する。
+
+        ``job_fence`` の実行が job を手放していたら何も書かず、空の一覧を返す。
+        """
+        return await self._replace_ingestion_segments_with_oracle(
+            document_id, segments, job_fence=job_fence
+        )
 
     async def list_ingestion_segments(self, document_id: str) -> list[IngestionSegment]:
         """指定 document の segment checkpoint 一覧を返す。"""
@@ -5043,8 +5056,12 @@ class OracleClient:
         artifact_path: str | None = None,
         error_code: str | None = None,
         error_message: str | None = None,
+        job_fence: IngestionJobFence | None = None,
     ) -> IngestionSegment | None:
-        """segment checkpoint の状態を更新する。"""
+        """segment checkpoint の状態を更新する。
+
+        ``job_fence`` の実行が job を手放していたら何も書かず、None を返す。
+        """
         return await self._update_ingestion_segment_with_oracle(
             segment_id,
             status=status,
@@ -5052,6 +5069,7 @@ class OracleClient:
             artifact_path=artifact_path,
             error_code=error_code,
             error_message=error_message,
+            job_fence=job_fence,
         )
 
     async def count_ingestion_jobs(self, *, status: IngestionJobStatus | None = None) -> int:
@@ -9455,6 +9473,8 @@ class OracleClient:
         self,
         document_id: str,
         segments: Sequence[IngestionSegment],
+        *,
+        job_fence: IngestionJobFence | None,
     ) -> list[IngestionSegment]:
         """Oracle segment checkpoint table を document scope で置換する。"""
         normalized_segments = [
@@ -9466,6 +9486,8 @@ class OracleClient:
         )
 
         def operation(connection: OracleConnectionProtocol) -> list[IngestionSegment]:
+            if job_fence is not None and not _job_run_may_write(connection, job_fence):
+                return []
             if _select_document_state(connection, document_id) is None:
                 raise KeyError(f"document_id={document_id} は存在しません。")
             recipe_scope_sql = "AND recipe_id = :recipe_id" if recipe_id is not None else ""
@@ -9529,7 +9551,7 @@ class OracleClient:
                 )
             return list(normalized_segments)
 
-        return await self._run_transaction(operation)
+        return await self._run_transaction(operation, retry_deadlocks=True)
 
     async def _list_ingestion_segments_with_oracle(
         self,
@@ -9577,6 +9599,7 @@ class OracleClient:
         artifact_path: str | None,
         error_code: str | None,
         error_message: str | None,
+        job_fence: IngestionJobFence | None,
     ) -> IngestionSegment | None:
         """Oracle segment checkpoint table の状態を更新する。"""
         updates: dict[str, object] = {}
@@ -9597,6 +9620,8 @@ class OracleClient:
         binds = {"segment_id": segment_id, **updates}
 
         def operation(connection: OracleConnectionProtocol) -> IngestionSegment | None:
+            if job_fence is not None and not _job_run_may_write(connection, job_fence):
+                return None
             _execute(
                 connection,
                 _render_sql(
@@ -10184,6 +10209,8 @@ class OracleClient:
                         "lease_owner": lease_owner,
                     }
                 ),
+                # 型を指定しないと秒で切り捨てる。実行の前後をこの時刻で比べる(#7606)。
+                input_sizes={"started_at": importlib.import_module("oracledb").DB_TYPE_TIMESTAMP},
             )
             return job.model_copy(
                 update={
@@ -12263,6 +12290,62 @@ def _raise_if_job_fence_lost(
         or _optional_str(row["lease_owner"]) != fence.lease_owner
     ):
         raise RecipeActivationFencedError()
+
+
+def _job_run_may_write(connection: OracleConnectionProtocol, fence: IngestionJobFence) -> bool:
+    """この実行が、job のレシピの区間と状態を書いてよいか（#7606）。
+
+    取り消し・lease の喪失の後も、実行は次の確認の位置まで動き続ける。その間に始まった新しい実行の
+    記録を上書きしないよう、レシピの行を lock してから次の 2 つを確かめる。
+
+    - job の試行と lease が自分のもの。lease の持ち主は job の終わりと取り消しの後も残り、stale の
+      回復では消えるので、終えた後・取り消された後の後始末は書ける。
+    - 後から始まった同じレシピの job が無い（再キューで待機中に戻ったものも含む）。まだ始まって
+      いない job は数えない（始まる前に取り消されると、状態を戻す実行がいなくなるため。始まれば
+      自分の状態を書き直す）。
+
+    新しい実行の書き込みも同じ行を lock するので、ここで見えなかった実行の書き込みは必ず後になる。
+    """
+    recipe = _fetch_one(
+        connection,
+        """
+        SELECT recipe_id FROM rag_document_recipes
+        WHERE recipe_id = (SELECT recipe_id FROM rag_ingestion_jobs WHERE job_id = :job_id)
+        FOR UPDATE
+        """,
+        {"job_id": fence.job_id},
+    )
+    if recipe is None:
+        return False
+    fence_sql, fence_binds = _ingestion_job_fence_sql(fence.job_id, fence)
+    current = _fetch_one(
+        connection,
+        _render_sql(
+            """
+        SELECT job_id FROM rag_ingestion_jobs job
+        WHERE job_id = :job_id
+          AND status <> 'QUEUED'
+          AND {fence_sql}
+          AND NOT EXISTS (
+              SELECT 1 FROM rag_ingestion_jobs later
+              WHERE later.recipe_id = job.recipe_id
+                AND later.job_id <> job.job_id
+                AND (
+                    later.started_at > job.started_at
+                    OR (later.status = 'QUEUED' AND later.attempt_count > 0)
+                )
+          )
+        """,
+            fence_sql=fence_sql,
+        ),
+        {"job_id": fence.job_id, **fence_binds},
+    )
+    if current is None:
+        logger.info(
+            "ingestion_stale_run_write_skipped",
+            extra={"job_id": fence.job_id, "attempt_count": fence.attempt_count},
+        )
+    return current is not None
 
 
 def _held_candidate_sql(prefix: str = "") -> str:

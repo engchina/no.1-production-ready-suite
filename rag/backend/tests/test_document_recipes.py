@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import HTTPException
@@ -20,6 +20,7 @@ from app.api.routes.documents import (
 from app.clients.object_storage import ObjectStorageClient
 from app.clients.oracle import (
     IngestionJobFence,
+    OracleClient,
     ReviewedExtractionWrite,
     oracle_chunk_set_schema_sql,
     oracle_document_recipe_schema_sql,
@@ -512,7 +513,9 @@ async def test_mark_recipe_job_failed_attributes_actual_stage(
     """失敗工程はレシピ行の現在 status(工程ごとに更新)から導出する。"""
     oracle = _RecipeStatusOracle(recipe_status)
     job = _recipe_job(job_phase, IngestionJobStatus.RUNNING)
-    await documents_route._mark_recipe_job_failed(oracle, job, "boom")  # type: ignore[arg-type]
+    await documents_route._mark_recipe_job_failed(
+        cast(OracleClient, oracle), job, "boom", lease_owner="worker"
+    )
     assert oracle.recorded["status"] == FileStatus.ERROR
     assert oracle.recorded["failed_phase"] == expected
     assert oracle.recorded["error_message"] == "boom"
@@ -1179,8 +1182,7 @@ async def test_restore_recipe_status_after_cancel_returns_to_state_before_phase(
 
     job = _recipe_job(phase, IngestionJobStatus.CANCELLED)
     await documents_route._restore_recipe_status_after_cancel(
-        RestoreOracle(),  # type: ignore[arg-type]
-        job,
+        cast(OracleClient, RestoreOracle()), job, lease_owner="worker"
     )
 
     assert recorded["recipe_id"] == "recipe-1"

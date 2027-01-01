@@ -3389,6 +3389,7 @@ async def _materialize_experiment_candidate(
         # 試行も材料にする。切替の後の再投入が active の chunk_set を置き換えないように（#4115）。
         f"{base_chunk_set_id}:{recipe_id}:{job.recipe_revision}:{job.id}:{job.attempt_count}".encode()
     ).hexdigest()
+    job_fence = _job_write_fence(job, lease_owner)
     await _raise_if_job_cancelled(cancel_checker)
     # 切替の基線。候補を作り始める前の active を読み、切替で今も同じかを確かめる(#4167)。
     recipe_at_start = await oracle.get_document_recipe(job.document_id, recipe_id)
@@ -3398,15 +3399,14 @@ async def _materialize_experiment_candidate(
     waiting = hold_at_start if isinstance(hold_at_start, Mapping) else {}
     if waiting.get("job_id") == job.id:
         # この job は候補を確認待ちにした後、成功を書く前に止まった。作り直さずに終える(#4170)。
-        await oracle.update_document_recipe_status(recipe_id=recipe_id, status=FileStatus.INDEXED)
+        await oracle.update_document_recipe_status(
+            recipe_id=recipe_id, status=FileStatus.INDEXED, job_fence=job_fence
+        )
         return _RecipeJobResult(switched=False)
     if waiting:
         await ChunkSetVersionStore(oracle).resume_from_candidate(job.document_id, recipe_id)
     await _remove_discarded_candidate(oracle, recipe_at_start, starting_job_id=job.id)
-    await oracle.update_document_recipe_status(
-        recipe_id=recipe_id,
-        status=_PHASE_TO_RUNNING_STATUS[job.phase],
-    )
+    await _mark_recipe_phase_started(oracle, job, job_fence)
     if job.phase != IngestionJobPhase.INDEX:
         # 構築の前にレシピへ結び付ける。途中で失敗した候補も、次の切替で消える（#4115）。
         await oracle.upsert_chunk_set(
@@ -3421,6 +3421,7 @@ async def _materialize_experiment_candidate(
         recipe_id=recipe_id,
         recipe_revision=job.recipe_revision,
         build_id=f"{job.id}:{job.attempt_count}",
+        job_fence=job_fence,
     )
     extraction_recipe_id = compute_extraction_recipe_id(detail.content_sha256, candidate_settings)
     if job.phase in {
@@ -3646,9 +3647,6 @@ async def _materialize_experiment_candidate(
         chunk_set_id=candidate_chunk_set_id,
         extraction_recipe_id=extraction_recipe_id,
         settings=candidate_settings,
-    )
-    job_fence = IngestionJobFence(
-        job_id=job.id, attempt_count=job.attempt_count, lease_owner=lease_owner
     )
     try:
         held = expected_base_chunk_set_id is not None and await _hold_for_confirmation(
@@ -6161,9 +6159,8 @@ async def _run_pinned_ingestion_job(
             async with track_ingestion_progress(write_progress):
                 if job.recipe_id is not None:
                     await _raise_if_job_cancelled(is_cancelled)
-                    await oracle.update_document_recipe_status(
-                        recipe_id=job.recipe_id,
-                        status=_PHASE_TO_RUNNING_STATUS[job.phase],
+                    await _mark_recipe_phase_started(
+                        oracle, job, _job_write_fence(job, lease_owner)
                     )
                 # 旧 active を維持した隔離 materialize。recipe_id の無い job は利用者向けのエラーで
                 # 止める（#486）。
@@ -6356,7 +6353,7 @@ async def _requeue_ingestion_job_after_transient_error(
             oracle, job, lease_owner=lease_owner, discarded_status=IngestionJobStatus.QUEUED
         ):
             return True
-        await _restore_statuses_before_job_phase(oracle, job)
+        await _restore_statuses_before_job_phase(oracle, job, lease_owner=lease_owner)
         requeued = await oracle.transition_ingestion_job(
             job.id,
             from_statuses=(IngestionJobStatus.RUNNING,),
@@ -6400,10 +6397,12 @@ async def _requeue_ingestion_job_after_transient_error(
 async def _restore_statuses_before_job_phase(
     oracle: OracleClient,
     job: IngestionJob,
+    *,
+    lease_owner: str | None,
 ) -> None:
     """再実行の前に、文書(文書単位の job)またはレシピ行(レシピの job)を工程の前の状態へ戻す。"""
     if job.recipe_id is not None:
-        await _restore_recipe_status_after_cancel(oracle, job)
+        await _restore_recipe_status_after_cancel(oracle, job, lease_owner=lease_owner)
         return
     await oracle.update_document_status(
         job.document_id, _restore_status_for_cancelled_phase(job.phase)
@@ -6435,7 +6434,7 @@ async def _fail_ingestion_job(
             oracle, job, lease_owner=lease_owner, discarded_status=IngestionJobStatus.FAILED
         )
         return False
-    await _mark_recipe_job_failed(oracle, job, error_message)
+    await _mark_recipe_job_failed(oracle, job, error_message, lease_owner=lease_owner)
     return True
 
 
@@ -6463,7 +6462,7 @@ async def _skip_ingestion_job(
             oracle, job, lease_owner=lease_owner, discarded_status=IngestionJobStatus.SKIPPED
         )
         return
-    await _restore_recipe_status_after_cancel(oracle, job)
+    await _restore_recipe_status_after_cancel(oracle, job, lease_owner=lease_owner)
 
 
 async def _restore_statuses_after_cancel(
@@ -6478,8 +6477,9 @@ async def _restore_statuses_after_cancel(
     - レシピの job(``recipe_id`` あり): レシピ行だけを戻す。文書(全レシピの集約)には触れない。
     - 文書単位の job: 文書の status を工程に応じて戻す。
 
-    job が CANCELLED でない(stale の回復で QUEUED に戻された等)場合と、同じ文書の別の job が
-    RUNNING の場合(その job が status を書いている)は戻さない。
+    job が CANCELLED でない(stale の回復で QUEUED に戻された等)場合と、後から始まった別の job が
+    status を書いている場合は戻さない。レシピの job では、後から始まった同じレシピの job の有無を、
+    書くときにレシピの行の lock の中で確かめる(#7606)。別のレシピの job は妨げない。
     lease を持つ実行(``lease_owner``)は、lease を失っていたら(別の worker が claim し直した)
     戻さず、書けなかった結果(``discarded_status``)を捨てたことをログに残す(#359)。
     取り消しの後始末は、取り消された実行(lease の持ち主)が行う。
@@ -6498,6 +6498,9 @@ async def _restore_statuses_after_cancel(
             },
         )
         return
+    if job.recipe_id is not None:
+        await _restore_recipe_status_after_cancel(oracle, job, lease_owner=lease_owner)
+        return
     running_jobs = await oracle.list_document_ingestion_jobs(
         job.document_id, status=IngestionJobStatus.RUNNING
     )
@@ -6507,11 +6510,15 @@ async def _restore_statuses_after_cancel(
             extra={"job_id": job.id, "document_id": job.document_id},
         )
         return
-    if job.recipe_id is not None:
-        await _restore_recipe_status_after_cancel(oracle, job)
-        return
     await oracle.update_document_status(
         job.document_id, _restore_status_for_cancelled_phase(job.phase)
+    )
+
+
+def _job_write_fence(job: IngestionJob, lease_owner: str | None) -> IngestionJobFence:
+    """区間・レシピの状態・版の切替を書く実行の識別子。lease が無い実行も試行の回数で照合する。"""
+    return IngestionJobFence(
+        job_id=job.id, attempt_count=job.attempt_count, lease_owner=lease_owner
     )
 
 
@@ -6523,9 +6530,7 @@ def _ingestion_job_fence(job: IngestionJob, lease_owner: str | None) -> Ingestio
     """
     if lease_owner is None:
         return None
-    return IngestionJobFence(
-        job_id=job.id, attempt_count=job.attempt_count, lease_owner=lease_owner
-    )
+    return _job_write_fence(job, lease_owner)
 
 
 def _holds_ingestion_lease(lease: IngestionJobLease | None, fence: IngestionJobFence) -> bool:
@@ -6577,10 +6582,26 @@ async def _discard_if_ingestion_lease_lost(
     return True
 
 
+async def _mark_recipe_phase_started(
+    oracle: OracleClient, job: IngestionJob, job_fence: IngestionJobFence
+) -> None:
+    """レシピを工程の実行中にする。job を手放した実行は、取り消しと同じく止める(#7606)。"""
+    assert job.recipe_id is not None
+    written = await oracle.update_document_recipe_status(
+        recipe_id=job.recipe_id,
+        status=_PHASE_TO_RUNNING_STATUS[job.phase],
+        job_fence=job_fence,
+    )
+    if written is False:
+        raise IngestionCancelledError(INGESTION_JOB_CANCELLED_MESSAGE)
+
+
 async def _mark_recipe_job_failed(
     oracle: OracleClient,
     job: IngestionJob,
     error_message: str,
+    *,
+    lease_owner: str | None,
 ) -> None:
     """レシピ失敗だけを記録する。既存 active chunk_set は変更しない。
 
@@ -6601,13 +6622,15 @@ async def _mark_recipe_job_failed(
             failed_phase
         ):
             failed_phase = current_phase
-    await oracle.update_document_recipe_status(
+    written = await oracle.update_document_recipe_status(
         recipe_id=job.recipe_id,
         status=FileStatus.ERROR,
         failed_phase=failed_phase,
         error_message=error_message[:2000],
+        job_fence=_job_write_fence(job, lease_owner),
     )
-    await _remove_discarded_candidate(oracle, row)
+    if written is not False:
+        await _remove_discarded_candidate(oracle, row)
 
 
 async def _remove_discarded_candidate(
@@ -6626,6 +6649,8 @@ async def _remove_discarded_candidate(
 async def _restore_recipe_status_after_cancel(
     oracle: OracleClient,
     job: IngestionJob,
+    *,
+    lease_owner: str | None,
 ) -> None:
     """取消後は旧 active があれば検索対象、無ければ job の工程を始める前の状態へ戻す。
 
@@ -6635,15 +6660,17 @@ async def _restore_recipe_status_after_cancel(
     if job.recipe_id is None:
         return
     row = await oracle.get_document_recipe(job.document_id, job.recipe_id)
-    await oracle.update_document_recipe_status(
+    written = await oracle.update_document_recipe_status(
         recipe_id=job.recipe_id,
         status=(
             FileStatus.INDEXED
             if row is not None and row.get("active_chunk_set_id") is not None
             else _restore_recipe_status_for_cancelled_phase(job.phase)
         ),
+        job_fence=_job_write_fence(job, lease_owner),
     )
-    await _remove_discarded_candidate(oracle, row)
+    if written is not False:
+        await _remove_discarded_candidate(oracle, row)
 
 
 def _safe_ingestion_job_error_message(error: Exception) -> str:

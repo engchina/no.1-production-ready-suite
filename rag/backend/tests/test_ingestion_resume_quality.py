@@ -83,6 +83,7 @@ async def test_saved_resume_never_reconstructs_a_missing_quality_report(
     pipeline = object.__new__(module.IngestionPipeline)
     pipeline._recipe_id = "synthetic-recipe" if recipe else None
     pipeline._oracle = cast(Any, oracle)
+    pipeline._fence_kwargs = {}
     report_builds: list[str] = []
     original_builder = build_ingestion_quality_report
 
