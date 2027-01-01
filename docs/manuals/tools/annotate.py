@@ -81,7 +81,7 @@ def render(spec: dict[str, Any], base: Path) -> Path:
     draw = ImageDraw.Draw(image)
     for left, top, w, h in spec.get("fills", []):
         draw.rectangle([v * SCALE for v in (left, top, left + w, top + h)], fill=FILL)
-    image = image.crop(tuple(round(v * SCALE) for v in (x, y, x + width, y + height)))
+    image = image.crop((x * SCALE, y * SCALE, (x + width) * SCALE, (y + height) * SCALE))
 
     # 全体図は小さく刷られるので、枠と番号をその分だけ大きくする。
     zoom = max(1.0, width / MAX_CROP[0]) * SCALE * SUPERSAMPLE
