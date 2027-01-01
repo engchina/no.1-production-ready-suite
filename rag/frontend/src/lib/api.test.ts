@@ -416,7 +416,7 @@ describe("api.request envelope", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await api.listDocumentKnowledgeBases("doc-1");
-    await api.replaceDocumentKnowledgeBases("doc-1", {
+    await api.replaceDocumentKnowledgeBases("doc-1", "v1", {
       knowledge_base_ids: ["kb-1", "kb-2"],
     });
 

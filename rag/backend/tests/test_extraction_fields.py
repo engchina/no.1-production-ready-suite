@@ -7,6 +7,7 @@ from typing import Any, cast
 
 import pytest
 from pr_backend_core.bounded_calls import BoundedCallAborted, ErrorKind
+from pr_system_settings.edit_version_coverage import latest_settings_headers
 
 from app.config import Settings
 from app.main import app
@@ -262,13 +263,17 @@ def test_broken_saved_schema_is_empty_not_standard(tmp_path: Path) -> None:
     assert fields_mod.load_field_schema().fields == []
 
 
+def _saved_version() -> dict[str, str]:
+    return latest_settings_headers(client, "/api/settings/extraction-fields")
+
+
 def test_reset_extraction_fields_api_returns_to_standard(tmp_path: Path) -> None:
     """「標準の項目に戻す」(DELETE)は保存した定義を消し、標準の項目を返す。"""
     schema_file = tmp_path / "extraction-fields.json"
     fields_mod.save_field_schema(_DEFS)
     assert schema_file.exists()
 
-    resp = client.delete("/api/settings/extraction-fields")
+    resp = client.delete("/api/settings/extraction-fields", headers=_saved_version())
 
     assert resp.status_code == 200
     data = resp.json()["data"]
@@ -277,17 +282,17 @@ def test_reset_extraction_fields_api_returns_to_standard(tmp_path: Path) -> None
     assert not schema_file.exists()
     assert [f.name for f in fields_mod.load_field_schema().fields] == _STANDARD_NAMES
     # 保存していないときに呼んでも成功する(何度呼んでも同じ結果)。
-    again = client.delete("/api/settings/extraction-fields")
+    again = client.delete("/api/settings/extraction-fields", headers=_saved_version())
     assert again.status_code == 200
     assert again.json()["data"] == data
 
 
 def test_reset_extraction_fields_api_reports_os_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    def _fail() -> None:
+    def _fail(**_kwargs: object) -> None:
         raise PermissionError("denied")
 
     monkeypatch.setattr("app.api.routes.settings.reset_field_schema", _fail)
-    resp = client.delete("/api/settings/extraction-fields")
+    resp = client.delete("/api/settings/extraction-fields", headers=_saved_version())
     assert resp.status_code == 500
     assert "標準の項目に戻せませんでした" in resp.text
 

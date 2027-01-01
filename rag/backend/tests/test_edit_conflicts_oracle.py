@@ -1,0 +1,110 @@
+"""文書とナレッジベースの編集の競合を、実 Oracle AI Database の lock で確かめる（D-7584・#7588）。
+
+integration: component
+"""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from uuid import uuid4
+
+import pytest
+from pr_backend_core.api.edit_version import EditConflictError
+
+from app.clients.oracle import (
+    OracleClient,
+    document_knowledge_bases_etag,
+    document_recipe_etag,
+)
+from app.rag.extraction_field_adapter import FieldDefinition, field_schema_etag
+from app.schemas.document import DocumentClassification, DocumentProcessingConfig
+
+pytestmark = pytest.mark.usefixtures("oracle_db")
+
+Save = Callable[[int, str], Awaitable[object]]
+Read = Callable[[], Awaitable[str]]
+
+
+async def _targets(oracle: OracleClient) -> dict[str, tuple[Read, Save]]:
+    """対象ごとの（今の版を読む, n 番目の内容を版つきで保存する）。"""
+    token = uuid4().hex[:8]
+    document = await oracle.create_document(
+        file_name=f"synthetic-{token}.pdf",
+        object_storage_path=f"local://synthetic-{token}.pdf",
+        content_type="application/pdf",
+    )
+    bases = [
+        (await oracle.create_knowledge_base(name=f"synthetic-{token}-{number}")).id
+        for number in range(3)
+    ]
+    await oracle.replace_document_knowledge_bases(document.id, [bases[0]])
+    recipe_id = str((await oracle.list_document_recipes(document.id))[0]["recipe_id"])
+
+    async def classification_version() -> str:
+        detail = await oracle.get_document(document.id)
+        assert detail is not None
+        return detail.classification_etag
+
+    async def membership_version() -> str:
+        return document_knowledge_bases_etag(
+            await oracle.list_document_knowledge_bases(document.id)
+        )
+
+    async def recipe_version() -> str:
+        recipe = await oracle.get_document_recipe(document.id, recipe_id)
+        assert recipe is not None
+        return document_recipe_etag(recipe["processing_config"])
+
+    async def fields_version() -> str:
+        return field_schema_etag(await oracle.get_knowledge_base_extraction_fields(bases[0]))
+
+    return {
+        "文書の分類": (
+            classification_version,
+            lambda number, etag: oracle.save_document_classification(
+                document.id,
+                DocumentClassification(large_category=f"分類 {number}"),
+                expected_etag=etag,
+            ),
+        ),
+        "所属ナレッジベース": (
+            membership_version,
+            lambda number, etag: oracle.replace_document_knowledge_bases(
+                document.id, [bases[number]], expected_etag=etag
+            ),
+        ),
+        "文書レシピ": (
+            recipe_version,
+            lambda number, etag: oracle.update_document_recipe_config(
+                document.id,
+                recipe_id,
+                DocumentProcessingConfig(chunk_size=500 + number),
+                expected_etag=etag,
+            ),
+        ),
+        "ナレッジベースの抽出項目": (
+            fields_version,
+            lambda number, etag: oracle.update_knowledge_base_extraction_fields(
+                bases[0], [FieldDefinition(name=f"項目 {number}")], expected_etag=etag
+            ),
+        ),
+    }
+
+
+async def test_only_one_of_two_simultaneous_edits_is_saved() -> None:
+    """同じ版を開いた 2 人が同時に保存しても、1 人だけが保存でき、もう 1 人は断られる。"""
+    for name, (read, save) in (await _targets(OracleClient())).items():
+        opened = await read()
+        results = await asyncio.gather(save(1, opened), save(2, opened), return_exceptions=True)
+        refused = [result for result in results if isinstance(result, BaseException)]
+        assert [type(result) for result in refused] == [EditConflictError], (name, results)
+
+        saved = await read()
+        assert saved != opened, name
+        # 断られた人は、読み直した版で保存できる。古い版はその後も使えない。
+        number = 1 if isinstance(results[0], BaseException) else 2
+        await save(number, saved)
+        latest = await read()
+        assert latest not in {opened, saved}, name
+        with pytest.raises(EditConflictError):
+            await save(0, opened)
+        assert await read() == latest, name

@@ -82,6 +82,7 @@ from app.rag.chunking_small_to_big import FIRST_PAGE_CONTEXT_KEY, engine_search_
 from app.rag.extraction_field_adapter import (
     FieldDefinition,
     FieldSchemaStore,
+    field_schema_etag,
     field_schema_from_json,
 )
 from app.rag.extraction_revisions import extraction_content_changed
@@ -2525,11 +2526,17 @@ class OracleClient:
         self,
         document_id: str,
         knowledge_base_ids: Sequence[str],
+        *,
+        expected_etag: str | None = None,
     ) -> list[KnowledgeBaseRef]:
-        """文書の所属ナレッジベースを指定リストへ置換する。"""
+        """文書の所属ナレッジベースを指定リストへ置換する。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7588)。
+        """
         return await self._replace_document_knowledge_bases_with_oracle(
             document_id,
             knowledge_base_ids,
+            expected_etag=expected_etag,
         )
 
     async def list_document_knowledge_bases(self, document_id: str) -> list[KnowledgeBaseRef]:
@@ -2557,11 +2564,26 @@ class OracleClient:
         self,
         knowledge_base_id: str,
         fields: list[FieldDefinition] | None,
+        *,
+        expected_etag: str | None = None,
     ) -> None:
-        """KB の項目抽出の定義を保存する。None は未設定に戻す(全体の既定に従う。#548)。"""
+        """KB の項目抽出の定義を保存する。None は未設定に戻す(全体の既定に従う。#548)。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7588)。
+        """
         value = None if fields is None else FieldSchemaStore(fields=fields).model_dump()
 
         def operation(connection: OracleConnectionProtocol) -> None:
+            current = _fetch_one(
+                connection,
+                f"""SELECT extraction_fields FROM rag_knowledge_bases
+                WHERE knowledge_base_id=:id
+                AND {_oracle_knowledge_base_access_predicate_sql()} FOR UPDATE""",
+                _with_tenant_bind({"id": knowledge_base_id}),
+            )
+            ensure_edit_version(
+                expected_etag, field_schema_etag(_knowledge_base_extraction_fields(current))
+            )
             _execute(
                 connection,
                 _render_sql(
@@ -2972,13 +2994,22 @@ class OracleClient:
         document_id: str,
         recipe_id: str,
         config: DocumentProcessingConfig,
+        *,
+        expected_etag: str | None = None,
     ) -> dict[str, object]:
-        """既存の正式レシピに活動中 job が無ければ設定を保存し revision を進める。"""
+        """既存の正式レシピに活動中 job が無ければ設定を保存し revision を進める。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7588)。
+        """
 
         def operation(connection: OracleConnectionProtocol) -> dict[str, object]:
             recipe = _select_document_recipe_for_update(connection, document_id, recipe_id)
             if recipe is None:
                 raise KeyError("レシピが見つかりません。")
+            ensure_edit_version(
+                expected_etag,
+                document_recipe_etag(_document_recipe_row(recipe)["processing_config"]),
+            )
             active = _fetch_one(
                 connection,
                 """
@@ -5829,10 +5860,20 @@ class OracleClient:
         self,
         document_id: str,
         classification: DocumentClassification,
+        *,
+        expected_etag: str | None = None,
     ) -> DocumentDetail:
-        """文書の分類と有効期間を保存する(空なら列を NULL に戻す)。"""
+        """文書の分類と有効期間を保存する(空なら列を NULL に戻す)。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7588)。
+        """
 
         def operation(connection: OracleConnectionProtocol) -> DocumentDetail:
+            if expected_etag is not None:
+                if _select_document_for_update(connection, document_id) is None:
+                    raise KeyError(f"document_id={document_id} は存在しません。")
+                current = _select_document_detail_with_refs(connection, document_id)
+                ensure_edit_version(expected_etag, current.classification_etag)
             _execute(
                 connection,
                 _render_sql(
@@ -9073,13 +9114,27 @@ class OracleClient:
         self,
         document_id: str,
         knowledge_base_ids: Sequence[str],
+        *,
+        expected_etag: str | None = None,
     ) -> list[KnowledgeBaseRef]:
         """Oracle membership table の文書所属を置換する。"""
         unique_knowledge_base_ids = _unique_sequence(knowledge_base_ids)
 
         def operation(connection: OracleConnectionProtocol) -> list[KnowledgeBaseRef]:
-            if _select_document_state(connection, document_id) is None:
+            # 文書の行の lock で、所属の変更を 1 つずつにする（比べた後に変わらない。#7588）。
+            if _select_document_for_update(connection, document_id) is None:
                 raise KeyError(f"document_id={document_id} は存在しません。")
+            ensure_edit_version(
+                expected_etag,
+                document_knowledge_bases_etag(
+                    [
+                        _knowledge_base_ref_from_row(row)
+                        for row in _fetch_all(
+                            connection, *_document_shared_knowledge_bases_query(document_id)
+                        )
+                    ]
+                ),
+            )
             knowledge_bases = [
                 _require_active_knowledge_base(connection, knowledge_base_id)
                 for knowledge_base_id in unique_knowledge_base_ids
@@ -9133,32 +9188,8 @@ class OracleClient:
         document_id: str,
     ) -> list[KnowledgeBaseRef]:
         """Oracle membership table から文書所属を取得する。"""
-        rows = await self._fetch_all(
-            """
-            SELECT
-                kb.knowledge_base_id,
-                kb.name
-            FROM rag_document_knowledge_bases dkb
-            JOIN rag_knowledge_bases kb
-                ON kb.knowledge_base_id = dkb.knowledge_base_id
-            JOIN rag_documents d
-                ON d.document_id = dkb.document_id
-            WHERE dkb.document_id = :document_id
-              AND kb.owner_user_uuid IS NULL
-              AND {document_access_sql}
-              AND {knowledge_base_access_sql}
-            ORDER BY {kb_name_order}
-            """.format(
-                document_access_sql=_oracle_access_predicate_sql(alias="d"),
-                knowledge_base_access_sql=_oracle_knowledge_base_access_predicate_sql(alias="kb"),
-                kb_name_order=name_order_by_sql("kb.name", "kb.knowledge_base_id"),
-            ),
-            _with_tenant_bind({"document_id": document_id}),
-        )
-        return [
-            KnowledgeBaseRef(id=str(row["knowledge_base_id"]), name=str(row["name"]))
-            for row in rows
-        ]
+        sql, binds = _document_shared_knowledge_bases_query(document_id)
+        return [_knowledge_base_ref_from_row(row) for row in await self._fetch_all(sql, binds)]
 
     async def _document_knowledge_base_refs_by_document_id_with_oracle(
         self,
@@ -14268,6 +14299,36 @@ def _select_document_knowledge_base_refs(
     ]
 
 
+def _document_shared_knowledge_bases_query(document_id: str) -> tuple[str, dict[str, object]]:
+    """文書の所属（画面に出す共有のナレッジベース）を読む SQL。版も同じ結果から作る（#7588）。"""
+    return (
+        """
+        SELECT
+            kb.knowledge_base_id,
+            kb.name
+        FROM rag_document_knowledge_bases dkb
+        JOIN rag_knowledge_bases kb
+            ON kb.knowledge_base_id = dkb.knowledge_base_id
+        JOIN rag_documents d
+            ON d.document_id = dkb.document_id
+        WHERE dkb.document_id = :document_id
+          AND kb.owner_user_uuid IS NULL
+          AND {document_access_sql}
+          AND {knowledge_base_access_sql}
+        ORDER BY {kb_name_order}
+        """.format(
+            document_access_sql=_oracle_access_predicate_sql(alias="d"),
+            knowledge_base_access_sql=_oracle_knowledge_base_access_predicate_sql(alias="kb"),
+            kb_name_order=name_order_by_sql("kb.name", "kb.knowledge_base_id"),
+        ),
+        _with_tenant_bind({"document_id": document_id}),
+    )
+
+
+def _knowledge_base_ref_from_row(row: Mapping[str, object]) -> KnowledgeBaseRef:
+    return KnowledgeBaseRef(id=str(row["knowledge_base_id"]), name=str(row["name"]))
+
+
 def _row_to_dict(row: object, description: Sequence[Sequence[Any]] | None) -> dict[str, object]:
     if isinstance(row, Mapping):
         return {str(key).lower(): _read_db_value(value) for key, value in row.items()}
@@ -18229,6 +18290,17 @@ def _to_knowledge_base_summary(
         updated_at=knowledge_base.updated_at,
         archived_at=knowledge_base.archived_at,
     )
+
+
+def document_recipe_etag(processing_config: object) -> str:
+    """レシピの明示設定だけの版。処理の状態では変わらない（`config_revision` は、切り替えの方法
+    だけの変更では進まないので使わない。#7588）。"""
+    return edit_etag({"processing_config": processing_config or {}})
+
+
+def document_knowledge_bases_etag(knowledge_bases: Sequence[KnowledgeBaseRef]) -> str:
+    """文書の所属ナレッジベースの版（名前の変更では変わらない。#7588）。"""
+    return edit_etag({"ids": sorted(knowledge_base.id for knowledge_base in knowledge_bases)})
 
 
 def _knowledge_base_etag(knowledge_base: StoredKnowledgeBase) -> str:

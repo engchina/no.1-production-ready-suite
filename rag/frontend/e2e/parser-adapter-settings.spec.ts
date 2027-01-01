@@ -1,6 +1,6 @@
 import { mockFeaturePrompts, verifyFeaturePrompt } from "./_feature-prompt-helpers";
 import { expect, test, type Page } from "./fixtures/test";
-import { expectNoPageOverflow, mockLocalAuth, openSidebarNav } from "./_helpers";
+import { refetchInBackground, refusedAsStale, reloadAfterEditConflict, editVersion, expectNoPageOverflow, mockLocalAuth, openSidebarNav } from "./_helpers";
 import { findClippedPlaceholders } from "../../../platform/packages/ui/e2e/layout-checks";
 
 test.beforeEach(async ({ page }) => {
@@ -244,12 +244,13 @@ async function mockExtractionFields(
   let fields = initial;
   await page.route("**/api/settings/extraction-fields", async (route) => {
     if (route.request().method() === "PATCH") {
+      if (await refusedAsStale(route, fields)) return;
       const payload = route.request().postDataJSON() as { fields: typeof fields };
       patches.push(payload);
       fields = payload.fields;
     }
     await route.fulfill({
-      json: { data: { fields, uses_standard: false, standard_fields: [] }, error_messages: [], warning_messages: [] },
+      json: { data: { etag: editVersion(fields), fields, uses_standard: false, standard_fields: [] }, error_messages: [], warning_messages: [] },
     });
   });
   return patches;
@@ -270,6 +271,7 @@ async function mockStandardExtractionFields(page: Page) {
   let usesStandard = true;
   await page.route("**/api/settings/extraction-fields", async (route) => {
     const method = route.request().method();
+    if (method !== "GET" && (await refusedAsStale(route, usesStandard ? null : fields))) return;
     if (method === "PATCH") {
       calls.push("PATCH");
       fields = (route.request().postDataJSON() as { fields: typeof fields }).fields;
@@ -281,7 +283,7 @@ async function mockStandardExtractionFields(page: Page) {
     }
     await route.fulfill({
       json: {
-        data: { fields, uses_standard: usesStandard, standard_fields: STANDARD_FIELDS },
+        data: { etag: editVersion(usesStandard ? null : fields), fields, uses_standard: usesStandard, standard_fields: STANDARD_FIELDS },
         error_messages: [],
         warning_messages: [],
       },
@@ -476,6 +478,45 @@ test("項目抽出の項目の定義を追加・検証・保存できる", { tag
   await editor.getByRole("button", { name: "変更を破棄" }).click();
   await expect(editor.getByLabel("項目名")).toHaveCount(2);
   await expectNoHorizontalOverflow(page);
+});
+
+test("抽出する項目の定義は、標準に戻す保存も、ほかの人が先に保存していたら知らせる", { tag: "@responsive" }, async ({ page }) => {
+  await mockParserAdaptersWithPostParse(page, {
+    vision_enabled: false,
+    field_extraction_enabled: true,
+    navigation_summary_enabled: false,
+  });
+  const calls = await mockStandardExtractionFields(page);
+  await page.goto("/settings/parser-adapters");
+  await page.locator("#post-parse-field-extraction").getByText("抽出する項目の定義", { exact: true }).click();
+  const editor = page.getByTestId("extraction-fields-editor");
+  const names = editor.getByLabel("項目名");
+  const save = editor.getByRole("button", { name: "項目の定義を保存" });
+  await editor.getByRole("button", { name: "項目 4 を削除" }).click();
+  await save.click();
+  await expect(editor.getByText("項目の定義を保存しました。")).toBeVisible();
+
+  // 標準に戻して保存する前に、ほかの人が項目を変えた。黙って消さない。
+  await editor.getByRole("button", { name: "標準の項目に戻す" }).click();
+  await page.evaluate(async () => {
+    const url = "/api/settings/extraction-fields";
+    const { data } = await (await fetch(url)).json();
+    await fetch(url, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "If-Match": `"${data.etag}"` },
+      body: JSON.stringify({ fields: data.fields.slice(0, 1) }),
+    });
+  });
+  await refetchInBackground(page);
+  await expect(names).toHaveCount(4);
+  await save.click();
+  await reloadAfterEditConflict(page, "extraction-fields-editor-save-error");
+  await expect(names).toHaveCount(1);
+  expect(calls).toEqual(["PATCH", "PATCH"]);
+  await editor.getByRole("button", { name: "標準の項目に戻す" }).click();
+  await save.click();
+  await expect(names).toHaveCount(4);
+  expect(calls).toEqual(["PATCH", "PATCH", "DELETE"]);
 });
 
 for (const scheme of ["light", "dark"] as const) {

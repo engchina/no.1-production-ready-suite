@@ -1017,6 +1017,7 @@ export interface SearchAnswerProfileUpdateRequest {
 /** 文書の取込設定スナップショット(3 層モデル: 文書単位の単一レシピ)と global 既定とのドリフト状況。 */
 /** 処理設定パネルに渡すレシピの設定（保存した上書きと、global 既定を重ねた有効値）。 */
 export interface DocumentProcessingConfigData {
+  etag: string;
   processing_config: DocumentProcessingConfig;
   effective_processing_config: DocumentProcessingConfig;
 }
@@ -1991,14 +1992,23 @@ export interface AnswerRecordSettingsData {
 
 /** 全体の既定の項目の定義。uses_standard なら一度も保存しておらず、fields は標準の項目（#556）。 */
 export interface ExtractionFieldsSettingsData {
+  /** 編集の版。保存と「標準の項目に戻す」のときに `If-Match` で送る（#7588）。 */
+  etag: string;
   fields: ExtractionFieldDefinition[];
   uses_standard: boolean;
   /** 標準の項目（「標準の項目に戻す」が編集欄に入れる。#5543）。 */
   standard_fields: ExtractionFieldDefinition[];
 }
 
+/** 文書の所属ナレッジベースと、編集の版（保存のときに `If-Match` で送る。#7588）。 */
+export interface DocumentKnowledgeBasesData {
+  etag: string;
+  knowledge_bases: KnowledgeBaseRef[];
+}
+
 /** ナレッジベースの項目抽出の定義（#548）。inherits_default なら fields は全体の既定。 */
 export interface KnowledgeBaseExtractionFieldsData {
+  etag: string;
   inherits_default: boolean;
   fields: ExtractionFieldDefinition[];
   /** 全体の既定の項目（「全体の既定に戻す」が編集欄に入れる。#5543）。 */
@@ -2160,6 +2170,15 @@ export type GraphCredentialCheckData = {
   elapsed_ms: number;
 };
 
+/** 編集を始めたときの版を `If-Match` で送る更新（ほかの人の変更を上書きしない。#7584・#7588）。 */
+function versionedBody(method: "PUT" | "PATCH", version: string, body: unknown): RequestInit {
+  return {
+    method,
+    headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
+    body: JSON.stringify(body),
+  };
+}
+
 export const api = {
   ...screensApi,
   // 認証・ユーザー / ロール・権限管理は securityApi（lib/security-api.ts。#214）。
@@ -2216,11 +2235,12 @@ export const api = {
   updateDocumentRecipe: (
     id: string,
     recipeId: string,
+    version: string,
     body: DocumentProcessingConfig,
   ) =>
     request<DocumentRecipeView>(
       `/api/documents/${encodeURIComponent(id)}/recipes/${encodeURIComponent(recipeId)}`,
-      { ...jsonBody(body), method: "PUT" },
+      versionedBody("PUT", version, body),
     ),
   deleteDocumentRecipe: (id: string, recipeId: string) =>
     request<DocumentRecipeDeleteResult>(
@@ -2295,7 +2315,7 @@ export const api = {
   // 削除は成功しても原本・artifact の後始末の失敗を warning_messages で返すため、併せて返す（#281）。
   deleteDocument: deleteDocumentWithConfirmation,
   listDocumentKnowledgeBases: (id: string) =>
-    request<KnowledgeBaseRef[]>(
+    request<DocumentKnowledgeBasesData>(
       `/api/documents/${encodeURIComponent(id)}/knowledge-bases`,
     ),
   /** 一覧と同じ条件の文書の ID（一括の操作の対象。#2674）。 */
@@ -2418,12 +2438,11 @@ export const api = {
     }),
   deleteDocumentCategory: (id: string) =>
     request<DocumentCategory[]>(`/api/document-categories/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  saveDocumentClassification: (id: string, body: DocumentClassification) =>
-    request<DocumentDetail>(`/api/documents/${encodeURIComponent(id)}/classification`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+  saveDocumentClassification: (id: string, version: string, body: DocumentClassification) =>
+    request<DocumentDetail>(
+      `/api/documents/${encodeURIComponent(id)}/classification`,
+      versionedBody("PUT", version, body),
+    ),
   saveDocumentSupersededBy: (id: string, body: DocumentSupersededByRequest) =>
     request<DocumentDetail>(`/api/documents/${encodeURIComponent(id)}/superseded-by`, {
       method: "PUT",
@@ -2432,15 +2451,12 @@ export const api = {
     }),
   replaceDocumentKnowledgeBases: (
     id: string,
+    version: string,
     body: DocumentKnowledgeBaseReplaceRequest,
   ) =>
-    request<KnowledgeBaseRef[]>(
+    request<DocumentKnowledgeBasesData>(
       `/api/documents/${encodeURIComponent(id)}/knowledge-bases`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
+      versionedBody("PUT", version, body),
     ),
   uploadDocument: (
     file: File,
@@ -2652,11 +2668,12 @@ export const api = {
     ),
   updateKnowledgeBaseExtractionFields: (
     id: string,
+    version: string,
     body: { fields: ExtractionFieldDefinition[] | null },
   ) =>
     request<KnowledgeBaseExtractionFieldsData>(
       `/api/knowledge-bases/${encodeURIComponent(id)}/extraction-fields`,
-      { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+      versionedBody("PUT", version, body),
     ),
   createKnowledgeBase: (body: KnowledgeBaseCreateRequest) =>
     request<KnowledgeBaseDetail>("/api/knowledge-bases", jsonBody(body)),
@@ -3137,15 +3154,17 @@ export const api = {
   // 設定: Guardrail アダプター
   getExtractionFieldsSettings: () =>
     request<ExtractionFieldsSettingsData>("/api/settings/extraction-fields"),
-  updateExtractionFieldsSettings: (body: { fields: ExtractionFieldDefinition[] }) =>
-    request<ExtractionFieldsSettingsData>("/api/settings/extraction-fields", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+  updateExtractionFieldsSettings: (version: string, body: { fields: ExtractionFieldDefinition[] }) =>
+    request<ExtractionFieldsSettingsData>(
+      "/api/settings/extraction-fields",
+      versionedBody("PATCH", version, body),
+    ),
   // 保存した全体の既定を消し、標準の項目に戻す（#556）。
-  resetExtractionFieldsSettings: () =>
-    request<ExtractionFieldsSettingsData>("/api/settings/extraction-fields", { method: "DELETE" }),
+  resetExtractionFieldsSettings: (version: string) =>
+    request<ExtractionFieldsSettingsData>("/api/settings/extraction-fields", {
+      method: "DELETE",
+      headers: { "If-Match": `"${version}"` },
+    }),
   getPipelineSettings: () => request<PipelineSettingsData>("/api/settings/pipeline"),
   updatePipelineSettings: (body: PipelineSettingsUpdate) =>
     request<PipelineSettingsData>("/api/settings/pipeline", {

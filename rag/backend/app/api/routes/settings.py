@@ -5,9 +5,11 @@ import json
 import logging
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
+from pr_backend_core.api.edit_version import require_if_match
 from pr_backend_core.logging import safe_exception_fields
 from pr_backend_core.observability.model_purpose import async_call_with_model_purpose
 from pr_system_settings.answer_notice import build_answer_notice_router
@@ -89,6 +91,7 @@ from app.rag.evaluation_adapter import (
 )
 from app.rag.extraction_field_adapter import (
     FieldDefinition,
+    field_schema_etag,
     load_saved_field_schema,
     reset_field_schema,
     save_field_schema,
@@ -825,6 +828,7 @@ def _extraction_fields_data() -> ExtractionFieldsSettingsData:
         for field in standard_field_definitions()
     ]
     return ExtractionFieldsSettingsData(
+        etag=field_schema_etag(None if saved is None else saved.fields),
         fields=standard
         if saved is None
         else [FieldDefinitionData.model_validate(field.model_dump()) for field in saved.fields],
@@ -842,18 +846,21 @@ async def get_extraction_fields_settings() -> ApiResponse[ExtractionFieldsSettin
 @router.patch("/extraction-fields", response_model=ApiResponse[ExtractionFieldsSettingsData])
 async def update_extraction_fields_settings(
     payload: ExtractionFieldsSettingsUpdate,
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ApiResponse[ExtractionFieldsSettingsData]:
     """field 抽出 schema 定義を保存する（文書解析の「解析後の処理」で編集する。#528）。
 
     name の重複（表記の違いを区別しない）は 422。保存先は extraction-fields.json で、
     取込は毎回ファイルから読むため、ほかのプロセスにも次の取込から効く。
+    ほかの人が先に変えていたら 409（#7588）。
     """
+    expected_etag = require_if_match(if_match)
     definitions = [
         FieldDefinition(name=field.name, description=field.description, value_type=field.value_type)
         for field in payload.fields
     ]
     try:
-        save_field_schema(definitions)
+        save_field_schema(definitions, expected_etag=expected_etag)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except OSError as exc:
@@ -864,14 +871,17 @@ async def update_extraction_fields_settings(
 
 
 @router.delete("/extraction-fields", response_model=ApiResponse[ExtractionFieldsSettingsData])
-async def reset_extraction_fields_settings() -> ApiResponse[ExtractionFieldsSettingsData]:
+async def reset_extraction_fields_settings(
+    if_match: Annotated[str | None, Header()] = None,
+) -> ApiResponse[ExtractionFieldsSettingsData]:
     """保存した全体の既定を消し、標準の項目に戻す(「標準の項目に戻す」。#556)。
 
     extraction-fields.json を消して「未設定」に戻すため、標準の項目を後の版で見直したときも
     その版の標準の項目を使う。保存していないときも成功する(何度呼んでも同じ結果)。
     """
+    expected_etag = require_if_match(if_match)
     try:
-        reset_field_schema()
+        reset_field_schema(expected_etag=expected_etag)
     except OSError as exc:
         raise HTTPException(status_code=500, detail="標準の項目に戻せませんでした。") from exc
     return ApiResponse(data=_extraction_fields_data())

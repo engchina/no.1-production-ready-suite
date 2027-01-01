@@ -1,6 +1,6 @@
 import { emptyDocumentSections } from "./document-inspection-mocks";
 import { expect, type Page, test } from "./fixtures/test";
-import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
+import { documentKnowledgeBases, expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 // Issue 4793: 文書の詳細の「文書の要約」。取込の後に 1 文書 1 回の LLM で作った説明を出し、
 // まだ無い・失敗した要約は「要約を作る」「作り直す」で作れる（内容は合成）。
@@ -81,7 +81,7 @@ async function gotoDocument(
         document_total: 0, derived_items: [], derived_total: 0, derived_offset: 0,
       }));
     }
-    if (path.endsWith("/knowledge-bases")) return route.fulfill(ok([KNOWLEDGE_BASE]));
+    if (path.endsWith("/knowledge-bases")) return route.fulfill(ok(documentKnowledgeBases([KNOWLEDGE_BASE])));
     if (path.endsWith("/sections")) return route.fulfill(ok(emptyDocumentSections(DOC_ID)));
     if (path.endsWith("/recipes")) {
       await recipesReady;

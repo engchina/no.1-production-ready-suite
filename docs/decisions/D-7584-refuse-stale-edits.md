@@ -15,6 +15,11 @@ guards:
   - agent/frontend/e2e/settings-edit-conflicts.spec.ts
   - rag/frontend/e2e/settings-edit-conflicts.spec.ts
   - nl2sql/frontend/tests/e2e/settings-edit-conflicts.spec.ts
+  - rag/backend/tests/test_edit_conflicts_oracle.py
+  - rag/frontend/e2e/structure-explainability.spec.ts
+  - rag/frontend/e2e/document-processing-config.spec.ts
+  - rag/frontend/e2e/extraction-fields.spec.ts
+  - rag/frontend/e2e/parser-adapter-settings.spec.ts
   - agent/backend/tests/test_edit_version_coverage.py
   - rag/backend/tests/test_edit_version_coverage.py
   - nl2sql/backend/tests/test_edit_version_coverage.py
@@ -56,4 +61,5 @@ guards:
 - `agent/backend/tests/test_edit_conflicts.py`・`agent/frontend/e2e/edit-conflicts.spec.ts`（Agent のほかの 6 つの画面）
 - `platform/packages/ui/tests/editable-form.test.tsx`（変更がある間は入力も版も進めないこと）
 - `platform/packages/system_settings_backend/tests/test_settings_edit_conflicts.py`・3 製品の `settings-edit-conflicts.spec.ts`（共通の設定の画面: データベース・OCI・アップロード保存先・安全チェック・回答の注意書き）
+- `rag/backend/tests/test_edit_conflicts_oracle.py`（2 人が同時に保存しても 1 人だけが保存できること。文書の分類・所属・レシピ・ナレッジベースの抽出項目）と、画面の `structure-explainability.spec.ts`・`document-processing-config.spec.ts`・`extraction-fields.spec.ts`・`parser-adapter-settings.spec.ts`
 - 3 製品の `backend/tests/test_edit_version_coverage.py`（版を求めない更新の API が増えないこと）

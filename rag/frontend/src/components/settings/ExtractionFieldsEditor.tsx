@@ -9,16 +9,19 @@ import {
   TextField,
   TextareaField,
   TimedLoadingState,
+  SaveErrorBanner,
+  useEditableForm,
 } from "@production-ready/ui";
-import type { UseMutationResult } from "@tanstack/react-query";
+import { useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { History, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
-import { ApiError, type ExtractionFieldDefinition, type ExtractionFieldValueType } from "@/lib/api";
+import { ApiError, api, type ExtractionFieldDefinition, type ExtractionFieldValueType } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import {
+  queryKeys,
   useExtractionFieldsSettings,
   useResetExtractionFieldsSettings,
   useUpdateExtractionFieldsSettings,
@@ -53,6 +56,7 @@ export function ExtractionFieldsEditor() {
   const query = useExtractionFieldsSettings();
   const save = useUpdateExtractionFieldsSettings();
   const reset = useResetExtractionFieldsSettings();
+  const queryClient = useQueryClient();
 
   if (query.isPending) {
     // ほかの読み込み中と同じく、先頭に文言と経過時間の行、その下に内容の形の Skeleton（#2510）。
@@ -79,7 +83,13 @@ export function ExtractionFieldsEditor() {
   return (
     <ExtractionFieldsForm
       saved={query.data.fields}
+      version={query.data.etag}
       save={save}
+      loadLatest={async () => {
+        const latest = await api.getExtractionFieldsSettings();
+        queryClient.setQueryData(queryKeys.extractionFieldsSettings, latest);
+        return latest;
+      }}
       description={t("settings.extractionFields.description")}
       notice={
         usesStandard ? (
@@ -102,11 +112,16 @@ export function ExtractionFieldsEditor() {
   );
 }
 
-/** 保存の mutation。保存した定義（`fields`）を返す。全体の既定と KB の定義（#548）で共通。 */
+interface SavedExtractionFields {
+  etag: string;
+  fields: ExtractionFieldDefinition[];
+}
+
+/** 保存の mutation。保存した定義（`fields`）と版を返す。全体の既定と KB の定義（#548）で共通。 */
 export type ExtractionFieldsSaveMutation = UseMutationResult<
-  { fields: ExtractionFieldDefinition[] },
+  SavedExtractionFields,
   Error,
-  ExtractionFieldDefinition[]
+  { version: string; fields: ExtractionFieldDefinition[] }
 >;
 
 /**
@@ -121,43 +136,70 @@ export interface ExtractionFieldsRestoreDefaults {
   available: boolean;
   /** 戻した後、保存するまでの案内。 */
   pendingMessage: string;
-  save: UseMutationResult<{ fields: ExtractionFieldDefinition[] }, Error, void>;
+  /** 渡すのは、編集を始めたときの版（#7588）。 */
+  save: UseMutationResult<SavedExtractionFields, Error, string>;
   onSaved?: () => void;
 }
+
+interface ExtractionFieldsFormState {
+  rows: ExtractionFieldRow[];
+  /** 既定に戻した後、編集せずにいるか（保存で、保存した定義の削除を送る）。 */
+  restorePending: boolean;
+}
+
+const formOf = (fields: ExtractionFieldDefinition[]): ExtractionFieldsFormState => ({
+  rows: rowsFromDefinitions(fields),
+  restorePending: false,
+});
+
+const sameForm = (left: ExtractionFieldsFormState, right: ExtractionFieldsFormState) =>
+  left.restorePending === right.restorePending && sameDefinitions(left.rows, right.rows);
 
 /** 項目の定義の編集欄。保存先は `save` が決める（全体の既定か KB の定義）。 */
 export function ExtractionFieldsForm({
   saved,
+  version,
   save,
+  loadLatest,
   description,
   notice,
   restoreDefaults,
+  onDirtyChange,
   testId = "extraction-fields-editor",
 }: {
   saved: ExtractionFieldDefinition[];
+  /** `saved` の編集の版。 */
+  version: string;
   save: ExtractionFieldsSaveMutation;
+  /** 競合したときに、最新の定義を読む（#7588）。 */
+  loadLatest: () => Promise<SavedExtractionFields>;
   description: string;
   /** 説明の下に出す定義の状態（全体の既定の「標準の項目を使っています」など）。 */
   notice?: ReactNode;
   restoreDefaults?: ExtractionFieldsRestoreDefaults;
+  /** 未保存の変更の有無。呼び出し側が、変更の途中の編集欄を片付けないために使う（安定した関数を渡す）。 */
+  onDirtyChange?: (dirty: boolean) => void;
   testId?: string;
 }) {
-  const [rows, setRows] = useState<ExtractionFieldRow[]>(() => rowsFromDefinitions(saved));
-  // 編集欄が基にした保存値。保存値が変わったレンダーで、未編集なら編集欄を保存値へそろえる
-  // （編集中の内容は背景の再取得で上書きしない。UX 契約 workspace-state）。
-  const [base, setBase] = useState(saved);
+  const savedForm = useMemo(() => formOf(saved), [saved]);
+  // 編集中の内容と版は、背景の再取得で上書きしない（UX 契約 workspace-state。#7588）。
+  const draft = useEditableForm({ saved: savedForm, version, same: sameForm });
+  const { rows, restorePending } = draft.form;
+  const { dirty } = draft;
   const [attempted, setAttempted] = useState(false);
-  // 既定に戻した後、編集せずにいるか（保存で戻す先の削除を送る）。
-  const [restorePending, setRestorePending] = useState(false);
   const restoreSave = restoreDefaults?.save;
   const saving = save.isPending || Boolean(restoreSave?.isPending);
   const saveError = save.error ?? restoreSave?.error ?? null;
-  if (saved !== base) {
-    setBase(saved);
-    if (sameDefinitions(base, rows)) setRows(rowsFromDefinitions(saved));
-  }
-  const dirty = restorePending || !sameDefinitions(saved, rows);
+  const reloadLatest = draft.reloadOnConflict(saveError, async () => {
+    const latest = await loadLatest();
+    clearStatus();
+    setAttempted(false);
+    return { saved: formOf(latest.fields), version: latest.etag };
+  });
+  const saveErrorMessage =
+    saveError instanceof ApiError ? saveError.message : t("settings.extractionFields.saveError");
   useLeaveGuard(dirty);
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
   const errors = validateExtractionFieldRows(rows);
   const visibleErrors = attempted ? errors : {};
   const atLimit = rows.length >= MAX_EXTRACTION_FIELDS;
@@ -165,16 +207,19 @@ export function ExtractionFieldsForm({
   function clearStatus() {
     save.reset();
     restoreSave?.reset();
-    setRestorePending(false);
+  }
+
+  /** 行を変える。既定に戻した後に変えたら、ふつうの保存（自分の定義）になる。 */
+  function setRows(update: (rows: ExtractionFieldRow[]) => ExtractionFieldRow[]) {
+    clearStatus();
+    draft.setForm((current) => ({ rows: update(current.rows), restorePending: false }));
   }
 
   function edit(key: string, update: Partial<ExtractionFieldDefinition>) {
-    clearStatus();
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...update } : row)));
   }
 
   function add() {
-    clearStatus();
     const row = newExtractionFieldRow();
     setRows((current) => [...current, row]);
     // 追加した行の項目名へフォーカスを移す（描画の後）。
@@ -182,36 +227,32 @@ export function ExtractionFieldsForm({
   }
 
   function remove(key: string) {
-    clearStatus();
     setRows((current) => current.filter((row) => row.key !== key));
   }
 
   function discard() {
     clearStatus();
     setAttempted(false);
-    setRows(rowsFromDefinitions(saved));
+    draft.discard();
   }
 
   function restore() {
     if (!restoreDefaults) return;
     clearStatus();
     setAttempted(false);
-    setRows(rowsFromDefinitions(restoreDefaults.fields));
-    setRestorePending(true);
+    draft.setForm({ rows: rowsFromDefinitions(restoreDefaults.fields), restorePending: true });
   }
 
-  function applySaved(fields: ExtractionFieldDefinition[]) {
+  function applySaved(data: SavedExtractionFields) {
     setAttempted(false);
-    setRestorePending(false);
-    setBase(fields);
-    setRows(rowsFromDefinitions(fields));
+    draft.markSaved(formOf(data.fields), data.etag, draft.form);
   }
 
   function submit() {
     if (restorePending && restoreSave) {
-      restoreSave.mutate(undefined, {
+      restoreSave.mutate(draft.version, {
         onSuccess: (data) => {
-          applySaved(data.fields);
+          applySaved(data);
           restoreDefaults?.onSaved?.();
         },
       });
@@ -223,7 +264,7 @@ export function ExtractionFieldsForm({
       document.getElementById(`${firstError.key}-name`)?.focus();
       return;
     }
-    save.mutate(definitionsFromRows(rows), { onSuccess: (data) => applySaved(data.fields) });
+    save.mutate({ version: draft.version, fields: definitionsFromRows(rows) }, { onSuccess: applySaved });
   }
 
   return (
@@ -313,6 +354,12 @@ export function ExtractionFieldsForm({
           </span>
         ) : null}
       </div>
+      <SaveErrorBanner
+        message={reloadLatest ? saveErrorMessage : null}
+        attemptKey={Math.max(save.submittedAt, restoreSave?.submittedAt ?? 0)}
+        onReloadLatest={reloadLatest}
+        testId={`${testId}-save-error`}
+      />
       <FormActionBar
         ariaLabel={t("settings.extractionFields.actionsLabel")}
         primaryActions={[
@@ -346,15 +393,8 @@ export function ExtractionFieldsForm({
             : undefined
         }
         status={
-          saveError ? (
-            <FormStatus
-              tone="danger"
-              message={
-                saveError instanceof ApiError
-                  ? saveError.message
-                  : t("settings.extractionFields.saveError")
-              }
-            />
+          saveError && !reloadLatest ? (
+            <FormStatus tone="danger" message={saveErrorMessage} />
           ) : restorePending && restoreDefaults ? (
             <FormStatus tone="warning" message={restoreDefaults.pendingMessage} />
           ) : (save.isSuccess || restoreSave?.isSuccess) && !dirty ? (

@@ -10,7 +10,7 @@ import {
   measureHorizontalOverflow,
   setFormGridMaxWidth,
 } from "../../../platform/packages/ui/e2e/layout-checks";
-import { apiEnvelope, mockLocalAuth, searchableMultiSelectTrigger, selectSearchAnswerProfile } from "./_helpers";
+import { documentKnowledgeBases, apiEnvelope, mockLocalAuth, searchableMultiSelectTrigger, selectSearchAnswerProfile } from "./_helpers";
 
 /**
  * RAG のフォームの欄の幅と placeholder（#1891 段 2）。
@@ -187,6 +187,7 @@ async function mockParserAdapters(page: Page) {
   await page.route("**/api/settings/extraction-fields", (route) =>
     fulfillDocumentInspection(route, {
       json: apiEnvelope({
+        etag: "v1",
         fields: [
           { name: "契約番号", description: "契約書の右上の番号", value_type: "string" },
           { name: "契約日", description: "", value_type: "date" },
@@ -291,6 +292,7 @@ async function mockSearch(page: Page) {
   await page.route("**/api/search/extraction-fields**", (route) =>
     fulfillDocumentInspection(route, {
       json: apiEnvelope({
+        etag: "v1",
         fields: [
           { name: "契約番号", description: "", value_type: "string" },
           { name: "金額", description: "契約金額", value_type: "number" },
@@ -357,6 +359,7 @@ async function mockKnowledgeBase(page: Page) {
   await page.route("**/api/knowledge-bases/kb-1/extraction-fields", (route) =>
     fulfillDocumentInspection(route, {
       json: apiEnvelope({
+        etag: "v1",
         inherits_default: false,
         fields: [{ name: "契約番号", description: "契約書の右上の番号", value_type: "string" }],
         default_fields: [],
@@ -476,7 +479,7 @@ async function mockDocumentWith(page: Page, status: "REVIEW" | "INDEXED") {
   await page.route("**/api/documents/doc-1/chunk-sets", (route) => fulfillDocumentInspection(route, ok([])));
   await page.route("**/api/documents/doc-1/ingestion-segments", (route) => fulfillDocumentInspection(route, ok([])));
   await page.route("**/api/documents/doc-1/knowledge-bases", (route) =>
-    fulfillDocumentInspection(route, ok([{ id: "kb-1", name: "社内規程" }]))
+    fulfillDocumentInspection(route, ok(documentKnowledgeBases([{ id: "kb-1", name: "社内規程" }])))
   );
   await page.route("**/api/documents/doc-1/content**", (route) => fulfillDocumentInspection(route, { status: 204, body: "" }));
   await page.route("**/api/documents/doc-1/recipes/recipe-*/content**", (route) =>

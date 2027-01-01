@@ -10,7 +10,6 @@ from pr_system_settings.edit_version_coverage import assert_updates_require_vers
 from app.main import app
 
 _ONE_VALUE = "1 つの値だけを変える"
-_LATER_DOCUMENTS = "#7588 の RAG の文書とナレッジベースの PR で版を求める"
 _LATER_SETTINGS = "#7588 の RAG の設定と NL2SQL の PR で版を求める"
 
 UPDATES_WITHOUT_VERSION = {
@@ -24,14 +23,9 @@ UPDATES_WITHOUT_VERSION = {
     "PATCH /api/settings/evaluation-suite": _ONE_VALUE,
     "PATCH /api/settings/preprocess": _ONE_VALUE,
     "PATCH /api/settings/vector-index": _ONE_VALUE,
-    "PUT /api/documents/{document_id}/classification": _LATER_DOCUMENTS,
-    "PUT /api/documents/{document_id}/knowledge-bases": _LATER_DOCUMENTS,
-    "PUT /api/documents/{document_id}/recipes/{recipe_id}": _LATER_DOCUMENTS,
-    "PUT /api/knowledge-bases/{knowledge_base_id}/extraction-fields": _LATER_DOCUMENTS,
     "PUT /api/settings/answer-prompts/{key}": _LATER_SETTINGS,
     "PATCH /api/settings/answering": _LATER_SETTINGS,
     "PATCH /api/settings/chunking": _LATER_SETTINGS,
-    "PATCH /api/settings/extraction-fields": _LATER_DOCUMENTS,
     "PATCH /api/settings/file-type-defaults": _LATER_SETTINGS,
     "PATCH /api/settings/parser-adapters": _LATER_SETTINGS,
     "PATCH /api/settings/pipeline": _LATER_SETTINGS,

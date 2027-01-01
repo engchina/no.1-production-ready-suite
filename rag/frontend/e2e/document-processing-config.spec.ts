@@ -2,7 +2,7 @@ import { fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Page, test } from "./fixtures/test";
 
 import type { DocumentProcessingConfig, DocumentRecipeStep, DocumentRecipeView } from "../src/lib/api";
-import { expectBelowOrigin, expectNoPageOverflow, mockAuthUser, mockDatabaseReady, mockLocalAuth, openRecipeActionMenu } from "./_helpers";
+import { refetchInBackground, refusedAsStale, reloadAfterEditConflict, editVersion, documentKnowledgeBases, expectBelowOrigin, expectNoPageOverflow, mockAuthUser, mockDatabaseReady, mockLocalAuth, openRecipeActionMenu } from "./_helpers";
 
 const documentDetail = {
   id: "doc-1",
@@ -129,6 +129,7 @@ async function mockWorkspace(
       slot_no: slotNo,
       status,
       failed_phase: null,
+      etag: editVersion(processing),
       processing_config: processing,
       effective_processing_config: effective,
       preprocess_artifact: null,
@@ -182,7 +183,7 @@ async function mockWorkspace(
     }
     return fulfillDocumentInspection(route, { status: 404, json: { data: null, error_messages: [], warning_messages: [] } });
   });
-  await page.route("**/api/documents/doc-1/recipes/recipe-1", (route) => {
+  await page.route("**/api/documents/doc-1/recipes/recipe-1", async (route) => {
     if (route.request().method() === "PUT") {
       if (options.putFails) {
         return fulfillDocumentInspection(route, {
@@ -194,6 +195,7 @@ async function mockWorkspace(
           },
         });
       }
+      if (await refusedAsStale(route, processing)) return;
       saved = route.request().postDataJSON() as DocumentProcessingConfig;
       processing = saved;
       configRevision += 1;
@@ -316,7 +318,7 @@ async function mockWorkspace(
     fulfillDocumentInspection(route, { json: ok([]) })
   );
   await page.route("**/api/documents/doc-1/knowledge-bases", (route) =>
-    fulfillDocumentInspection(route, { json: ok([{ id: "kb-1", name: "社内規程" }]) })
+    fulfillDocumentInspection(route, { json: ok(documentKnowledgeBases([{ id: "kb-1", name: "社内規程" }])) })
   );
   await page.route("**/api/documents/doc-1/content**", (route) =>
     fulfillDocumentInspection(route, { status: 204, body: "" })
@@ -332,6 +334,10 @@ async function mockWorkspace(
 
   return {
     saved: () => saved,
+    /** ほかの人が処理設定を保存した。 */
+    saveByOther: (change: Partial<DocumentProcessingConfig>) => {
+      processing = { ...processing, ...change };
+    },
     ingestionPosts: () => ingestionPosts,
     previewPosts: () => previewPosts,
     previewPayload: () => previewPayload,
@@ -430,6 +436,34 @@ test("文書処理設定を保存し、手動再処理を案内する", async ({
   });
   expect(state.ingestionPosts()).toBe(0);
   await expectNoPageOverflow(page);
+});
+
+test("処理設定は、ほかの人が先に保存していたら知らせ、読み直して保存できる", { tag: "@responsive" }, async ({ page }) => {
+  const state = await mockWorkspace(page);
+  await page.goto("/documents/doc-1");
+  const panel = page.getByRole("region", { name: "処理レシピ", exact: true });
+  await panel.getByRole("button", { name: "処理設定を編集" }).click();
+  const vision = panel.locator('[data-config-field="vision_enabled"]').last();
+  const save = panel.getByRole("button", { name: "構築設定を保存" });
+  await vision.getByText("上書き", { exact: true }).click();
+  await vision.getByText("有効", { exact: true }).click();
+
+  state.saveByOther({ chunk_size: 600 });
+  const refetched = page.waitForResponse("**/api/documents/doc-1/recipes");
+  await refetchInBackground(page);
+  await refetched;
+  // 取り直しが届いても、入力の途中の変更は消えない。
+  await expect(vision.getByText("有効", { exact: true })).toBeVisible();
+  await save.click();
+  await expect(panel.getByTestId("document-recipe-save-error")).toBeVisible();
+  expect(state.saved()).toBeNull();
+  await reloadAfterEditConflict(page, "document-recipe-save-error");
+
+  await vision.getByText("上書き", { exact: true }).click();
+  await vision.getByText("有効", { exact: true }).click();
+  await save.click();
+  await expect(page.getByText(/この文書の処理設定を保存しました/)).toBeVisible();
+  expect(state.saved()).toMatchObject({ vision_enabled: true, chunk_size: 600 });
 });
 
 // 前処理が excel_to_jsonl のときだけ「Excel の読み方」を出し、選択肢を保存する(#1221)。
@@ -1038,7 +1072,7 @@ test("派生レイヤー状態チップ・項目の定義が 0 件の警告・�
   );
   // 全体の既定を 0 件で保存した環境（未保存なら標準の項目を使う。#556）。
   await page.route("**/api/settings/extraction-fields", (route) =>
-    fulfillDocumentInspection(route, { json: ok({ fields: [], uses_standard: false }) })
+    fulfillDocumentInspection(route, { json: ok({ etag: "v1", fields: [], uses_standard: false }) })
   );
 
   // 章節は独立タブ、図表要約・抽出項目は構造化要素タブ。章節は章節の API から
@@ -1116,6 +1150,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.route("**/api/settings/extraction-fields", (route) =>
       fulfillDocumentInspection(route, {
         json: ok({
+          etag: "v1",
           fields: [
             { name: "文書の種類", description: "", value_type: "string" },
             { name: "文書タイトル", description: "", value_type: "string" },

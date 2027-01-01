@@ -1,6 +1,6 @@
 import { fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Page, type Route, test } from "./fixtures/test";
-import { mockDatabaseReady, mockLocalAuth } from "./_helpers";
+import { documentKnowledgeBases, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 // 見出しの階層の推定の結果を、章節ナビゲーションの上に 1 行で出す（#6276）。
 // 文と状態の対応は単体テスト（src/lib/heading-level-inference.test.ts）が全部を確かめ、ここは画面の置き場所と色を確かめる。
@@ -129,7 +129,8 @@ async function mockDocument(page: Page, headingLevelInference: Record<string, un
     if (path.endsWith("/ingestion-jobs") || path.endsWith("/ingestion-segments")) {
       return route.fulfill(ok([]));
     }
-    if (path.endsWith("/chunk-sets") || path.endsWith("/chunks") || path.endsWith("/knowledge-bases")) {
+    if (path.endsWith("/knowledge-bases")) return route.fulfill(ok(documentKnowledgeBases([])));
+    if (path.endsWith("/chunk-sets") || path.endsWith("/chunks")) {
       return route.fulfill(ok([]));
     }
     if (path.endsWith(`/documents/${DOC_ID}`)) return route.fulfill(ok(detail));

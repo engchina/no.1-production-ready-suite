@@ -1,7 +1,7 @@
 import { editThreeLineProse } from "./_multiline-prose";
 import { expect, type Page, type Route, test } from "./fixtures/test";
 
-import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth, selectSearchAnswerProfile } from "./_helpers";
+import { refetchInBackground, refusedAsStale, reloadAfterEditConflict, editVersion, expectNoPageOverflow, mockDatabaseReady, mockLocalAuth, selectSearchAnswerProfile } from "./_helpers";
 
 /**
  * ナレッジベースごとの項目抽出の定義（#548）と、抽出項目の値による検索の絞り込み（#549）。
@@ -49,9 +49,15 @@ test.beforeEach(async ({ page }) => {
   await mockLocalAuth(page);
 });
 
-async function mockKnowledgeBase(page: Page, { delayMs = 0 } = {}) {
+async function mockKnowledgeBase(
+  page: Page,
+  { delayMs = 0, onOwn }: { delayMs?: number; onOwn?: (save: (fields: typeof CONTRACT_FIELDS | null) => void) => void } = {}
+) {
   let own: typeof CONTRACT_FIELDS | null = null;
   const puts: unknown[] = [];
+  onOwn?.((fields) => {
+    own = fields;
+  });
   await page.route("**/api/documents**", (route) =>
     route.fulfill(envelope({ items: [], total: 0, limit: 10, offset: 0, has_next: false }))
   );
@@ -61,6 +67,7 @@ async function mockKnowledgeBase(page: Page, { delayMs = 0 } = {}) {
   await page.route("**/api/knowledge-bases/kb-1", (route) => route.fulfill(envelope(KB)));
   await page.route("**/api/knowledge-bases/kb-1/extraction-fields", async (route) => {
     if (route.request().method() === "PUT") {
+      if (await refusedAsStale(route, own)) return;
       const body = route.request().postDataJSON() as { fields: typeof CONTRACT_FIELDS | null };
       puts.push(body);
       own = body.fields;
@@ -68,7 +75,7 @@ async function mockKnowledgeBase(page: Page, { delayMs = 0 } = {}) {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
     await route.fulfill(
-      envelope({ inherits_default: own === null, fields: own ?? DEFAULT_FIELDS, default_fields: DEFAULT_FIELDS })
+      envelope({ etag: editVersion(own), inherits_default: own === null, fields: own ?? DEFAULT_FIELDS, default_fields: DEFAULT_FIELDS })
     );
   });
   return puts;
@@ -128,6 +135,44 @@ for (const theme of ["light", "dark"] as const) {
     expect(puts.at(-1)).toEqual({ fields: null });
   });
 }
+
+test("KB の抽出する項目: ほかの人が先に保存していたら知らせ、入力の途中で消さない", { tag: "@responsive" }, async ({ page }) => {
+  let saveByOther: (fields: typeof CONTRACT_FIELDS | null) => void = () => undefined;
+  const puts = await mockKnowledgeBase(page, { onOwn: (save) => { saveByOther = save; } });
+  await page.goto("/knowledge-bases/kb-1");
+  const section = page.getByTestId("knowledge-base-extraction-fields");
+  const names = section.getByRole("textbox", { name: /項目名/ });
+  const save = section.getByRole("button", { name: "項目の定義を保存" });
+
+  // 定義を作る前に、ほかの人が先に定義していた。その定義を出す。
+  const define = section.getByRole("button", { name: "既定をもとに項目を定義" });
+  await expect(define).toBeVisible();
+  saveByOther(CONTRACT_FIELDS.slice(0, 2));
+  await define.click();
+  await expect(names).toHaveCount(2);
+  expect(puts).toHaveLength(0);
+
+  // 編集の途中で、ほかの人が項目を足した。
+  await names.first().fill("自分の項目");
+  saveByOther(CONTRACT_FIELDS);
+  await refetchInBackground(page);
+  await save.click();
+  await expect(names.first()).toHaveValue("自分の項目");
+  await reloadAfterEditConflict(page, "knowledge-base-extraction-fields-editor-save-error");
+  await expect(names).toHaveCount(4);
+
+  // 編集の途中で、ほかの人が全体の既定に戻した。編集欄は片付けず、保存のときに知らせる。
+  await names.first().fill("自分の項目");
+  saveByOther(null);
+  const refetched = page.waitForResponse("**/api/knowledge-bases/kb-1/extraction-fields");
+  await refetchInBackground(page);
+  await refetched;
+  await expect(names.first()).toHaveValue("自分の項目");
+  await save.click();
+  await reloadAfterEditConflict(page, "knowledge-base-extraction-fields-editor-save-error");
+  await expect(section).toContainText("全体の既定の項目（1 件）を使っています");
+  expect(puts).toHaveLength(0);
+});
 
 test("KB の抽出する項目: 読み込み中は経過時間と形の Skeleton を出す", async ({ page }) => {
   await mockKnowledgeBase(page, { delayMs: 1500 });

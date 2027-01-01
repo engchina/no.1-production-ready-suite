@@ -853,6 +853,7 @@ class ExtractionFieldsSettingsData(BaseModel):
     `uses_standard` が真なら全体の既定を一度も保存しておらず、`fields` は標準の項目(#556)。
     """
 
+    etag: str
     fields: list[FieldDefinitionData] = Field(default_factory=list)
     uses_standard: bool = False
     # 標準の項目（「標準の項目に戻す」が編集欄に入れる。保存するまで確定しない。#5543）。
@@ -872,6 +873,7 @@ class KnowledgeBaseExtractionFieldsData(BaseModel):
     `inherits_default` が真なら KB の定義は無く、`fields` は全体の既定(文書解析の設定)。
     """
 
+    etag: str
     inherits_default: bool
     fields: list[FieldDefinitionData] = Field(default_factory=list)
     # 全体の既定の項目（「全体の既定に戻す」が編集欄に入れる。保存するまで確定しない。#5543）。

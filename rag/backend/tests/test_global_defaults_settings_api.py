@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from dotenv import dotenv_values
+from pr_system_settings.edit_version_coverage import latest_settings_headers
 from pytest import MonkeyPatch
 
 from app import config as app_config
@@ -225,6 +226,7 @@ def test_patch_extraction_fields_saves_definitions(
 
     resp = client.patch(
         "/api/settings/extraction-fields",
+        headers=latest_settings_headers(client, "/api/settings/extraction-fields"),
         json={
             "fields": [
                 {"name": " 請求書番号 ", "description": "請求書の番号", "value_type": "string"},
@@ -248,13 +250,18 @@ def test_patch_extraction_fields_rejects_duplicates_and_blank_names(
     schema_file = tmp_path / "extraction-fields.json"
     monkeypatch.setenv(fields_mod.FIELD_SCHEMA_FILE_ENV, str(schema_file))
 
+    headers = latest_settings_headers(client, "/api/settings/extraction-fields")
     duplicate = client.patch(
         "/api/settings/extraction-fields",
+        headers=headers,
         json={"fields": [{"name": "Total"}, {"name": "total"}]},
     )
-    blank = client.patch("/api/settings/extraction-fields", json={"fields": [{"name": "  "}]})
+    blank = client.patch(
+        "/api/settings/extraction-fields", json={"fields": [{"name": "  "}]}, headers=headers
+    )
     unknown_type = client.patch(
         "/api/settings/extraction-fields",
+        headers=headers,
         json={"fields": [{"name": "x", "value_type": "array"}]},
     )
 
