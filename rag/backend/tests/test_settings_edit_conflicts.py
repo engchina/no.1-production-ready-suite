@@ -1,6 +1,6 @@
 """RAG の設定の画面は、読んだ後に変わった内容を黙って上書きしない（D-7584・#7588）。"""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +9,6 @@ import pytest
 
 from app.api.routes import search_answer_profile_knowledge as knowledge_route
 from app.api.routes import settings as settings_routes
-from app.config import get_settings
 from app.main import app
 from tests.search_answer_profile_support import FakeKnowledgeOracle
 from tests.support import AsgiTestClient
@@ -24,14 +23,8 @@ TERMS = "/api/search-answer-profiles/bv-1/runtime-knowledge"
 @pytest.fixture(autouse=True)
 def _files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, available_external_parser: None
-) -> Iterator[None]:
+) -> None:
     monkeypatch.setenv("RAG_SECTION_RULES_FILE", str(tmp_path / "section-rules.json"))
-    # 保存は process で 1 つの設定を書き換える。次のテストへ残さない（順序に依らない）。
-    settings = get_settings()
-    before = dict(settings.__dict__)
-    yield
-    settings.__dict__.clear()
-    settings.__dict__.update(before)
 
 
 def _read(path: str) -> dict[str, Any]:
