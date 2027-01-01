@@ -37,6 +37,12 @@ class _FakeProfileService:
             raise ValueError("指定された業務プロファイルが見つかりません。")
         return self.profile.model_copy(deep=True)
 
+    def reload_profile(self, profile_id: str) -> Nl2SqlProfile:
+        return self.get_profile(profile_id)
+
+    def profile_assets_lock(self, *_args: object, **_kwargs: object) -> Any:
+        return nullcontext()
+
     def upsert_profile_select_ai_profile(
         self,
         profile_id: str,

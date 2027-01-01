@@ -36,6 +36,7 @@ from app.api.problems import api_problem_response, request_id_for, validation_fi
 from app.api.router import api_router
 from app.clients.oracle_runtime import close_oracle_pools
 from app.features.nl2sql.guardrails import GuardrailBlockedError
+from app.features.nl2sql.incremental_store import ProfileAssetsBusy
 from app.features.nl2sql.ontology_markdown_workspace import shutdown_markdown_preparations
 from app.features.nl2sql.ontology_router import (
     OntologyApiRuntime,
@@ -217,6 +218,12 @@ async def guardrail_blocked_handler(request: Request, exc: GuardrailBlockedError
         title="安全チェックにより処理を停止しました",
         retryable=False,
     )
+
+
+@app.exception_handler(ProfileAssetsBusy)
+async def profile_assets_busy_handler(request: Request, exc: ProfileAssetsBusy) -> JSONResponse:
+    """反映中・削除中の業務プロファイルへの操作を、どの入口でも同じ 409 にする（#7610・#7611）。"""
+    return api_problem_response(request, status_code=409, detail=str(exc), code=exc.code)
 
 
 @app.exception_handler(Nl2SqlPersistenceUnavailable)

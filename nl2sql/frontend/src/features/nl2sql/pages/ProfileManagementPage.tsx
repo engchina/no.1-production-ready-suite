@@ -1797,7 +1797,12 @@ export function ProfileManagementPage() {
       }
       if (editTargetRef.current === target) {
         // 既存の業務プロファイルの更新で、名称の重複以外の 409 は、ほかの保存で版（ETag）が進んだ競合。
-        const conflict = Boolean(selectedProfile) && err instanceof ApiError && err.status === 409;
+        // 削除中の 409 は読み直しても保存できないので、競合の案内にせず理由をそのまま出す（#7611）。
+        const conflict =
+          Boolean(selectedProfile) &&
+          err instanceof ApiError &&
+          err.status === 409 &&
+          err.errorCode !== "PROFILE_DELETING";
         setProfileSaveConflict(conflict);
         setProfileSaveError(
           conflict

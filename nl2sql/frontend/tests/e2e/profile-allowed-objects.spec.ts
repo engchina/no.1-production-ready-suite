@@ -3381,6 +3381,39 @@ test("保存中はプロファイル編集と競合操作を固定し失敗後�
   await page.screenshot({ path: testInfo.outputPath("profile-save-failure-draft.png") });
 });
 
+test("削除中の業務プロファイルの保存は理由をそのまま出し、読み直しを案内しない（#7611）", async ({ page }, testInfo) => {
+  await mockProfileApi(page, { profileItems: [{ ...profiles[0], name: "DEFAULT_PROFILE" }] });
+  await page.route("**/api/nl2sql/profiles/default", (route) =>
+    route.request().method() === "PATCH"
+      ? route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({
+            error_code: "PROFILE_DELETING",
+            error_messages: ["この業務プロファイルは削除中です。一覧で削除の結果を確かめてください。"],
+            problem: {
+              status: 409,
+              code: "PROFILE_DELETING",
+              detail: "この業務プロファイルは削除中です。一覧で削除の結果を確かめてください。",
+            },
+          }),
+        })
+      : route.fallback()
+  );
+  await page.goto("/profiles?profile=default");
+  await page.getByLabel("カテゴリ").fill("finance");
+  await page.getByLabel("実行確認語").fill("ADMIN_EXECUTE");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+
+  const saveError = page.getByTestId("profile-save-error");
+  await expect(saveError.getByRole("alert")).toHaveText(
+    "この業務プロファイルは削除中です。一覧で削除の結果を確かめてください。"
+  );
+  await expect(saveError.getByRole("button", { name: "最新の内容を読み込む" })).toHaveCount(0);
+  await expect(page.getByLabel("カテゴリ")).toHaveValue("finance");
+  await page.screenshot({ path: testInfo.outputPath("profile-save-deleting.png") });
+});
+
 test("保存の 409（ほかの更新）は文に合わせて「最新の内容を読み込む」を出し、確認の後に最新の版へ置き換える", async ({ page }, testInfo) => {
   const profile = { ...profiles[0], name: "DEFAULT_PROFILE" };
   await mockProfileApi(page, { profileItems: [profile] });
