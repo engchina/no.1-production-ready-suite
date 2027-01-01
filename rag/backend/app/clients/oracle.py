@@ -9673,7 +9673,7 @@ class OracleClient:
             )
             return None if not rows else _ingestion_segment_from_row(rows[0])
 
-        return await self._run_transaction(operation)
+        return await self._run_transaction(operation, retry_deadlocks=True)
 
     async def _fetch_ingestion_segment_by_id(
         self,
@@ -9875,8 +9875,7 @@ class OracleClient:
                         error_message = NULL,
                         started_at = NULL,
                         finished_at = NULL,
-                        lease_owner = NULL,
-                        heartbeat_at = NULL
+                        lease_owner = NULL
                     WHERE job_id = :job_id
                       AND status = 'RUNNING'
                       AND {stale_predicate}
@@ -10349,8 +10348,7 @@ class OracleClient:
                         error_message = NULL,
                         started_at = NULL,
                         finished_at = NULL,
-                        lease_owner = NULL,
-                        heartbeat_at = NULL
+                        lease_owner = NULL
                     WHERE job_id = :job_id
                       AND status = 'RUNNING'
                       AND lease_owner = :lease_owner
@@ -12305,8 +12303,9 @@ def _job_run_may_write(
       回復が失敗にしたときは持ち主が残るので、``after_failure=False`` なら失敗した job も除く。
     - 後から始まった同じレシピの job が無い（再キューで待機中に戻ったものも含む）。まだ始まって
       いない job は数えない（始まる前に取り消されると、状態を戻す実行がいなくなるため。始まれば
-      自分の状態を書き直す）。前後は ``heartbeat_at`` で比べる。claim で付き、終わると進まず、DB の
-      時計で書くので、worker の時計のずれに左右されない（#359）。lease の無い実行には付かない。
+      自分の状態を書き直す）。前後は ``heartbeat_at`` で比べる。claim で付き、終わると進まず、
+      再キューでも消えない。DB の時計で書くので、worker の時計のずれに左右されない（#359）。lease の
+      無い実行には付かない。
 
     新しい実行の書き込みも同じ行を lock するので、ここで見えなかった実行の書き込みは必ず後になる。
     """
@@ -12333,11 +12332,7 @@ def _job_run_may_write(
           AND NOT EXISTS (
               SELECT 1 FROM rag_ingestion_jobs later
               WHERE later.recipe_id = job.recipe_id
-                AND later.job_id <> job.job_id
-                AND (
-                    later.heartbeat_at > job.heartbeat_at
-                    OR (later.status = 'QUEUED' AND later.attempt_count > 0)
-                )
+                AND later.heartbeat_at > job.heartbeat_at
           )
         """,
             released_sql="'QUEUED'" if after_failure else "'QUEUED', 'FAILED'",

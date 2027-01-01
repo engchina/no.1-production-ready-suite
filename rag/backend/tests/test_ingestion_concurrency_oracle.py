@@ -403,6 +403,10 @@ class _TwoRuns:
         await asyncio.wait_for(self.old_parsing.wait(), WAIT_SECONDS)
         if how == "cancelled":
             await _cancel(self.client, job.id)
+            # 旧い worker の時計が進んでいても、前後を取り違えない。
+            await _update_job(
+                self.client, job.id, "started_at = SYSTIMESTAMP + INTERVAL '10' MINUTE"
+            )
             return old, (await _enqueue(document_id)).id
         await _lose_lease(self.client, job.id)
         return old, job.id
@@ -417,18 +421,21 @@ async def _cancel(client: OracleClient, job_id: str) -> None:
     assert cancelled is not None
 
 
-async def _lose_lease(client: OracleClient, job_id: str) -> None:
-    """heartbeat を過去にし、別の worker の stale の回復で job を待機中へ戻す。"""
-
-    def expire(connection: Any) -> None:
+async def _update_job(client: OracleClient, job_id: str, assignment: str) -> None:
+    def update(connection: Any) -> None:
         with connection.cursor() as cursor:
             cursor.execute(
-                "UPDATE rag_ingestion_jobs SET heartbeat_at = SYSTIMESTAMP - INTERVAL '1' HOUR "
-                "WHERE job_id = :job_id",
+                f"UPDATE rag_ingestion_jobs SET {assignment} WHERE job_id = :job_id",
                 {"job_id": job_id},
             )
 
-    await client._run_transaction(expire)
+    await client._run_transaction(update)
+
+
+async def _lose_lease(client: OracleClient, job_id: str) -> None:
+    """heartbeat を過去にし、別の worker の stale の回復で job を待機中へ戻す。"""
+
+    await _update_job(client, job_id, "heartbeat_at = SYSTIMESTAMP - INTERVAL '1' HOUR")
     recovered = await client.recover_stale_ingestion_jobs(
         stale_before=datetime.now(UTC), limit=10, lease_ttl_seconds=60
     )
@@ -492,6 +499,35 @@ async def test_old_run_does_not_undo_the_finished_job(
         await old
     after = await _segments(client, document_id), await _recipe_status(client, document_id)
     assert after == before
+
+
+async def test_old_run_does_not_overwrite_a_job_requeued_by_shutdown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """新しい実行が worker の停止で待機中に戻った間も、終わった段を上書きしない。"""
+    client = OracleClient()
+    document_id = await _document(client)
+    runs = _TwoRuns(monkeypatch, client)
+    runs.hold_new_at = 4
+    old, job_id = await runs.hand_over(document_id, "cancelled")
+    new = asyncio.create_task(route._run_ingestion_job(job_id, lease_owner="worker-new"))
+    try:
+        await asyncio.wait_for(runs.new_parsing.wait(), WAIT_SECONDS)
+        requeued = await client.requeue_leased_ingestion_jobs(lease_owner="worker-new")
+        assert [(job.id, job.attempt_count) for job in requeued] == [(job_id, 0)]
+        before = await _segments(client, document_id), await _recipe_status(client, document_id)
+        runs.old_go.set()
+        await old
+        after = await _segments(client, document_id), await _recipe_status(client, document_id)
+        assert after == before
+    finally:
+        runs.old_go.set()
+        runs.new_go.set()
+        await asyncio.gather(old, new)
+    parsed = runs.parsed
+    await _drain(client, document_id)
+    assert runs.parsed - parsed == 1
+    assert await _recipe_status(client, document_id) == FileStatus.INDEXED.value
 
 
 async def test_old_run_does_not_reopen_a_job_failed_by_recovery(
@@ -575,14 +611,14 @@ async def test_old_run_checks_the_job_when_it_writes(
     assert await _recipe_status(client, document_id) == FileStatus.INDEXED.value
 
 
-@pytest.mark.parametrize("waiting", [None, "same_recipe", "other_recipe"])
+@pytest.mark.parametrize("waiting", [None, "same_recipe", "startup_failed", "other_recipe"])
 async def test_cancelled_run_restores_the_recipe_when_no_newer_run_started(
     monkeypatch: pytest.MonkeyPatch, waiting: str | None
 ) -> None:
     """後から始まった実行が無ければ、今までどおり旧い実行が状態を戻す。
 
-    待機中のままの job（始まる前に取り消されると誰も状態を戻さない）と、別のレシピの実行は、
-    戻すのを妨げない。
+    待機中のままの job（始まる前に取り消されると誰も状態を戻さない）・起動に失敗しただけの job・
+    別のレシピの実行は、戻すのを妨げない。
     """
     client = OracleClient()
     document_id = await _document(client)
@@ -594,8 +630,10 @@ async def test_cancelled_run_restores_the_recipe_when_no_newer_run_started(
     await asyncio.wait_for(runs.old_parsing.wait(), WAIT_SECONDS)
     await _cancel(client, job.id)
     other: asyncio.Task[None] | None = None
-    if waiting == "same_recipe":
-        await _enqueue(document_id)
+    if waiting in {"same_recipe", "startup_failed"}:
+        queued = await _enqueue(document_id)
+        if waiting == "startup_failed":
+            assert await client.record_ingestion_startup_failure(queued, expected_attempt_count=0)
     if waiting == "other_recipe":
         runs.hold_new_at = 2
         recipe_id = str((await client.create_document_recipe(document_id))["recipe_id"])

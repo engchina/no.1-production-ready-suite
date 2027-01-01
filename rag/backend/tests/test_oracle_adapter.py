@@ -1256,7 +1256,8 @@ async def test_oracle_client_recovers_stale_ingestion_jobs(
             in call.statement
         )
     assert "lease_owner = NULL" in requeue_call.statement
-    assert "heartbeat_at = NULL" in requeue_call.statement
+    # 一度始まった job だと分かるように、heartbeat は残す(#7606)。
+    assert "heartbeat_at = NULL" not in requeue_call.statement
     # 固着防止: 再キュー/失敗時は文書状態も復旧する。
     document_updates = [
         call for call in pool.connection.calls if "UPDATE rag_documents" in call.statement
