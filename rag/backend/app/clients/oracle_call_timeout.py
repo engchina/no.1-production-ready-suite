@@ -17,6 +17,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 
+from pr_backend_core.oracle_session import set_call_timeout
+
 _DB_CALL_TIMEOUT_MS: ContextVar[int | None] = ContextVar(
     "rag_oracle_db_call_timeout_ms", default=None
 )
@@ -52,9 +54,9 @@ def applied_call_timeout(connection: object) -> Iterator[None]:
     try:
         yield
     finally:
-        # 切れた接続でも元の値へ戻す（失敗しても SQL の例外を隠さない）。
+        # 元の値へ戻す（失敗しても SQL の例外を隠さない）。切れた接続は pool が捨てる。
         with suppress(Exception):
-            connection.call_timeout = previous  # type: ignore[attr-defined]
+            set_call_timeout(connection, previous)
 
 
 __all__ = ["applied_call_timeout", "current_db_call_timeout_ms", "db_call_timeout"]

@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from test_nl2sql_incremental_state import _incremental_service, _RefreshAdapter
@@ -1578,3 +1579,34 @@ def test_domain_update_with_ai_builds_alter_domain_from_terms() -> None:
         "ADD OR REPLACE \"ALIASES\" '顧客番号, customer id');"
     )
     assert "ドメイン: APP.CUSTOMER_ID_D" in ai.calls[0]["prompt"]
+
+
+def test_profiling_error_is_kept_when_the_connection_is_lost() -> None:
+    """採取の途中で接続が切れたら、時間の上限を戻さず、元の失敗を返す（#7649）。"""
+
+    class Lost:
+        thin = True
+        call_timeout = 7
+        alive = True
+
+        def is_healthy(self) -> bool:
+            return self.alive
+
+        def cursor(self) -> Any:
+            cursor = MagicMock()
+            cursor.__enter__.return_value.execute.side_effect = self.lose
+            cursor.__exit__.return_value = False
+            return cursor
+
+        def lose(self, _sql: str) -> None:
+            self.alive = False
+            raise RuntimeError("DPY-4011")
+
+    connection = Lost()
+    adapter = OracleNl2SqlAdapter(get_settings())
+    with (
+        pytest.raises(RuntimeError, match="DPY-4011"),
+        adapter._profiling_cursor(connection) as query,
+    ):
+        query("SELECT 1 FROM DUAL")
+    assert connection.call_timeout != 7

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import Any
 
 # 新しい接続ごとに 1 回の ALTER SESSION SET で次の 2 つを設定する（往復を増やさない）。
@@ -43,6 +43,27 @@ def init_oracle_session(connection: Any, requested_tag: str | None = None) -> No
     with connection.cursor() as cursor:
         cursor.execute(SESSION_INIT_SQL)
         cursor.execute(SESSION_SERIAL_DML_SQL)
+
+
+def connection_alive(connection: Any) -> bool:
+    """接続が切れていないか。``call_timeout`` の変更と ``cancel()`` の前に確かめる（#7649）。
+
+    SQL の途中で接続が切れた後、python-oracledb の thin mode は、この 2 つだけで process ごと
+    落ちる（SIGSEGV。例外ではないので ``suppress`` でも防げない。4.0.2 で確認。``call_timeout`` は
+    26.2.0 で直ったが ``cancel()`` は残る）。rollback・close・SQL の実行は例外で終わるので要らない。
+    thick mode では落ちないので確かめない（実行中の接続に別の thread から問い合わせない）。
+    """
+    with suppress(Exception):
+        if not connection.thin:
+            return True
+    healthy = getattr(connection, "is_healthy", None)
+    return bool(healthy()) if callable(healthy) else True
+
+
+def set_call_timeout(connection: Any, milliseconds: int) -> None:
+    """接続の ``call_timeout`` を変える。切れた接続には触らない（SQL の失敗の後はこれを使う）。"""
+    if connection_alive(connection):
+        connection.call_timeout = milliseconds
 
 
 @contextmanager

@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from typing import cast
 
 import pytest
@@ -518,6 +519,24 @@ async def test_optimizer_that_ignores_call_timeout_is_cancelled_by_the_wall_cloc
 
     assert time.monotonic() - started < 3
     assert connection.cancel_requested.is_set()
+    assert connection.closed
+
+
+async def test_a_dead_connection_is_not_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """切れた接続の cancel は driver が process ごと落とすので呼ばない（#7649）。"""
+    _short_limits(monkeypatch)
+
+    class Dead(_CancelAware):
+        def is_healthy(self) -> bool:
+            return False
+
+    connection = Dead(optimize_seconds=1.0)
+    store = NativeMaintenanceStore(cast(OracleClient, Oracle(connection)))
+
+    with suppress(TimeoutError):
+        await store.optimize(LEASE)
+
+    assert not connection.cancel_requested.is_set()
     assert connection.closed
 
 

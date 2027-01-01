@@ -11,6 +11,8 @@ from time import monotonic
 from typing import Protocol, cast
 from uuid import uuid4
 
+from pr_backend_core.oracle_session import connection_alive
+
 from app.clients.native_index_maintenance import (
     MaintenanceConnection,
     MaintenancePlan,
@@ -277,7 +279,8 @@ class NativeMaintenanceStore:
                         )
                         # server が break を処理すれば実行中の呼出しは例外で返る(要求は次回へ)。
                         with suppress(Exception):
-                            connection.cancel()
+                            if connection_alive(connection):
+                                connection.cancel()
 
                 watchdog = threading.Timer(
                     OPTIMIZE_CALL_TIMEOUT_MS / 1000 + OVERRUN_CANCEL_GRACE_SECONDS, cancel_overrun
