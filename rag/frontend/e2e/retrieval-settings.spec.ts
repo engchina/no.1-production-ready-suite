@@ -132,7 +132,6 @@ const ANSWERING_SETTINGS = {
   hybrid_search_backend: "oracle_hybrid_index",
   rrf_method_ratio: [1, 1],
   runtime_terms_search_enabled: false,
-  runtime_terms_answer_enabled: false,
   neighbor_child_count: 3,
   rerank_enabled: true,
   config_source: "runtime",
@@ -349,6 +348,14 @@ for (const width of [1280, 375]) {
       await mockRetrievalCards(page);
       const saved: Record<string, unknown>[] = [];
       await mockAnsweringSettings(page, saved);
+      let terms = { runtime_terms_answer_enabled: false };
+      await page.route("**/api/settings/answer-terms", async (route) => {
+        if (route.request().method() === "PATCH") {
+          terms = route.request().postDataJSON() as typeof terms;
+          saved.push(terms);
+        }
+        await route.fulfill({ json: apiEnvelope(terms) });
+      });
       await page.goto("/settings/retrieval");
       const search = page.getByRole("switch", { name: "用語・同義語による検索文の追加", exact: true });
       await expect(search).not.toBeChecked();
@@ -926,12 +933,12 @@ test("行に 1 つの欄の補足は、同じカードの切り替えの行の�
 
 test("用語・同義語の使用の保存の失敗は、操作の行に保存の文と理由で出す（#6212）", async ({ page }) => {
   await mockRetrievalCards(page);
-  await page.route("**/api/settings/answering", async (route) => {
+  await page.route("**/api/settings/answer-terms", async (route) => {
     if (route.request().method() === "PATCH") {
       await route.fulfill({ status: 500, json: { data: null, error_messages: ["合成の保存の失敗の理由。"], warning_messages: [] } });
       return;
     }
-    await route.fulfill({ json: apiEnvelope(ANSWERING_SETTINGS) });
+    await route.fulfill({ json: apiEnvelope({ runtime_terms_answer_enabled: false }) });
   });
   await page.goto("/settings/prompts");
   const card = page.getByTestId("answer-term-settings-card");

@@ -185,6 +185,7 @@ _PRODUCT_EVENTS: AuditEvents = {
     ("PATCH", "/settings/entity-index"): operation("実体・別名索引", "設定を保存"),
     ("PATCH", "/settings/graph-policy"): operation("Graph の構築", "設定を保存"),
     ("PATCH", "/settings/answering"): operation(_RETRIEVAL, "設定を保存"),
+    ("PATCH", "/settings/answer-terms"): operation(_PROMPTS, "用語・同義語の使用を保存"),
     ("PATCH", "/settings/answer-records"): operation(_RETRIEVAL, "回答の記録の保持日数を保存"),
     ("PUT", "/settings/answer-prompts/{key}"): operation(_PROMPTS, "プロンプトを保存"),
     ("DELETE", "/settings/answer-prompts/{key}"): operation(_PROMPTS, "プロンプトを既定に戻す"),

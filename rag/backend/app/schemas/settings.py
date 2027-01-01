@@ -776,8 +776,7 @@ class AnsweringSettingsData(BaseModel):
     (プロファイルの ``query`` に欄を持たない)。値は backend/.env の `RAG_*`(回答の設定)に保存する。
     """
 
-    # 編集の版（保存のとき `If-Match` で送る。#7588）。1 つの値だけを別の画面で変える
-    # `runtime_terms_answer_enabled` は含めない。
+    # 編集の版（保存のとき `If-Match` で送る。#7588）。
     etag: str
     retrieval_query_limit: int = Field(default=100, ge=5, le=200, strict=True)
     # 検索経路ごとの候補に 1 つの文書が占める数の上限(#5854。0 = 上限なし)。
@@ -789,7 +788,6 @@ class AnsweringSettingsData(BaseModel):
     )
     rrf_method_ratio: tuple[float, float] = (7.0, 3.0)
     runtime_terms_search_enabled: bool = False
-    runtime_terms_answer_enabled: bool = False
     neighbor_child_count: int = Field(ge=1, le=5)
     rerank_enabled: bool
     # 以下の拡張(実体・目次からの章節の選択・章節の拡張)は 品質評価・MCP の
@@ -837,7 +835,6 @@ class AnsweringSettingsUpdate(BaseModel):
         return value
 
     runtime_terms_search_enabled: bool | None = None
-    runtime_terms_answer_enabled: bool | None = None
     neighbor_child_count: int | None = Field(default=None, ge=1, le=5)
     rerank_enabled: bool | None = None
     entity_expansion_enabled: bool | None = None
@@ -852,6 +849,12 @@ class AnsweringSettingsUpdate(BaseModel):
     section_expansion_max_levels: int | None = Field(default=None, ge=1, le=3)
     # 回答生成の通しの上限(秒。#5280。画面の選択肢 RAG_ANSWER_TIMEOUT_CHOICES と同じ)。
     answer_timeout_seconds: Literal[150, 300, 600, 1200] | None = None
+
+
+class AnswerTermSettings(BaseModel):
+    """登録した用語・同義語を回答の補助情報に使うか（「回答プロンプト」の画面の項目。#7643）。"""
+
+    runtime_terms_answer_enabled: bool
 
 
 class AnswerRecordSettingsUpdate(BaseModel):
