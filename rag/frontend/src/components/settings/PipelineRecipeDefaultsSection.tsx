@@ -2,12 +2,14 @@ import {
   MessageText,
   FormActionBar,
   FormStatus,
+  SaveErrorBanner,
   Skeleton,
   Switch,
   TimedLoadingState,
+  useEditableForm,
 } from "@production-ready/ui";
 import { ArrowDown, ChevronRight, RotateCcw, Save } from "lucide-react";
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
 import {
@@ -21,13 +23,14 @@ import { canOpenNavRoute } from "@/components/layout/nav-config";
 import { useAuth } from "@/components/security/AuthProvider";
 import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
+  api,
   ApiError,
   type PipelineAutoAdvanceField,
   type PipelineSettingsData,
 } from "@/lib/api";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { usePipelineSettings, useUpdatePipelineSettings } from "@/lib/queries";
+import { queryKeys, usePipelineSettings, useUpdatePipelineSettings } from "@/lib/queries";
 import { APP_ROUTES } from "@/lib/routes";
 import { SETTINGS_ANCHORS } from "@/lib/settings-anchors";
 import { toast } from "@/lib/toast";
@@ -42,14 +45,6 @@ function formFromSettings(data: PipelineSettingsData): AutoAdvanceForm {
     auto_chunk_after_extract_enabled: data.auto_chunk_after_extract_enabled,
     auto_index_after_chunk_enabled: data.auto_index_after_chunk_enabled,
   };
-}
-
-function sameForm(left: AutoAdvanceForm, right: AutoAdvanceForm) {
-  return (
-    left.auto_parse_after_preprocess_enabled === right.auto_parse_after_preprocess_enabled &&
-    left.auto_chunk_after_extract_enabled === right.auto_chunk_after_extract_enabled &&
-    left.auto_index_after_chunk_enabled === right.auto_index_after_chunk_enabled
-  );
 }
 
 /**
@@ -88,7 +83,7 @@ export function PipelineRecipeDefaultsSection() {
             ))}
           </div>
         </TimedLoadingState>
-      ) : query.isError || !query.data ? (
+      ) : !query.data ? (
         <ApiErrorState
           error={query.error}
           fallback={t("settings.pipeline.flow.loadError")}
@@ -103,15 +98,16 @@ export function PipelineRecipeDefaultsSection() {
 
 function RecipeDefaultsFlow({ data }: { data: PipelineSettingsData }) {
   const save = useUpdatePipelineSettings();
-  const saved = formFromSettings(data);
-  const [form, setForm] = useState<AutoAdvanceForm>(saved);
-  // 保存値が変わったレンダーで、未編集なら編集中の値を保存値へそろえる。
-  const [base, setBase] = useState<AutoAdvanceForm>(saved);
-  if (!sameForm(base, saved)) {
-    setBase(saved);
-    if (sameForm(base, form)) setForm(saved);
-  }
-  const dirty = !sameForm(form, saved);
+  const queryClient = useQueryClient();
+  const edit = useEditableForm({ saved: formFromSettings(data), version: data.etag });
+  const { form, setForm, dirty } = edit;
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.getPipelineSettings();
+    queryClient.setQueryData(queryKeys.pipelineSettings, latest);
+    save.reset();
+    return { saved: formFromSettings(latest), version: latest.etag };
+  });
+  const saveError = save.error instanceof ApiError ? save.error.message : t("settings.pipeline.flow.saveError");
   useLeaveGuard(dirty, save.isPending);
 
   function toggle(field: PipelineAutoAdvanceField, checked: boolean) {
@@ -121,11 +117,9 @@ function RecipeDefaultsFlow({ data }: { data: PipelineSettingsData }) {
 
   function submit() {
     if (save.isPending) return;
-    save.mutate(form, {
+    save.mutate({ version: edit.version, body: form }, {
       onSuccess: (next) => {
-        const nextForm = formFromSettings(next);
-        setBase(nextForm);
-        setForm(nextForm);
+        edit.markSaved(formFromSettings(next), next.etag, form);
         // 保存の成功は Toast、失敗は操作の行の FormStatus（messaging.md §10.2。#992）。
         toast.success(t("settings.pipeline.flow.saved"));
       },
@@ -134,7 +128,7 @@ function RecipeDefaultsFlow({ data }: { data: PipelineSettingsData }) {
 
   function reset() {
     save.reset();
-    setForm(saved);
+    edit.discard();
   }
 
   return (
@@ -157,6 +151,12 @@ function RecipeDefaultsFlow({ data }: { data: PipelineSettingsData }) {
           );
         })}
       </ol>
+      <SaveErrorBanner
+        message={reloadLatest ? saveError : null}
+        attemptKey={save.submittedAt}
+        onReloadLatest={reloadLatest}
+        testId="settings-pipeline-flow-save-error"
+      />
       <FormActionBar
         ariaLabel={t("settings.pipeline.flow.actionsLabel")}
         primaryActions={[
@@ -179,13 +179,8 @@ function RecipeDefaultsFlow({ data }: { data: PipelineSettingsData }) {
           },
         ]}
         status={
-          save.isError ? (
-            <FormStatus
-              tone="danger"
-              message={
-                save.error instanceof ApiError ? save.error.message : t("settings.pipeline.flow.saveError")
-              }
-            />
+          save.isError && !reloadLatest ? (
+            <FormStatus tone="danger" message={saveError} />
           ) : dirty ? (
             <FormStatus tone="warning" message={t("settings.pipeline.flow.unsaved")} />
           ) : null

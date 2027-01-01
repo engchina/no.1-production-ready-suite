@@ -494,7 +494,7 @@ class _RecipeOracle:
     async def list_document_ingestion_jobs(self, document_id: str) -> list[IngestionJob]:
         return []
 
-    async def create_ingestion_job(self, job: IngestionJob) -> IngestionJob:
+    async def create_ingestion_job(self, job: IngestionJob, **_: object) -> IngestionJob:
         self.created = job
         return job
 
@@ -563,14 +563,10 @@ def test_recipe_chunk_phase_is_not_checked(monkeypatch: pytest.MonkeyPatch) -> N
 def test_document_ingestion_job_for_docling_unsupported_format_is_rejected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """文書単位の取込(既定レシピ。ファイル一覧の一括取込など)も、出力を初期化する前に止める。"""
+    """文書単位の取込(既定レシピ。ファイル一覧の一括取込など)も、job を作る前に止める。"""
     oracle = _RecipeOracle("memo.txt", "text/plain", {})
     _use_oracle(monkeypatch, oracle)
 
-    async def fail_reset(*_args: Any, **_kwargs: Any) -> None:
-        raise AssertionError("止める前に出力を初期化してはいけない")
-
-    monkeypatch.setattr(documents_route, "_reset_document_outputs_for_extract", fail_reset)
     monkeypatch.setattr(
         parser_source_guard, "_unstructured_service_status", lambda _s: _async_value("running")
     )

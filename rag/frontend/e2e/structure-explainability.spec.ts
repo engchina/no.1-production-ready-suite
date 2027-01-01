@@ -2,6 +2,11 @@ import { findFieldLoadFailureViolations } from "../../../platform/packages/ui/e2
 import { fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Page, test } from "./fixtures/test";
 import {
+  documentKnowledgeBases,
+  editVersion,
+  refetchInBackground,
+  refusedAsStale,
+  reloadAfterEditConflict,
   expectMainScrollEndsAtContent,
   expectNoPageOverflow,
   mockDatabaseReady,
@@ -207,6 +212,57 @@ test("文書詳細で所属ナレッジベースを更新できる", async ({ pa
     .toEqual({ knowledge_base_ids: ["kb-1", "kb-2"] });
   await expect(page.getByText("所属ナレッジベースを保存しました。")).toBeVisible();
   await expectNoHorizontalOverflow(page);
+});
+
+test("所属ナレッジベースと分類は、ほかの人が先に保存していたら知らせ、読み直して保存できる", { tag: "@responsive" }, async ({ page }) => {
+  const state = await mockDocumentDetail(page);
+  await page.goto("/documents/doc-1");
+
+  // 所属: 自分は FAQ を足す途中で、ほかの人が FAQ だけに変える。
+  const membership = page.getByRole("region", { name: "所属ナレッジベース" });
+  const saveMembership = membership.getByRole("button", { name: "保存", exact: true });
+  await openSearchableMultiSelect(page, "所属先");
+  await page.getByRole("option", { name: /FAQ/ }).click();
+  await page.getByRole("button", { name: "完了" }).click();
+  state.membership = [{ id: "kb-2", name: "FAQ" }];
+  await refetchInBackground(page);
+  await saveMembership.click();
+  await expect(page.getByTestId("document-knowledge-bases-save-error")).toBeVisible();
+  // 保存していない選択は残り、ほかの人の保存も残る。
+  await expect(page.getByLabel("社内規程 を選択から外す")).toBeVisible();
+  expect(state.lastReplacePayload).toBeNull();
+  await reloadAfterEditConflict(page, "document-knowledge-bases-save-error");
+  await expect(page.getByLabel("社内規程 を選択から外す")).toHaveCount(0);
+  await openSearchableMultiSelect(page, "所属先");
+  await page.getByRole("option", { name: /社内規程/ }).click();
+  await page.getByRole("button", { name: "完了" }).click();
+  await saveMembership.click();
+  await expect(page.getByText("所属ナレッジベースを保存しました。")).toBeVisible();
+
+  // 分類: 自分は開始日を入れる途中で、ほかの人が別の開始日を保存する。
+  const classification = page.getByTestId("document-classification");
+  await classification.locator("summary").click();
+  const start = page.getByLabel("有効期間の開始日");
+  const saveClassification = classification.getByRole("button", { name: "保存", exact: true });
+  await start.fill("2026-04-01");
+  state.classification = {
+    large_category: null, middle_category: null, small_category: null,
+    effective_from: "2026-10-01", effective_to: null,
+  };
+  await refetchInBackground(page);
+  await expect(page.getByTestId("document-classification-current")).toContainText("2026-10-01");
+  await expect(start).toHaveValue("2026-04-01");
+  await saveClassification.click();
+  await expect(page.getByTestId("document-classification-save-error")).toBeVisible();
+  expect(state.lastClassificationPayload).toBeNull();
+  await reloadAfterEditConflict(page, "document-classification-save-error");
+  await expect(start).toHaveValue("2026-10-01");
+  for (const value of ["2026-05-01", "2026-06-01"]) {
+    await start.fill(value);
+    await saveClassification.click();
+    await expect.poll(() => state.classification?.effective_from).toBe(value);
+    await expect(page.getByText("分類と有効期間を保存しました。")).toBeVisible();
+  }
 });
 
 for (const viewport of [
@@ -860,11 +916,11 @@ async function mockDocumentDetail(
     knowledgeBase("kb-1", "社内規程", 1),
     knowledgeBase("kb-2", "FAQ", 0),
   ];
-  let membership: { id: string; name: string }[] = [{ id: "kb-1", name: "社内規程" }];
   const state: {
     lastReplacePayload: { knowledge_base_ids: string[] } | null;
     lastClassificationPayload: Record<string, unknown> | null;
     classification: Record<string, unknown> | null;
+    membership: { id: string; name: string }[];
     supersededPayloads: Record<string, unknown>[];
     supersededBy: string | null;
     listQueries: string[];
@@ -872,6 +928,7 @@ async function mockDocumentDetail(
     lastReplacePayload: null,
     lastClassificationPayload: null,
     classification: null,
+    membership: [{ id: "kb-1", name: "社内規程" }],
     supersededPayloads: [],
     supersededBy: null,
     listQueries: [],
@@ -927,10 +984,11 @@ async function mockDocumentDetail(
   });
   await page.route("**/api/documents/doc-1/knowledge-bases", async (route) => {
     if (route.request().method() === "PUT") {
+      if (await refusedAsStale(route, state.membership.map(({ id }) => id).sort())) return;
       state.lastReplacePayload = route.request().postDataJSON() as {
         knowledge_base_ids: string[];
       };
-      membership = catalog
+      state.membership = catalog
         .filter((knowledgeBase) =>
           state.lastReplacePayload?.knowledge_base_ids.includes(knowledgeBase.id)
         )
@@ -939,7 +997,7 @@ async function mockDocumentDetail(
 
     await fulfillDocumentInspection(route, {
       json: {
-        data: membership,
+        data: documentKnowledgeBases(state.membership),
         error_messages: [],
         warning_messages: [],
       },
@@ -1066,6 +1124,7 @@ async function mockDocumentDetail(
         quality_warnings: [],
       },
       classification: state.classification,
+      classification_etag: editVersion(state.classification),
       superseded_by_document_id: state.supersededBy,
       superseded_by_file_name: state.supersededBy
         ? (versionCandidates.find((item) => item.id === state.supersededBy)?.file_name ?? null)
@@ -1116,6 +1175,7 @@ async function mockDocumentDetail(
     });
   });
   await page.route("**/api/documents/doc-1/classification", async (route) => {
+    if (await refusedAsStale(route, state.classification)) return;
     state.lastClassificationPayload = route.request().postDataJSON() as Record<string, unknown>;
     state.classification = state.lastClassificationPayload;
     await fulfillDocumentInspection(route, {
@@ -1137,6 +1197,7 @@ async function mockDocumentDetail(
             slot_no: 1,
             status: "INDEXED",
             failed_phase: null,
+            etag: "v1",
             processing_config: {},
             effective_processing_config: {},
             preprocess_artifact: null,

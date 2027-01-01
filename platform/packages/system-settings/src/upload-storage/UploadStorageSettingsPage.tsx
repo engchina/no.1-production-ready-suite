@@ -14,16 +14,18 @@ import {
   PageBody,
   ProcessingIndicator,
   RadioOptionGroup,
+  SaveErrorBanner,
   SelectField,
   StatusBadge,
   TextField,
   TimedLoadingState,
   toast,
+  useEditableForm,
   type SelectFieldOption,
 } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Cloud, HardDrive, RefreshCw, Save, Settings2, ShieldCheck } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { useSettingsDraftGuard, type DraftGuardMessages } from "../guards/useSettingsDraftGuard";
 import { discardChangesAction, settingsFormStatus } from "../settings-form/formActions";
@@ -90,7 +92,8 @@ export interface UploadStorageSettingsPageProps {
 /**
  * アップロード原本の保存先設定（3製品共通。NL2SQL の画面を基準に移設。#97）。
  *
- * - 背景の再取得では、利用者が編集していない項目だけを更新する（NL2SQL #378）
+ * - 編集している間は背景の再取得で入力を変えない（NL2SQL #378）。ほかの人が先に保存していたら保存を断り、
+ *   「最新の内容を読み込む」を出す（#7588）
  * - 保存中は入力と再送信を止める
  * - OCI を選んだときは region / namespace / bucket を保存前に検証する（backend も 422 で拒否する）
  * - OCI を選んだときは「接続を確認」で、入力中の値の bucket の存在と object の書き込み・読み取り・
@@ -113,8 +116,13 @@ export function UploadStorageSettingsPage({
     queryKey: UPLOAD_STORAGE_QUERY_KEY,
     queryFn: ({ signal }) => api.get({ signal }),
   });
+  const edit = useEditableForm({
+    saved: query.data ? formFromSettings(query.data) : EMPTY_FORM,
+    version: query.data ? query.data.etag : "",
+  });
+  const { form, setForm, dirty } = edit;
   const save = useMutation({
-    mutationFn: (payload: UploadStorageSettingsUpdate) => api.update(payload),
+    mutationFn: (payload: UploadStorageSettingsUpdate) => api.update(edit.version, payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: UPLOAD_STORAGE_QUERY_KEY });
     },
@@ -124,28 +132,9 @@ export function UploadStorageSettingsPage({
   });
   // 保存したが OCI Object Storage を確かめられなかった（一時的な失敗）ときの結果。
   const [unverifiedCheck, setUnverifiedCheck] = useState<UploadStorageCheckResult | null>(null);
-  const [form, setForm] = useState<UploadStorageForm>(EMPTY_FORM);
   const [errors, setErrors] = useState<FieldErrors>({});
 
-  const baseline = useRef(EMPTY_FORM);
-  const dirty = JSON.stringify(form) !== JSON.stringify(baseline.current);
   const confirmLeave = useSettingsDraftGuard(dirty, save.isPending, draftGuardMessages);
-
-  useEffect(() => {
-    if (!query.data) return;
-    const next = formFromSettings(query.data);
-    const previous = baseline.current;
-    baseline.current = next;
-    setForm(
-      (current) =>
-        Object.fromEntries(
-          Object.keys(next).map((key) => {
-            const field = key as keyof UploadStorageForm;
-            return [field, current[field] === previous[field] ? next[field] : current[field]];
-          }),
-        ) as unknown as UploadStorageForm,
-    );
-  }, [query.data]);
 
   function updateForm(update: Partial<UploadStorageForm>) {
     if (save.isPending) return;
@@ -193,8 +182,7 @@ export function UploadStorageSettingsPage({
     setUnverifiedCheck(null);
     save.mutate(payloadFromForm(form), {
       onSuccess: (data) => {
-        baseline.current = formFromSettings(data);
-        setForm(baseline.current);
+        edit.markSaved(formFromSettings(data), data.etag, form);
         setErrors({});
         if (data.storage_check?.status === "failed") {
           // 保存はしたが確かめられなかった。自動で消さず、操作の直下に出す（messaging.md §10）。
@@ -236,6 +224,13 @@ export function UploadStorageSettingsPage({
   }
 
   const saveError = (save.error && errorMessage?.(save.error)) || m.saveError;
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.get();
+    queryClient.setQueryData(UPLOAD_STORAGE_QUERY_KEY, latest);
+    save.reset();
+    setErrors({});
+    return { saved: formFromSettings(latest), version: latest.etag };
+  });
   const ociSettingsMissing =
     form.backend === "oci" &&
     (!form.objectStorageRegion.trim() || !form.objectStorageNamespace.trim());
@@ -380,6 +375,12 @@ export function UploadStorageSettingsPage({
                   </div>
                 </fieldset>
 
+                <SaveErrorBanner
+                  message={reloadLatest ? saveError : null}
+                  attemptKey={save.submittedAt}
+                  onReloadLatest={reloadLatest}
+                  testId="upload-storage-save-error"
+                />
                 <FormActionBar
                   ariaLabel={m.actionsLabel}
                   primaryActions={[
@@ -404,7 +405,7 @@ export function UploadStorageSettingsPage({
                         check.reset();
                         setUnverifiedCheck(null);
                         setErrors({});
-                        setForm(baseline.current);
+                        edit.discard();
                       },
                     }),
                     ...(form.backend === "oci"
@@ -420,7 +421,7 @@ export function UploadStorageSettingsPage({
                         ]
                       : []),
                   ]}
-                  status={settingsFormStatus({ dirty, error: save.isError ? saveError : null })}
+                  status={settingsFormStatus({ dirty, error: save.isError && !reloadLatest ? saveError : null })}
                 />
                 {form.backend === "oci" ? (
                   <UploadStorageCheckContent

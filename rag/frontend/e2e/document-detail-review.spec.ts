@@ -1,6 +1,6 @@
 import { emptyDocumentSections } from "./document-inspection-mocks";
 import { expect, type Page, test } from "./fixtures/test";
-import { expectNoPageOverflow, mockAuthUser, mockDatabaseReady, mockLocalAuth } from "./_helpers";
+import { documentKnowledgeBases, expectNoPageOverflow, mockAuthUser, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 import { t } from "../src/lib/i18n";
 
 // Issue 281: 文書の詳細（DocumentWorkspace）の不具合の回帰。
@@ -110,7 +110,7 @@ async function mockWorkspace(page: Page, status: string, enqueueError: string) {
     if (path.endsWith("/ingestion-jobs")) {
       return route.fulfill(ok(status === "ERROR" ? [failedJob()] : []));
     }
-    if (path.endsWith("/knowledge-bases")) return route.fulfill(ok([]));
+    if (path.endsWith("/knowledge-bases")) return route.fulfill(ok(documentKnowledgeBases([])));
     if (path.endsWith("/versions")) {
       return route.fulfill(ok({ versions: [], active_chunk_set_id: null, switch_blocked_reason: null, retention_days: 7, retained_versions: 1, discards_unpublished_result: false }));
     }

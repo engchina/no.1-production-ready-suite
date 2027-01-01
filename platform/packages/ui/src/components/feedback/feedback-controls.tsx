@@ -1,12 +1,14 @@
 import { CheckCircle2, Save, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useId, useState } from "react";
 
+import { isEditConflict } from "../../lib/editable-form";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { FieldLegend } from "../ui/field-label";
 import { TextareaField } from "../ui/textarea-field";
 import { ToggleChip } from "../ui/toggle-chip";
 import { MessageText } from "../ui/message-text";
+import { SaveErrorBanner } from "./save-error-banner";
 
 export type FeedbackRating = "helpful" | "not_helpful";
 
@@ -16,6 +18,8 @@ export interface FeedbackControlsValue<R extends string = string> {
   reason?: R | null;
   comment?: string | null;
   correctedAnswer?: string | null;
+  /** 編集の版。評価を始めたときの版を `onSubmit` に渡す（ほかの人も付けられる評価だけ）。 */
+  version?: string;
 }
 
 /** 保存する評価。コメント・修正した回答は前後の空白を除き、空なら null。「解決した」は理由・コメントを持たない。 */
@@ -64,9 +68,11 @@ export interface FeedbackControlsProps<R extends string = string> {
   reasons: readonly FeedbackReasonOption<R>[];
   /**
    * 保存する。解決したら理由の欄を閉じる（成功の Toast・保存した値の反映は製品が行う）。
-   * reject したら `getErrorMessage` の文言と「再試行」を出す。
+   * reject したら `getErrorMessage` の文言と「再試行」を出す。`version` は評価を始めたときの `value.version`。
    */
-  onSubmit: (submission: FeedbackControlsSubmission<R>) => Promise<unknown>;
+  onSubmit: (submission: FeedbackControlsSubmission<R>, version?: string) => Promise<unknown>;
+  /** ほかの人が先に評価を変えていて保存を断られたとき、最新の評価を読み込む（読めなければ reject する）。 */
+  onReloadLatest?: () => Promise<unknown>;
   labels: FeedbackControlsLabels;
   /** 失敗の文言。undefined / 空なら `labels.saveError`。 */
   getErrorMessage?: (error: unknown) => string | null | undefined;
@@ -124,6 +130,7 @@ export function FeedbackControls<R extends string = string>({
   value,
   reasons,
   onSubmit,
+  onReloadLatest,
   labels,
   getErrorMessage,
   commentMaxLength = 1000,
@@ -142,18 +149,23 @@ export function FeedbackControls<R extends string = string>({
   const [error, setError] = useState("");
   const [pending, setPending] = useState<FeedbackRating | null>(null);
   const [lastSubmission, setLastSubmission] = useState<FeedbackControlsSubmission<R> | null>(null);
+  // 理由の欄を開いたときの版。開いている間に評価が変わっても、開いたときの版で保存して断らせる。
+  const [openedVersion, setOpenedVersion] = useState(value?.version);
+  const [conflict, setConflict] = useState(false);
   const busy = pending !== null;
   const locked = disabled || readOnly || busy;
   const rated = (rating: FeedbackRating) => value?.rating === rating;
 
   async function send(submission: FeedbackControlsSubmission<R>) {
     setError("");
+    setConflict(false);
     setLastSubmission(submission);
     setPending(submission.rating);
     try {
-      await onSubmit(submission);
+      await onSubmit(submission, showReasons ? openedVersion : value?.version);
       setShowReasons(false);
     } catch (caught) {
+      setConflict(onReloadLatest !== undefined && isEditConflict(caught));
       setError(getErrorMessage?.(caught) || labels.saveError);
     } finally {
       setPending(null);
@@ -170,7 +182,15 @@ export function FeedbackControls<R extends string = string>({
 
   function toggleReasons() {
     setError("");
+    setOpenedVersion(value?.version);
     setShowReasons((open) => !open);
+  }
+
+  async function reloadLatest() {
+    await onReloadLatest?.();
+    setError("");
+    setConflict(false);
+    setShowReasons(false);
   }
 
   const savedReason = value?.reason ? reasons.find((item) => item.value === value.reason)?.label : undefined;
@@ -261,7 +281,9 @@ export function FeedbackControls<R extends string = string>({
         />
       ) : null}
 
-      {error ? (
+      {error && conflict ? (
+        <SaveErrorBanner message={error} onReloadLatest={reloadLatest} testId={testId && `${testId}-save-error`} />
+      ) : error ? (
         <div className="flex flex-wrap items-center gap-action text-sm text-danger-fg" role="alert">
           <span><MessageText text={error} /></span>
           {lastSubmission ? (

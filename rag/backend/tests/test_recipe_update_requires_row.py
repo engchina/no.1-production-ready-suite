@@ -4,7 +4,7 @@ from collections.abc import Mapping
 
 import pytest
 
-from app.clients.oracle import OracleClient
+from app.clients.oracle import OracleClient, document_recipe_etag
 from app.schemas.document import DocumentProcessingConfig
 from tests.test_oracle_adapter import (
     FakeOracleConnection,
@@ -130,7 +130,10 @@ async def test_put_route_preserves_missing_and_busy_status(
     monkeypatch.setattr(documents, "_merge_document_processing_config", lambda config: None)
     with pytest.raises(HTTPException) as caught:
         await documents.update_document_recipe(
-            "doc-1", _default_recipe_id(), DocumentProcessingConfigInput(vision_enabled=True)
+            "doc-1",
+            _default_recipe_id(),
+            DocumentProcessingConfigInput(vision_enabled=True),
+            if_match=f'"{document_recipe_etag((recipe or {}).get("processing_config"))}"',
         )
     assert caught.value.status_code == status
     assert connection.commits == 0

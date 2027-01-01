@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  ConfirmProvider,
   FeedbackControls,
   isSameFeedback,
   type FeedbackControlsLabels,
@@ -113,7 +114,7 @@ describe("FeedbackControls（#805）", () => {
       reason: null,
       comment: null,
       correctedAnswer: null,
-    } satisfies FeedbackControlsSubmission<Reason>);
+    } satisfies FeedbackControlsSubmission<Reason>, undefined);
   });
 
   it("保存済みの評価は押された状態と「保存済み」で出し、同じ評価は送り直さない", async () => {
@@ -141,7 +142,7 @@ describe("FeedbackControls（#805）", () => {
       reason: "incomplete",
       comment: "手順が抜けている",
       correctedAnswer: null,
-    });
+    }, undefined);
     expect(host.querySelector("fieldset")).toBeNull();
   });
 
@@ -207,6 +208,44 @@ describe("FeedbackControls（#805）", () => {
     expect(host.textContent).toContain("数字が違う");
     expect(host.textContent).not.toContain(labels.savedInline);
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("編集の版（#7588）", () => {
+  const conflict = Object.assign(new Error("ほかの操作で変更されています。"), { errorCode: "EDIT_CONFLICT" });
+  const saved = (version: string, comment: string) => ({ rating: "not_helpful", reason: "incorrect", comment, version }) as const;
+
+  function renderVersioned(value: ReturnType<typeof saved>, props: Partial<FeedbackControlsProps<Reason>>) {
+    act(() =>
+      root.render(
+        <ConfirmProvider>
+          <FeedbackControls<Reason> value={value} reasons={reasons} labels={labels} onSubmit={vi.fn()} {...props} />
+        </ConfirmProvider>
+      )
+    );
+  }
+
+  it("理由の欄を開いている間に評価が変わっても、開いたときの版で保存し、断られたら入力を残して再試行の代わりに読み込みを出す", async () => {
+    const onSubmit = vi.fn(async () => Promise.reject(conflict));
+    const props = { onSubmit, onReloadLatest: vi.fn(async () => undefined), getErrorMessage: (error: unknown) => (error as Error).message };
+    renderVersioned(saved("v1", "最初の評価"), props);
+    await click(button(labels.notHelpful));
+    renderVersioned(saved("v2", "ほかの人の評価"), props);
+    const comment = host.querySelector("textarea")!;
+    await type(comment, "自分の評価");
+    await click(button(labels.save));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ comment: "自分の評価" }), "v1");
+    expect(host.querySelector("[role=alert]")?.textContent).toContain("ほかの操作で変更されています。");
+    expect(comment.value).toBe("自分の評価");
+    expect(host.textContent).not.toContain(labels.retry);
+    expect(button("最新の内容を読み込む")).toBeTruthy();
+  });
+
+  it("「解決した」は、今の評価の版で保存する", async () => {
+    const onSubmit = vi.fn(async () => undefined);
+    renderVersioned(saved("v2", ""), { onSubmit });
+    await click(button(labels.helpful));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ rating: "helpful" }), "v2");
   });
 });
 

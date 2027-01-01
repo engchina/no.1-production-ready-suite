@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from pr_backend_core.api import ListSort, sort_rows
 from pr_backend_core.api.edit_version import ensure_edit_version
+from pr_system_settings.edit_version_coverage import latest_settings_headers
 
 from app.api.routes import documents as documents_route
 from app.api.routes import knowledge_bases as knowledge_bases_route
@@ -16,10 +17,11 @@ from app.clients.oracle import (
     KNOWLEDGE_BASE_NAME_CONFLICT_MESSAGE,
     KnowledgeBaseConfig,
     KnowledgeBaseNameConflictError,
+    document_knowledge_bases_etag,
 )
 from app.main import app
 from app.rag import extraction_field_adapter as fields_mod
-from app.rag.extraction_field_adapter import FieldDefinition
+from app.rag.extraction_field_adapter import FieldDefinition, field_schema_etag
 from app.rag.kb_adapter_config import parse_adapter_config
 from app.rag.search_answer_profile_config import MAX_SEARCH_ANSWER_PROFILE_KNOWLEDGE_BASES
 from app.schemas.document import (
@@ -177,8 +179,14 @@ class FakeKnowledgeBaseOracle:
         return self.extraction_fields.get(knowledge_base_id)
 
     async def update_knowledge_base_extraction_fields(
-        self, knowledge_base_id: str, fields: list[FieldDefinition] | None
+        self,
+        knowledge_base_id: str,
+        fields: list[FieldDefinition] | None,
+        *,
+        expected_etag: str | None = None,
     ) -> None:
+        current = self.extraction_fields.get(knowledge_base_id)
+        ensure_edit_version(expected_etag, field_schema_etag(current))
         if fields is None:
             self.extraction_fields.pop(knowledge_base_id, None)
         else:
@@ -343,9 +351,13 @@ class FakeKnowledgeBaseOracle:
         self,
         document_id: str,
         knowledge_base_ids: list[str],
+        *,
+        expected_etag: str | None = None,
     ) -> list[KnowledgeBaseRef]:
         if document_id not in self.documents:
             raise KeyError(document_id)
+        current = await self.list_document_knowledge_bases(document_id)
+        ensure_edit_version(expected_etag, document_knowledge_bases_etag(current))
         for knowledge_base_id in knowledge_base_ids:
             detail = self.knowledge_bases.get(knowledge_base_id)
             if detail is None:
@@ -604,17 +616,24 @@ def test_document_knowledge_base_replace_endpoint(fake_oracle: FakeKnowledgeBase
         "/api/knowledge-bases", json={"name": "社内規程", "description": "説明"}
     ).json()["data"]
 
-    replace_resp = client.put(
-        "/api/documents/doc-1/knowledge-bases",
-        json={"knowledge_base_ids": [detail["id"]]},
-    )
+    url = "/api/documents/doc-1/knowledge-bases"
+    payload = {"knowledge_base_ids": [detail["id"]]}
+    version = latest_settings_headers(client, url)
+    replace_resp = client.put(url, json=payload, headers=version)
 
     assert replace_resp.status_code == 200
-    assert replace_resp.json()["data"] == [{"id": detail["id"], "name": "社内規程"}]
+    assert replace_resp.json()["data"]["knowledge_bases"] == [
+        {"id": detail["id"], "name": "社内規程"}
+    ]
 
     list_resp = client.get("/api/documents/doc-1/knowledge-bases")
     assert list_resp.status_code == 200
-    assert list_resp.json()["data"] == [{"id": detail["id"], "name": "社内規程"}]
+    assert list_resp.json()["data"] == replace_resp.json()["data"]
+
+    # 版が無い・読んだ後に所属が変わっていた保存は断る（#7588）。
+    assert client.put(url, json=payload).status_code == 428
+    stale = client.put(url, json=payload, headers=version)
+    assert stale.json()["error_code"] == "EDIT_CONFLICT"
 
 
 def test_archived_knowledge_base_rejects_assignment(
@@ -922,7 +941,7 @@ def test_knowledge_base_extraction_fields_default_then_own_then_reset(
         {"name": " 契約日 ", "description": "締結日", "value_type": "date"},
         {"name": "金額", "description": "", "value_type": "number"},
     ]
-    saved = client.put(url, json={"fields": fields})
+    saved = client.put(url, json={"fields": fields}, headers=latest_settings_headers(client, url))
     assert saved.status_code == 200
     assert saved.json()["data"]["inherits_default"] is False
     assert [field["name"] for field in saved.json()["data"]["fields"]] == ["契約日", "金額"]
@@ -932,10 +951,18 @@ def test_knowledge_base_extraction_fields_default_then_own_then_reset(
     assert client.get(url).json()["data"]["fields"][0]["value_type"] == "date"
 
     # 空の定義は「この KB では抽出しない」で、既定には戻さない。
-    empty = client.put(url, json={"fields": []}).json()["data"]
+    stale = latest_settings_headers(client, url)
+    empty = client.put(url, json={"fields": []}, headers=stale).json()["data"]
     assert (empty["inherits_default"], empty["fields"]) == (False, [])
 
-    reset = client.put(url, json={"fields": None}).json()["data"]
+    # 読んだ後に変わっていたら、「全体の既定に戻す」も断る（#7588）。
+    refused = client.put(url, json={"fields": None}, headers=stale)
+    assert (refused.status_code, refused.json()["error_code"]) == (409, "EDIT_CONFLICT")
+    assert client.put(url, json={"fields": None}).status_code == 428
+    assert fake_oracle.extraction_fields[kb_id] == []
+    reset = client.put(
+        url, json={"fields": None}, headers=latest_settings_headers(client, url)
+    ).json()["data"]
     assert reset["inherits_default"] is True
     assert kb_id not in fake_oracle.extraction_fields
 
@@ -947,10 +974,15 @@ def test_knowledge_base_extraction_fields_reject_duplicates_and_over_limit(
     kb_id = _new_knowledge_base()
     url = f"/api/knowledge-bases/{kb_id}/extraction-fields"
 
-    duplicate = client.put(url, json={"fields": [{"name": "契約日"}, {"name": "契約日 "}]})
+    headers = latest_settings_headers(client, url)
+    duplicate = client.put(
+        url, json={"fields": [{"name": "契約日"}, {"name": "契約日 "}]}, headers=headers
+    )
     assert duplicate.status_code == 422
     assert "重複" in duplicate.json()["error_messages"][0]
-    too_many = client.put(url, json={"fields": [{"name": f"項目{i}"} for i in range(51)]})
+    too_many = client.put(
+        url, json={"fields": [{"name": f"項目{i}"} for i in range(51)]}, headers=headers
+    )
     assert too_many.status_code == 422
     assert kb_id not in fake_oracle.extraction_fields
 
@@ -960,12 +992,20 @@ def test_knowledge_base_extraction_fields_missing_and_archived(
     fake_oracle: FakeKnowledgeBaseOracle,
 ) -> None:
     assert client.get("/api/knowledge-bases/kb-missing/extraction-fields").status_code == 404
-    missing = client.put("/api/knowledge-bases/kb-missing/extraction-fields", json={"fields": []})
+    missing = client.put(
+        "/api/knowledge-bases/kb-missing/extraction-fields",
+        json={"fields": []},
+        headers={"If-Match": '"any"'},
+    )
     assert missing.status_code == 404
 
     kb_id = _new_knowledge_base()
     client.post(f"/api/knowledge-bases/{kb_id}/archive")
-    archived = client.put(f"/api/knowledge-bases/{kb_id}/extraction-fields", json={"fields": []})
+    archived = client.put(
+        f"/api/knowledge-bases/{kb_id}/extraction-fields",
+        json={"fields": []},
+        headers={"If-Match": '"any"'},
+    )
     assert archived.status_code == 409
 
 
@@ -985,9 +1025,16 @@ def test_existence_and_config_checks_do_not_load_the_detail_counts(
     base = f"/api/knowledge-bases/{kb_id}"
 
     assert client.get(f"{base}/extraction-fields").status_code == 200
-    assert client.put(f"{base}/extraction-fields", json={"fields": []}).status_code == 200
+    saved = client.put(
+        f"{base}/extraction-fields",
+        json={"fields": []},
+        headers=latest_settings_headers(client, f"{base}/extraction-fields"),
+    )
+    assert saved.status_code == 200
     archived = client.put(
-        f"/api/knowledge-bases/{archived_id}/extraction-fields", json={"fields": []}
+        f"/api/knowledge-bases/{archived_id}/extraction-fields",
+        json={"fields": []},
+        headers={"If-Match": '"any"'},
     )
     assert archived.status_code == 409
     assert client.get("/api/knowledge-bases/kb-missing/extraction-fields").status_code == 404

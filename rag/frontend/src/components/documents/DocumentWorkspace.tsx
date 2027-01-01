@@ -21,7 +21,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, useId, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { DataLoadFailure } from "@production-ready/system-settings/rag-screens/DataLoadStates";
 import { ChunkDelimiterSelect } from "@/components/settings/ChunkDelimiterSelect";
@@ -122,6 +122,8 @@ import {
   TimedLoadingState,
   apiErrorMessage,
   surfaceTintFor,
+  SaveErrorBanner,
+  useEditableForm,
 } from "@production-ready/ui";
 import { EmptyState, ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
@@ -178,6 +180,7 @@ import {
   useSaveDocumentClassification,
   useDocumentRecipeExtractionRevisions,
   useSaveDocumentRecipeReviewEdits,
+  queryKeys,
 } from "@/lib/queries";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useAuth } from "@/components/security/AuthProvider";
@@ -1711,13 +1714,16 @@ export function DocumentWorkspace({
         ) : null}
 
         <DocumentKnowledgeBaseEditor
+          key={`knowledge-bases-${documentId}`}
           documentId={documentId}
           initialKnowledgeBases={doc.knowledge_bases}
         />
 
         <DocumentClassificationEditor
+          key={`classification-${documentId}`}
           documentId={documentId}
           classification={doc.classification ?? null}
+          version={doc.classification_etag}
         />
 
         <DocumentVersionEditor document={doc} />
@@ -3549,32 +3555,26 @@ function DocumentKnowledgeBaseEditor({
 }) {
   const membership = useDocumentKnowledgeBases(documentId);
   const replace = useReplaceDocumentKnowledgeBases();
-  const initialIds = useMemo(
-    () => initialKnowledgeBases.map((knowledgeBase) => knowledgeBase.id),
-    [initialKnowledgeBases]
-  );
-  const initialIdsKey = useMemo(() => idSetKey(initialIds), [initialIds]);
-  const [selectedIds, setSelectedIds] = useState(initialIds);
-  const [savedIds, setSavedIds] = useState(initialIds);
-
-  // 所属 KB の取得前は文書一覧の値、取得後は取得した値を、変わったレンダーで選択と保存値に入れる。
-  const initialChanged = useValuesChanged([initialIdsKey, initialIds, membership.data]);
-  const membershipChanged = useValuesChanged([membership.data]);
-  if (initialChanged && !membership.data) {
-    setSelectedIds(initialIds);
-    setSavedIds(initialIds);
-  }
-  if (membershipChanged && membership.data) {
-    const ids = membership.data.map((knowledgeBase) => knowledgeBase.id);
-    setSelectedIds(ids);
-    setSavedIds(ids);
-  }
-
-  const isDirty = !isSameIdSet(selectedIds, savedIds);
-  // KB 所属の未保存の選択（順序は無視して集合で比べる）があるときだけ離脱を確認する。
+  const queryClient = useQueryClient();
+  // 所属 KB の取得前は文書詳細の値を出す。版は取得した所属と一緒に届くので、それまで変えられない（#7588）。
+  const edit = useEditableForm({
+    saved: knowledgeBaseIds(membership.data?.knowledge_bases ?? initialKnowledgeBases),
+    version: membership.data ? membership.data.etag : "",
+    // 順序は無視して集合で比べる。
+    same: isSameIdSet,
+  });
+  const { form: selectedIds, setForm: setSelectedIds, dirty: isDirty } = edit;
+  const editable = Boolean(membership.data) && !replace.isPending;
+  const reloadLatest = edit.reloadOnConflict(replace.error, async () => {
+    const latest = await api.listDocumentKnowledgeBases(documentId);
+    queryClient.setQueryData(queryKeys.documentKnowledgeBases(documentId), latest);
+    replace.reset();
+    return { saved: knowledgeBaseIds(latest.knowledge_bases), version: latest.etag };
+  });
+  // KB 所属の未保存の選択があるときだけ離脱を確認する。
   useLeaveGuard(isDirty);
   // 0 件は押せないボタンだけにせず、保存を押したときに選択欄の直下へ理由を出す（#541）。
-  const canSave = isDirty && !membership.isPending;
+  const canSave = isDirty && Boolean(membership.data);
   const [requiredError, setRequiredError] = useState<string | null>(null);
 
   const onSave = () => {
@@ -3590,14 +3590,12 @@ function DocumentKnowledgeBaseEditor({
     replace.mutate(
       {
         id: documentId,
+        version: edit.version,
         payload: { knowledge_base_ids: selectedIds },
       },
       {
-        onSuccess: (refs) => {
-          const ids = refs.map((knowledgeBase) => knowledgeBase.id);
-          setSelectedIds(ids);
-          setSavedIds(ids);
-        },
+        onSuccess: (data) =>
+          edit.markSaved(knowledgeBaseIds(data.knowledge_bases), data.etag, selectedIds),
       }
     );
   };
@@ -3633,7 +3631,7 @@ function DocumentKnowledgeBaseEditor({
             setSelectedIds(ids);
             setRequiredError(null);
           }}
-          disabled={replace.isPending || membership.isPending}
+          disabled={!editable}
           label={t("documents.knowledgeBases.pickerLabel")}
           helper={t("documents.knowledgeBases.helper")}
           // 所属先を 0 件にはできない（保存を押すと欄の下に理由を出し、backend も 1 件以上を必須にする）。
@@ -3645,6 +3643,14 @@ function DocumentKnowledgeBaseEditor({
         <FieldError id={DOCUMENT_KB_REQUIRED_ERROR_ID} message={requiredError} />
       </div>
 
+      <SaveErrorBanner
+        message={
+          reloadLatest ? errorMessage(replace.error, t("documents.knowledgeBases.saveError")) : null
+        }
+        attemptKey={replace.submittedAt}
+        onReloadLatest={reloadLatest}
+        testId="document-knowledge-bases-save-error"
+      />
       <div className="flex flex-wrap items-center gap-block">
         <Button
           type="button"
@@ -3657,7 +3663,7 @@ function DocumentKnowledgeBaseEditor({
         {replace.isSuccess && !isDirty && selectedIds.length > 0 ? (
           <FormStatus tone="success" message={t("documents.knowledgeBases.saved")} />
         ) : null}
-        {replace.isError ? (
+        {replace.isError && !reloadLatest ? (
           <FormStatus
             tone="danger"
             message={errorMessage(replace.error, t("documents.knowledgeBases.saveError"))}
@@ -3675,18 +3681,28 @@ const DOCUMENT_KB_REQUIRED_ERROR_ID = "document-knowledge-base-required-error";
 function DocumentClassificationEditor({
   documentId,
   classification,
+  version,
 }: {
   documentId: string;
   classification: DocumentClassification | null;
+  version: string;
 }) {
   const save = useSaveDocumentClassification();
+  const queryClient = useQueryClient();
   const saved = { ...EMPTY_CLASSIFICATION, ...classification };
-  const savedKey = JSON.stringify(saved);
-  const [form, setForm] = useState(saved);
-  // 文書詳細は処理中に定期的に再取得される。保存値が実際に変わったときだけ入力を入れ替える。
-  if (useValuesChanged([savedKey])) setForm(saved);
-
-  const isDirty = JSON.stringify(form) !== savedKey;
+  // 文書詳細は処理中に定期的に再取得される。変更の途中の入力は、ほかの人が保存しても残す（#7588）。
+  const edit = useEditableForm({ saved, version });
+  const { form, setForm, dirty: isDirty } = edit;
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.getDocument(documentId);
+    queryClient.setQueryData(queryKeys.document(documentId), latest);
+    save.reset();
+    setPeriodError(null);
+    return {
+      saved: { ...EMPTY_CLASSIFICATION, ...latest.classification },
+      version: latest.classification_etag,
+    };
+  });
   useLeaveGuard(isDirty);
   // 期間の誤りは送る前に終了日の欄の直下で知らせる。backend の 422 は技術的な形（`body: Value error, …`）で返るため（#944）。
   const [periodError, setPeriodError] = useState<string | null>(null);
@@ -3697,7 +3713,17 @@ function DocumentClassificationEditor({
       document.getElementById(classificationEffectiveToId("document-classification"))?.focus();
       return;
     }
-    save.mutate({ id: documentId, payload: form });
+    save.mutate(
+      { id: documentId, version: edit.version, payload: form },
+      {
+        onSuccess: (detail) =>
+          edit.markSaved(
+            { ...EMPTY_CLASSIFICATION, ...detail.classification },
+            detail.classification_etag,
+            form
+          ),
+      }
+    );
   };
 
   return (
@@ -3720,6 +3746,14 @@ function DocumentClassificationEditor({
           setPeriodError(null);
         }}
       />
+      <SaveErrorBanner
+        message={
+          reloadLatest ? errorMessage(save.error, t("documents.classification.saveError")) : null
+        }
+        attemptKey={save.submittedAt}
+        onReloadLatest={reloadLatest}
+        testId="document-classification-save-error"
+      />
       <div className="flex flex-wrap items-center gap-block">
         <Button
           type="button"
@@ -3734,7 +3768,7 @@ function DocumentClassificationEditor({
         {save.isSuccess && !isDirty ? (
           <FormStatus tone="success" message={t("documents.classification.saved")} />
         ) : null}
-        {save.isError ? (
+        {save.isError && !reloadLatest ? (
           <FormStatus
             tone="danger"
             message={errorMessage(save.error, t("documents.classification.saveError"))}
@@ -3743,6 +3777,10 @@ function DocumentClassificationEditor({
       </div>
     </Disclosure>
   );
+}
+
+function knowledgeBaseIds(knowledgeBases: KnowledgeBaseRef[]) {
+  return knowledgeBases.map((knowledgeBase) => knowledgeBase.id);
 }
 
 function idSetKey(ids: string[]) {

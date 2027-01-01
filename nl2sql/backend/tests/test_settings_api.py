@@ -19,6 +19,7 @@ from dotenv import dotenv_values
 from fastapi import HTTPException
 from pr_system_settings import database as shared_database
 from pr_system_settings import oci as shared_oci
+from pr_system_settings.edit_version_coverage import latest_settings_headers
 from pr_system_settings.model import ModelSettingsStore, sanitize_model_test_error
 from pr_system_settings.model_test_input import MODEL_TEST_IMAGE_BYTES
 from pr_system_settings.oci_database import (
@@ -573,6 +574,7 @@ def test_update_oci_settings_writes_config_and_env(
 
     resp = client.patch(
         "/api/settings/oci",
+        headers=latest_settings_headers(client, "/api/settings/oci"),
         json={
             "user": "ocid1.user.oc1..example",
             "fingerprint": "aa:bb:cc",
@@ -615,6 +617,7 @@ def test_update_oci_settings_does_not_write_empty_config_defaults(
 
     resp = client.patch(
         "/api/settings/oci",
+        headers=latest_settings_headers(client, "/api/settings/oci"),
         json={"user": "", "fingerprint": "", "tenancy": "", "region": ""},
     )
 
@@ -1455,6 +1458,7 @@ def test_update_database_settings_preserves_client_lib_dir_in_env(
 
     resp = client.patch(
         "/api/settings/database",
+        headers=latest_settings_headers(client, "/api/settings/database"),
         json={
             "user": "ADMIN",
             "dsn": "mydb_high",
@@ -1493,6 +1497,7 @@ def test_update_database_settings_persists_thin_wallet_dir_separately(
 
     resp = client.patch(
         "/api/settings/database",
+        headers=latest_settings_headers(client, "/api/settings/database"),
         json={
             "user": "ADMIN",
             "dsn": "mydb_high",
@@ -1635,6 +1640,7 @@ def test_update_upload_storage_persists_env_and_keeps_namespace(
 
     resp = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={
             "backend": "oci",
             "local_storage_dir": "/u01/data/production-ready-nl2sql",
@@ -1665,6 +1671,7 @@ def test_update_upload_storage_persists_payload_region(
 
     resp = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={
             "backend": "oci",
             "local_storage_dir": "/u01/data/production-ready-nl2sql",
@@ -1695,6 +1702,7 @@ def test_update_upload_storage_rejects_incomplete_oci_settings(
 
     resp = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={
             "backend": "oci",
             "local_storage_dir": "/u01/data/production-ready-nl2sql",
@@ -2440,6 +2448,7 @@ def test_update_adb_settings_persists_dedicated_region(
 
     resp = client.post(
         "/api/settings/database/adb/settings",
+        headers=latest_settings_headers(client, "/api/settings/database/adb/settings"),
         json={"adb_ocid": "ocid1.autonomousdatabase.oc1..saved", "region": "ap-tokyo-1"},
     )
 
@@ -2667,6 +2676,7 @@ def test_failed_settings_persistence_preserves_runtime(
         monkeypatch.setattr(shared_oci, "_persist_oci_object_storage_settings", fail_persist)
         response = client.patch(
             "/api/settings/oci/object-storage",
+            headers=latest_settings_headers(client, "/api/settings/oci/object-storage"),
             json={
                 "object_storage_region": "ap-tokyo-1",
                 "object_storage_namespace": "newnamespace",
@@ -2676,6 +2686,7 @@ def test_failed_settings_persistence_preserves_runtime(
         monkeypatch.setattr(shared_database, "_persist_adb_settings", fail_persist)
         response = client.post(
             "/api/settings/database/adb/settings",
+            headers=latest_settings_headers(client, "/api/settings/database/adb/settings"),
             json={"adb_ocid": "ocid1.autonomousdatabase.oc1..changed", "region": "ap-tokyo-1"},
         )
     assert response.status_code == 500
@@ -2718,6 +2729,7 @@ def test_update_upload_storage_rejects_missing_bucket_without_saving(
 
     resp = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={
             "backend": "oci",
             "local_storage_dir": "/u01/data/check",

@@ -295,11 +295,13 @@ def test_ontology_graph(access: Access) -> None:
 
 
 def test_revoke_feedback_review(access: Access) -> None:
-    access.get("feedback")
+    items = access.get("feedback").json()["data"]["items"]
+    versions = {item["id"]: item["admin_review_etag"] for item in items}
     access.revoke()
     for key, expected in ((access.removed, 403), (access.kept, 200)):
         response = access.client.post(
             "/api/nl2sql/feedback/admin-review",
+            headers={"If-Match": f'"{versions[key]}"'},
             json={"history_id": key, "rating": "bad", "feedback_content": "要修正"},
         )
         assert response.status_code == expected

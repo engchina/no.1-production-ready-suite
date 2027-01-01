@@ -30,6 +30,10 @@ export interface DatabaseSettingsData {
   /** Oracle AI Data Platform の OCID が設定されているか（区画を出すかを決める。#5931）。 */
   aidp_configured?: boolean;
   config_source: "runtime";
+  /** 接続設定の編集の版。保存のときに `If-Match` で送る（#7588）。 */
+  etag: string;
+  /** ADB 管理の区画（リージョン）の編集の版。 */
+  adb_etag: string;
 }
 
 export interface DatabaseSettingsUpdate {
@@ -79,6 +83,8 @@ export interface AdbInfoData {
   cpu_core_count?: number | null;
   data_storage_size_in_tbs?: number | null;
   region?: string | null;
+  /** ADB の設定を保存した応答だけ: 保存した後の編集の版。 */
+  settings_etag?: string | null;
 }
 
 export type AidpDbUserStatus = "exists" | "missing" | "unknown";
@@ -102,7 +108,9 @@ export interface DatabaseSettingsApi {
   getDatabaseSettings: (options?: {
     signal?: AbortSignal;
   }) => Promise<DatabaseSettingsData>;
+  /** `version` は `If-Match` で送る（`updateAdbSettings` も同じ）。 */
   updateDatabaseSettings: (
+    version: string,
     payload: DatabaseSettingsUpdate,
   ) => Promise<DatabaseSettingsData>;
   uploadDatabaseWallet: (file: File) => Promise<DatabaseSettingsData>;
@@ -119,7 +127,10 @@ export interface DatabaseSettingsApi {
     payload: DatabaseSettingsUpdate,
   ) => Promise<DatabaseConnectionTestResult>;
   getAdbInfo: (options?: { signal?: AbortSignal }) => Promise<AdbInfoData>;
-  updateAdbSettings: (payload: AdbSettingsUpdate) => Promise<AdbInfoData>;
+  updateAdbSettings: (
+    version: string,
+    payload: AdbSettingsUpdate,
+  ) => Promise<AdbInfoData>;
   startAdb: () => Promise<AdbInfoData>;
   stopAdb: () => Promise<AdbInfoData>;
   /** Oracle AI Data Platform の連携の情報（`aidp_configured` のときだけ呼ぶ。#5931）。 */

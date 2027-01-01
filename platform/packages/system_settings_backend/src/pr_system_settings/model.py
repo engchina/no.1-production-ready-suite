@@ -96,7 +96,7 @@ from pr_enterprise_ai.urls import enterprise_ai_base_url as enterprise_ai_base_u
 from pr_enterprise_ai.urls import enterprise_ai_request_url as enterprise_ai_request_url
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
-from .env_file import write_env_values
+from .env_file import locked_env_file, write_env_values
 
 logger = logging.getLogger(__name__)
 
@@ -2371,7 +2371,10 @@ def save_model_settings(
     if errors:
         raise HTTPException(status_code=422, detail=" ".join(error.message for error in errors))
     try:
-        with store.lock(settings):
+        # `.env` → model-settings.json の順に lock を取る。共通の設定の保存
+        # （`versioned_env_update`）は `.env` の lock の中でモデル設定を読み直すので、
+        # 逆の順では互いに待って止まる（#7588）。
+        with locked_env_file(store.env_file(settings)), store.lock(settings):
             store.reload_if_changed(settings)
             if base_revision is not None and base_revision != model_settings_revision(settings):
                 raise HTTPException(status_code=409, detail=MODEL_SETTINGS_CONFLICT_MESSAGE)

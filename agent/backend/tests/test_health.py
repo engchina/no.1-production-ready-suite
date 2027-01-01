@@ -34,6 +34,7 @@ from pr_system_settings import database as shared_database
 from pr_system_settings import oci as shared_oci
 from pr_system_settings import oci_connectivity
 from pr_system_settings.auth.domain import LOCAL_DEBUG_USER_UUID
+from pr_system_settings.edit_version_coverage import latest_settings_headers
 from pr_system_settings.model import ModelSettingsTestRequest
 from pr_system_settings.oci_database import AutonomousDatabaseInfo
 from pytest import MonkeyPatch
@@ -782,6 +783,7 @@ def test_oci_settings_defaults_match_rag_when_credentials_missing(
         "config_file_exists": False,
         "config_source": "runtime",
         "config_error": None,
+        "etag": oci_resp.json()["data"]["etag"],
     }
 
     storage_resp = client.get("/api/settings/upload-storage")
@@ -912,6 +914,7 @@ def test_oci_settings_save_writes_config_and_env_like_rag(
 
     resp = client.patch(
         "/api/settings/oci",
+        headers=latest_settings_headers(client, "/api/settings/oci"),
         json={
             "user": "ocid1.user.oc1..aaaaaaaa",
             "fingerprint": "12:34:56:78:90:ab:cd:ef",
@@ -950,6 +953,7 @@ def test_oci_settings_save_does_not_write_empty_defaults_like_rag(
 
     resp = client.patch(
         "/api/settings/oci",
+        headers=latest_settings_headers(client, "/api/settings/oci"),
         json={"user": "", "fingerprint": "", "tenancy": "", "region": ""},
     )
 
@@ -1108,6 +1112,7 @@ def test_database_save_preserves_uploaded_wallet_and_writes_env_like_rag(
 
     resp = client.patch(
         "/api/settings/database",
+        headers=latest_settings_headers(client, "/api/settings/database"),
         json={
             "user": "ADMIN",
             "dsn": "mydb_high",
@@ -1162,6 +1167,7 @@ def test_adb_settings_save_writes_dedicated_region_env(
 
     resp = client.post(
         "/api/settings/database/adb/settings",
+        headers=latest_settings_headers(client, "/api/settings/database/adb/settings"),
         json={"adb_ocid": "ocid1.autonomousdatabase.oc1..agent", "region": "ap-tokyo-1"},
     )
 
@@ -1377,6 +1383,7 @@ def test_upload_storage_save_writes_env_like_rag(
 
     resp = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={
             "backend": "oci",
             "local_storage_dir": "/var/uploads",
@@ -1411,6 +1418,7 @@ def test_upload_storage_save_failure_keeps_previous_values(
 
     resp = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={"backend": "local", "local_storage_dir": "/var/changed"},
     )
 
@@ -3228,6 +3236,7 @@ def test_update_upload_storage_rejects_missing_bucket_without_saving(
 
     resp = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={
             "backend": "oci",
             "local_storage_dir": "/u01/data/check",

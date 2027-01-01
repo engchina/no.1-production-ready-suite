@@ -1,5 +1,5 @@
 import { MessageText, RunProgressCard, callBodyPath, CollapsedListToggle, useCollapsedList, CombinedBanner } from "@production-ready/ui";
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Check, ListChecks, Play, Sparkles } from "lucide-react";
 import {
@@ -35,6 +35,9 @@ import {
   NO_CHAT_MODEL_CHOICE,
   withOptimisticChatStatus,
   isGuardrailBlockedError,
+  apiErrorMessage,
+  retryDataLoad,
+  toast,
   type OptimisticChatMessage,
 } from "@production-ready/ui";
 
@@ -44,7 +47,7 @@ import {
   useWorkspaceState,
 } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { useAuth } from "@/features/security/AuthProvider";
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from "@/lib/api";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { randomUuid } from "@production-ready/system-settings/sql-screens/lib/randomUuid";
 import { API_TIMEOUT_MS } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
@@ -74,6 +77,7 @@ import {
   dbAdminChatConfirmed,
   dbAdminChatExecutionFromOutcome,
   dbAdminChatGenerateStep,
+  dbAdminChatMergeExecutions,
   dbAdminChatSavedExecutions,
   dbAdminChatStatementKind,
   dbAdminChatTraceProgress,
@@ -108,6 +112,8 @@ const TEST_ID = "db-admin-chat";
 const CHAT_MODELS_KEY = ["nl2sql", "db-admin-chat-models"] as const;
 const conversationPath = (id: string) =>
   `/api/nl2sql/db-admin-chat/conversations/${encodeURIComponent(id)}`;
+/** 別の画面で始めた（読み込み直す前に始めた）実行が終わるまで、会話を読み直す間隔（#7609）。 */
+const ACTIVE_RUN_POLL_MS = 3_000;
 
 /**
  * DB 管理チャット（#2264）。質問から Oracle の SQL（SELECT・DML・DDL・DCL・PL/SQL）を Enterprise AI で
@@ -157,6 +163,8 @@ export function DbAdminChatPage() {
       await prefetchDbAdminChatTurnTraces(queryClient, conversationId, data.turns);
       return data;
     },
+    refetchInterval: (query) =>
+      query.state.data?.turns.some((turn) => turn.active_run?.status === "running") ? ACTIVE_RUN_POLL_MS : false,
   });
   const turns = useMemo(() => conversation.data?.turns ?? [], [conversation.data]);
   // 開いている会話が他の利用者の物か（system_admin だけが開ける）。続きの質問・実行・SQL の置き換え・
@@ -333,6 +341,28 @@ export function DbAdminChatPage() {
   const refreshConversation = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: [...chatKey, conversationId] });
   }, [chatKey, conversationId, queryClient]);
+  const openConversationId = useRef("");
+  useEffect(() => {
+    openConversationId.current = conversationId;
+    return () => {
+      openConversationId.current = "";
+    };
+  }, [conversationId]);
+  const { refetch: refetchConversation } = conversation;
+  /**
+   * 実行の応答を受け取れなかったときに、backend の起動を待って会話を読み直す（#7609）。会話を離れたか、読めない
+   * と分かった（4xx）ら、やめて null を返す。
+   */
+  const rereadConversation = useCallback(async () => {
+    while (openConversationId.current === conversationId) {
+      const { data, error, isSuccess } = await refetchConversation();
+      if (openConversationId.current !== conversationId) return null;
+      if (isSuccess) return data;
+      if (!retryDataLoad(0, error)) return null;
+      await new Promise((resolve) => window.setTimeout(resolve, ACTIVE_RUN_POLL_MS));
+    }
+    return null;
+  }, [conversationId, refetchConversation]);
 
   return (
     // 見出しと本文の高さの渡し方は Nl2SqlChatPage（#2332）。
@@ -441,6 +471,7 @@ export function DbAdminChatPage() {
             modelId={modelId}
             onReplaceTurn={replaceTurn}
             onExecuted={refreshConversation}
+            onResponseLost={rereadConversation}
           />
         ))}
         {pending ? (
@@ -529,10 +560,7 @@ function useDbAdminChatExecutions(turn: DbAdminChatTurnData) {
     gcTime: 30 * 60_000,
   });
   const saved = useMemo(() => dbAdminChatSavedExecutions(turn), [turn]);
-  const executions: DbAdminChatTurnExecutions = {
-    statements: { ...saved.statements, ...cached.data?.statements },
-    runAll: cached.data?.runAll ?? saved.runAll,
-  };
+  const executions = dbAdminChatMergeExecutions(saved, cached.data);
   const update = useCallback(
     (change: (current: DbAdminChatTurnExecutions) => DbAdminChatTurnExecutions) =>
       queryClient.setQueryData<DbAdminChatTurnExecutions | null>(key, (previous) =>
@@ -585,6 +613,7 @@ function DbAdminChatTurn({
   modelId,
   onReplaceTurn,
   onExecuted,
+  onResponseLost,
 }: {
   conversationId: string;
   turn: DbAdminChatTurnData;
@@ -594,6 +623,7 @@ function DbAdminChatTurn({
   modelId: string;
   onReplaceTurn: (turn: DbAdminChatTurnData) => void;
   onExecuted: () => void;
+  onResponseLost: () => Promise<DbAdminChatData | null>;
 }) {
   const queryClient = useQueryClient();
   const { plan } = turn;
@@ -646,6 +676,7 @@ function DbAdminChatTurn({
     confirmation: string,
   ) => {
     const startedAtMs = Date.now();
+    const previous = body.mode === "all" ? executions.runAll : executions.statements[body.statement_index];
     if (body.mode === "all") {
       update((current) => ({ ...current, runAll: { status: "running", startedAtMs } }));
     } else {
@@ -654,6 +685,16 @@ function DbAdminChatTurn({
         statements: { ...current.statements, [body.statement_index]: { status: "running", startedAtMs } },
       }));
     }
+    /** 押した文（または「すべて実行」）の、この画面の状態を前に戻す。null は消す（サーバーの状態だけを出す）。 */
+    const restore = (before: DbAdminChatTurnExecutions | null) =>
+      update((current) => {
+        if (body.mode === "all") return { ...current, runAll: before?.runAll ?? null };
+        const statements = { ...current.statements };
+        const state = before?.statements[body.statement_index];
+        if (state) statements[body.statement_index] = state;
+        else delete statements[body.statement_index];
+        return { ...current, statements };
+      });
     schemaSync.reset();
     try {
       // SQL は送らない（サーバーがターンに保存した SQL を実行する。#2319）。
@@ -675,7 +716,13 @@ function DbAdminChatTurn({
           statements,
           runAll:
             body.mode === "all"
-              ? { status: failed ? "failed" : "done", startedAtMs, finishedAtMs, data }
+              ? {
+                  status: failed ? "failed" : "done",
+                  startedAtMs,
+                  finishedAtMs,
+                  serverAt: data.timing.finished_at ?? undefined,
+                  data,
+                }
               : current.runAll,
         };
       });
@@ -685,7 +732,31 @@ function DbAdminChatTurn({
         void queryClient.invalidateQueries({ queryKey: ["nl2sql", "db-admin", "objects"] });
       }
     } catch (error) {
-      const failure = { status: "failed" as const, startedAtMs, finishedAtMs: Date.now(), requestError: error };
+      if (error instanceof ApiError && error.status === 409) {
+        onExecuted();
+        // 実行中・SQL の変更で断られた: 前の状態に戻し、理由は通知で知らせる（読み直すとターンの表示が変わるため）。
+        toast.warning(apiErrorMessage(error, t("dbAdminChat.execute.failed")));
+        restore(executions);
+        return;
+      }
+      // 応答を受け取れない・5xx の実行は、サーバーで進んだかが分からない。失敗と決めずに、会話を読み直せてから示す。
+      if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) {
+        const latest = (await onResponseLost())?.turns.find((item) => item.turn_id === turn.turn_id);
+        const server = latest && dbAdminChatSavedExecutions(latest);
+        const state = body.mode === "all" ? server?.runAll : server?.statements[body.statement_index];
+        // サーバーがこの実行を知っているか、読み直せなかったら、この画面の状態を残さない。
+        if (!server || (state?.serverAt ?? "") > (previous?.serverAt ?? "")) {
+          restore(null);
+          return;
+        }
+      }
+      const failure = {
+        status: "failed" as const,
+        startedAtMs,
+        finishedAtMs: Date.now(),
+        serverAt: previous?.serverAt,
+        requestError: error,
+      };
       if (body.mode === "all") {
         update((current) => ({ ...current, runAll: failure }));
       } else {
@@ -815,7 +886,7 @@ function DbAdminChatTurn({
                   />
                 </>
               ) : null}
-              {runAll ? <RunAllSummary runAll={runAll} turnId={turn.turn_id} /> : null}
+              {runAll ? <RunAllSummary runAll={runAll} turnId={turn.turn_id} readOnly={readOnly} /> : null}
             </section>
           ) : null}
           <div id={statementListId} className="contents">
@@ -834,6 +905,7 @@ function DbAdminChatTurn({
                 void execute({ mode: "statement", statement_index: statement.index }, confirmation)
               }
               onReplaceTurn={onReplaceTurn}
+              onRefresh={onExecuted}
             />
           ))}
           </div>
@@ -861,14 +933,33 @@ function DbAdminChatTurn({
   );
 }
 
+/** 実行の途中で backend が止まり、結果を確認できない実行（#7609）。やり直すかは利用者が選ぶ。 */
+function UnconfirmedRunBanner({ readOnly }: { readOnly: boolean }) {
+  return (
+    <div data-testid={`${TEST_ID}-run-unconfirmed`}>
+      <Banner severity="warning">
+        {t(readOnly ? "dbAdminChat.activeRun.unconfirmed.readOnly" : "dbAdminChat.activeRun.unconfirmed")}
+      </Banner>
+    </div>
+  );
+}
+
 /** 「すべて実行」の結果の要約（成功の数・止めた文・commit / rollback・警告）。文ごとの結果は各文の区画。 */
-function RunAllSummary({ runAll, turnId }: { runAll: DbAdminChatRunAll; turnId: string }) {
+function RunAllSummary({
+  runAll,
+  turnId,
+  readOnly,
+}: {
+  runAll: DbAdminChatRunAll;
+  turnId: string;
+  readOnly: boolean;
+}) {
   if (runAll.status === "running") {
     // スピナーは押した「すべて実行」のボタンが出す（同じ処理のスピナーは 1 つ。messaging.md §3.7）。
     return (
       <ProcessingIndicator
         active
-        label={t("dbAdminChat.runAll.running")}
+        label={t(runAll.active ? "dbAdminChat.activeRun.running" : "dbAdminChat.runAll.running")}
         operationKey={`db-admin-chat-run-all-${turnId}`}
         placement="result"
         activityIcon="none"
@@ -876,6 +967,7 @@ function RunAllSummary({ runAll, turnId }: { runAll: DbAdminChatRunAll; turnId: 
       />
     );
   }
+  if (runAll.active) return <UnconfirmedRunBanner readOnly={readOnly} />;
   if (runAll.requestError) {
     return <ApiErrorBanner error={runAll.requestError} fallback={t("dbAdminChat.runAll.failed")} />;
   }
@@ -939,6 +1031,7 @@ function DbAdminChatStatement({
   modelId,
   onRun,
   onReplaceTurn,
+  onRefresh,
 }: {
   conversationId: string;
   turn: DbAdminChatTurnData;
@@ -952,6 +1045,7 @@ function DbAdminChatStatement({
   modelId: string;
   onRun: (confirmation: string) => void;
   onReplaceTurn: (turn: DbAdminChatTurnData) => void;
+  onRefresh: () => void;
 }) {
   const [confirmation, setConfirmation] = useState("");
   const [analysis, setAnalysis] = useState<AnalysisState | null>(null);
@@ -994,11 +1088,17 @@ function DbAdminChatStatement({
 
   const applyCorrected = async (corrected: DbAdminChatPlan) => {
     // サーバーがこの文を置き換えて分類し直す（版が進み、確認語からやり直す）。
-    const updated = await apiPut<DbAdminChatTurnData>(
-      `${conversationPath(conversationId)}/turns/${encodeURIComponent(turn.turn_id)}/plan`,
-      { sql: corrected.sql, statement_index: statement.index },
-    );
-    onReplaceTurn(updated);
+    try {
+      const updated = await apiPut<DbAdminChatTurnData>(
+        `${conversationPath(conversationId)}/turns/${encodeURIComponent(turn.turn_id)}/plan`,
+        { sql: corrected.sql, statement_index: statement.index },
+      );
+      onReplaceTurn(updated);
+    } catch (error) {
+      // ほかの画面で実行中・SQL が変わった（409）なら、今の状態を読み直す。
+      if (error instanceof ApiError && error.status === 409) onRefresh();
+      throw error;
+    }
   };
 
   const executeButton = (
@@ -1093,13 +1193,14 @@ function DbAdminChatStatement({
             // スピナーは押した「実行」のボタンが出す（同じ処理のスピナーは 1 つ。messaging.md §3.7）。
             <ProcessingIndicator
               active
-              label={t("chat.execute.running")}
+              label={t(execution.active ? "dbAdminChat.activeRun.running" : "chat.execute.running")}
               operationKey={`db-admin-chat-execute-${turn.turn_id}-${statement.index}`}
               placement="result"
               activityIcon="none"
               testId={`${TEST_ID}-execution-running`}
             />
           ) : null}
+          {execution.active === "unconfirmed" ? <UnconfirmedRunBanner readOnly={readOnly} /> : null}
           {execution.status === "not_run" ? (
             <div className="flex flex-wrap items-center gap-action" data-testid={`${TEST_ID}-not-run`}>
               <StatusBadge variant="neutral" label={t("dbAdminChat.statement.notRun")} />

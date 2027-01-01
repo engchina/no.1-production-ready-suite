@@ -127,6 +127,23 @@ test("NL2SQL の確認の下に「データベースの検索は不要」を出�
   await page.screenshot({ path: testInfo.outputPath("nl2sql-cancel-after.png"), fullPage: true });
 });
 
+test("送れなかった確認の取り消しの再送信は、取り消しの操作も同じ送信の ID で送る（#7603）", async ({ page, mockApi }) => {
+  seedRun(mockApi, "run-rag-1", "どの画面の操作ですか？（受注入力 / 請求）", [RAG_PENDING]);
+  const bodies: Record<string, unknown>[] = [];
+  await page.route("**/api/runs", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    bodies.push(route.request().postDataJSON());
+    return bodies.length === 1 ? route.abort("connectionreset") : route.fallback();
+  });
+  await page.goto("/chat");
+  await openSeedThread(page);
+  await page.getByRole("button", { name: "資料の検索は不要" }).click();
+  await page.getByTestId("chat-send-failure").getByRole("button", { name: "再送信" }).click();
+  await expect(page.getByTestId("chat-clarification-cancelled-run-chat-2")).toBeVisible();
+  expect(bodies[0]).toMatchObject({ clarification_cancel: "rag" });
+  expect(bodies[1]).toEqual(bodies[0]);
+});
+
 test("RAG の確認には同じ部品で「資料の検索は不要」を出し、会話の文で取り消した往復にも補足を出す", async ({ page, mockApi }) => {
   seedRun(mockApi, "run-rag-0", "受注入力の画面の手順です。", [], {
     goal: "資料は関係ないです",

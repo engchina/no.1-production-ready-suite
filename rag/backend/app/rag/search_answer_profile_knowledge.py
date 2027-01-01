@@ -16,6 +16,8 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypeVar
 
+from fastapi import HTTPException
+from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version
 from pr_backend_core.logging import safe_exception_fields
 from rag_engine.knowledge.approved_faq import (
     APPROVED_FAQ_APPROVED_STATUS,
@@ -402,6 +404,16 @@ async def load_runtime_knowledge_payload(
     return payload or _empty_runtime_knowledge()
 
 
+def runtime_terms(payload: Mapping[str, object] | None) -> list[dict[str, Any]]:
+    terms = (payload or {}).get("terms")
+    return [term for term in terms if isinstance(term, dict)] if isinstance(terms, list) else []
+
+
+def runtime_term_etag(term: Mapping[str, Any]) -> str:
+    """用語 1 行の版（更新日時は含めない。同じ内容なら同じ版）。"""
+    return edit_etag({key: value for key, value in term.items() if key != "updated_at"})
+
+
 async def edit_runtime_knowledge(
     store: SearchAnswerProfileKnowledgeStore,
     search_answer_profile_id: str,
@@ -413,10 +425,25 @@ async def edit_runtime_knowledge(
     source: str = "",
     enabled: bool = True,
     delete: bool = False,
+    expected_etag: str | None = None,
 ) -> dict[str, object]:
-    """rag_poc の edit_knowledge を、今の用語を写した一時ファイル上で実行して保存する。"""
+    """rag_poc の edit_knowledge を、今の用語を写した一時ファイル上で実行して保存する。
+
+    `expected_etag` が `selected` の用語の今の版と違えば `EditConflictError`、用語が無くなって
+    いれば 404（#7588）。
+    """
 
     def edit(payload: dict[str, object] | None) -> tuple[dict[str, object], dict[str, object]]:
+        if selected:
+            current = next(
+                (term for term in runtime_terms(payload) if term.get("term") == selected), None
+            )
+            if current is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="この用語は、ほかの操作で削除されたか名前が変わっています。",
+                )
+            ensure_edit_version(expected_etag, runtime_term_etag(current))
         with _runtime_knowledge_dir(payload or _empty_runtime_knowledge()) as (work_dir, path):
             updated, _ = edit_knowledge(
                 load_knowledge_snapshot(work_dir, path),

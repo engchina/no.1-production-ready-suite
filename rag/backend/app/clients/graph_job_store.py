@@ -22,6 +22,7 @@ from app.clients.oracle import (
 from app.rag.request_context import current_audit_request_context
 from app.schemas.common import Page
 from app.schemas.graph_jobs import (
+    Blocked,
     BuildConfirmation,
     GraphBuild,
     GraphBuildUsage,
@@ -66,7 +67,11 @@ class BuildFailure(StrEnum):
 
 
 class BuildConflict(Exception):
-    """確認のやり直しが必要、または状態が変わった。"""
+    """確認のやり直しが必要、または状態が変わった。`reason` は構築できない理由。"""
+
+    def __init__(self, reason: Blocked | None = None) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 def _graph_manifest_sql() -> str:
@@ -282,7 +287,7 @@ class GraphJobs:
             or current.manifest_digest != confirmation.manifest_digest
             or current.generation != confirmation.generation
         ):
-            raise BuildConflict
+            raise BuildConflict(current.blocking_reason)
         build_id = uuid4().hex
         _execute(
             self.conn,

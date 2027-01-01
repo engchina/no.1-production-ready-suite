@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -29,8 +30,9 @@ describe("設定概要の配備基点", () => {
     it(`${basename} の全設定リンクを Router が解決し hash を保持する`, () => {
       const path = basename === "/" ? "" : basename;
       const html = renderToStaticMarkup(
-        createElement(MemoryRouter, { basename, initialEntries: [`${path}/settings/pipeline`] },
-          createElement(PipelineRecipeDefaultsSection))
+        createElement(QueryClientProvider, { client: new QueryClient() },
+          createElement(MemoryRouter, { basename, initialEntries: [`${path}/settings/pipeline`] },
+            createElement(PipelineRecipeDefaultsSection)))
       );
       const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
       expect(hrefs).toHaveLength(11);

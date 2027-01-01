@@ -226,7 +226,8 @@ def _request(operation: str, headers: Headers, values: dict[str, str]) -> httpx.
     return client.request(
         method,
         "/api" + path,
-        headers=headers,
+        # 版が要る更新（#7588）も、資料を引くところまで進める。
+        headers={**headers, "If-Match": '"missing"'},
         params=_REQUIRED if method == "GET" else None,
         json=None if method == "GET" else _REQUIRED_BODY.get(operation, {}),
     )
