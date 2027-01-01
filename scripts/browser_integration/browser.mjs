@@ -1,6 +1,7 @@
 // 各製品自身の依存と Vite 設定を使用する。ブラウザーで API を差し替えない。
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
+import { appendFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -15,6 +16,7 @@ const mobile = { width: 375, height: 812 };
 const expect = baseExpect.configure({ timeout: 30000 });
 const { build, preview } = await import(local("node_modules/vite/dist/node/index.js"));
 const { check, peerReady } = await import(local("e2e/oracle.browser.mjs"));
+const { concurrent, operations } = await import(local("e2e/concurrent.browser.mjs"));
 // 開発サーバーによる依存の再最適化や再読込が操作に割り込まないようにする。
 const config = {
   build: { outDir: resolve(process.env.BOUNDARY_DIR, "dist") },
@@ -40,6 +42,44 @@ async function inspectMobile(page, stage) {
   expect(result.passes.length).toBeGreaterThan(0);
   expect(blocking, engine + " " + stage).toEqual([]);
   console.log(engine, stage, "375px axe 完了");
+}
+
+// 10 人が同時に操作し続ける（#7633）。エラー・二重・ほかの人のデータの混入で失敗し、時間は記録だけにする。
+async function load(login, shared) {
+  const seconds = Number(process.env.BOUNDARY_LOAD_SECONDS ?? 30);
+  const numbers = Array.from({ length: 10 }, (_, index) => index + 1);
+  const people = await Promise.all(numbers.map(async (number) => ({ number, page: await login("worker-" + number) })));
+  const { steps, verify } = await operations({ people, ...shared });
+  const times = new Map(Object.keys(steps).map((name) => [name, []]));
+  const end = performance.now() + seconds * 1000;
+  await Promise.all(
+    people.map(async (person) => {
+      for (let round = 1; round === 1 || performance.now() < end; round += 1) {
+        for (const [name, step] of Object.entries(steps)) {
+          const started = performance.now();
+          await step(person, round);
+          times.get(name).push(performance.now() - started);
+        }
+      }
+    }),
+  );
+  await verify();
+  const rows = [...times].map(([name, values]) => {
+    values.sort((a, b) => a - b);
+    const at = (ratio) => Math.round(values[Math.ceil(values.length * ratio) - 1]);
+    return `| ${name} | ${values.length} | ${at(0.5)} | ${at(0.95)} | ${at(1)} |`;
+  });
+  const report = [
+    `### ${basename(resolve(".."))}: 10 人の同時操作（${seconds} 秒。時間は記録だけ）`,
+    "",
+    "| 操作 | 回数 | 中央値 ms | p95 ms | 最大 ms |",
+    "|---|---|---|---|---|",
+    ...rows,
+    "",
+  ].join("\n");
+  console.log(report);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + "\n");
+  await Promise.all(people.map(({ page }) => page.context().close()));
 }
 
 // 発行直後だけ画面に出るキーを使い、Cookie を渡さずに MCP を呼ぶ。
@@ -189,7 +229,12 @@ try {
   await expect(peer.getByLabel("ログインユーザー ID")).toBeVisible();
   await peer.context().close();
   const page = await login("reader");
-  await check({ page, context: page.context(), login, baseURL, dir: process.env.BOUNDARY_DIR, expect, shot });
+  const shared = { baseURL, dir: process.env.BOUNDARY_DIR, expect, shot };
+  await check({ page, context: page.context(), login, ...shared });
+  await concurrent({ login, ...shared });
+  console.log(engine, "2 人の同時操作 完了");
+  // 負荷はサーバーを測るので、ブラウザーの種類ごとには繰り返さない。
+  if (engine === "chromium") await load(login, shared);
   // 別セッションから権限を失った後、表示済みの URL と API の両方を再検査する。
   const target = await login("peer");
   const admin = await login("admin");

@@ -41,7 +41,7 @@ def main(product: str, database: Path, output: Path) -> None:
                 "BROWSER_OUTPUT": str(output.resolve()),
             },
             check=True,
-            timeout=480,
+            timeout=900,
         )
 
 

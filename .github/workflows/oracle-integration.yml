@@ -215,6 +215,8 @@ jobs:
         env:
           PRODUCT: ${{ inputs.product }}
           BOUNDARY_ENGINE: ${{ inputs.engine }}
+          # 10 人の同時操作（#7633）。毎晩は長く、PR は短く流す。
+          BOUNDARY_LOAD_SECONDS: ${{ contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && '180' || '30' }}
         run: |
           set -euo pipefail
           if [[ "$PRODUCT" == agent ]]; then

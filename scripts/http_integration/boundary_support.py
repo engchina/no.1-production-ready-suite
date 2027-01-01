@@ -16,6 +16,10 @@ api_keys = import_module("pr_system_settings.auth.api_keys")
 tokens = import_module("pr_system_settings.auth.service_token")
 
 
+# 同時に操作する 10 人（#7633）。権限は role-worker にまとめ、各製品の検査用サーバーが広げる。
+WORKERS = tuple(f"worker-{number}" for number in range(1, 11))
+
+
 class Response(Protocol):
     status_code: int
 
@@ -37,18 +41,21 @@ def seed(service: Any, role_class: Any, **options: Any) -> None:
     store = service.store
     store._ensure_system_admin_role()
     digest = service._hash_password(os.environ["BOUNDARY_PASSWORD"])
-    for uid in ("reader", "peer", "admin"):
+    for uid in ("reader", "peer", "admin", *WORKERS):
         role_id = domain.SYSTEM_ADMIN_ROLE_ID
-        if uid != "admin":
+        if uid in WORKERS:
+            role_id = "role-worker"
+        elif uid != "admin":
             role_id = "role-" + uid
+        if role_id != domain.SYSTEM_ADMIN_ROLE_ID and store.get_role(role_id) is None:
             fields = options.copy()
             if uid == "peer" and "knowledge_base_ids" in fields:
                 fields["knowledge_base_ids"] = {"kb-1"}
             store.create_role(
                 role_class(
                     role_id=role_id,
-                    role_code=uid.upper(),
-                    display_name=uid,
+                    role_code=role_id.removeprefix("role-").upper(),
+                    display_name=role_id.removeprefix("role-"),
                     description="合成検査",
                     is_built_in=False,
                     archived=False,
