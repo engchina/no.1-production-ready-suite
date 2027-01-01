@@ -1,5 +1,5 @@
 import { expect, type Page } from "./fixtures/test";
-import { expectNoPageOverflow } from "./_helpers";
+import { editVersion, expectNoPageOverflow } from "./_helpers";
 
 export async function mockFeaturePrompts(page: Page) {
   const keys = ["external_ocr", "heading_levels", "field_extraction", "navigation_summary", "document_summary", "wiki_build"];
@@ -12,7 +12,7 @@ export async function mockFeaturePrompts(page: Page) {
     if (method === "DELETE") values.delete(key);
     if (method !== "GET") requests.push({ key, method });
     await route.fulfill({ json: { data: { prompts: keys.map((key) => ({
-      key, content: values.get(key) ?? "合成の既定指示", default_content: "合成の既定指示",
+      etag: editVersion(values.get(key) ?? null), key, content: values.get(key) ?? "合成の既定指示", default_content: "合成の既定指示",
       customized: values.has(key), required_placeholders: [], updated_at: null,
     })), stages: [] }, error_messages: [], warning_messages: [] } });
   });
@@ -60,7 +60,7 @@ export async function mockEditableStage(page: Page, stageId: string, phase: stri
     }
     const builtin = "## Step 1: 合成の既定指示";
     await route.fulfill({ json: { data: {
-      prompts: [{ key, content: content ?? builtin, default_content: builtin, customized: content !== null, required_placeholders: [], updated_at: null }],
+      prompts: [{ etag: editVersion(content), key, content: content ?? builtin, default_content: builtin, customized: content !== null, required_placeholders: [], updated_at: null }],
       stages: [{ id: stageId, phase, prompts: [{ id: partId, content: content ?? builtin, prompt_key: key }] }],
     }, error_messages: [], warning_messages: [] } });
   });

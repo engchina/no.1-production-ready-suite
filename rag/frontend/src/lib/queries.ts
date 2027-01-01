@@ -434,8 +434,8 @@ export function useSectionRulesSettings() {
 export function useSaveSectionRulesSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { mode: SectionRulesMode; rules: SectionRule[] }) =>
-      api.saveSectionRulesSettings(body),
+    mutationFn: ({ version, ...body }: { version: string; mode: SectionRulesMode; rules: SectionRule[] }) =>
+      api.saveSectionRulesSettings(version, body),
     onSuccess: (data) => {
       qc.setQueryData(["settings", "section-rules"], data);
       void qc.invalidateQueries({ queryKey: ["documents"] });
@@ -530,12 +530,14 @@ export function useUpdateDocumentRecipe() {
     mutationFn: ({
       id,
       recipeId,
+      version,
       config,
     }: {
       id: string;
       recipeId: string;
+      version: string;
       config: DocumentProcessingConfig;
-    }) => api.updateDocumentRecipe(id, recipeId, config),
+    }) => api.updateDocumentRecipe(id, recipeId, version, config),
     onSuccess: (recipe, variables) => {
       qc.setQueryData(
         queryKeys.documentRecipes(variables.id),
@@ -757,8 +759,8 @@ export function useDocumentCategoryMutation<TVariables, TResult>(
 export function useSaveDocumentClassification() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: DocumentClassification }) =>
-      api.saveDocumentClassification(id, payload),
+    mutationFn: ({ id, version, payload }: { id: string; version: string; payload: DocumentClassification }) =>
+      api.saveDocumentClassification(id, version, payload),
     onSuccess: (detail) => {
       qc.setQueryData(queryKeys.document(detail.id), detail);
       // 分類の一覧の文書の数を読み直す。
@@ -791,15 +793,15 @@ export function useReplaceDocumentKnowledgeBases() {
   return useMutation({
     mutationFn: ({
       id,
+      version,
       payload,
     }: {
       id: string;
+      version: string;
       payload: DocumentKnowledgeBaseReplaceRequest;
-    }) => api.replaceDocumentKnowledgeBases(id, payload),
-    onSuccess: (_refs, variables) => {
-      qc.invalidateQueries({
-        queryKey: queryKeys.documentKnowledgeBases(variables.id),
-      });
+    }) => api.replaceDocumentKnowledgeBases(id, version, payload),
+    onSuccess: (data, variables) => {
+      qc.setQueryData(queryKeys.documentKnowledgeBases(variables.id), data);
       qc.invalidateQueries({ queryKey: queryKeys.document(variables.id) });
       qc.invalidateQueries({
         queryKey: queryKeys.documentChunkSets(variables.id),
@@ -976,8 +978,8 @@ export function useKnowledgeBaseExtractionFields(id: string) {
 export function useUpdateKnowledgeBaseExtractionFields(id: string) {
   const onSuccess = useKnowledgeBaseExtractionFieldsSaved(id);
   return useMutation({
-    mutationFn: (fields: ExtractionFieldDefinition[]) =>
-      api.updateKnowledgeBaseExtractionFields(id, { fields }),
+    mutationFn: ({ version, fields }: { version: string; fields: ExtractionFieldDefinition[] }) =>
+      api.updateKnowledgeBaseExtractionFields(id, version, { fields }),
     onSuccess,
   });
 }
@@ -986,7 +988,8 @@ export function useUpdateKnowledgeBaseExtractionFields(id: string) {
 export function useResetKnowledgeBaseExtractionFields(id: string) {
   const onSuccess = useKnowledgeBaseExtractionFieldsSaved(id);
   return useMutation({
-    mutationFn: () => api.updateKnowledgeBaseExtractionFields(id, { fields: null }),
+    mutationFn: (version: string) =>
+      api.updateKnowledgeBaseExtractionFields(id, version, { fields: null }),
     onSuccess,
   });
 }
@@ -1268,8 +1271,8 @@ export function useRuntimeKnowledge(searchAnswerProfileId: string) {
 export function useEditRuntimeKnowledge(searchAnswerProfileId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: RuntimeKnowledgeEditRequest) =>
-      api.editRuntimeKnowledge(searchAnswerProfileId, body),
+    mutationFn: ({ version, body }: { version: string; body: RuntimeKnowledgeEditRequest }) =>
+      api.editRuntimeKnowledge(searchAnswerProfileId, version, body),
     onSuccess: (data) => {
       qc.setQueryData(
         ["search-answer-profiles", searchAnswerProfileId, "runtime-knowledge"],
@@ -1398,8 +1401,8 @@ export function useAnswerPrompts() {
 export function useSaveAnswerPrompt() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ key, content }: { key: AnswerPromptKey; content: string | null }) =>
-      content === null ? api.resetAnswerPrompt(key) : api.saveAnswerPrompt(key, content),
+    mutationFn: ({ key, version, content }: { key: AnswerPromptKey; version: string; content: string | null }) =>
+      content === null ? api.resetAnswerPrompt(key, version) : api.saveAnswerPrompt(key, version, content),
     onSuccess: (data) => qc.setQueryData(["settings", "answer-prompts"], data),
   });
 }
@@ -1435,7 +1438,8 @@ export function useAnsweringSettings() {
 export function useUpdateAnsweringSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: AnsweringSettingsUpdate) => api.updateAnsweringSettings(payload),
+    mutationFn: ({ version, body }: { version: string | null; body: AnsweringSettingsUpdate }) =>
+      api.updateAnsweringSettings(version, body),
     onSuccess: (data) => {
       qc.setQueryData(["settings", "answering"], data);
     },
@@ -1920,7 +1924,8 @@ export function useFileTypeDefaultsSettings() {
 export function useUpdateFileTypeDefaultsSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: FileTypeDefaultsUpdate) => api.updateFileTypeDefaultsSettings(payload),
+    mutationFn: ({ version, body }: { version: string; body: FileTypeDefaultsUpdate }) =>
+      api.updateFileTypeDefaultsSettings(version, body),
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.fileTypeDefaultsSettings, data);
     },
@@ -1956,8 +1961,8 @@ export function usePreviewLanguagePack() {
 export function useUpdateChunkingSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: ChunkingSettingsUpdate) =>
-      api.updateChunkingSettings(payload),
+    mutationFn: ({ version, body }: { version: string; body: ChunkingSettingsUpdate }) =>
+      api.updateChunkingSettings(version, body),
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.chunkingSettings, data);
     },
@@ -1968,8 +1973,8 @@ export function useUpdateChunkingSettings() {
 export function useUpdateParserAdapterSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: ParserAdapterSettingsUpdate) =>
-      api.updateParserAdapterSettings(payload),
+    mutationFn: ({ version, body }: { version: string; body: ParserAdapterSettingsUpdate }) =>
+      api.updateParserAdapterSettings(version, body),
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.parserAdapterSettings, data);
       void qc.resetQueries({ queryKey: queryKeys.externalParserStatuses });
@@ -1992,7 +1997,8 @@ export function usePipelineSettings() {
 export function useUpdatePipelineSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: PipelineSettingsUpdate) => api.updatePipelineSettings(payload),
+    mutationFn: ({ version, body }: { version: string; body: PipelineSettingsUpdate }) =>
+      api.updatePipelineSettings(version, body),
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.pipelineSettings, data);
     },
@@ -2003,8 +2009,8 @@ export function useUpdatePipelineSettings() {
 export function useUpdateExtractionFieldsSettings() {
   const onSuccess = useExtractionFieldsSettingsSaved();
   return useMutation({
-    mutationFn: (fields: ExtractionFieldDefinition[]) =>
-      api.updateExtractionFieldsSettings({ fields }),
+    mutationFn: ({ version, fields }: { version: string; fields: ExtractionFieldDefinition[] }) =>
+      api.updateExtractionFieldsSettings(version, { fields }),
     onSuccess,
   });
 }
@@ -2012,7 +2018,7 @@ export function useUpdateExtractionFieldsSettings() {
 /** 保存した全体の既定を消し、標準の項目に戻す（#556。「標準の項目に戻す」の後の保存。#5543）。 */
 export function useResetExtractionFieldsSettings() {
   const onSuccess = useExtractionFieldsSettingsSaved();
-  return useMutation({ mutationFn: () => api.resetExtractionFieldsSettings(), onSuccess });
+  return useMutation({ mutationFn: (version: string) => api.resetExtractionFieldsSettings(version), onSuccess });
 }
 
 function useExtractionFieldsSettingsSaved() {

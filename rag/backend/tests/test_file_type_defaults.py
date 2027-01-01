@@ -42,10 +42,10 @@ from app.rag.source_profile import ACCEPTED_UPLOAD_EXTENSIONS
 from app.rag.variant_keys import compute_chunk_set_id, compute_extraction_recipe_id
 from app.schemas.document import DocumentProcessingConfig
 from app.security.permissions import ROUTE_PERMISSIONS
+from tests.latest_version_client import LatestVersionClient
 from tests.security_support import enable_production_auth, login
-from tests.support import AsgiTestClient
 
-client = AsgiTestClient(app)
+client = LatestVersionClient(app)
 PATH = "/api/settings/file-type-defaults"
 HASH = "a" * 64
 
@@ -634,6 +634,18 @@ def test_builtin_applies_without_saved_value_and_saved_row_wins() -> None:
         DocumentProcessingConfig(), file_type="pdf"
     )
     assert other.rag_parser_adapter_backend == "docling"
+
+
+def test_version_changes_when_a_shown_builtin_value_changes() -> None:
+    """解析エンジンを有効にして組み込みの既定が変わったら、古い既定を出した画面の保存を断る。"""
+    settings = get_settings()
+    _enable_everything(settings)
+    settings.rag_parser_unstructured_enabled = False
+    opened = client.get(PATH).json()["data"]["etag"]
+    settings.rag_parser_unstructured_enabled = True
+
+    stale = client.patch(PATH, json={"entries": {}}, headers={"If-Match": opened})
+    assert (stale.status_code, stale.json()["error_code"]) == (409, "EDIT_CONFLICT")
 
 
 def test_recipe_still_wins_over_builtin() -> None:

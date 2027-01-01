@@ -30,9 +30,10 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Literal
 
+from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version
 from pr_backend_core.bounded_calls import BoundedCallFailed, ErrorKind
 from pr_backend_core.text_match import match_key
-from pr_system_settings.env_file import replace_env_file
+from pr_system_settings.env_file import locked_env_file, replace_env_file
 from pydantic import BaseModel, Field, field_validator
 from rag_parser_core.extraction import (
     EXTRACTED_FIELD_CONTENT_KIND,
@@ -276,17 +277,39 @@ def validate_field_schema(fields: list[FieldDefinition]) -> FieldSchemaStore:
     return FieldSchemaStore(fields=fields)
 
 
-def save_field_schema(fields: list[FieldDefinition]) -> FieldSchemaStore:
-    """field schema 定義(全体の既定)を保存する(name 重複は不可)。"""
+def field_schema_etag(fields: Sequence[FieldDefinition] | None) -> str:
+    """項目の定義の版(None は未設定。全体の既定と KB の定義で共通。#7588)。"""
+    return edit_etag(
+        {"fields": None if fields is None else [field.model_dump(mode="json") for field in fields]}
+    )
+
+
+def saved_field_schema_etag() -> str:
+    """保存した全体の既定の版。"""
+    saved = load_saved_field_schema()
+    return field_schema_etag(None if saved is None else saved.fields)
+
+
+def save_field_schema(
+    fields: list[FieldDefinition], *, expected_etag: str | None = None
+) -> FieldSchemaStore:
+    """field schema 定義(全体の既定)を保存する(name 重複は不可)。
+
+    `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7588)。
+    """
     store = validate_field_schema(fields)
-    # 一時ファイルから置き換える。読む側に書きかけの内容（空の定義として扱う）を見せない（#7594）。
-    replace_env_file(_field_schema_path(), store.model_dump_json(indent=2))
+    with locked_env_file(_field_schema_path()) as path:
+        ensure_edit_version(expected_etag, saved_field_schema_etag())
+        # 一時ファイルから置き換え、読む側に書きかけの内容（空の定義）を見せない（#7594）。
+        replace_env_file(path, store.model_dump_json(indent=2))
     return store
 
 
-def reset_field_schema() -> None:
+def reset_field_schema(*, expected_etag: str | None = None) -> None:
     """保存した全体の既定を消し、未設定(標準の項目を使う状態)に戻す(#556)。"""
-    _field_schema_path().unlink(missing_ok=True)
+    with locked_env_file(_field_schema_path()) as path:
+        ensure_edit_version(expected_etag, saved_field_schema_etag())
+        path.unlink(missing_ok=True)
 
 
 def field_schema_from_json(value: object) -> list[FieldDefinition] | None:

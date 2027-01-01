@@ -405,6 +405,8 @@ export interface DocumentDetail extends DocumentSummary {
   duplicate_source: DuplicateDocumentRef | null;
   /** 文書の分類と有効期間(検索の分類フィルタと基準日に使う)。未設定は null。 */
   classification?: DocumentClassification | null;
+  /** 分類と有効期間の編集の版。保存のときに `If-Match` で送る（#7588）。 */
+  classification_etag: string;
 }
 
 export interface DocumentClassification {
@@ -769,6 +771,8 @@ export interface DocumentRecipeView {
   slot_no: 1 | 2 | 3;
   status: FileStatus;
   failed_phase: IngestionJobPhase | null;
+  /** 明示設定（processing_config）の編集の版。保存のときに `If-Match` で送る（#7588）。 */
+  etag: string;
   processing_config: DocumentProcessingConfig;
   effective_processing_config: DocumentProcessingConfig;
   preprocess_artifact: DocumentPreprocessArtifact | null;

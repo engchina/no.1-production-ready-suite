@@ -39,8 +39,8 @@ export function useUpdateDatabaseSettings(
 ) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: DatabaseSettingsUpdate) =>
-      api.updateDatabaseSettings(payload),
+    mutationFn: ({ version, payload }: { version: string; payload: DatabaseSettingsUpdate }) =>
+      api.updateDatabaseSettings(version, payload),
     onSuccess: async () => {
       await onChanged?.();
       void qc.invalidateQueries({ queryKey: DATABASE_SETTINGS_QUERY_KEY });
@@ -123,7 +123,8 @@ export function useAidpIntegration(api: DatabaseSettingsApi) {
 export function useUpdateAdbSettings(api: DatabaseSettingsApi) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: AdbSettingsUpdate) => api.updateAdbSettings(payload),
+    mutationFn: ({ version, payload }: { version: string; payload: AdbSettingsUpdate }) =>
+      api.updateAdbSettings(version, payload),
     onSuccess: (data) => {
       qc.setQueryData(ADB_INFO_QUERY_KEY, data);
       void qc.invalidateQueries({ queryKey: DATABASE_SETTINGS_QUERY_KEY });

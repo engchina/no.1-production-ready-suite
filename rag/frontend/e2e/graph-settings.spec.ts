@@ -67,7 +67,7 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
       }));
       return ok({ items, total: items.length });
     }
-    if (path.endsWith("/extraction-fields")) return ok({ fields: [], inherits_default: true });
+    if (path.endsWith("/extraction-fields")) return ok({ etag: "v1", fields: [], inherits_default: true });
     if (path.endsWith("/wiki")) return ok({ counts: {}, documents: { items: [], total: 0 } });
     return ok(kb);
   });

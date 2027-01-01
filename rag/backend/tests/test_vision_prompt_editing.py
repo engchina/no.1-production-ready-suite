@@ -35,7 +35,7 @@ from app.api.routes import settings as routes
 from app.main import app
 from app.rag.answer_prompts import default_prompt, readonly_prompt_stages
 from app.rag.vision import EnterpriseAiPictureDescriber
-from tests.support import AsgiTestClient
+from tests.latest_version_client import LatestVersionClient
 from tests.test_answer_prompts import FakePromptOracle
 
 # 編集できる部品と、コードの固定にした部品（#6273）。
@@ -63,7 +63,7 @@ def test_save_and_reset_natural_vision_instruction(
 ) -> None:
     oracle = FakePromptOracle()
     monkeypatch.setattr(routes, "OracleClient", lambda: oracle)
-    client = AsgiTestClient(app)
+    client = LatestVersionClient(app)
     content = "### 独自の読み取り方針\n合成の説明を保持する。"
     saved = client.put(f"/api/settings/answer-prompts/{key}", json={"content": content})
     assert saved.status_code == 200
@@ -80,9 +80,9 @@ def test_old_rules_are_projected_without_writes_and_preserved_when_template_is_s
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     oracle = FakePromptOracle()
-    asyncio.run(oracle.save_answer_prompt("image_retrieval", _legacy()))
+    asyncio.run(oracle.edit_answer_prompts(lambda _saved: {"image_retrieval": _legacy()}))
     monkeypatch.setattr(routes, "OracleClient", lambda: oracle)
-    client = AsgiTestClient(app)
+    client = LatestVersionClient(app)
     data = client.get("/api/settings/answer-prompts").json()["data"]
     by_key = {row["key"]: row for row in data["prompts"]}
     assert by_key["image_retrieval"]["content"] == BODY
@@ -102,9 +102,9 @@ def test_old_rules_are_projected_without_writes_and_preserved_when_template_is_s
 
 def test_reset_rules_does_not_resurrect_old_embedded_rules(monkeypatch: pytest.MonkeyPatch) -> None:
     oracle = FakePromptOracle()
-    asyncio.run(oracle.save_answer_prompt("image_retrieval", _legacy()))
+    asyncio.run(oracle.edit_answer_prompts(lambda _saved: {"image_retrieval": _legacy()}))
     monkeypatch.setattr(routes, "OracleClient", lambda: oracle)
-    client = AsgiTestClient(app)
+    client = LatestVersionClient(app)
     result = client.delete("/api/settings/answer-prompts/picture_description.rules")
     assert result.status_code == 200
     assert oracle.saved["image_retrieval"]["content"] == BODY
@@ -191,7 +191,7 @@ def test_vision_editor_requires_parser_settings_permission(
     monkeypatch.setattr(routes, "OracleClient", lambda: oracle)
     auth = enable_production_auth(monkeypatch)
     auth.user_with_permissions("vision-editor", [permission] if permission else [])
-    client = AsgiTestClient(app)
+    client = LatestVersionClient(app)
     headers = login(client, "vision-editor")
     for key in KEYS:
         path = f"/api/settings/answer-prompts/{key}"
@@ -211,7 +211,7 @@ async def test_saved_vision_instructions_reach_serialized_http_payload(
 
     oracle = FakePromptOracle()
     monkeypatch.setattr(routes, "OracleClient", lambda: oracle)
-    client = AsgiTestClient(app)
+    client = LatestVersionClient(app)
     rules = "### 保存した自然言語の方針\nラベルの原文を保持する。"
     result = await asyncio.to_thread(
         client.put,
@@ -286,7 +286,7 @@ def test_fixed_parts_are_readonly_and_cannot_be_saved(
     """
     oracle = FakePromptOracle()
     monkeypatch.setattr(routes, "OracleClient", lambda: oracle)
-    client = AsgiTestClient(app)
+    client = LatestVersionClient(app)
     path = f"/api/settings/answer-prompts/{key}"
     assert client.put(path, json={"content": "## Step 1: 変更する\n合成。"}).status_code == 422
     assert client.delete(path).status_code == 422
@@ -326,9 +326,9 @@ def test_stale_saved_fixed_parts_do_not_change_what_is_sent(
 
 def test_resetting_template_preserves_legacy_rules(monkeypatch: pytest.MonkeyPatch) -> None:
     oracle = FakePromptOracle()
-    asyncio.run(oracle.save_answer_prompt("image_retrieval", _legacy()))
+    asyncio.run(oracle.edit_answer_prompts(lambda _saved: {"image_retrieval": _legacy()}))
     monkeypatch.setattr(routes, "OracleClient", lambda: oracle)
-    client = AsgiTestClient(app)
+    client = LatestVersionClient(app)
     result = client.delete("/api/settings/answer-prompts/image_retrieval")
     assert result.status_code == 200
     assert "image_retrieval" not in oracle.saved

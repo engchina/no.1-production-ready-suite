@@ -9,18 +9,22 @@ import {
   FormActionBar,
   FormGrid,
   FormStatus,
+  SaveErrorBanner,
   SelectField,
   type SelectFieldOption,
   Skeleton,
   Switch,
   TimedLoadingState,
   TextField,
+  useEditableForm,
 } from "@production-ready/ui";
 import { MessageSquareText, RotateCcw, Save } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { type ReactNode } from "react";
 
 import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
+  api,
   ApiError,
   type AnsweringSettingsData,
 } from "@/lib/api";
@@ -56,7 +60,7 @@ function countOptions(choices: number[], current: number, label: (value: number)
 
 type AnsweringDraft = Omit<
   AnsweringSettingsData,
-  "config_source" | "runtime_terms_answer_enabled"
+  "etag" | "config_source" | "runtime_terms_answer_enabled"
 >;
 
 function formFromSettings(settings: AnsweringSettingsData): AnsweringDraft {
@@ -123,15 +127,15 @@ export function AnsweringSettingsCard() {
             <Skeleton className="h-48 w-full" />
           </TimedLoadingState>
         ) : null}
-        {query.isError ? (
+        {/* 裏の取り直しの失敗では、編集中の欄を片付けない。 */}
+        {query.isError && !query.data ? (
           <ApiErrorState
             error={query.error}
             fallback={t("settings.answering.loadError")}
             onRetry={() => void query.refetch()}
           />
         ) : null}
-        {/* 保存値が変わったら編集欄を作り直す（保存後に保存値へ揃える）。 */}
-        {query.data ? <AnsweringForm key={JSON.stringify(query.data)} saved={query.data} /> : null}
+        {query.data ? <AnsweringForm saved={query.data} /> : null}
       </CardContent>
     </Card>
   );
@@ -139,9 +143,18 @@ export function AnsweringSettingsCard() {
 
 function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
   const save = useUpdateAnsweringSettings();
-  const [form, setForm] = useState<AnsweringDraft>(() => formFromSettings(saved));
-  const dirty = JSON.stringify(form) !== JSON.stringify(formFromSettings(saved));
-  // 保存中は離脱を止め、欄も変えられなくする（保存に成功すると保存値で作り直すため、保存中の変更が消える。#1002）。
+  const queryClient = useQueryClient();
+  // 入力の途中で届いた最新の値では上書きせず、保存のときに版で確かめる（D-7584・#7588）。
+  const edit = useEditableForm({ saved: formFromSettings(saved), version: saved.etag });
+  const { form, setForm, dirty } = edit;
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.getAnsweringSettings();
+    queryClient.setQueryData(["settings", "answering"], latest);
+    save.reset();
+    return { saved: formFromSettings(latest), version: latest.etag };
+  });
+  const saveError = save.error instanceof ApiError ? save.error.message : t("settings.answering.saveError");
+  // 保存中は離脱を止め、欄も変えられなくする（#1002）。
   useLeaveGuard(dirty, save.isPending);
   const disabled = save.isPending;
   const invalidThreshold = [form.min_similarity, form.rerank_min_relevance_score].some(
@@ -160,13 +173,18 @@ function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
 
   function resetForm() {
     save.reset();
-    setForm(formFromSettings(saved));
+    edit.discard();
   }
 
   function submit() {
     if (save.isPending || invalidRatio || invalidThreshold || invalidCount) return;
     // 保存の成功は Toast、失敗は操作の行の FormStatus（messaging.md §10.2）。
-    save.mutate(form, { onSuccess: () => toast.success(t("settings.answering.saved")) });
+    save.mutate({ version: edit.version, body: form }, {
+      onSuccess: (data) => {
+        edit.markSaved(formFromSettings(data), data.etag, form);
+        toast.success(t("settings.answering.saved"));
+      },
+    });
   }
 
   return (
@@ -369,6 +387,12 @@ function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
         />
       </FormGrid>
       </SettingsGroup>
+      <SaveErrorBanner
+        message={reloadLatest ? saveError : null}
+        attemptKey={save.submittedAt}
+        onReloadLatest={reloadLatest}
+        testId="answering-settings-save-error"
+      />
       <FormActionBar
         ariaLabel={t("settings.answering.actions.label")}
         primaryActions={[
@@ -391,13 +415,8 @@ function AnsweringForm({ saved }: { saved: AnsweringSettingsData }) {
           },
         ]}
         status={
-          save.isError ? (
-            <FormStatus
-              tone="danger"
-              message={
-                save.error instanceof ApiError ? save.error.message : t("settings.answering.saveError")
-              }
-            />
+          save.isError && !reloadLatest ? (
+            <FormStatus tone="danger" message={saveError} />
           ) : dirty ? (
             <FormStatus tone="warning" message={t("settings.retrieval.actions.unsaved")} />
           ) : null

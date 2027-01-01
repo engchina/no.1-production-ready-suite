@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import time
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -11,8 +12,10 @@ from pr_backend_core.api import ListSort
 from pytest import MonkeyPatch
 from security_support import ProductionAuth, client, enable_production_auth, login
 
+from app.features.agent import run_facts_store
 from app.features.agent.feedback import build_feedback_report
-from app.features.agent.run_facts import fact_from_run
+from app.features.agent.run_facts import RunFact, fact_from_run
+from app.features.agent.run_facts_store import MemoryRunFactsStore
 from app.features.agent.runtime import (
     Artifact,
     FeedbackRating,
@@ -28,6 +31,8 @@ from app.security.service import set_security_service
 
 NOW = datetime(2026, 10, 2, 3, 0, tzinfo=UTC)
 ALICE = "aaaaaaaa-0000-0000-0000-000000000001"
+# まだ管理者の評価が無い Run の編集の版（#7588）。
+UNRATED = {"If-Match": '"unrated"'}
 
 
 def _run(
@@ -335,12 +340,53 @@ def test_feedback_permissions(auth: ProductionAuth, seeded_runs: None) -> None:
     assert denied.status_code == 403
 
 
+def test_admin_review_is_not_saved_over_another_admins_review(seeded_runs: None) -> None:
+    """ほかの管理者が先に付けた評価を、古い版のまま上書きしない（#7588）。"""
+    del seeded_runs
+    path = "/api/runs/feedback-774-other/admin-review"
+    first = {"rating": "not_helpful", "reason": "incorrect", "comment": "先の評価"}
+    assert client.put(path, json=first).status_code == 428
+    saved = client.put(path, headers=UNRATED, json=first)
+    assert saved.status_code == 200, saved.text
+    etag = saved.json()["data"]["admin_review"]["etag"]
+
+    stale = client.put(path, headers=UNRATED, json={"rating": "helpful"})
+    assert (stale.status_code, stale.json()["error_code"]) == (409, "EDIT_CONFLICT")
+    items = client.get("/api/feedback", params={"days": 7}).json()["data"]["items"]
+    item = next(item for item in items if item["run_id"] == "feedback-774-other")
+    assert (item["admin_review"]["comment"], item["admin_review"]["etag"]) == ("先の評価", etag)
+
+    latest = client.put(path, headers={"If-Match": f'"{etag}"'}, json={"rating": "helpful"})
+    assert latest.status_code == 200, latest.text
+
+
+def test_admin_review_is_in_the_list_when_the_save_returns(seeded_runs: None) -> None:
+    """一覧は背景で書く表を読む。保存の直後の取り直しが、前の版を返さない（#7588）。"""
+    del seeded_runs
+
+    class _SlowStore(MemoryRunFactsStore):
+        def upsert(self, facts: Sequence[RunFact]) -> None:
+            time.sleep(0.2)
+            super().upsert(facts)
+
+    store = _SlowStore()
+    run_facts_store.configure(store)
+    saved = client.put(
+        "/api/runs/feedback-774-other/admin-review", headers=UNRATED, json={"rating": "helpful"}
+    )
+    assert saved.status_code == 200, saved.text
+    items = client.get("/api/feedback", params={"days": 7}).json()["data"]["items"]
+    etags = [item["admin_review"]["etag"] for item in items if item["admin_review"]]
+    assert etags == [saved.json()["data"]["admin_review"]["etag"]]
+
+
 def test_admin_reviews_any_answer_separately_from_the_owner(seeded_runs: None) -> None:
     """管理者はだれの回答にも評価を付けられ、本人の評価とは別に残る（#774）。"""
     del seeded_runs
     # 本人ではない Run（作成者は ALICE）にも管理者の評価は付けられる（local は管理者）。
     reviewed = client.put(
         "/api/runs/feedback-774-other/admin-review",
+        headers=UNRATED,
         json={"rating": "not_helpful", "reason": "incorrect", "comment": "金額が違う"},
     )
     assert reviewed.status_code == 200, reviewed.text
@@ -351,7 +397,9 @@ def test_admin_reviews_any_answer_separately_from_the_owner(seeded_runs: None) -
         "金額が違う",
     )
     assert run["admin_review"]["user_uuid"] == LOCAL_DEBUG_USER_UUID
-    running = client.put("/api/runs/feedback-774-running/admin-review", json={"rating": "helpful"})
+    running = client.put(
+        "/api/runs/feedback-774-running/admin-review", headers=UNRATED, json={"rating": "helpful"}
+    )
     assert running.status_code == 409
 
     data = client.get("/api/feedback", params={"days": 7}).json()["data"]

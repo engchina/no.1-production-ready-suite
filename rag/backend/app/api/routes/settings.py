@@ -3,17 +3,20 @@
 import asyncio
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
+from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version, require_if_match
 from pr_backend_core.logging import safe_exception_fields
 from pr_backend_core.observability.model_purpose import async_call_with_model_purpose
 from pr_system_settings.answer_notice import build_answer_notice_router
 from pr_system_settings.auth.errors import ROUTE_FORBIDDEN_CODE, SecurityApiError
 from pr_system_settings.database import build_database_router
-from pr_system_settings.env_file import write_env_values
+from pr_system_settings.env_file import versioned_env_update, write_env_values
 from pr_system_settings.guardrails import build_guardrail_router
 from pr_system_settings.model import build_model_router
 from pr_system_settings.model_test_input import (
@@ -89,6 +92,7 @@ from app.rag.evaluation_adapter import (
 )
 from app.rag.extraction_field_adapter import (
     FieldDefinition,
+    field_schema_etag,
     load_saved_field_schema,
     reset_field_schema,
     save_field_schema,
@@ -249,7 +253,7 @@ router.include_router(
 router.include_router(
     build_answer_notice_router(
         load=lambda: get_security_service().load_answer_notice(),
-        save=lambda record: get_security_service().save_answer_notice(record),
+        save=lambda record, etag: get_security_service().save_answer_notice(record, etag),
     )
 )
 # 安全チェック（OCI Guardrails）の有効化も3製品共通の実装（pr_system_settings.guardrails。#5061）。
@@ -388,6 +392,7 @@ async def get_external_parser_status(
 @router.patch("/parser-adapters", response_model=ApiResponse[ParserAdapterSettingsData])
 async def update_parser_adapter_settings(
     payload: ParserAdapterSettingsUpdate,
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ApiResponse[ParserAdapterSettingsData]:
     """任意 parser adapter の backend/feature flag と「解析後の処理」を保存し runtime へ反映する。
 
@@ -395,17 +400,27 @@ async def update_parser_adapter_settings(
     - 「解析後の処理」（Vision・項目抽出・章節木。#528）は backend/.env。ほかのプロセスは
       `.env` の更新時刻の変化で読み直す（#466）。
     """
+    expected_etag = require_if_match(if_match)
     settings = get_settings()
     post_parse_updates = _post_parse_settings_updates(payload)
-    parser_fields = payload.model_fields_set - set(POST_PARSE_SETTING_FIELDS)
-    if post_parse_updates:
-        # 先に .env を書く。失敗したら解析エンジンの設定も変えない（500）。
-        _persist_post_parse_settings(
-            settings.model_copy(update=post_parse_updates), post_parse_updates
+    engine_fields = payload.model_fields_set - {*POST_PARSE_SETTING_FIELDS, "connections"}
+    # 版は画面の区画ごとに持つ。2 つを一緒に送る保存は、どちらの版で比べるかが決まらない。
+    if sum(map(bool, (post_parse_updates, engine_fields, payload.connections))) > 1:
+        raise HTTPException(
+            status_code=422,
+            detail="解析エンジン・解析後の処理・接続の設定は、別々に保存してください。",
         )
-        for name, value in post_parse_updates.items():
-            setattr(settings, name, value)
-    if parser_fields:
+    if post_parse_updates:
+        with _versioned_backend_env(
+            _post_parse_etag,
+            expected_etag,
+            error_detail="解析後の処理の設定を backend/.env へ保存できませんでした。",
+        ) as settings:
+            _persist_post_parse_settings(
+                settings.model_copy(update=post_parse_updates), post_parse_updates
+            )
+            _apply_settings(settings, post_parse_updates)
+    elif engine_fields or payload.connections:
         # 解析エンジンは RAG 専用の parser-settings.json に保存する（共有の model-settings.json には
         # 書かない。#1701）。API key は JSON に書かず backend/.env に保存する（#106）。
         changed_secrets = {
@@ -415,18 +430,25 @@ async def update_parser_adapter_settings(
         }
         try:
             with PARSER_SETTINGS_STORE.lock(settings):
-                PARSER_SETTINGS_STORE.reload_if_changed(settings)
+                settings = get_settings()
+                ensure_edit_version(
+                    expected_etag,
+                    _parser_connection_data(settings, payload.connections[0].backend).etag
+                    if payload.connections
+                    else _parser_engine_etag(settings),
+                )
                 candidate = _parser_adapter_settings_candidate(settings, payload)
                 PARSER_SETTINGS_STORE.save(candidate, secrets=changed_secrets)
+                # 保存したファイルから読み直し、変えた API key は保存した値にそろえる。
+                PARSER_SETTINGS_STORE.load(settings)
+                _apply_settings(
+                    settings, {name: getattr(candidate, name) for name in changed_secrets}
+                )
         except OSError as exc:
             raise HTTPException(
                 status_code=500,
                 detail="文書解析の設定を保存できませんでした。",
             ) from exc
-        # 保存したファイルから読み直し、変えた API key は保存した値にそろえる。
-        PARSER_SETTINGS_STORE.load(settings)
-        for name in changed_secrets:
-            setattr(settings, name, getattr(candidate, name))
     return ApiResponse(data=_parser_adapter_settings_data(settings))
 
 
@@ -439,18 +461,22 @@ async def get_pipeline_settings() -> ApiResponse[PipelineSettingsData]:
 @router.patch("/pipeline", response_model=ApiResponse[PipelineSettingsData])
 async def update_pipeline_settings(
     payload: PipelineSettingsUpdate,
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ApiResponse[PipelineSettingsData]:
     """工程の自動進行を backend/.env と現在プロセスへ反映する（#528）。"""
-    settings = get_settings()
+    expected_etag = require_if_match(if_match)
     updates = {
         f"rag_{name}": value
         for name, value in payload.model_dump(exclude_unset=True).items()
         if value is not None
     }
-    if updates:
+    with _versioned_backend_env(
+        _pipeline_etag,
+        expected_etag,
+        error_detail="工程の自動進行の設定を backend/.env へ保存できませんでした。",
+    ) as settings:
         _persist_pipeline_settings(settings.model_copy(update=updates), updates)
-        for name, value in updates.items():
-            setattr(settings, name, value)
+        _apply_settings(settings, updates)
     return ApiResponse(data=_pipeline_settings_data(settings))
 
 
@@ -481,11 +507,13 @@ async def get_file_type_defaults_settings() -> ApiResponse[FileTypeDefaultsSetti
 @router.patch("/file-type-defaults", response_model=ApiResponse[FileTypeDefaultsSettingsData])
 async def update_file_type_defaults_settings(
     payload: FileTypeDefaultsUpdate,
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ApiResponse[FileTypeDefaultsSettingsData]:
     """形式別の既定（全行）を保存する（#4732）。組み合わせが不正なら 422 で何を直すかを返す。
 
     レシピより弱く全体の既定より強い層で、保存は取り込み済みの文書を変えない（再処理で反映する）。
     """
+    expected_etag = require_if_match(if_match)
     settings = get_settings()
     entries = payload.entries
     issues = [
@@ -497,13 +525,14 @@ async def update_file_type_defaults_settings(
         raise HTTPException(status_code=422, detail=" ".join(issues))
     try:
         with FILE_TYPE_DEFAULTS_STORE.lock(settings):
-            FILE_TYPE_DEFAULTS_STORE.reload_if_changed(settings)
+            settings = get_settings()
+            ensure_edit_version(expected_etag, _file_type_defaults_etag(settings))
             candidate = settings.model_copy()
             candidate._file_type_defaults = {str(key): value for key, value in entries.items()}
             FILE_TYPE_DEFAULTS_STORE.save(candidate)
+            FILE_TYPE_DEFAULTS_STORE.load(settings)
     except OSError as exc:
         raise HTTPException(status_code=500, detail="形式別の既定を保存できませんでした。") from exc
-    FILE_TYPE_DEFAULTS_STORE.load(settings)
     return ApiResponse(data=_file_type_defaults_data(settings))
 
 
@@ -516,12 +545,20 @@ async def get_chunking_settings() -> ApiResponse[ChunkingSettingsData]:
 @router.patch("/chunking", response_model=ApiResponse[ChunkingSettingsData])
 async def update_chunking_settings(
     payload: ChunkingSettingsUpdate,
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ApiResponse[ChunkingSettingsData]:
     """文書分割設定を backend/.env と現在プロセスへ反映する。"""
-    settings = get_settings()
-    candidate = _chunking_settings_candidate(settings, payload)
-    _persist_chunking_settings(candidate)
-    _apply_chunking_settings(settings, candidate)
+    expected_etag = require_if_match(if_match)
+    with _versioned_backend_env(
+        _chunking_etag,
+        expected_etag,
+        error_detail="文書分割設定を backend/.env へ保存できませんでした。",
+    ) as settings:
+        candidate = _chunking_settings_candidate(settings, payload)
+        _persist_chunking_settings(candidate)
+        _apply_settings(
+            settings, {name: getattr(candidate, name) for name in CHUNKING_SETTING_FIELDS}
+        )
     return ApiResponse(data=_chunking_settings_data(settings))
 
 
@@ -534,12 +571,18 @@ async def get_answering_settings() -> ApiResponse[AnsweringSettingsData]:
 @router.patch("/answering", response_model=ApiResponse[AnsweringSettingsData])
 async def update_answering_settings(
     payload: AnsweringSettingsUpdate,
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ApiResponse[AnsweringSettingsData]:
     """回答の検索と生成の全体既定を backend/.env と現在プロセスへ反映する(#593)。
 
     送った項目だけを変える。この画面の項目は全体設定だけで決め、検索・回答プロファイルでは上書きしない。
+    1 つの値だけを変える別の画面（`runtime_terms_answer_enabled`）の保存は、版を求めない（#7588）。
     """
-    settings = get_settings()
+    expected_etag = (
+        None
+        if payload.model_fields_set == {"runtime_terms_answer_enabled"}
+        else require_if_match(if_match)
+    )
     updates = {
         field: value
         for field, value in (
@@ -579,7 +622,11 @@ async def update_answering_settings(
         )
         if value is not None
     }
-    if updates:
+    with _versioned_backend_env(
+        _answering_etag,
+        expected_etag,
+        error_detail="回答の検索と生成の設定を backend/.env へ保存できませんでした。",
+    ) as settings:
         candidate = settings.model_copy(update=updates)
         _write_env_values(
             BACKEND_ENV_FILE,
@@ -626,13 +673,13 @@ async def update_answering_settings(
             error_detail="回答の検索と生成の設定を backend/.env へ保存できませんでした。",
             updates=updates,
         )
-        for field, value in updates.items():
-            setattr(settings, field, value)
+        _apply_settings(settings, updates)
     return ApiResponse(data=_answering_settings_data(settings))
 
 
 def _answering_settings_data(settings: Settings) -> AnsweringSettingsData:
-    return AnsweringSettingsData(
+    data = AnsweringSettingsData(
+        etag="",
         retrieval_query_limit=settings.rag_retrieval_query_limit,
         retrieval_max_candidates_per_document=settings.rag_retrieval_max_candidates_per_document,
         min_similarity=settings.rag_min_similarity,
@@ -655,6 +702,14 @@ def _answering_settings_data(settings: Settings) -> AnsweringSettingsData:
         section_expansion_max_levels=settings.rag_section_expansion_max_levels,
         answer_timeout_seconds=round(settings.rag_answer_timeout_seconds),
     )
+    data.etag = edit_etag(
+        data.model_dump(mode="json", exclude={"etag", "runtime_terms_answer_enabled"})
+    )
+    return data
+
+
+def _answering_etag(settings: Settings) -> str:
+    return _answering_settings_data(settings).etag
 
 
 @router.get("/answer-records", response_model=ApiResponse[AnswerRecordSettingsData])
@@ -700,11 +755,15 @@ async def get_answer_prompts() -> ApiResponse[AnswerPromptsData]:
 
 @language_router.put("/answer-prompts/{key}", response_model=ApiResponse[AnswerPromptsData])
 async def put_answer_prompt(
-    key: str, payload: AnswerPromptUpdate, request: Request
+    key: str,
+    payload: AnswerPromptUpdate,
+    request: Request,
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ApiResponse[AnswerPromptsData]:
     """編集できるプロンプトを保存する(次の回答・次の解析から使う)。"""
     _require_answer_prompt_permission(request, key)
     _reject_readonly_prompt(key)
+    expected_etag = require_if_match(if_match)
     try:
         validate_answer_prompt(key, payload.content)
         if key == "image_retrieval":
@@ -715,45 +774,52 @@ async def put_answer_prompt(
         raise HTTPException(status_code=404, detail="プロンプトが見つかりません。") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    oracle = OracleClient()
-    if key == "image_retrieval":
+
+    def edit(saved: dict[str, dict[str, object]]) -> dict[str, str | None]:
+        ensure_edit_version(expected_etag, _answer_prompt_etag(saved, key))
+        if key != "image_retrieval":
+            return {key: payload.content}
         from rag_engine.parsing.vision_prompt_rules import split_image_retrieval_prompt
 
-        previous = await oracle.list_answer_prompts()
         body, supplied_rules = split_image_retrieval_prompt(payload.content)
-        legacy = split_image_retrieval_prompt(str(previous.get(key, {}).get("content", "")))[1]
+        legacy = split_image_retrieval_prompt(str(saved.get(key, {}).get("content", "")))[1]
+        changes: dict[str, str | None] = {key: body}
         if supplied_rules is not None:
-            await oracle.save_answer_prompt("picture_description.rules", supplied_rules)
-        elif legacy is not None and "picture_description.rules" not in previous:
-            await oracle.save_answer_prompt("picture_description.rules", legacy)
-        await oracle.save_answer_prompt(key, body)
-    else:
-        await oracle.save_answer_prompt(key, payload.content)
-    return ApiResponse(data=_answer_prompts_data(await oracle.list_answer_prompts()))
+            changes["picture_description.rules"] = supplied_rules
+        elif legacy is not None and "picture_description.rules" not in saved:
+            changes["picture_description.rules"] = legacy
+        return changes
+
+    return ApiResponse(data=_answer_prompts_data(await OracleClient().edit_answer_prompts(edit)))
 
 
 @language_router.delete("/answer-prompts/{key}", response_model=ApiResponse[AnswerPromptsData])
-async def reset_answer_prompt(key: str, request: Request) -> ApiResponse[AnswerPromptsData]:
+async def reset_answer_prompt(
+    key: str, request: Request, if_match: Annotated[str | None, Header()] = None
+) -> ApiResponse[AnswerPromptsData]:
     """保存したプロンプトを消して既定値へ戻す。"""
     _require_answer_prompt_permission(request, key)
     _reject_readonly_prompt(key)
+    expected_etag = require_if_match(if_match)
     if key not in EDITABLE_PROMPT_KEYS:
         raise HTTPException(status_code=404, detail="プロンプトが見つかりません。")
-    oracle = OracleClient()
-    if key in {"image_retrieval", "picture_description.rules"}:
-        from rag_engine.parsing.vision_prompt_rules import split_image_retrieval_prompt
 
-        previous = await oracle.list_answer_prompts()
-        image = previous.get("image_retrieval")
-        if image:
+    def edit(saved: dict[str, dict[str, object]]) -> dict[str, str | None]:
+        ensure_edit_version(expected_etag, _answer_prompt_etag(saved, key))
+        changes: dict[str, str | None] = {key: None}
+        image = saved.get("image_retrieval")
+        if image and key in {"image_retrieval", "picture_description.rules"}:
+            from rag_engine.parsing.vision_prompt_rules import split_image_retrieval_prompt
+
             body, legacy = split_image_retrieval_prompt(str(image["content"]))
             if legacy is not None:
-                if key == "image_retrieval" and "picture_description.rules" not in previous:
-                    await oracle.save_answer_prompt("picture_description.rules", legacy)
                 if key == "picture_description.rules":
-                    await oracle.save_answer_prompt("image_retrieval", body)
-    await oracle.delete_answer_prompt(key)
-    return ApiResponse(data=_answer_prompts_data(await oracle.list_answer_prompts()))
+                    changes["image_retrieval"] = body
+                elif "picture_description.rules" not in saved:
+                    changes["picture_description.rules"] = legacy
+        return changes
+
+    return ApiResponse(data=_answer_prompts_data(await OracleClient().edit_answer_prompts(edit)))
 
 
 def _reject_readonly_prompt(key: str) -> None:
@@ -784,6 +850,11 @@ def _require_answer_prompt_permission(request: Request, key: str) -> None:
         )
 
 
+def _answer_prompt_etag(saved: dict[str, dict[str, object]], key: str) -> str:
+    """プロンプト 1 つの版（画面に見せる内容。既定のままなら既定の文を見直しても変わらない）。"""
+    return next(prompt.etag for prompt in _answer_prompts_data(saved).prompts if prompt.key == key)
+
+
 def _answer_prompts_data(saved: dict[str, dict[str, object]]) -> AnswerPromptsData:
     from app.rag.answer_prompts import separate_vision_prompt_rows
 
@@ -794,6 +865,7 @@ def _answer_prompts_data(saved: dict[str, dict[str, object]]) -> AnswerPromptsDa
         prompts.append(
             AnswerPromptView.model_validate(
                 {
+                    "etag": edit_etag({"content": row["content"] if row else None}),
                     "key": key,
                     "content": row["content"] if row else default_answer_prompt(key),
                     "default_content": default_answer_prompt(key),
@@ -825,6 +897,7 @@ def _extraction_fields_data() -> ExtractionFieldsSettingsData:
         for field in standard_field_definitions()
     ]
     return ExtractionFieldsSettingsData(
+        etag=field_schema_etag(None if saved is None else saved.fields),
         fields=standard
         if saved is None
         else [FieldDefinitionData.model_validate(field.model_dump()) for field in saved.fields],
@@ -842,18 +915,21 @@ async def get_extraction_fields_settings() -> ApiResponse[ExtractionFieldsSettin
 @router.patch("/extraction-fields", response_model=ApiResponse[ExtractionFieldsSettingsData])
 async def update_extraction_fields_settings(
     payload: ExtractionFieldsSettingsUpdate,
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ApiResponse[ExtractionFieldsSettingsData]:
     """field 抽出 schema 定義を保存する（文書解析の「解析後の処理」で編集する。#528）。
 
     name の重複（表記の違いを区別しない）は 422。保存先は extraction-fields.json で、
     取込は毎回ファイルから読むため、ほかのプロセスにも次の取込から効く。
+    ほかの人が先に変えていたら 409（#7588）。
     """
+    expected_etag = require_if_match(if_match)
     definitions = [
         FieldDefinition(name=field.name, description=field.description, value_type=field.value_type)
         for field in payload.fields
     ]
     try:
-        save_field_schema(definitions)
+        save_field_schema(definitions, expected_etag=expected_etag)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except OSError as exc:
@@ -864,14 +940,17 @@ async def update_extraction_fields_settings(
 
 
 @router.delete("/extraction-fields", response_model=ApiResponse[ExtractionFieldsSettingsData])
-async def reset_extraction_fields_settings() -> ApiResponse[ExtractionFieldsSettingsData]:
+async def reset_extraction_fields_settings(
+    if_match: Annotated[str | None, Header()] = None,
+) -> ApiResponse[ExtractionFieldsSettingsData]:
     """保存した全体の既定を消し、標準の項目に戻す(「標準の項目に戻す」。#556)。
 
     extraction-fields.json を消して「未設定」に戻すため、標準の項目を後の版で見直したときも
     その版の標準の項目を使う。保存していないときも成功する(何度呼んでも同じ結果)。
     """
+    expected_etag = require_if_match(if_match)
     try:
-        reset_field_schema()
+        reset_field_schema(expected_etag=expected_etag)
     except OSError as exc:
         raise HTTPException(status_code=500, detail="標準の項目に戻せませんでした。") from exc
     return ApiResponse(data=_extraction_fields_data())
@@ -886,14 +965,16 @@ async def get_section_rules_settings() -> ApiResponse[SectionRulesSettingsData]:
 @language_router.patch("/section-rules", response_model=ApiResponse[SectionRulesSettingsData])
 async def update_section_rules_settings(
     payload: SectionRulesStore,
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ApiResponse[SectionRulesSettingsData]:
     """章節の抽出規則の全体の既定を保存する(文書解析の「解析後の処理」で編集する。#715)。
 
     正規表現として読めない規則は 422。保存先は section-rules.json で、章節を取得するたびに読む
     ため、取込をやり直さずに次の表示から効く。
     """
+    expected_etag = require_if_match(if_match)
     try:
-        store = save_section_rules(payload)
+        store = save_section_rules(payload, expected_etag=expected_etag)
     except OSError as exc:
         raise HTTPException(
             status_code=500, detail="章節の抽出規則を保存できませんでした。"
@@ -1034,6 +1115,23 @@ async def _run_model_settings_test(
     return {"ranked_count": len(ranks), "top_score": top_score}
 
 
+def _file_type_defaults_etag(settings: Settings) -> str:
+    """形式別の既定の版。画面に出す値（未保存の行は組み込みの既定）から作る。
+
+    組み込みの既定は解析エンジンの状態で変わる。含めないと、古い既定を出したままの画面が、
+    触っていない行を利用者の選択として保存する。
+    """
+    saved = file_type_defaults(settings)
+    return edit_etag(
+        {
+            file_type: (
+                saved.get(file_type) or builtin_file_type_default(settings, file_type)[0]
+            ).model_dump(mode="json")
+            for file_type in FILE_TYPE_EXTENSIONS
+        }
+    )
+
+
 def _file_type_defaults_data(settings: Settings) -> FileTypeDefaultsSettingsData:
     rows: list[FileTypeDefaultRowData] = []
     saved = file_type_defaults(settings)
@@ -1059,6 +1157,7 @@ def _file_type_defaults_data(settings: Settings) -> FileTypeDefaultsSettingsData
             )
         )
     return FileTypeDefaultsSettingsData(
+        etag=_file_type_defaults_etag(settings),
         rows=rows,
         chunking_options=list(CHUNKING_STRATEGY_OPTIONS),
         global_defaults=FileTypeDefaultsGlobalData(
@@ -1069,6 +1168,48 @@ def _file_type_defaults_data(settings: Settings) -> FileTypeDefaultsSettingsData
     )
 
 
+def _parser_engine_etag(settings: Settings) -> str:
+    """解析エンジンの選択の版。"""
+    return edit_etag(
+        {
+            "adapter_backend": settings.rag_parser_adapter_backend,
+            "docling": settings.rag_parser_docling_enabled,
+            "unstructured": settings.rag_parser_unstructured_enabled,
+            "structured_records_jsonl": settings.rag_parser_structured_records_jsonl_enabled,
+            "xml_tree_json": settings.rag_parser_xml_tree_json_enabled,
+            "dots_ocr": settings.rag_parser_dots_ocr_enabled,
+        }
+    )
+
+
+def _post_parse_etag(settings: Settings) -> str:
+    """「解析後の処理」の版。"""
+    return edit_etag({name: getattr(settings, f"rag_{name}") for name in POST_PARSE_SETTING_FIELDS})
+
+
+def _parser_connection_data(
+    settings: Settings, backend: ExternalParserBackend
+) -> ExternalParserConnectionData:
+    """接続 1 つの表示用データ。API key は値を出さず、版にも設定済みかどうかだけを入れる。"""
+    connection = external_parser_connection(settings, backend)
+    api_key_configured = bool(connection.api_key)
+    return ExternalParserConnectionData(
+        etag=edit_etag(
+            {
+                "endpoint": connection.endpoint,
+                "model": connection.model,
+                "api_key_configured": api_key_configured,
+            }
+        ),
+        backend=backend,
+        protocol=connection.protocol,
+        endpoint=connection.endpoint,
+        model=connection.model,
+        api_key_configured=api_key_configured,
+        configured=connection.configured,
+    )
+
+
 def _parser_adapter_settings_data(settings: Settings) -> ParserAdapterSettingsData:
     """Settings から parser adapter readiness の表示用データを作る。"""
     runtime = parser_adapter_runtime_settings(settings)
@@ -1076,6 +1217,8 @@ def _parser_adapter_settings_data(settings: Settings) -> ParserAdapterSettingsDa
     source_routes = build_parser_adapter_source_routes(runtime)
     route_data = [_parser_adapter_source_route_data(route) for route in source_routes]
     return ParserAdapterSettingsData(
+        etag=_parser_engine_etag(settings),
+        post_parse_etag=_post_parse_etag(settings),
         adapter_backend=runtime.adapter_backend,
         effective_order=list(runtime.effective_order),
         adapters=[
@@ -1098,17 +1241,9 @@ def _parser_adapter_settings_data(settings: Settings) -> ParserAdapterSettingsDa
             for adapter in runtime.adapters
         ],
         connections=[
-            ExternalParserConnectionData(
-                backend=backend,
-                protocol=connection.protocol,
-                endpoint=connection.endpoint,
-                model=connection.model,
-                api_key_configured=bool(connection.api_key),
-                configured=connection.configured,
-            )
+            _parser_connection_data(settings, backend)
             for backend in ENGINE_SPECS
             if not is_roadmap_parser_adapter_backend(backend)
-            for connection in [external_parser_connection(settings, backend)]
         ],
         scorecard=ParserAdapterScorecardData(
             selected_backend=scorecard.selected_backend,
@@ -1185,9 +1320,16 @@ def _persist_post_parse_settings(settings: Settings, updates: Mapping[str, objec
     )
 
 
+def _pipeline_etag(settings: Settings) -> str:
+    return edit_etag(
+        {name: getattr(settings, f"rag_{name}") for name in PipelineSettingsUpdate.model_fields}
+    )
+
+
 def _pipeline_settings_data(settings: Settings) -> PipelineSettingsData:
     """Settings から設定の概要の表示用データを作る。"""
     return PipelineSettingsData(
+        etag=_pipeline_etag(settings),
         auto_parse_after_preprocess_enabled=settings.rag_auto_parse_after_preprocess_enabled,
         auto_chunk_after_extract_enabled=settings.rag_auto_chunk_after_extract_enabled,
         auto_index_after_chunk_enabled=settings.rag_auto_index_after_chunk_enabled,
@@ -1449,10 +1591,22 @@ def _persist_preprocess_settings(settings: Settings) -> None:
     )
 
 
+# 文書分割の画面で保存する項目（Settings の属性名）。
+CHUNKING_SETTING_FIELDS = (
+    "rag_chunking_strategy",
+    "rag_chunk_size",
+    "rag_chunk_overlap",
+    "rag_chunk_min_chars",
+    "rag_chunk_delimiter",
+    *SMALL_TO_BIG_SETTING_FIELDS,
+)
+
+
 def _chunking_settings_data(settings: Settings) -> ChunkingSettingsData:
     """Settings から文書分割設定の表示用データを作る。"""
     runtime = chunking_runtime_settings(settings)
     return ChunkingSettingsData(
+        etag=_chunking_etag(settings),
         strategy=runtime.strategy,
         chunk_size=runtime.chunk_size,
         overlap=runtime.overlap,
@@ -1518,15 +1672,8 @@ def _chunking_settings_candidate(
     )
 
 
-def _apply_chunking_settings(target: Settings, source: Settings) -> None:
-    """保存済み文書分割設定を現在プロセスへ反映する。"""
-    target.rag_chunking_strategy = source.rag_chunking_strategy
-    target.rag_chunk_size = source.rag_chunk_size
-    target.rag_chunk_overlap = source.rag_chunk_overlap
-    target.rag_chunk_min_chars = source.rag_chunk_min_chars
-    target.rag_chunk_delimiter = source.rag_chunk_delimiter
-    for name in SMALL_TO_BIG_SETTING_FIELDS:
-        setattr(target, name, getattr(source, name))
+def _chunking_etag(settings: Settings) -> str:
+    return edit_etag({name: getattr(settings, name) for name in CHUNKING_SETTING_FIELDS})
 
 
 def _persist_chunking_settings(settings: Settings) -> None:
@@ -1554,6 +1701,32 @@ def _format_env_bool(value: bool) -> str:
     return "true" if value else "false"
 
 
+@contextmanager
+def _versioned_backend_env(
+    version_of: Callable[[Settings], str], expected: str | None, *, error_detail: str
+) -> Iterator[Settings]:
+    """backend/.env の lock の中で今の設定を読み直し、編集の版が合うときだけ保存させる（#7588）。
+
+    `.env` を読めない・lock できないときも保存の失敗（500）にする。
+    """
+    try:
+        with versioned_env_update(
+            BACKEND_ENV_FILE,
+            get_settings=get_settings,
+            version_of=version_of,
+            expected=expected,
+        ) as settings:
+            yield settings
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=error_detail) from exc
+
+
+def _apply_settings(settings: Settings, updates: Mapping[str, object]) -> None:
+    """保存した値を、いまのプロセスの設定へ反映する。"""
+    for name, value in updates.items():
+        setattr(settings, name, value)
+
+
 def _write_env_values(
     path: Path,
     values: Mapping[str, str | None],
@@ -1569,6 +1742,8 @@ def _write_env_values(
     """
     if updates is not None:
         values = {name: value for name, value in values.items() if name.lower() in updates}
+    if not values:
+        return
     try:
         write_env_values(path, values, section_comment=section_comment)
     except OSError as exc:

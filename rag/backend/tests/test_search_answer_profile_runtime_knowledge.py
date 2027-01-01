@@ -11,10 +11,10 @@ from app.rag.pipeline import AnswerFlow
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.schemas.search import SearchRequest
 from tests import test_search_search_answer_profile as search_tests
+from tests.latest_version_client import LatestVersionClient
 from tests.search_answer_profile_support import FakeKnowledgeOracle
-from tests.support import AsgiTestClient
 
-client = AsgiTestClient(app)
+client = LatestVersionClient(app)
 BASE = "/api/search-answer-profiles/bv-1/runtime-knowledge"
 
 
@@ -61,7 +61,10 @@ def test_registered_rules_are_not_editable_or_returned(fake_oracle: FakeKnowledg
         "rules": [{"id": "R1", "title": "合成ルール", "triggers": ["用語 A"], "content": "x"}],
     }
     data = client.get(BASE).json()["data"]
-    assert data == {"search_answer_profile_id": "bv-1", "terms": [{"term": "用語 A"}]}
+    assert data == {
+        "search_answer_profile_id": "bv-1",
+        "terms": [{"term": "用語 A", "etag": data["terms"][0]["etag"]}],
+    }
     removed = client.put(f"{BASE}/rules/R1/clarification", json={"clarification": None})
     assert removed.status_code in {404, 405}
 

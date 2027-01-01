@@ -26,9 +26,9 @@ from app.main import app
 from app.rag import parser_adapter_readiness, system_schema_cli
 from app.rag.system_schema import system_schema_manager
 from app.schemas.settings import ModelSettingsPayload
-from tests.support import AsgiTestClient
+from tests.latest_version_client import LatestVersionClient
 
-client = AsgiTestClient(app)
+client = LatestVersionClient(app)
 
 # 本番（OCI）で NL2SQL / Agent が保存した version 4 のファイルの形（RAG の設定が無い）。
 V4_SHARED_DOCUMENT: dict[str, Any] = {
@@ -150,8 +150,6 @@ def test_parser_save_keeps_api_key_saved_by_another_worker(
     saved = client.patch(
         "/api/settings/parser-adapters",
         json={
-            "adapter_backend": "xml_tree_json",
-            "xml_tree_json_enabled": True,
             "connections": [{"backend": "dots_ocr", "api_key": "entered-key"}],
         },
     )
