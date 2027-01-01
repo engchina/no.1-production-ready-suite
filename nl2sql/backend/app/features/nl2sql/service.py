@@ -17549,9 +17549,7 @@ class Nl2SqlService:
             profile, overrides=request.attributes_override
         )
         profile_name = self._select_ai_profile_name(profile)
-        original_name = (
-            request.original_name.strip() or profile.select_ai_config.previous_profile_name.strip()
-        )
+        original_name = self._own_previous_select_ai_name(profile, request.original_name)
         # Oracle profile 名は機械導出でありユーザーが入力しないため、この wrapper が
         # ユーザー境界として ADMIN_EXECUTE を受理し、内部委譲時に導出名へ変換する。
         confirmation = request.confirmation.strip()
@@ -19112,7 +19110,7 @@ class Nl2SqlService:
         """Select AI の資産の削除を監査に残す（一部だけ消えたことも、失敗の内容も残す）。"""
         if not any(item.executed for item in cleaned):
             return  # 何も消していない失敗は、要求の行（`_audited`・HTTP の失敗）が残す
-        failed = [item for item in cleaned if not item.executed and item.status != "skipped"]
+        failed = [item for item in cleaned if item.status == "error"]
         warnings: list[str] = []
         self._record_admin_audit(
             operation=operation,
@@ -19144,48 +19142,47 @@ class Nl2SqlService:
         return cleaned
 
     def _cleanup_select_ai_profile_for_profile(self, profile: Nl2SqlProfile) -> AssetCleanupData:
+        """今の名前と、名前を変えた後まだ反映していない前の名前の資産を消す（#7623）。"""
         profile_name = self._select_ai_profile_name(profile)
+        asset_names = {"profile": profile_name}
+        if previous_name := self._own_previous_select_ai_name(profile):
+            asset_names["previous_profile"] = previous_name
         warning = ""
         status = "error"
-        executed = False
+        dropped: list[SelectAiDbProfileRefreshTarget] = []
         engine_meta: dict[str, Any] = {"runtime": "deterministic"}
         sync = SelectAiDbProfileListRefreshSync()
         if self._use_oracle_runtime():
             try:
-                engine_meta.update(
-                    self._oracle_adapter.drop_select_ai_profile(profile_name=profile_name)
-                )
+                # 前の名前から消す。途中で失敗しても、今の名前の資産は使えるまま残る。
+                for name in reversed(asset_names.values()):
+                    engine_meta.update(
+                        self._oracle_adapter.drop_select_ai_profile(profile_name=name)
+                    )
+                    target = self._select_ai_db_profile_target(name, expected_state="absent")
+                    if target is not None:
+                        dropped.append(target)
                 status = "cleaned"
-                executed = True
-                with self._lock:
-                    self._select_ai_asset_meta = None
-                sync = self._submit_select_ai_db_profile_list_refresh_after_mutation(
-                    target_profiles=[
-                        target
-                        for target in [
-                            self._select_ai_db_profile_target(
-                                profile_name,
-                                expected_state="absent",
-                            )
-                        ]
-                        if target is not None
-                    ],
-                    source="select_ai_profile_cleanup",
-                )
-                # DB Profile 一覧の再取得を求める状態は profile_list_refresh_* で返す
-                # （warning に重ねない。#2034）。
             except OracleAdapterError as exc:
                 warning = str(exc)
+            if dropped:
+                with self._lock:
+                    self._select_ai_asset_meta = None
+                # DB Profile 一覧の再取得を求める状態は profile_list_refresh_* で返す
+                # （warning に重ねない。#2034）。
+                sync = self._submit_select_ai_db_profile_list_refresh_after_mutation(
+                    target_profiles=dropped, source="select_ai_profile_cleanup"
+                )
         else:
             status = "skipped"
             warning = "cleanup の実行には NL2SQL_RUNTIME_MODE=oracle が必要です。"
         return AssetCleanupData(
-            executed=executed,
+            executed=bool(dropped),
             status=status,
             cleaned_at=_utc_now(),
             profile_name=profile_name,
             warning=warning,
-            asset_names={"profile": profile_name},
+            asset_names=asset_names,
             engine_meta=engine_meta,
             profile_list_refresh_job_id=sync.job_id,
             profile_list_refresh_required=sync.required,
@@ -21479,6 +21476,17 @@ class Nl2SqlService:
             return configured
         prefix = get_settings().nl2sql_select_ai_profile_prefix.strip() or "NL2SQL"
         return f"{prefix}_{profile.id.upper()}_PROFILE"
+
+    def _own_previous_select_ai_name(self, profile: Nl2SqlProfile, requested: str = "") -> str:
+        """反映・削除のときに消す前の名前。ほかの業務プロファイルが使い始めていたら空（#7623）。"""
+        name = requested.strip() or profile.select_ai_config.previous_profile_name.strip()
+        if name and any(
+            other.id != profile.id
+            and self._select_ai_profile_name(other).strip().upper() == name.upper()
+            for other in self.list_profiles(include_archived=True)
+        ):
+            return ""
+        return name
 
     def _business_select_ai_profile_names(self, *, include_archived: bool) -> set[str]:
         profiles = self.list_profiles(include_archived=include_archived)

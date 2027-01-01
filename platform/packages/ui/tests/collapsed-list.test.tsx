@@ -23,9 +23,9 @@ afterEach(() => {
   host.remove();
 });
 
-function Items({ count, keep }: { count: number; keep?: "start" | "end" }) {
+function Items({ count, keep, pinAll = false }: { count: number; keep?: "start" | "end"; pinAll?: boolean }) {
   const items = Array.from({ length: count }, (_, index) => `項目 ${index + 1}`);
-  const state = useCollapsedList(items, { keep, pinned: (item) => item === "項目 2" });
+  const state = useCollapsedList(items, { keep, pinned: (item) => pinAll || item === "項目 2" });
   return (
     <div>
       {keep === "end" ? <CollapsedListToggle state={state} testId="toggle" /> : null}
@@ -72,6 +72,19 @@ describe("useCollapsedList / CollapsedListToggle", () => {
     // 末尾の 10 件 + 固定の「項目 2」。
     expect(texts()).toEqual(["項目 2", ...Array.from({ length: 10 }, (_, index) => `項目 ${index + 16}`)]);
     expect(toggle()?.textContent).toBe("前の 14 件を表示");
+  });
+
+  it("上限を超えても隠れる項目が無ければ、開く前も開いた後もボタンを出さない（#7627）", () => {
+    act(() => root.render(<Items count={12} pinAll />));
+    expect(texts()).toHaveLength(12);
+    expect(toggle()).toBeNull();
+
+    act(() => root.render(<Items count={12} />));
+    expect(toggle()?.textContent).toBe("すべて表示（全 12 件）");
+    act(() => toggle()?.click());
+    act(() => root.render(<Items count={12} pinAll />));
+    expect(texts()).toHaveLength(12);
+    expect(toggle()).toBeNull();
   });
 });
 
