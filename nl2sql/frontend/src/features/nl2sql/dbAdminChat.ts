@@ -134,8 +134,14 @@ export function dbAdminChatSavedExecutions(turn: DbAdminChatTurn): DbAdminChatTu
       serverAt: run.started_at,
       active: run.status,
     };
-    if (run.statement_index === null) runAll = state;
-    else statements[run.statement_index] = state;
+    if (run.statement_index !== null) statements[run.statement_index] = state;
+    else {
+      runAll = state;
+      // 止まった「すべて実行」は、どの文まで進んだか分からない。文ごとの「実行」の近くにも知らせる。
+      if (run.status === "unconfirmed") {
+        for (const { index } of turn.plan.statements) statements[index] = state;
+      }
+    }
   }
   return { statements, runAll };
 }

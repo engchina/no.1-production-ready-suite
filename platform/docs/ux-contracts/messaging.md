@@ -1,10 +1,10 @@
 ---
 title: "ユーザーへのメッセージの提示（Messaging）"
-version: 1.7.0
+version: 1.7.1
 status: approved
 owner: platform
 created: 2026-09-26
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # ユーザーへのメッセージの提示（Messaging）
@@ -253,7 +253,7 @@ DB ゲートは、DB が使えない理由を利用者が取り違えないよ�
 - **枠はカードの縁・見出し・隣の部品から空ける**（#7059）: `CardContent` などの余白のある領域に置く。余白の無い `Card` の直下に置くときは `<div className="p-frame">`（0.75rem）で包んで四方を空ける（`p-card` のように余白を付けた `Card` では要らない）。枠に `m-3` などの外側の余白を付けない（D-7515）。
 - **新しい処理の実行中は、前の結果の案内を残さない**（#7059）: 前の結果を出したまま取り直すときは、案内の枠・空の状態（「ありません」）の場所に `ProcessingIndicator` をすぐ出し（入れ替えなので `revealDelayMs` で待たせない）、結果が届いたら新しい案内に替える（今の処理の失敗と読み違えさせない）。入れ替える相手が無い取り直しは、これまでどおり 300ms 待つ。案内の中のボタンで始めた処理（`RetryPageNotice`・`SchemaSyncNotice` など）は例外で、案内を残し、同じ枠のボタンの直下に進行を出す（§10.2）。
 - **lint の `banners/placement`**（[banner-contract.mjs](../design-system/banner-contract.mjs)）が、続けて並べた枠と `Card` の縁に接した枠を止める。操作の失敗の枠（`ApiErrorBanner`・`OperationErrorBanner` など。起点の操作の直下に出す。§10.1）は「続けて並べない」の検査では数えない。別の部品の中の枠と、条件が重なるかどうかは検査できないので、レビューで確かめる。
-- **例外**（別の枠のままでよい）: §9「適用のパターン」の重複・設定ドリフトの警告と状態メッセージの枠（役割が違う）、`FieldError`・`FormStatus`・`SaveErrorBanner`・テストの結果（§10.2。起点ごとの結果の面で、案内の枠ではない）、`BlockedPageNotice`（区画の代わりに出す）、Toast。
+- **例外**（別の枠のままでよい）: §9「適用のパターン」の重複・設定ドリフトの警告と状態メッセージの枠（役割が違う）、`FieldError`・`FormStatus`・`SaveErrorBanner`・テストの結果（§10.2。起点ごとの結果の面で、案内の枠ではない）、`BlockedPageNotice`（区画の代わりに出す）、Toast、結果を確認できない実行の案内（押すと二重に動くボタンが離れて並ぶので、それぞれの直下に同じ案内を出す。DB 管理チャットの「すべて実行」と各文の「実行」。#7609）。
 
 ### 3.5 ConfirmDialog
 

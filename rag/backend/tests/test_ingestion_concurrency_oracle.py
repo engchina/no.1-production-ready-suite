@@ -1,4 +1,4 @@
-"""取り込みの投入と実行が重なっても、ほかの job の記録を壊さない（実 Oracle。#7605）。
+"""取り込みの投入と実行が重なっても、ほかの job の記録を壊さない（実 Oracle。#7605・#7606）。
 
 解析サービスと embedding は決定論のスタブ。worker は ``_run_ingestion_job``
 の直接の呼び出しで代える。
@@ -11,6 +11,7 @@ import hashlib
 import threading
 import time
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from io import BytesIO
 from typing import Any
 from uuid import uuid4
@@ -360,3 +361,293 @@ async def test_enqueue_and_document_deletion_recover_from_a_deadlock(
     if isinstance(enqueued, HTTPException):
         assert enqueued.status_code == 404
     assert await client.get_document(document_id) is None
+
+
+# --- 取り消し・lease の喪失の後に動き続ける旧い実行（#7606） ---
+
+
+class _TwoRuns:
+    """旧い実行を 1 段目の解析で止め、job を手放させてから新しい実行を始める。"""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, client: OracleClient) -> None:
+        self.client = client
+        self.old_parsing, self.new_parsing = asyncio.Event(), asyncio.Event()
+        self.old_go, self.new_go = threading.Event(), threading.Event()
+        self.parsed = 0
+        # 新しい実行を止める解析の番号（1 段目は旧い実行。2〜4 が新しい実行の 1〜3 段目）。
+        self.hold_new_at: int | None = None
+        self.fail_new_at: int | None = None
+        loop = asyncio.get_running_loop()
+
+        def runner(_self: object, *args: Any, **kwargs: Any) -> Any:
+            self.parsed += 1
+            number = self.parsed
+            if number == 1:
+                loop.call_soon_threadsafe(self.old_parsing.set)
+                assert self.old_go.wait(WAIT_SECONDS)
+            if number == self.hold_new_at:
+                loop.call_soon_threadsafe(self.new_parsing.set)
+                assert self.new_go.wait(WAIT_SECONDS)
+            if number == self.fail_new_at:
+                raise RuntimeError("synthetic parser failure")
+            return _parse(*args, **kwargs)
+
+        monkeypatch.setattr(PARSER, runner)
+
+    async def hand_over(self, document_id: str, how: str) -> tuple[asyncio.Task[None], str]:
+        """旧い実行の task と、新しい実行が動かす job の ID を返す。"""
+        job = await _enqueue(document_id)
+        old = asyncio.create_task(
+            route._run_ingestion_job(job.id, lease_owner="worker-old"), name="old"
+        )
+        await asyncio.wait_for(self.old_parsing.wait(), WAIT_SECONDS)
+        if how == "cancelled":
+            await _cancel(self.client, job.id)
+            # 旧い worker の時計が進んでいても、前後を取り違えない。
+            await _update_job(
+                self.client, job.id, "started_at = SYSTIMESTAMP + INTERVAL '10' MINUTE"
+            )
+            return old, (await _enqueue(document_id)).id
+        await _lose_lease(self.client, job.id)
+        return old, job.id
+
+
+async def _cancel(client: OracleClient, job_id: str) -> None:
+    cancelled = await client.transition_ingestion_job(
+        job_id,
+        from_statuses=(IngestionJobStatus.QUEUED, IngestionJobStatus.RUNNING),
+        to_status=IngestionJobStatus.CANCELLED,
+    )
+    assert cancelled is not None
+
+
+async def _update_job(client: OracleClient, job_id: str, assignment: str) -> None:
+    def update(connection: Any) -> None:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"UPDATE rag_ingestion_jobs SET {assignment} WHERE job_id = :job_id",
+                {"job_id": job_id},
+            )
+
+    await client._run_transaction(update)
+
+
+async def _lose_lease(client: OracleClient, job_id: str) -> None:
+    """heartbeat を過去にし、別の worker の stale の回復で job を待機中へ戻す。"""
+
+    await _update_job(client, job_id, "heartbeat_at = SYSTIMESTAMP - INTERVAL '1' HOUR")
+    recovered = await client.recover_stale_ingestion_jobs(
+        stale_before=datetime.now(UTC), limit=10, lease_ttl_seconds=60
+    )
+    assert [job.id for job in recovered] == [job_id]
+
+
+@pytest.mark.parametrize("how", ["cancelled", "lease_lost"])
+async def test_old_run_does_not_overwrite_the_running_job(
+    monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    """新しい実行の途中で旧い実行が終わっても、区間とレシピの状態は変わらない。
+
+    続けて新しい実行が失敗しても、終わっていた段は残り、再試行は残りの段だけを解析する。
+    """
+    client = OracleClient()
+    document_id = await _document(client)
+    runs = _TwoRuns(monkeypatch, client)
+    runs.hold_new_at = runs.fail_new_at = 4
+    old, job_id = await runs.hand_over(document_id, how)
+    new = asyncio.create_task(route._run_ingestion_job(job_id, lease_owner="worker-new"))
+    try:
+        await asyncio.wait_for(runs.new_parsing.wait(), WAIT_SECONDS)
+        before = await _segments(client, document_id), await _recipe_status(client, document_id)
+        assert [status for _, status in before[0]] == ["SUCCEEDED", "SUCCEEDED", "RUNNING"]
+        runs.old_go.set()
+        await old
+        after = await _segments(client, document_id), await _recipe_status(client, document_id)
+        assert after == before
+    finally:
+        runs.old_go.set()
+        runs.new_go.set()
+        await asyncio.gather(old, new)
+
+    assert await _recipe_status(client, document_id) == FileStatus.ERROR.value
+    parsed = runs.parsed
+    recipe_id = str((await client.ensure_default_document_recipe(document_id))["recipe_id"])
+    await route._enqueue_ingestion_job_for_recipe(
+        document_id, recipe_id, phase=IngestionJobPhase.PREPROCESS
+    )
+    await _drain(client, document_id)
+    assert runs.parsed - parsed == 1
+    assert await _recipe_status(client, document_id) == FileStatus.INDEXED.value
+
+
+@pytest.mark.parametrize("how", ["cancelled", "lease_lost"])
+async def test_old_run_does_not_undo_the_finished_job(
+    monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    """新しい実行が抽出の確認待ちになった後に旧い実行が終わっても、確認から続けられる。"""
+    monkeypatch.setattr(get_settings(), "rag_auto_chunk_after_extract_enabled", False)
+    client = OracleClient()
+    document_id = await _document(client)
+    runs = _TwoRuns(monkeypatch, client)
+    old, job_id = await runs.hand_over(document_id, how)
+    try:
+        await route._run_ingestion_job(job_id, lease_owner="worker-new")
+        before = await _segments(client, document_id), await _recipe_status(client, document_id)
+        assert before[1] == FileStatus.REVIEW.value
+    finally:
+        runs.old_go.set()
+        await old
+    after = await _segments(client, document_id), await _recipe_status(client, document_id)
+    assert after == before
+
+
+async def test_old_run_does_not_overwrite_a_job_requeued_by_shutdown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """新しい実行が worker の停止で待機中に戻った間も、終わった段を上書きしない。"""
+    client = OracleClient()
+    document_id = await _document(client)
+    runs = _TwoRuns(monkeypatch, client)
+    runs.hold_new_at = 4
+    old, job_id = await runs.hand_over(document_id, "cancelled")
+    new = asyncio.create_task(route._run_ingestion_job(job_id, lease_owner="worker-new"))
+    try:
+        await asyncio.wait_for(runs.new_parsing.wait(), WAIT_SECONDS)
+        requeued = await client.requeue_leased_ingestion_jobs(lease_owner="worker-new")
+        assert [(job.id, job.attempt_count) for job in requeued] == [(job_id, 0)]
+        before = await _segments(client, document_id), await _recipe_status(client, document_id)
+        runs.old_go.set()
+        await old
+        after = await _segments(client, document_id), await _recipe_status(client, document_id)
+        assert after == before
+    finally:
+        runs.old_go.set()
+        runs.new_go.set()
+        await asyncio.gather(old, new)
+    parsed = runs.parsed
+    await _drain(client, document_id)
+    assert runs.parsed - parsed == 1
+    assert await _recipe_status(client, document_id) == FileStatus.INDEXED.value
+
+
+async def test_old_run_does_not_reopen_a_job_failed_by_recovery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """試行を使い切って回復が失敗にした後、旧い実行は「処理中」を書き戻さない。"""
+    monkeypatch.setattr(get_settings(), "ingestion_job_max_attempts", 1)
+    client = OracleClient()
+    document_id = await _document(client)
+    writing, write = asyncio.Event(), asyncio.Event()
+    original = OracleClient.update_document_recipe_status
+
+    async def update(self: OracleClient, **kwargs: Any) -> Any:
+        if not writing.is_set():
+            writing.set()
+            await write.wait()
+        return await original(self, **kwargs)
+
+    monkeypatch.setattr(OracleClient, "update_document_recipe_status", update)
+    job = await _enqueue(document_id)
+    old = asyncio.create_task(route._run_ingestion_job(job.id, lease_owner="worker-old"))
+    await asyncio.wait_for(writing.wait(), WAIT_SECONDS)
+    before = await _recipe_status(client, document_id)
+    await _lose_lease(client, job.id)
+    write.set()
+    await old
+    failed = await client.get_ingestion_job(job.id)
+    assert failed is not None and failed.status == IngestionJobStatus.FAILED
+    assert await _recipe_status(client, document_id) == before
+
+
+@pytest.mark.parametrize("position", ["start", "restore"])
+async def test_old_run_checks_the_job_when_it_writes(
+    monkeypatch: pytest.MonkeyPatch, position: str
+) -> None:
+    """旧い実行が確かめた後・レシピの状態を書く前に新しい実行が始まっても、上書きしない。"""
+    client = OracleClient()
+    document_id = await _document(client)
+    runs = _TwoRuns(monkeypatch, client)
+    runs.hold_new_at = 2 if position == "restore" else 1
+    writing, write = asyncio.Event(), asyncio.Event()
+    original = OracleClient.update_document_recipe_status
+
+    async def update(self: OracleClient, **kwargs: Any) -> Any:
+        task = asyncio.current_task()
+        if (
+            task is not None
+            and task.get_name() == "old"
+            and (position == "start" or runs.old_go.is_set())
+            and not writing.is_set()
+        ):
+            writing.set()
+            await write.wait()
+        return await original(self, **kwargs)
+
+    monkeypatch.setattr(OracleClient, "update_document_recipe_status", update)
+    job = await _enqueue(document_id)
+    old = asyncio.create_task(
+        route._run_ingestion_job(job.id, lease_owner="worker-old"), name="old"
+    )
+    if position == "restore":
+        await asyncio.wait_for(runs.old_parsing.wait(), WAIT_SECONDS)
+        await _cancel(client, job.id)
+    runs.old_go.set()
+    await asyncio.wait_for(writing.wait(), WAIT_SECONDS)
+    if position == "start":
+        await _cancel(client, job.id)
+    new_job = await _enqueue(document_id)
+    new = asyncio.create_task(route._run_ingestion_job(new_job.id, lease_owner="worker-new"))
+    try:
+        await asyncio.wait_for(runs.new_parsing.wait(), WAIT_SECONDS)
+        assert await _recipe_status(client, document_id) == FileStatus.INGESTING.value
+        write.set()
+        await old
+        assert await _recipe_status(client, document_id) == FileStatus.INGESTING.value
+    finally:
+        write.set()
+        runs.new_go.set()
+        await asyncio.gather(old, new)
+    await _drain(client, document_id)
+    assert await _recipe_status(client, document_id) == FileStatus.INDEXED.value
+
+
+@pytest.mark.parametrize("waiting", [None, "same_recipe", "startup_failed", "other_recipe"])
+async def test_cancelled_run_restores_the_recipe_when_no_newer_run_started(
+    monkeypatch: pytest.MonkeyPatch, waiting: str | None
+) -> None:
+    """後から始まった実行が無ければ、今までどおり旧い実行が状態を戻す。
+
+    待機中のままの job（始まる前に取り消されると誰も状態を戻さない）・起動に失敗しただけの job・
+    別のレシピの実行は、戻すのを妨げない。
+    """
+    client = OracleClient()
+    document_id = await _document(client)
+    runs = _TwoRuns(monkeypatch, client)
+    job = await _enqueue(document_id)
+    old = asyncio.create_task(
+        route._run_ingestion_job(job.id, lease_owner="worker-old"), name="old"
+    )
+    await asyncio.wait_for(runs.old_parsing.wait(), WAIT_SECONDS)
+    await _cancel(client, job.id)
+    other: asyncio.Task[None] | None = None
+    if waiting in {"same_recipe", "startup_failed"}:
+        queued = await _enqueue(document_id)
+        if waiting == "startup_failed":
+            assert await client.record_ingestion_startup_failure(queued, expected_attempt_count=0)
+    if waiting == "other_recipe":
+        runs.hold_new_at = 2
+        recipe_id = str((await client.create_document_recipe(document_id))["recipe_id"])
+        queued = await route._enqueue_ingestion_job_for_recipe(
+            document_id, recipe_id, phase=IngestionJobPhase.PREPROCESS
+        )
+        other = asyncio.create_task(route._run_ingestion_job(queued.id, lease_owner="worker-new"))
+        await asyncio.wait_for(runs.new_parsing.wait(), WAIT_SECONDS)
+    runs.old_go.set()
+    await old
+    assert await _recipe_status(client, document_id) == FileStatus.UPLOADED.value
+    recipe = str((await client.ensure_default_document_recipe(document_id))["recipe_id"])
+    statuses = {status for owner, status in await _segments(client, document_id) if owner == recipe}
+    assert statuses <= {"CANCELLED", "SUCCEEDED"}
+    runs.new_go.set()
+    if other is not None:
+        await other

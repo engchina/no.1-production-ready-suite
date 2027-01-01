@@ -32,6 +32,7 @@ def pipeline(
     value._recipe_id = recipe
     value._recipe_revision = revision
     value._build_id = None
+    value._fence_kwargs = {}
     value._settings = Settings.model_construct()
     return value
 
