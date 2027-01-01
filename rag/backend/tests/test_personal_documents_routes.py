@@ -331,6 +331,7 @@ UNSCOPED_SQL = [
     "clients/oracle.py:_create_ingestion_job_with_oracle",
     "clients/oracle.py:_delete_unreferenced_extraction",
     "clients/oracle.py:_delete_unpublished_chunk_sets",
+    "clients/oracle.py:_job_run_may_write",
     "clients/oracle.py:_lock_recipe_at_base",
     "clients/oracle.py:_lock_recipe_for_review_change",
     "clients/oracle.py:_update_document_status_with_oracle",
