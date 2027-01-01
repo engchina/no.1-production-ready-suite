@@ -19,6 +19,7 @@ import {
   FormStatus,
   ObjectActionBar,
   RowActionMenu,
+  EDIT_CONFLICT_CODE,
   SaveErrorBanner,
   SearchableSelectField,
   SelectField,
@@ -646,6 +647,7 @@ function SearchAnswerProfileEditRoute({
     return (
       <SearchAnswerProfileEditor
         initial={initial}
+        onReload={() => detail.refetch({ throwOnError: true })}
         onBack={onBack}
         onSaved={() => undefined}
         onArchived={onArchived}
@@ -671,11 +673,14 @@ function SearchAnswerProfileEditRoute({
 /** 検索・回答プロファイルの全画面エディタ（新規 / 編集）。上部に 戻る / 保存、エディタの見出しに対象の操作を置く。 */
 function SearchAnswerProfileEditor({
   initial,
+  onReload,
   onBack,
   onSaved,
   onArchived,
 }: {
   initial?: SearchAnswerProfileDetail;
+  /** 詳細を読み直す（競合の後の「最新の内容を読み込む」。読めなければ reject する）。 */
+  onReload?: () => Promise<unknown>;
   onBack: () => void;
   onSaved: (id: string) => void;
   onArchived: () => void;
@@ -699,6 +704,7 @@ function SearchAnswerProfileEditor({
       description: initial?.description ?? "",
       config: initial?.config ? normalizeSearchAnswerProfileConfig(initial.config) : emptyConfig(),
     },
+    version: initial?.etag,
     saving: pending,
     isDraft: isSearchAnswerProfileDraft,
     signature: draftSignature,
@@ -746,6 +752,12 @@ function SearchAnswerProfileEditor({
       ? saveMutation.error.message
       : t(mode === "edit" ? "searchAnswerProfiles.error.update" : "searchAnswerProfiles.error.create")
     : null;
+  const editConflict = saveMutation.error instanceof ApiError && saveMutation.error.errorCode === EDIT_CONFLICT_CODE;
+  const reloadLatest = async () => {
+    await onReload?.();
+    editor.acceptLatest();
+    update.reset();
+  };
   // アーカイブ済みは保存できないので、入力できないようにする（入力しても保存できない欄を出さない。#555）。
   const locked = pending || isArchived;
   const nameError = touched && !isDefault ? validateSearchAnswerProfileName(name) : null;
@@ -800,6 +812,7 @@ function SearchAnswerProfileEditor({
       update.mutate(
         {
           id: initial.id,
+          version: editor.version,
           payload: {
             ...(!isDefault ? { name: name.trim() } : {}),
             description: description.trim(),
@@ -809,7 +822,7 @@ function SearchAnswerProfileEditor({
         {
           onSuccess: (detail) => {
             // 保存した値を基準にして dirty を判定し直す（下書きも消える）。
-            editor.markSaved(draft);
+            editor.markSaved(draft, detail.etag);
             toast.success(t("searchAnswerProfiles.toast.updated"));
             onSaved(detail.id);
           },
@@ -1103,6 +1116,7 @@ function SearchAnswerProfileEditor({
                 message={saveError}
                 attemptKey={saveMutation.submittedAt}
                 testId="search-answer-profile-save-error"
+                onReloadLatest={editConflict && onReload ? reloadLatest : undefined}
               />
               {/* 確定はフォームの末尾の左（作成・保存 → 変更を破棄）。画面の下端に貼り付けず、内容と
                   一緒にスクロールする（#1786 / #2715）。下の「プロファイルの知識」は節ごとに保存する。 */}

@@ -19,6 +19,7 @@ class FakeKnowledgeOracle:
         if search_answer_profile_id != "bv-1":
             return None
         return SearchAnswerProfileDetail(
+            etag="v1",
             id="bv-1",
             name="受注サポート",
             status=SearchAnswerProfileStatus.ACTIVE,

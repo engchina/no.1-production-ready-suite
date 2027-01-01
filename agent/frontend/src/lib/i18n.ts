@@ -684,6 +684,7 @@ const agentJa = {
   "agent.version.publishTitle": "v{version} として公開しますか?",
   "agent.version.publishMessage": "保存済みの下書きを利用者のチャットと実行に反映します。",
   "agent.version.saveBeforePublish": "保存していない変更があります。公開するには先に保存してください。",
+  "agent.version.publishConflict": "ほかの操作で変更されたため、公開しませんでした。最新の内容を確認してください。",
   "agent.version.published": "v{version} として公開しました",
   "agent.version.publishedBadge": "公開中 v{version}",
   "agent.version.unpublished": "未公開",

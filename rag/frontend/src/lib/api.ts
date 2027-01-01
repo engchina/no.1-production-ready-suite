@@ -917,6 +917,8 @@ export interface KnowledgeBaseWikiData {
 }
 
 export interface KnowledgeBaseDetail extends KnowledgeBaseSummary {
+  /** 編集の版。更新のときに `If-Match` で送る（#7584）。 */
+  etag: string;
   searchable_chunk_count: number;
   retrieval_config: Record<string, unknown>;
   adapter_config: KnowledgeBaseAdapterConfig;
@@ -992,6 +994,8 @@ export interface SearchAnswerProfileKnowledgeBaseRef extends KnowledgeBaseRef {
 }
 
 export interface SearchAnswerProfileDetail extends SearchAnswerProfileSummary {
+  /** 編集の版。更新のときに `If-Match` で送る（#7584）。 */
+  etag: string;
   config: SearchAnswerProfileConfig;
   knowledge_bases: SearchAnswerProfileKnowledgeBaseRef[];
   /** 参照 KB のうち存在しない ID（#302）。 */
@@ -2656,12 +2660,12 @@ export const api = {
     ),
   createKnowledgeBase: (body: KnowledgeBaseCreateRequest) =>
     request<KnowledgeBaseDetail>("/api/knowledge-bases", jsonBody(body)),
-  updateKnowledgeBase: (id: string, body: KnowledgeBaseUpdateRequest) =>
+  updateKnowledgeBase: (id: string, version: string, body: KnowledgeBaseUpdateRequest) =>
     request<KnowledgeBaseDetail>(
       `/api/knowledge-bases/${encodeURIComponent(id)}`,
       {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
         body: JSON.stringify(body),
       },
     ),
@@ -2699,12 +2703,12 @@ export const api = {
     request<InheritedAnswerContactData>("/api/search-answer-profiles/inherited-contact"),
   createSearchAnswerProfile: (body: SearchAnswerProfileCreateRequest) =>
     request<SearchAnswerProfileDetail>("/api/search-answer-profiles", jsonBody(body)),
-  updateSearchAnswerProfile: (id: string, body: SearchAnswerProfileUpdateRequest) =>
+  updateSearchAnswerProfile: (id: string, version: string, body: SearchAnswerProfileUpdateRequest) =>
     request<SearchAnswerProfileDetail>(
       `/api/search-answer-profiles/${encodeURIComponent(id)}`,
       {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
         body: JSON.stringify(body),
       },
     ),

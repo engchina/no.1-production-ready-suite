@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from edit_version_support import edit_headers
 from pytest import MonkeyPatch
 from security_support import (
     ProductionAuth,
@@ -55,7 +56,12 @@ def _published_agent() -> None:
         "/api/agents", json={"id": AGENT_ID, "name": "Agent A", "instructions": "v1 の指示"}
     )
     assert created.status_code == 200, created.text
-    assert client.post(f"/api/agents/{AGENT_ID}/publish", json={}).status_code == 200
+    assert (
+        client.post(
+            f"/api/agents/{AGENT_ID}/publish", json={}, headers=edit_headers(AGENT_ID)
+        ).status_code
+        == 200
+    )
 
 
 def _thread_ids(*, draft: bool) -> list[str]:

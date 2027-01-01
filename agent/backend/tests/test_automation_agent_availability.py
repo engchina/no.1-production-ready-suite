@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from edit_version_support import edit_headers
 from fastapi.testclient import TestClient
 
 from app.features.agent.automations import automation_store
@@ -46,7 +47,12 @@ def _body(**overrides: Any) -> dict[str, Any]:
 
 def _published_agent() -> None:
     assert client.post("/api/agents", json={"id": AGENT_ID, "name": "経理"}).status_code == 200
-    assert client.post(f"/api/agents/{AGENT_ID}/publish", json={}).status_code == 200
+    assert (
+        client.post(
+            f"/api/agents/{AGENT_ID}/publish", json={}, headers=edit_headers(AGENT_ID)
+        ).status_code
+        == 200
+    )
 
 
 def test_automation_can_be_disabled_after_agent_becomes_unavailable() -> None:

@@ -75,8 +75,10 @@ class AgentApi:
         self.client = client
         self.base = base.rstrip("/")
 
-    def call(self, method: str, path: str, **kwargs: Any) -> Any:
+    def call(self, method: str, path: str, *, if_match: str | None = None, **kwargs: Any) -> Any:
         headers: dict[str, str] = {}
+        if if_match is not None:
+            headers["If-Match"] = f'"{if_match}"'
         for cookie in self.client.cookies.jar:
             if "csrf" in cookie.name.lower() and cookie.value:
                 headers["X-CSRF-Token"] = cookie.value
@@ -254,7 +256,10 @@ class Provisioner:
             agent = self._ensure(key, target)
             if agent.get("unpublished_changes", True):
                 agent = self.api.call(
-                    "POST", f"/agents/{agent['id']}/publish", json={"note": PUBLISH_NOTE}
+                    "POST",
+                    f"/agents/{agent['id']}/publish",
+                    if_match=agent["etag"],
+                    json={"note": PUBLISH_NOTE},
                 )
                 self.log(
                     f"業務 Agent を公開しました（グループ {key}・v{agent['published_version']}）。"
@@ -307,7 +312,10 @@ class Provisioner:
         if not changes:
             return dict(agent)
         patched = self.api.call(
-            "PATCH", f"/agents/{agent['id']}", json={field: target[field] for field in changes}
+            "PATCH",
+            f"/agents/{agent['id']}",
+            if_match=agent["etag"],
+            json={field: target[field] for field in changes},
         )
         self.log(
             f"業務 Agent の下書きを定義に合わせました（グループ {key}: {', '.join(changes)}）。"

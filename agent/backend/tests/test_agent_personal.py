@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from edit_version_support import edit_headers
 from pytest import MonkeyPatch
 from security_support import (
     ProductionAuth,
@@ -81,19 +82,27 @@ def test_builder_owns_and_manages_own_agent(auth: ProductionAuth, scheduled: lis
     assert "personal-2523" not in _agent_ids(other)
     assert (
         client.patch(
-            "/api/agents/personal-2523", json={"instructions": "v2"}, headers=other
+            "/api/agents/personal-2523",
+            json={"instructions": "v2"},
+            headers=edit_headers("personal-2523", other),
         ).status_code
         == 404
     )
 
-    patched = client.patch("/api/agents/personal-2523", json={"instructions": "v2"}, headers=mine)
+    patched = client.patch(
+        "/api/agents/personal-2523",
+        json={"instructions": "v2"},
+        headers=edit_headers("personal-2523", mine),
+    )
     assert patched.status_code == 200, patched.text
     draft = client.post(
         "/api/runs", json={"goal": "試す", "agent_id": "personal-2523", "draft": True}, headers=mine
     )
     assert draft.status_code == 200, draft.text
     assert client.get("/api/threads", params={"draft": "true"}, headers=mine).status_code == 200
-    published = client.post("/api/agents/personal-2523/publish", json={}, headers=mine)
+    published = client.post(
+        "/api/agents/personal-2523/publish", json={}, headers=edit_headers("personal-2523", mine)
+    )
     assert published.status_code == 200, published.text
     run = client.post("/api/runs", json={"goal": "使う", "agent_id": "personal-2523"}, headers=mine)
     assert run.status_code == 200, run.text
@@ -113,7 +122,9 @@ def test_builder_cannot_change_organization_agents(
     auth.user_with_permissions("builder-org-2523", [AGENTS_BUILD], agent_ids=["default"])
     headers = login("builder-org-2523")
 
-    patched = client.patch("/api/agents/default", json={"instructions": "x"}, headers=headers)
+    patched = client.patch(
+        "/api/agents/default", json={"instructions": "x"}, headers=edit_headers("default", headers)
+    )
     draft = client.post(
         "/api/runs", json={"goal": "試す", "agent_id": "default", "draft": True}, headers=headers
     )
@@ -121,7 +132,12 @@ def test_builder_cannot_change_organization_agents(
     assert patched.status_code == 403
     assert "Agent 管理か持ち主" in patched.json()["error_messages"][0]
     assert draft.status_code == 403
-    assert client.post("/api/agents/default/publish", json={}, headers=headers).status_code == 403
+    assert (
+        client.post(
+            "/api/agents/default/publish", json={}, headers=edit_headers("default", headers)
+        ).status_code
+        == 403
+    )
 
 
 def test_users_without_build_cannot_create(auth: ProductionAuth) -> None:
@@ -157,7 +173,12 @@ def test_share_request_approval_makes_organization_agent(
     # 公開してから申請する。
     early = client.post("/api/agents/share-2523/share-request", json={}, headers=mine)
     assert early.status_code == 409
-    assert client.post("/api/agents/share-2523/publish", json={}, headers=mine).status_code == 200
+    assert (
+        client.post(
+            "/api/agents/share-2523/publish", json={}, headers=edit_headers("share-2523", mine)
+        ).status_code
+        == 200
+    )
 
     # 承認する前は、ロールに割り当てられず、権限管理の候補にも出ない。
     role = auth.create_role([])
@@ -198,7 +219,11 @@ def test_share_request_approval_makes_organization_agent(
     # 組織の業務 Agent になったので、元の持ち主は変えられず（ロールが無ければ使えない）、
     # ロールに割り当てられる。
     assert (
-        client.patch("/api/agents/share-2523", json={"instructions": "x"}, headers=mine).status_code
+        client.patch(
+            "/api/agents/share-2523",
+            json={"instructions": "x"},
+            headers=edit_headers("share-2523", mine),
+        ).status_code
         == 404
     )
     assert _put_access(role.role_id, 1, ["share-2523"]).status_code == 200
@@ -209,7 +234,12 @@ def test_share_request_rejection_returns_reason(auth: ProductionAuth, scheduled:
     mine = login("builder-reject-2523")
     admin = login_configured_admin()
     assert _create(mine, "reject-2523").status_code == 200
-    assert client.post("/api/agents/reject-2523/publish", json={}, headers=mine).status_code == 200
+    assert (
+        client.post(
+            "/api/agents/reject-2523/publish", json={}, headers=edit_headers("reject-2523", mine)
+        ).status_code
+        == 200
+    )
     assert (
         client.post("/api/agents/reject-2523/share-request", json={}, headers=mine).status_code
         == 200

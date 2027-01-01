@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from pr_backend_core.api import ListSort, sort_rows
+from pr_backend_core.api.edit_version import ensure_edit_version
 
 from app.api.routes import search_answer_profiles as search_answer_profiles_route
 from app.main import app
@@ -45,6 +46,7 @@ class FakeSearchAnswerProfileOracle:
     ) -> SearchAnswerProfileDetail:
         resolved = config or SearchAnswerProfileConfig()
         detail = SearchAnswerProfileDetail(
+            etag="v1",
             id=f"bv-{uuid4().hex[:8]}",
             name=name,
             description=description,
@@ -129,10 +131,12 @@ class FakeSearchAnswerProfileOracle:
         description: str | None = None,
         config: SearchAnswerProfileConfig | None = None,
         update_fields: set[str] | None = None,
+        expected_etag: str | None = None,
     ) -> SearchAnswerProfileDetail:
         existing = self.views.get(search_answer_profile_id)
         if existing is None:
             raise KeyError(search_answer_profile_id)
+        ensure_edit_version(expected_etag, existing.etag)
         fields = update_fields or set()
         if existing.name.casefold() == DEFAULT_SEARCH_ANSWER_PROFILE_NAME.casefold():
             if "name" in fields:
@@ -278,6 +282,7 @@ def test_extra_instructions_are_saved_trimmed_and_returned(
     cleared = client.patch(
         f"/api/search-answer-profiles/{profile_id}",
         json={"config": {**config, "question_suffix": "", "answer_instruction": ""}},
+        headers={"If-Match": '"v1"'},
     )
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["data"]["config"]["question_suffix"] == ""
@@ -452,7 +457,9 @@ def test_update_search_answer_profile_rejects_empty_description(
     ).json()["data"]
 
     response = client.patch(
-        f"/api/search-answer-profiles/{detail['id']}", json={"description": description}
+        f"/api/search-answer-profiles/{detail['id']}",
+        json={"description": description},
+        headers={"If-Match": '"v1"'},
     )
 
     assert response.status_code == 422
@@ -465,6 +472,7 @@ def test_search_answer_profile_without_description_still_loads_and_updates_setti
 ) -> None:
     """説明が必須になる前の説明なしの検索・回答プロファイルも読み込め、説明を送らない更新（設定だけ）もできる。"""
     legacy = SearchAnswerProfileDetail(
+        etag="v1",
         id="bv-legacy",
         name="旧ビュー",
         description=None,
@@ -483,6 +491,7 @@ def test_search_answer_profile_without_description_still_loads_and_updates_setti
     update = client.patch(
         "/api/search-answer-profiles/bv-legacy",
         json={"config": {"knowledge_base_ids": ["kb-2"]}},
+        headers={"If-Match": '"v1"'},
     )
     assert update.status_code == 200
     assert update.json()["data"]["knowledge_base_count"] == 1
@@ -490,6 +499,7 @@ def test_search_answer_profile_without_description_still_loads_and_updates_setti
     described = client.patch(
         "/api/search-answer-profiles/bv-legacy",
         json={"name": "旧ビュー", "description": "旧の用途"},
+        headers={"If-Match": '"v1"'},
     )
     assert described.status_code == 200
     assert described.json()["data"]["description"] == "旧の用途"
@@ -507,6 +517,7 @@ def test_update_and_archive_search_answer_profile(
     update_resp = client.patch(
         f"/api/search-answer-profiles/{detail['id']}",
         json={"config": {"knowledge_base_ids": ["kb-1"]}},
+        headers={"If-Match": '"v1"'},
     )
     assert update_resp.status_code == 200
     assert update_resp.json()["data"]["knowledge_base_count"] == 1
@@ -532,6 +543,7 @@ def test_default_search_answer_profile_allows_settings_but_protects_identity_and
                 "query": {"max_anchors_per_document": 3},
             },
         },
+        headers={"If-Match": '"v1"'},
     )
     assert update.status_code == 200
     assert update.json()["data"]["description"] == "全社共通の検索設定"
@@ -543,12 +555,14 @@ def test_default_search_answer_profile_allows_settings_but_protects_identity_and
     empty_description = client.patch(
         f"/api/search-answer-profiles/{search_answer_profile_id}",
         json={"description": " ", "config": {"knowledge_base_ids": ["kb-default"]}},
+        headers={"If-Match": '"v1"'},
     )
     assert empty_description.status_code == 422
 
     rename = client.patch(
         f"/api/search-answer-profiles/{search_answer_profile_id}",
         json={"name": "全社ビュー"},
+        headers={"If-Match": '"v1"'},
     )
     assert rename.status_code == 409
     assert rename.json()["error_messages"] == [
@@ -558,6 +572,7 @@ def test_default_search_answer_profile_allows_settings_but_protects_identity_and
     replace_scope = client.patch(
         f"/api/search-answer-profiles/{search_answer_profile_id}",
         json={"config": {"knowledge_base_ids": ["kb-1"]}},
+        headers={"If-Match": '"v1"'},
     )
     assert replace_scope.status_code == 409
     assert replace_scope.json()["error_messages"] == [
@@ -584,3 +599,29 @@ def test_detail_config_roundtrips_through_schema() -> None:
     config = SearchAnswerProfileConfig(knowledge_base_ids=["kb-1"])
     restored = parse_search_answer_profile_config(config.model_dump(mode="json"))
     assert restored.normalized_knowledge_base_ids() == ["kb-1"]
+
+
+@pytest.mark.parametrize(("header", "status"), [(None, 428), ('"v0"', 409), ('"v1"', 200)])
+def test_update_requires_the_version_the_edit_started_from(
+    fake_oracle: FakeSearchAnswerProfileOracle, header: str | None, status: int
+) -> None:
+    """版が無い・古い更新は、保存せずに断る（#7584）。"""
+    created = client.post(
+        "/api/search-answer-profiles",
+        json={
+            "name": "対象 A",
+            "description": "先の説明",
+            "config": {"knowledge_base_ids": ["kb-1"]},
+        },
+    ).json()["data"]
+    response = client.patch(
+        f"/api/search-answer-profiles/{created['id']}",
+        json={"description": "後の人の説明"},
+        headers={} if header is None else {"If-Match": header},
+    )
+    assert response.status_code == status, response.text
+    saved = client.get(f"/api/search-answer-profiles/{created['id']}").json()["data"]
+    assert saved["etag"] == "v1"
+    assert saved["description"] == ("後の人の説明" if status == 200 else "先の説明")
+    # 画面は code で、名前の重複の 409 と見分ける。
+    assert response.json().get("error_code") == ("EDIT_CONFLICT" if status == 409 else None)

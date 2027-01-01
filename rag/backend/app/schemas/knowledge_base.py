@@ -53,6 +53,7 @@ class KnowledgeBaseSummary(KnowledgeBaseRef):
 class KnowledgeBaseDetail(KnowledgeBaseSummary):
     """詳細表示用のナレッジベース情報。"""
 
+    etag: str = Field(description="編集の版。更新のときに `If-Match` で送る(#7584)。")
     searchable_chunk_count: int = 0
     retrieval_config: dict[str, object] = Field(default_factory=dict)
     adapter_config: KnowledgeBaseAdapterConfig = Field(

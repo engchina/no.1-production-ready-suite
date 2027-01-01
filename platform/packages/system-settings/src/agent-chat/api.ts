@@ -304,6 +304,8 @@ export interface Artifact {
 
 export interface AgentProfile {
   id: string;
+  /** 下書きの編集の版。保存・公開のときに `If-Match` で送る（#7584。有効 / 無効では変わらない）。 */
+  etag: string;
   name: string;
   description: string;
   instructions: string;

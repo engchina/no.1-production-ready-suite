@@ -28,6 +28,7 @@ from typing import Any, Literal, Protocol, TypeVar, cast
 from uuid import uuid4
 
 from pr_backend_core import Page
+from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version
 from pr_backend_core.chat_branches import CHAT_BRANCH_ROOT, ChatBranches
 from pr_backend_core.chat_history import ChatHistoryTurn
 from pr_backend_core.chat_history_search import ChatHistoryMatch, chat_history_match
@@ -511,6 +512,15 @@ class AgentProfile(BaseModel):
         return [
             skill_id for skill_id in dict.fromkeys(selected) if skill_registry.get(skill_id) is None
         ]
+
+    def draft_etag(self) -> str:
+        """下書きの編集の版（#7584）。有効 / 無効・公開・共有では変わらない。"""
+        return edit_etag(self.model_dump(mode="json", include=set(AGENT_VERSIONED_FIELDS)))
+
+    @computed_field
+    def etag(self) -> str:
+        """応答に出す `draft_etag`。Python からは `draft_etag()` を使う。"""
+        return self.draft_etag()
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -1779,7 +1789,9 @@ class AgentRuntimeRepositoryContract(Protocol):
     ) -> RunState: ...
     def list_agents(self) -> list[AgentProfile]: ...
     def create_agent(self, agent: AgentProfile) -> AgentProfile: ...
-    def patch_agent(self, agent_id: str, patch: AgentProfilePatch) -> AgentProfile: ...
+    def patch_agent(
+        self, agent_id: str, patch: AgentProfilePatch, *, expected_etag: str | None = None
+    ) -> AgentProfile: ...
     def owned_agent_ids(self, user_uuid: str | None) -> frozenset[str]: ...
     def update_agent_sharing(
         self,
@@ -1789,7 +1801,12 @@ class AgentRuntimeRepositoryContract(Protocol):
         share_request: AgentShareRequest | None,
     ) -> AgentProfile: ...
     def publish_agent(
-        self, agent_id: str, *, note: str = "", published_by: str | None = None
+        self,
+        agent_id: str,
+        *,
+        note: str = "",
+        published_by: str | None = None,
+        expected_etag: str | None = None,
     ) -> AgentProfile: ...
     def restore_agent_version(
         self, agent_id: str, version: int, *, published_by: str | None = None
@@ -4854,18 +4871,34 @@ class AgentRuntimeRepository:
             return self._agents[agent.id].model_copy(deep=True)
 
     def publish_agent(
-        self, agent_id: str, *, note: str = "", published_by: str | None = None
+        self,
+        agent_id: str,
+        *,
+        note: str = "",
+        published_by: str | None = None,
+        expected_etag: str | None = None,
     ) -> AgentProfile:
-        """下書きを新しい版として公開する（#770）。"""
+        """下書きを新しい版として公開する（#770）。
+
+        `expected_etag` が今の下書きの版と違えば、公開せずに `EditConflictError`（#7584）。
+        """
         with self._lock:
-            return self._publish_agent_locked(agent_id, note=note, published_by=published_by)
+            return self._publish_agent_locked(
+                agent_id, note=note, published_by=published_by, expected_etag=expected_etag
+            )
 
     def _publish_agent_locked(
-        self, agent_id: str, *, note: str, published_by: str | None
+        self,
+        agent_id: str,
+        *,
+        note: str,
+        published_by: str | None,
+        expected_etag: str | None = None,
     ) -> AgentProfile:
         agent = self._agents.get(agent_id)
         if agent is None:
             raise KeyError(agent_id)
+        ensure_edit_version(expected_etag, agent.draft_etag())
         self._validate_agent_skills(agent.skill_ids)
         version = max((item.version for item in agent.versions), default=0) + 1
         agent.versions.append(
@@ -5043,28 +5076,40 @@ class AgentRuntimeRepository:
             self._persist_locked()
             return agent.model_copy(deep=True)
 
-    def patch_agent(self, agent_id: str, patch: AgentProfilePatch) -> AgentProfile:
+    def patch_agent(
+        self, agent_id: str, patch: AgentProfilePatch, *, expected_etag: str | None = None
+    ) -> AgentProfile:
+        """業務 Agent の下書き・有効 / 無効を変える。
+
+        `expected_etag` が今の下書きの版と違えば、保存せずに `EditConflictError`（#7584）。
+        """
         with self._lock:
-            agent = self._agents.get(agent_id)
-            if agent is None:
-                raise KeyError(agent_id)
-            # PATCH の省略用 nullable 型ではなく、保存する全体の型と組合せを先に確かめる。
-            # 除外フィールドと既存のモデル型も保つため、model_dump で dict に変換しない。
-            values = {key: deepcopy(getattr(agent, key)) for key in AgentProfile.model_fields}
-            values.update({key: deepcopy(getattr(patch, key)) for key in patch.model_fields_set})
-            candidate = AgentProfile.model_validate(values)
-            if "skill_ids" in patch.model_fields_set:
-                self._validate_agent_skills(candidate.skill_ids)
-            before = {field: getattr(agent, field) for field in AGENT_VERSIONED_FIELDS}
-            agent = candidate
-            self._agents[agent_id] = candidate
-            agent.updated_at = _now()
-            # 有効 / 無効の切り替えなど、版の項目を変えない保存では下書きの時刻を進めない（#2519）。
-            if any(getattr(agent, field) != before[field] for field in AGENT_VERSIONED_FIELDS):
-                agent.draft_updated_at = agent.updated_at
-            self._mark_agent_changed(agent.id)
-            self._persist_locked()
-            return agent.model_copy(deep=True)
+            return self._patch_agent_locked(agent_id, patch, expected_etag=expected_etag)
+
+    def _patch_agent_locked(
+        self, agent_id: str, patch: AgentProfilePatch, *, expected_etag: str | None
+    ) -> AgentProfile:
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            raise KeyError(agent_id)
+        ensure_edit_version(expected_etag, agent.draft_etag())
+        # PATCH の省略用 nullable 型ではなく、保存する全体の型と組合せを先に確かめる。
+        # 除外フィールドと既存のモデル型も保つため、model_dump で dict に変換しない。
+        values = {key: deepcopy(getattr(agent, key)) for key in AgentProfile.model_fields}
+        values.update({key: deepcopy(getattr(patch, key)) for key in patch.model_fields_set})
+        candidate = AgentProfile.model_validate(values)
+        if "skill_ids" in patch.model_fields_set:
+            self._validate_agent_skills(candidate.skill_ids)
+        before = {field: getattr(agent, field) for field in AGENT_VERSIONED_FIELDS}
+        agent = candidate
+        self._agents[agent_id] = candidate
+        agent.updated_at = _now()
+        # 有効 / 無効の切り替えなど、版の項目を変えない保存では下書きの時刻を進めない（#2519）。
+        if any(getattr(agent, field) != before[field] for field in AGENT_VERSIONED_FIELDS):
+            agent.draft_updated_at = agent.updated_at
+        self._mark_agent_changed(agent.id)
+        self._persist_locked()
+        return agent.model_copy(deep=True)
 
     def delete_agent(self, agent_id: str) -> None:
         with self._lock:
@@ -5575,12 +5620,27 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
             return super().begin_builtin_resume(run_id)
         return self._storage_transition(lambda: self._begin_builtin_resume_locked(run_id, claim))
 
+    def patch_agent(
+        self, agent_id: str, patch: AgentProfilePatch, *, expected_etag: str | None = None
+    ) -> AgentProfile:
+        """別のプロセスの変更をそろえてから、版を比べて更新する（#7584）。"""
+        return self._storage_transition(
+            lambda: self._patch_agent_locked(agent_id, patch, expected_etag=expected_etag)
+        )
+
     def publish_agent(
-        self, agent_id: str, *, note: str = "", published_by: str | None = None
+        self,
+        agent_id: str,
+        *,
+        note: str = "",
+        published_by: str | None = None,
+        expected_etag: str | None = None,
     ) -> AgentProfile:
         """別のプロセスの Run をそろえてから公開する（使われている版を消さない。#4172）。"""
         return self._storage_transition(
-            lambda: self._publish_agent_locked(agent_id, note=note, published_by=published_by)
+            lambda: self._publish_agent_locked(
+                agent_id, note=note, published_by=published_by, expected_etag=expected_etag
+            )
         )
 
     def switch_agent_model(

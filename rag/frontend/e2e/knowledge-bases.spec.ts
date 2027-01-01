@@ -1084,6 +1084,114 @@ test("詳細の保存に失敗すると、理由を確定の行の直上だけ�
   await expect(banner).toHaveCount(0);
 });
 
+// #7584: ほかの人が先に保存した内容を、黙って上書きしない。
+test("ナレッジベースをほかの人が先に保存していたら、上書きせず最新を読み込める", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  const state = createKnowledgeBaseState();
+  await mockKnowledgeBaseApi(page, state);
+  const message = "ほかの操作で変更されています。最新の内容を読み込んでください。";
+  let stored = { ...state.knowledgeBases.find((item) => item.id === "kb-1")!, retrieval_config: {}, adapter_config: emptyAdapterConfig(), description: "合成の説明", etag: "v1" };
+  const sent: string[] = [];
+  await page.route("**/api/knowledge-bases/kb-1", async (route) => {
+    const request = route.request();
+    if (request.method() === "PATCH") {
+      const version = request.headers()["if-match"] ?? "";
+      sent.push(version);
+      if (version !== `"${stored.etag}"`) {
+        return route.fulfill({
+          status: 409,
+          json: { data: null, error_messages: [message], warning_messages: [], error_code: "EDIT_CONFLICT" },
+        });
+      }
+      stored = { ...stored, ...request.postDataJSON(), etag: `${stored.etag}+` };
+    }
+    return route.fulfill({ json: { data: stored, error_messages: [], warning_messages: [] } });
+  });
+  await page.goto("/knowledge-bases/kb-1");
+  const description = page.getByRole("textbox", { name: "説明", exact: true });
+  await expect(description).toHaveValue("合成の説明");
+  await description.fill("後の人の説明");
+  // 開いた後に、ほかの人が先に保存する。
+  stored = { ...stored, description: "先の人の説明", etag: "v2" };
+  const save = page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true });
+  await save.click();
+
+  const banner = page.getByTestId("knowledge-base-save-error");
+  await expect(banner.getByRole("alert")).toContainText(message);
+  await expect(banner).toBeInViewport();
+  await expect(description).toHaveValue("後の人の説明");
+  await expect(page.getByText(message)).toHaveCount(1);
+  expect(stored.description).toBe("先の人の説明");
+  await page.screenshot({ path: testInfo.outputPath("edit-conflict.png") });
+
+  // 取りやめれば入力は残る。読み込むと最新に置き換わり、続けて保存できる。
+  await banner.getByRole("button", { name: "最新の内容を読み込む" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "最新の内容を読み込みますか？" });
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(description).toHaveValue("後の人の説明");
+  await banner.getByRole("button", { name: "最新の内容を読み込む" }).click();
+  await dialog.getByRole("button", { name: "破棄して読み込む" }).click();
+  await expect(description).toHaveValue("先の人の説明");
+  await expect(banner).toHaveCount(0);
+  await description.fill("読み直した後の説明");
+  await save.click();
+  await expect(page.getByText("ナレッジベースを更新しました")).toBeVisible();
+  // 一覧の取り直しを待たずに続けて保存しても、自分の保存とは競合しない。
+  await description.fill("続けて直した説明");
+  await save.click();
+  await expect.poll(() => stored.description).toBe("続けて直した説明");
+  expect(sent).toEqual(['"v1"', '"v2"', '"v2+"']);
+});
+
+test("ほかの人がナレッジベースを元の内容に戻していても、最新を読み込んで保存できる", async ({ page }) => {
+  const state = createKnowledgeBaseState();
+  await mockKnowledgeBaseApi(page, state);
+  const original = {
+    ...state.knowledgeBases.find((item) => item.id === "kb-1")!,
+    retrieval_config: {},
+    adapter_config: emptyAdapterConfig(),
+    description: "元の説明",
+    etag: "v1",
+  };
+  let stored = original;
+  let readable = true;
+  await page.route("**/api/knowledge-bases/kb-1", async (route) => {
+    const request = route.request();
+    if (request.method() === "GET" && !readable) return route.abort();
+    if (request.method() === "PATCH") {
+      if (request.headers()["if-match"] !== `"${stored.etag}"`) {
+        return route.fulfill({
+          status: 409,
+          json: { data: null, error_messages: ["競合"], warning_messages: [], error_code: "EDIT_CONFLICT" },
+        });
+      }
+      stored = { ...stored, ...request.postDataJSON(), etag: `${stored.etag}+` };
+    }
+    return route.fulfill({ json: { data: stored, error_messages: [], warning_messages: [] } });
+  });
+  await page.goto("/knowledge-bases/kb-1");
+  const description = page.getByRole("textbox", { name: "説明", exact: true });
+  const save = page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true });
+  await expect(description).toHaveValue("元の説明");
+  // 自分の保存の後の取り直しだけが失敗する。
+  readable = false;
+  await description.fill("自分の説明");
+  await save.click();
+  await expect.poll(() => stored.description).toBe("自分の説明");
+  await expect(save).toBeEnabled();
+  stored = original;
+  await description.fill("続きの説明");
+  await save.click();
+  const banner = page.getByTestId("knowledge-base-save-error");
+  await expect(banner).toBeVisible();
+  readable = true;
+  await banner.getByRole("button", { name: "最新の内容を読み込む" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "破棄して読み込む" }).click();
+  await expect(description).toHaveValue("元の説明");
+  await description.fill("読み直した後の説明");
+  await save.click();
+  await expect.poll(() => stored.description).toBe("読み直した後の説明");
+});
+
 test("ナレッジベースが無いときは、空の状態から作成の画面へ進める", async ({ page }) => {
   await mockKnowledgeBaseApi(page, { knowledgeBases: [], documents: [] });
   await page.goto("/knowledge-bases");

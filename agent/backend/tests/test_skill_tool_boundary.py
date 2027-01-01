@@ -24,6 +24,7 @@ from typing import Any
 import anyio
 import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
+from edit_version_support import edit_headers
 from fastapi.testclient import TestClient
 from mcp_support import Nl2SqlGetJobIn, fake_product_mcp
 from pr_backend_core.mcp import McpTool
@@ -210,7 +211,9 @@ def test_agent_api_rejects_direct_tool_fields(field: str) -> None:
     try:
         created = client.post("/api/agents", json={"id": agent_id, "name": "宣言だけ"})
         assert created.status_code == 200
-        patched = client.patch(f"/api/agents/{agent_id}", json={field: ["echo"]})
+        patched = client.patch(
+            f"/api/agents/{agent_id}", json={field: ["echo"]}, headers=edit_headers(agent_id)
+        )
         assert patched.status_code == 422, patched.text
         [current] = [agent for agent in runtime_repository.list_agents() if agent.id == agent_id]
         assert field not in current.model_dump()

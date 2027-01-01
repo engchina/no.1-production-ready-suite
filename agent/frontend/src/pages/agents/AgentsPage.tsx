@@ -4,6 +4,7 @@ import { ArrowLeft, Plus, Power, PowerOff, Rocket, RotateCcw } from "lucide-reac
 import {
   MessageText,
   Button,
+  EDIT_CONFLICT_CODE,
   Banner,
   Card,
   CardContent,
@@ -29,7 +30,7 @@ import {
   ListScrollRegion,
   dataLoadView,
 } from "@production-ready/ui";
-import { agentApi, type AgentProfile, type AgentVersion } from "@/lib/api";
+import { ApiError, agentApi, type AgentProfile, type AgentVersion } from "@/lib/api";
 import { MissingEditorTarget } from "@/components/EntityLayout";
 import { listScrollLabel, PagedDataTable, QueryState } from "@/components/ListViews";
 import {
@@ -66,7 +67,7 @@ export function AgentsPage() {
   // 組み込み Runtime で選べるモデル（システム設定 > モデル の登録モデル。#754）。
   const runtimeStatus = useQuery({ queryKey: ["runtime-status"], queryFn: agentApi.getRuntimeStatus });
   const toggleAgent = useMutation({
-    mutationFn: (agent: AgentProfile) => agentApi.patchAgent(agent.id, { enabled: !agent.enabled }),
+    mutationFn: (agent: AgentProfile) => agentApi.setAgentEnabled(agent.id, !agent.enabled),
     onSuccess: () => {
       toast.success(t("agent.enabledUpdated"));
       void queryClient.invalidateQueries({ queryKey: ["agents"] });
@@ -75,12 +76,20 @@ export function AgentsPage() {
   });
 
   const publishAgent = useMutation({
-    mutationFn: (agent: AgentProfile) => agentApi.publishAgent(agent.id),
+    mutationFn: (agent: AgentProfile) => agentApi.publishAgent(agent.id, agent.etag),
     onSuccess: (published) => {
       toast.success(t("agent.version.published", { version: published.published_version ?? 0 }));
       void queryClient.invalidateQueries({ queryKey: ["agents"] });
     },
-    onError: (error) => toast.error(apiErrorMessage(error, t("common.error.operation"))),
+    onError: (error) => {
+      if (error instanceof ApiError && error.errorCode === EDIT_CONFLICT_CODE) {
+        // 見ていない変更は公開しない。最新を読み直し、確かめてから公開し直してもらう（#7584）。
+        void queryClient.invalidateQueries({ queryKey: ["agents"] });
+        toast.error(t("agent.version.publishConflict"));
+        return;
+      }
+      toast.error(apiErrorMessage(error, t("common.error.operation")));
+    },
   });
 
   async function confirmPublish(agent: AgentProfile) {

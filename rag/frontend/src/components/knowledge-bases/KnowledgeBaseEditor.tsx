@@ -10,6 +10,7 @@ import {
   ObjectActionBar,
   PageBody,
   PageHeader,
+  EDIT_CONFLICT_CODE,
   SaveErrorBanner,
   StatusBadge,
   TextField,
@@ -73,6 +74,7 @@ const DESCRIPTION_FIELD_ID = "knowledge-base-description";
  */
 export function KnowledgeBaseEditor({
   initial,
+  onReload,
   onBack,
   onCreated,
   onArchived,
@@ -80,6 +82,8 @@ export function KnowledgeBaseEditor({
 }: {
   /** 詳細（編集）のときのサーバーの値。無ければ新規作成。 */
   initial?: KnowledgeBaseDetail;
+  /** 詳細を読み直す（競合の後の「最新の内容を読み込む」。読めなければ reject する）。 */
+  onReload?: () => Promise<unknown>;
   onBack: () => void;
   /** 作成に成功したとき（作成した対象の詳細へ履歴を積まずに移る）。 */
   onCreated?: (id: string) => void;
@@ -96,6 +100,7 @@ export function KnowledgeBaseEditor({
     field: "knowledgeBases.draft",
     scope: initial?.id ?? "new",
     initial: { name: initial?.name ?? "", description: initial?.description ?? "" },
+    version: initial?.etag,
     saving: pending,
     isDraft: isKnowledgeBaseDraft,
     signature: draftSignature,
@@ -115,7 +120,15 @@ export function KnowledgeBaseEditor({
     : null;
   // 同じ名前の KB がある（409）ときは、作成・更新とも名前の欄の下に理由を出す。ほかの失敗は欄に結び付かない
   // ため、確定の行の直上の 1 か所だけに出す（messaging.md §3.3.1。#585 / #1786）。
-  const conflict = mutation.error instanceof ApiError && mutation.error.status === 409;
+  const isNameConflict = (error: unknown) =>
+    error instanceof ApiError && error.status === 409 && error.errorCode !== EDIT_CONFLICT_CODE;
+  const conflict = isNameConflict(mutation.error);
+  const editConflict = mutation.error instanceof ApiError && mutation.error.errorCode === EDIT_CONFLICT_CODE;
+  const reloadLatest = async () => {
+    await onReload?.();
+    editor.acceptLatest();
+    update.reset();
+  };
   const nameError =
     (!isDefault && touched.name ? validateKnowledgeBaseName(draft.name) : null) ??
     (conflict ? serverError : null);
@@ -144,7 +157,7 @@ export function KnowledgeBaseEditor({
     }
     const saved = draft;
     const onConflict = (error: unknown) => {
-      if (error instanceof ApiError && error.status === 409) {
+      if (isNameConflict(error)) {
         document.getElementById(NAME_FIELD_ID)?.focus();
       }
     };
@@ -152,15 +165,16 @@ export function KnowledgeBaseEditor({
       update.mutate(
         {
           id: initial.id,
+          version: editor.version,
           payload: {
             ...(isDefault ? {} : { name: saved.name.trim() }),
             description: saved.description.trim(),
           },
         },
         {
-          onSuccess: () => {
+          onSuccess: (detail) => {
             // 保存した値を基準にして dirty を判定し直す（下書きも消える）。
-            editor.markSaved(saved);
+            editor.markSaved(saved, detail.etag);
             toast.success(t("knowledgeBases.toast.updated"));
           },
           onError: onConflict,
@@ -274,6 +288,7 @@ export function KnowledgeBaseEditor({
                 message={conflict ? null : serverError}
                 attemptKey={mutation.submittedAt}
                 testId="knowledge-base-save-error"
+                onReloadLatest={editConflict && onReload ? reloadLatest : undefined}
               />
               {/* 確定はフォームの末尾の左（作成・保存 → 変更を破棄）。画面の下端に貼り付けない（#1786 / #2715）。 */}
               <FormActionBar

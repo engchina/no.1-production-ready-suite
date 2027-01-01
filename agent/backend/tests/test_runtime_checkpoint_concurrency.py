@@ -18,11 +18,13 @@ from typing import Any
 
 import pytest
 from checkpoint_support import KEY, CheckpointConnection, CheckpointTable
+from pr_backend_core.api.edit_version import EditConflictError
 from pytest import MonkeyPatch
 
 from app.features.agent import runtime
 from app.features.agent.runtime import (
     AgentProfile,
+    AgentProfilePatch,
     AgentRuntimeCheckpointCorruptError,
     AgentRuntimeMigrationRequiredError,
     AgentRuntimeOracleCheckpointRepository,
@@ -413,6 +415,27 @@ def test_publish_keeps_the_version_of_a_run_created_by_another_process(
     agent = publisher.publish_agent("agent_versions")
     assert _version_numbers(agent) == [3]
     assert _stored_versions(table) == [3]
+
+
+def test_edit_and_publish_are_refused_when_another_process_saved_first() -> None:
+    """別のプロセスが先に保存した下書きを、メモリの古い版のまま上書き・公開しない（D-7584）。"""
+    table = CheckpointTable()
+    first = _published_agent(table)
+    second = _process(table)
+    opened = next(item for item in second.list_agents() if item.id == "agent_versions").draft_etag()
+    first.patch_agent(
+        "agent_versions", AgentProfilePatch(instructions="先の人"), expected_etag=opened
+    )
+
+    with pytest.raises(EditConflictError):
+        second.patch_agent(
+            "agent_versions", AgentProfilePatch(instructions="後の人"), expected_etag=opened
+        )
+    with pytest.raises(EditConflictError):
+        second.publish_agent("agent_versions", expected_etag=opened)
+
+    stored = next(item for item in table.snapshot().agents if item.id == "agent_versions")
+    assert (stored.instructions, _version_numbers(stored)) == ("先の人", [1])
 
 
 def test_publish_skill_updates_reads_runs_of_another_process_first(

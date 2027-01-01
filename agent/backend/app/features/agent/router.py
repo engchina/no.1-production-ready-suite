@@ -29,6 +29,7 @@ from fastapi import (
     BackgroundTasks,
     Depends,
     File,
+    Header,
     HTTPException,
     Query,
     Request,
@@ -43,6 +44,12 @@ from pr_backend_core.api import (
     offset_params,
     paginate_slice,
     sort_params,
+)
+from pr_backend_core.api.edit_version import (
+    EDIT_CONFLICT_CODE,
+    EDIT_CONFLICT_MESSAGE,
+    EditConflictError,
+    require_if_match,
 )
 from pr_backend_core.bounded_calls import BoundedCallAborted
 from pr_backend_core.chat_history_search import ChatHistorySearchRequest
@@ -4710,18 +4717,27 @@ async def _switch_agent_model(request: Request, usage: ModelUsage, successor_mod
         raise ModelSwitchError(str(exc)) from exc
 
 
+def _edit_conflict() -> HTTPException:
+    return HTTPException(
+        status_code=409, detail={"code": EDIT_CONFLICT_CODE, "message": EDIT_CONFLICT_MESSAGE}
+    )
+
+
 @router.post("/agents/{agent_id}/publish", response_model=ApiResponse[AgentProfile])
 async def publish_agent(
     agent_id: str,
     payload: AgentPublishRequest,
     request: Request,
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
     _: None = Depends(require_agent_builder),
 ) -> ApiResponse[AgentProfile]:
     """下書きを新しい版として公開する（#770）。利用者の Run はこの版で実行する。
 
     公開前の評価の門（合格率の閾値 #2519・公開中の版との回帰とケースの数の下限 #2569）を使うときは、
-    今の下書きの品質評価を求める（満たさなければ 409）。
+    今の下書きの品質評価を求める（満たさなければ 409）。画面で見た下書きの版（`If-Match`）と今の
+    下書きが違えば、公開しない（#7584）。
     """
+    expected_etag = require_if_match(if_match)
     current = await _managed_agent(request, agent_id)
     refusal = _publish_evaluation_refusal(current)
     if refusal is not None:
@@ -4735,9 +4751,12 @@ async def publish_agent(
             agent_id,
             note=payload.note,
             published_by=_actor_login_user_id(request),
+            expected_etag=expected_etag,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=AGENT_NOT_FOUND_MESSAGE) from exc
+    except EditConflictError as exc:
+        raise _edit_conflict() from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ApiResponse(data=agent)
@@ -4967,8 +4986,12 @@ async def patch_agent(
     agent_id: str,
     patch: AgentProfilePatch,
     request: Request,
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
     _: None = Depends(require_agent_builder),
 ) -> ApiResponse[AgentProfile]:
+    """下書き・有効 / 無効を変える。下書きの変更は、編集を始めたときの版を求める（#7584）。"""
+    # 有効 / 無効だけの切り替えは、下書きの編集と重ならない。
+    expected_etag = None if patch.model_fields_set <= {"enabled"} else require_if_match(if_match)
     current = await _managed_agent(request, agent_id)
     if patch.name is not None:
         _require_agent_name(patch.name)
@@ -4976,10 +4999,14 @@ async def patch_agent(
         await _verify_data_scopes(request, current.data_scopes, patch.data_scopes)
     try:
         return ApiResponse(
-            data=await run_in_threadpool(runtime_repository.patch_agent, agent_id, patch)
+            data=await run_in_threadpool(
+                runtime_repository.patch_agent, agent_id, patch, expected_etag=expected_etag
+            )
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=AGENT_NOT_FOUND_MESSAGE) from exc
+    except EditConflictError as exc:
+        raise _edit_conflict() from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

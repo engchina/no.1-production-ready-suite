@@ -6,10 +6,12 @@ KB が「文書をどう加工して索引するか」を司るのに対し、�
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pr_backend_core.api import ListSort, OffsetParams, offset_params, paginate, sort_params
+from pr_backend_core.api.edit_version import EditConflictError, require_if_match
 from pr_backend_core.observability.audit_target import set_audit_target
 
+from app.api.errors import EditConflictApiError
 from app.clients.oracle import OracleClient, SearchAnswerProfileNameConflictError
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
@@ -119,10 +121,12 @@ async def get_search_answer_profile(
 async def update_search_answer_profile(
     search_answer_profile_id: str,
     request: SearchAnswerProfileUpdateRequest,
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> ApiResponse[SearchAnswerProfileDetail]:
     """検索・回答プロファイルを更新する。"""
     if request.config is not None:
         validate_profile_answer_model(get_settings(), request.config)
+    expected_etag = require_if_match(if_match)
     update_fields = set(request.model_fields_set)
     oracle = OracleClient()
     try:
@@ -132,11 +136,14 @@ async def update_search_answer_profile(
             description=request.description,
             config=request.config,
             update_fields=update_fields,
+            expected_etag=expected_etag,
         )
     except KeyError as exc:
         raise HTTPException(
             status_code=404, detail="検索・回答プロファイルが見つかりません。"
         ) from exc
+    except EditConflictError as exc:
+        raise EditConflictApiError from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     detail = await oracle.get_search_answer_profile(search_answer_profile_id)

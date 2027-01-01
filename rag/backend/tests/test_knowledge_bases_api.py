@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 from pr_backend_core.api import ListSort, sort_rows
+from pr_backend_core.api.edit_version import ensure_edit_version
 
 from app.api.routes import documents as documents_route
 from app.api.routes import knowledge_bases as knowledge_bases_route
@@ -94,6 +95,7 @@ class FakeKnowledgeBaseOracle:
         if any(item.name.casefold() == name.casefold() for item in self.knowledge_bases.values()):
             raise KnowledgeBaseNameConflictError()
         detail = KnowledgeBaseDetail(
+            etag="v1",
             id=f"kb-{uuid4().hex[:8]}",
             name=name,
             description=description,
@@ -190,10 +192,12 @@ class FakeKnowledgeBaseOracle:
         description: str | None = None,
         default_search_mode: SearchMode | None = None,
         update_fields: set[str] | None = None,
+        expected_etag: str | None = None,
     ) -> KnowledgeBaseDetail:
         detail = self.knowledge_bases.get(knowledge_base_id)
         if detail is None:
             raise KeyError(knowledge_base_id)
+        ensure_edit_version(expected_etag, detail.etag)
         fields = update_fields or set()
         updated = detail.model_copy(
             update={
@@ -439,6 +443,7 @@ def test_default_is_a_reserved_knowledge_base_name(
     update_resp = client.patch(
         f"/api/knowledge-bases/{detail['id']}",
         json={"name": reserved_name},
+        headers={"If-Match": '"v1"'},
     )
 
     assert update_resp.status_code == 422
@@ -481,7 +486,9 @@ def test_update_knowledge_base_rejects_empty_description(
     ).json()["data"]
 
     response = client.patch(
-        f"/api/knowledge-bases/{detail['id']}", json={"description": description}
+        f"/api/knowledge-bases/{detail['id']}",
+        json={"description": description},
+        headers={"If-Match": '"v1"'},
     )
 
     assert response.status_code == 422
@@ -505,7 +512,9 @@ def test_knowledge_base_without_description_still_loads(
     assert client.get(f"/api/knowledge-bases/{detail['id']}").json()["data"]["description"] is None
 
     updated = client.patch(
-        f"/api/knowledge-bases/{detail['id']}", json={"description": "  旧の就業規則  "}
+        f"/api/knowledge-bases/{detail['id']}",
+        json={"description": "  旧の就業規則  "},
+        headers={"If-Match": '"v1"'},
     )
     assert updated.status_code == 200
     assert updated.json()["data"]["description"] == "旧の就業規則"
@@ -520,6 +529,7 @@ def test_update_and_archive_knowledge_base(fake_oracle: FakeKnowledgeBaseOracle)
     update_resp = client.patch(
         f"/api/knowledge-bases/{detail['id']}",
         json={"name": "製品 FAQ", "description": "製品の問い合わせ"},
+        headers={"If-Match": '"v1"'},
     )
 
     assert update_resp.status_code == 200
@@ -669,6 +679,7 @@ def test_patch_knowledge_base_rejects_adapter_config(
     resp = client.patch(
         f"/api/knowledge-bases/{created['id']}",
         json={"description": "更新", "adapter_config": adapter_config},
+        headers={"If-Match": '"v1"'},
     )
 
     assert resp.status_code == 422
@@ -721,6 +732,7 @@ def test_patch_knowledge_base_rejects_retrieval_config(
     resp = client.patch(
         f"/api/knowledge-bases/{created['id']}",
         json={"description": "更新", "retrieval_config": retrieval_config},
+        headers={"If-Match": '"v1"'},
     )
 
     assert resp.status_code == 422
@@ -738,7 +750,11 @@ def test_patch_knowledge_base_keeps_stored_retrieval_config(
     ).json()["data"]
     _store_retrieval_config(fake_oracle, created["id"], {"synthetic_setting": True})
 
-    resp = client.patch(f"/api/knowledge-bases/{created['id']}", json={"description": "更新"})
+    resp = client.patch(
+        f"/api/knowledge-bases/{created['id']}",
+        json={"description": "更新"},
+        headers={"If-Match": '"v1"'},
+    )
 
     assert resp.status_code == 200
     assert resp.json()["data"]["retrieval_config"] == {"synthetic_setting": True}
@@ -808,7 +824,11 @@ def test_rename_to_duplicate_name_returns_409(
 
     monkeypatch.setattr(fake_oracle, "update_knowledge_base", conflicting_update)
 
-    resp = client.patch(f"/api/knowledge-bases/{created['id']}", json={"name": "社内規程"})
+    resp = client.patch(
+        f"/api/knowledge-bases/{created['id']}",
+        json={"name": "社内規程"},
+        headers={"If-Match": '"v1"'},
+    )
 
     assert resp.status_code == 409
 
@@ -839,7 +859,11 @@ def test_mutation_responses_include_refreshed_counts(
 
     monkeypatch.setattr(fake_oracle, "update_knowledge_base", zero_count_update)
 
-    resp = client.patch(f"/api/knowledge-bases/{created['id']}", json={"description": "更新後"})
+    resp = client.patch(
+        f"/api/knowledge-bases/{created['id']}",
+        json={"description": "更新後"},
+        headers={"If-Match": '"v1"'},
+    )
 
     assert resp.status_code == 200
     data = resp.json()["data"]
@@ -981,3 +1005,28 @@ def test_detail_read_failure_is_an_api_failure(
     response = client.get("/api/knowledge-bases/kb-any")
     assert response.status_code >= 500
     assert response.json()["error_code"] == "database_read_failed"
+
+
+@pytest.mark.parametrize(("header", "status"), [(None, 428), ('"v0"', 409), ('"v1"', 200)])
+def test_update_requires_the_version_the_edit_started_from(
+    fake_oracle: FakeKnowledgeBaseOracle, header: str | None, status: int
+) -> None:
+    """版が無い・古い更新は、保存せずに断る（#7584）。"""
+    created = client.post(
+        "/api/knowledge-bases",
+        json={
+            "name": "対象 A",
+            "description": "先の説明",
+        },
+    ).json()["data"]
+    response = client.patch(
+        f"/api/knowledge-bases/{created['id']}",
+        json={"description": "後の人の説明"},
+        headers={} if header is None else {"If-Match": header},
+    )
+    assert response.status_code == status, response.text
+    saved = client.get(f"/api/knowledge-bases/{created['id']}").json()["data"]
+    assert saved["etag"] == "v1"
+    assert saved["description"] == ("後の人の説明" if status == 200 else "先の説明")
+    # 画面は code で、名前の重複の 409 と見分ける。
+    assert response.json().get("error_code") == ("EDIT_CONFLICT" if status == 409 else None)

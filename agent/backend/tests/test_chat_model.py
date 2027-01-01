@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from edit_version_support import edit_headers
 from pr_system_settings.model import EnterpriseAiConfiguredModel
 from pytest import MonkeyPatch
 from security_support import client
@@ -33,7 +34,12 @@ def agent(monkeypatch: MonkeyPatch) -> Iterator[str]:
         "model_id": "agent-model",
     }
     assert client.post("/api/agents", json=body).status_code == 200
-    assert client.post(f"/api/agents/{body['id']}/publish", json={}).status_code == 200
+    assert (
+        client.post(
+            f"/api/agents/{body['id']}/publish", json={}, headers=edit_headers(body["id"])
+        ).status_code
+        == 200
+    )
     yield body["id"]
     repository: Any = runtime_repository
     with repository._lock:
@@ -121,9 +127,14 @@ def test_agent_list_names_the_model_a_run_uses(
     monkeypatch.setattr(settings, "oci_enterprise_ai_default_text_model", "text")
     for model_id in (agent_model, "draft-model"):
         body = {"name": "Agent A", "instructions": "指示", "model_id": model_id}
-        assert client.patch(f"/api/agents/{agent}", json=body).status_code == 200
+        assert (
+            client.patch(f"/api/agents/{agent}", json=body, headers=edit_headers(agent)).status_code
+            == 200
+        )
         if model_id == agent_model:
-            published = client.post(f"/api/agents/{agent}/publish", json={})
+            published = client.post(
+                f"/api/agents/{agent}/publish", json={}, headers=edit_headers(agent)
+            )
             assert published.status_code == 200, published.text
 
     data = client.get("/api/agents").json()["data"]

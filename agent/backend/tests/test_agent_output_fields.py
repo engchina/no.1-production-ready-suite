@@ -13,6 +13,7 @@ from typing import Any
 import anyio
 import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
+from edit_version_support import edit_headers
 from pytest import MonkeyPatch
 from security_support import client
 
@@ -295,6 +296,7 @@ def test_fields_saved_by_patch_work_in_draft_runs(monkeypatch: MonkeyPatch, agen
     patched = client.patch(
         f"/api/agents/{PLAIN_AGENT_ID}",
         json={"output_fields": [{"key": "item", "label": "項目", "required": True}]},
+        headers=edit_headers(PLAIN_AGENT_ID),
     )
     assert patched.status_code == 200, patched.text
     agent = next(item for item in runtime_repository.list_agents() if item.id == PLAIN_AGENT_ID)

@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
+from edit_version_support import edit_headers
 from pytest import MonkeyPatch
 from security_support import (
     ProductionAuth,
@@ -440,7 +441,9 @@ def test_approval_decider_and_version_publisher_are_shown_by_display_name(
     assert gone_detail["approval"]["decided_by"] == "deleted.user"
     assert "deleted.user" not in gone_detail["user_display_names"]
 
-    published = client.post(f"/api/agents/{AGENT_A}/publish", json={}, headers=admin)
+    published = client.post(
+        f"/api/agents/{AGENT_A}/publish", json={}, headers=edit_headers(AGENT_A, admin)
+    )
     assert published.status_code == 200, published.text
     assert published.json()["data"]["versions"][-1]["published_by"] == "system_admin"
     agents = client.get("/api/agents", headers=admin).json()["data"]

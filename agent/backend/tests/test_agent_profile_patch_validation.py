@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+from edit_version_support import edit_headers
 from security_support import client
 
 from app.features.agent import router
@@ -61,7 +62,9 @@ def test_API_null_patch_cannot_partially_modify_agent(
     monkeypatch.setattr(router, "runtime_repository", repository)
     before = profile(repository).model_dump(mode="json")
     response = client.patch(
-        "/api/agents/patch-synthetic", json={"name": "変更後の名前", field: None}
+        "/api/agents/patch-synthetic",
+        json={"name": "変更後の名前", field: None},
+        headers=edit_headers("patch-synthetic"),
     )
     assert response.status_code in {400, 422}, response.text
     assert profile(repository).model_dump(mode="json") == before

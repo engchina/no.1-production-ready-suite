@@ -6,6 +6,7 @@ import contextlib
 from collections.abc import Iterator
 
 import pytest
+from edit_version_support import edit_headers
 from fastapi.testclient import TestClient
 
 from app.features.agent.runtime import runtime_repository
@@ -52,12 +53,27 @@ def test_skill_used_by_agent_draft_cannot_be_deleted() -> None:
     assert skill_registry.get(SKILL_ID) is not None
 
     # 下書きから外しても、公開中の版が使っていれば断る。
-    assert client.post(f"/api/agents/{AGENT_ID}/publish", json={}).status_code == 200
-    assert client.patch(f"/api/agents/{AGENT_ID}", json={"skill_ids": []}).status_code == 200
+    assert (
+        client.post(
+            f"/api/agents/{AGENT_ID}/publish", json={}, headers=edit_headers(AGENT_ID)
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            f"/api/agents/{AGENT_ID}", json={"skill_ids": []}, headers=edit_headers(AGENT_ID)
+        ).status_code
+        == 200
+    )
     assert client.request("DELETE", f"/api/skills/{SKILL_ID}").status_code == 409
 
     # 外した下書きを公開すれば削除できる。
-    assert client.post(f"/api/agents/{AGENT_ID}/publish", json={}).status_code == 200
+    assert (
+        client.post(
+            f"/api/agents/{AGENT_ID}/publish", json={}, headers=edit_headers(AGENT_ID)
+        ).status_code
+        == 200
+    )
     deleted = client.request("DELETE", f"/api/skills/{SKILL_ID}")
     assert deleted.status_code == 200
     assert skill_registry.get(SKILL_ID) is None

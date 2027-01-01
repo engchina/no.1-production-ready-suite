@@ -9,6 +9,7 @@ import anyio
 import pytest
 from agents import FunctionTool
 from agents.testing import ScriptedModel, assistant_message, function_call
+from edit_version_support import edit_headers
 from pydantic import ValidationError
 from security_support import client
 
@@ -340,7 +341,9 @@ def test_API_create_patch_contract_and_conflict() -> None:
         assert created.status_code == 200, created.text
         assert created.json()["data"]["output_contract"]["budget"]["soft_target"] == 100
         refused = client.patch(
-            "/api/agents/" + agent, json={"output_fields": [{"key": "value", "label": "項目"}]}
+            "/api/agents/" + agent,
+            json={"output_fields": [{"key": "value", "label": "項目"}]},
+            headers=edit_headers(agent),
         )
         assert refused.status_code == 400
         retained = client.get("/api/agents")
@@ -349,6 +352,7 @@ def test_API_create_patch_contract_and_conflict() -> None:
         cleared = client.patch(
             "/api/agents/" + agent,
             json={"output_contract": None, "output_fields": [{"key": "value", "label": "項目"}]},
+            headers=edit_headers(agent),
         )
         assert cleared.status_code == 200 and cleared.json()["data"]["output_contract"] is None
     finally:
