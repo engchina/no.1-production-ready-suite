@@ -556,6 +556,7 @@ class AnthropicMessagesModel(OciResponsesModel):
         )
         # 上限つきの並行の実行器を通す呼び出し（SDK の再試行 0）は、送り直しを実行器に任せる。
         self.online_policy = target.sdk_max_retries != 0
+        self.endpoint = target.endpoint
         self.output_capacity = target.max_output_tokens
         self.input_capacity = target.max_input_tokens
         self.online_max_output_tokens = target.online_max_output_tokens

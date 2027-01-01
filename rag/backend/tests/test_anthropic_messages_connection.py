@@ -615,13 +615,15 @@ async def test_failed_messages_preserves_input_usage(
     ] * 2
 
 
-def test_engine_retries_rate_limit_in_shared_budget(
+def test_engine_waits_for_its_turn_after_rate_limit(
     tmp_path: Path, stub_messages: Callable[..., _Calls], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """429 は順番待ち（#7639）で待ってから送り直す。"""
+    from pr_backend_core import ai_queue
     from rag_engine.adapters import oci
     from rag_engine.models.llm import TextOutput
 
-    monkeypatch.setattr(oci, "_wait_before_retry", lambda *args, **kwargs: None)
+    monkeypatch.setattr(ai_queue, "MAX_WAIT_SECONDS", 5.0)
     calls = stub_messages(
         AnthropicMessagesError("上限", kind="rate_limit", status_code=429),
         _result('{"text": "合成"}'),

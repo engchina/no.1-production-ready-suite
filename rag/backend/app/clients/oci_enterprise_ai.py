@@ -12,6 +12,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
+from pr_backend_core.ai_queue import queued_async
 from pr_backend_core.observability.genai import genai_usage_attributes, record_genai_usage
 from pr_backend_core.observability.tracing import observed_span
 from rag_parser_core.model_api import MODEL_API_ANTHROPIC_MESSAGES, MODEL_API_RESPONSES
@@ -144,6 +145,16 @@ class OciEnterpriseAiClient(_SharedOciEnterpriseAiClient):
 
     async def _post_enterprise_ai(
         self, path: str, payload: Mapping[str, Any], *, vision: bool = False
+    ) -> Mapping[str, Any]:
+        """流量の制限(429)のときは順番を待って呼ぶ(#7639。一括の処理の中では待たずに送る)。"""
+        config = self._vision_config if vision else self._config
+        return await queued_async(
+            config.oci_enterprise_ai_endpoint,
+            lambda: self._post_enterprise_ai_logged(path, payload, vision=vision),
+        )
+
+    async def _post_enterprise_ai_logged(
+        self, path: str, payload: Mapping[str, Any], *, vision: bool
     ) -> Mapping[str, Any]:
         started = time.perf_counter()
         input_measurement: dict[str, object] = {}

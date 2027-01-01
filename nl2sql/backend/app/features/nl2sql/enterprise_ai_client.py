@@ -30,6 +30,8 @@ from pr_anthropic_messages import (
     anthropic_failure_actions,
     create_anthropic_message,
 )
+from pr_backend_core.ai_queue import queued
+from pr_backend_core.bounded_calls import will_wait_for_turn
 from pr_backend_core.llm_request_params_httpx import send_dropping_parameters
 from pr_backend_core.observability.genai import record_genai_usage
 from pr_backend_core.observability.tracing import observed_span
@@ -611,16 +613,51 @@ class OciEnterpriseAiHttpClient:
             ),
             0,
         )
+
+        def check_deadline() -> None:
+            if deadline is not None and time.monotonic() >= deadline:
+                raise _deadline_exceeded_error(model_id)
+
+        # 流量の制限（429）のときは順番を待つ（#7639。一括の処理の中では待たずに送る）。
         if connection.uses_anthropic_messages:
             # クォータナリ接続（#5546）は Messages API で呼び、Responses API の形の応答を返す。
-            return self._post_anthropic_messages(
+            return queued(
+                connection.effective_endpoint,
+                lambda: self._post_anthropic_messages(
+                    payload,
+                    connection=connection,
+                    timeout=timeout,
+                    retry_count=retry_count,
+                    model_id=model_id,
+                    deadline=deadline,
+                ),
+                check=check_deadline,
+            )
+        return queued(
+            connection.endpoint,
+            lambda: self._post_responses(
                 payload,
                 connection=connection,
+                path=path,
                 timeout=timeout,
                 retry_count=retry_count,
                 model_id=model_id,
                 deadline=deadline,
-            )
+            ),
+            check=check_deadline,
+        )
+
+    def _post_responses(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        connection: EnterpriseAiConnection,
+        path: str,
+        timeout: float,
+        retry_count: int,
+        model_id: str,
+        deadline: float | None,
+    ) -> Mapping[str, Any]:
         # Endpoint URL は入力どおり使い、API path を付ける(#1440。3 製品で platform の関数)。
         url = connection.request_url(path)
         headers = {
@@ -630,7 +667,8 @@ class OciEnterpriseAiHttpClient:
         }
         if project := connection.project_ocid:
             headers["OpenAI-Project"] = project
-        retryable = ENTERPRISE_AI_RETRYABLE_STATUS_CODES
+        # 429 は順番待ち（`queued`）か一括の処理の実行器が待つので、ここでは送り直さない。
+        retryable = ENTERPRISE_AI_RETRYABLE_STATUS_CODES - {429}
         last_error = ""
         with httpx.Client(timeout=timeout, verify=httpx_verify()) as client:
 
@@ -722,7 +760,9 @@ class OciEnterpriseAiHttpClient:
                             {"status_code": response.status_code, "body": response.text}
                         )
                         call_span.set_attributes({"error.type": str(response.status_code)})
-                        call_span.set_status("failed")
+                        if response.status_code != 429:
+                            # 429 は下の例外から、失敗か順番待ちかを決める（`observed_span`）。
+                            call_span.set_status("failed")
                     if response.status_code in retryable and attempt < retry_count:
                         attempt_scope.close()
                         last_error = f"HTTP {response.status_code}: {response.text[:300]}"
@@ -821,11 +861,11 @@ class OciEnterpriseAiHttpClient:
                     error_type = str(exc.status_code or exc.kind)
                     call_span.set_call_output({"error_type": error_type})
                     call_span.set_attributes({"error.type": error_type})
-                    call_span.set_status("failed")
+                    call_span.set_status("skipped" if will_wait_for_turn(exc) else "failed")
                     if exc.usage is not None:
                         record_genai_usage(call_span, exc.usage.as_responses_usage())
                     attempt_scope.close()
-                    if exc.retryable and attempt < retry_count:
+                    if exc.retryable and exc.status_code != 429 and attempt < retry_count:
                         _wait_before_retry(
                             min(0.2 * (attempt + 1), 1.0), deadline=deadline, model_id=model_id
                         )

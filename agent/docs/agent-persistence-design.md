@@ -228,7 +228,7 @@ dispatcher の claim）は `runtime.load_snapshot_tolerant` で、snapshot を J
   続けば上限まで戻す）、5xx・接続・時間切れは種類ごとに再試行し、使い切った判定は間をおいて最後に 1 回だけ呼び直す。出力の
   上限で止まった判定は上限を広げて（広げられなければ推論の量を 1 段下げて。#2023）1 回だけ送り直す（#1845）。権限・認証・モデルの設定の誤り・割り当ての使い切りは、そのケースに
   理由を残し、残りのケースを始めずに job を失敗にする（同じ失敗をくり返さない）。業務 Agent の Run の中の呼び出しは対象外
-  （Run ごとの SDK の再試行のまま）。
+  （429 は共通の順番待ち、ほかは Run ごとの SDK の再試行。[D-7639](../../docs/decisions/D-7639-ai-rate-limit-queue.md)）。
 - 品質評価は 1 ケースを k 回反復できる（`POST /api/evaluations` の `trials`。既定 1、10 まで。#2582）。ケースの数 × k は実行の
   予算 `AGENT_EVALUATION_MAX_TRIAL_RUNS`（既定 200）まで。結果は「ケース × 試行」（`results[].trial`）で、試行の順に並べる
   （取消で途中で止まっても先の試行はすべてのケースがそろう。Run の `metadata.evaluation_trial`）。概要の `pass_rate` は判定できた

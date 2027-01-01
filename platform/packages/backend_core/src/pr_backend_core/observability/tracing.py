@@ -34,6 +34,7 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
 from ..answer_style import has_answer_style
+from ..bounded_calls import will_wait_for_turn
 from ..chat_progress import ChatProgressParamValue, ChatProgressStepDetails
 from ..config.tracing import TracingSettings
 from .call_policy import call_content_policy, capture_call_content
@@ -734,7 +735,9 @@ def observed_span(
         cancelled = isinstance(exc, asyncio.CancelledError) or bool(
             cancellation_check and cancellation_check()
         )
-        observed.set_status("cancelled" if cancelled else "failed")
+        # 流量の制限で断られ、順番を待って送り直す呼び出しは、失敗として見せない（#7639）。
+        waits = will_wait_for_turn(exc)
+        observed.set_status("cancelled" if cancelled else "skipped" if waits else "failed")
         observed.finish()
         raise
     finally:

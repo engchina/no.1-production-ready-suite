@@ -177,6 +177,11 @@ describe("モデル用途の共通表示", () => {
 });
 
 
+it("流量の制限で待っている間は「順番待ち」と出す（#7639）", () => {
+  const wait = { ...span("1", "0"), operation_name: "gen_ai.rate_limit_wait" };
+  expect(traceTimeline({ spans: [wait] }).steps[0].label).toBe("順番待ち（AI の API が混み合っています）");
+});
+
 describe("モデル接続確認の用途", () => {
   it.each(["gen_ai.chat", "gen_ai.embeddings", "gen_ai.rerank", "oracle.select_ai"])("%s は接続確認を明示し、モデル名を詳細に残す", (operation_name) => {
     const step = traceTimeline({ spans: [{ ...span("1", "0"), operation_name, attributes: { "pr.gen_ai.purpose": "connection.check", "gen_ai.request.model": "model-probe" } }] }).steps[0];
