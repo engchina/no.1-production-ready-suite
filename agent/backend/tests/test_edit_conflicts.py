@@ -111,6 +111,53 @@ def test_second_editor_is_told_instead_of_overwriting(target: tuple[str, str, An
     assert latest_version(client, url) == {"If-Match": f'"{again.json()["data"]["etag"]}"'}
 
 
+def test_always_allow_from_an_approval_is_not_lost_by_an_open_editor() -> None:
+    """承認の「今後は自動で実行」の後に、前に開いた画面が古い一覧で消さない。"""
+    url, policy = "/api/settings/tool-policy", runtime_config_store.get_tool_policy()
+    try:
+        runtime_config_store.patch_tool_policy(ask=["echo"], allow=[])
+        opened = latest_version(client, url)
+        runtime_config_store.allow_tool("echo")
+        refused = client.patch(url, json={"allow": [], "ask": ["echo"]}, headers=opened)
+        assert refused.status_code == 409
+        assert "echo" in runtime_config_store.get_tool_policy().allow
+    finally:
+        runtime_config_store.patch_tool_policy(allow=sorted(policy.allow), ask=sorted(policy.ask))
+
+
+def test_mcp_connection_returns_the_oauth_fields_except_the_secret() -> None:
+    """OAuth の秘密でない欄は応答に入り、保存の後も画面に残る。secret は返さない。"""
+    url = "/api/settings/mcp-connections"
+    oauth = {
+        "auth_mode": "oauth_client_credentials",
+        "oauth_token_url": "https://auth.example.test/token",
+        "oauth_client_id": "client-a",
+        "oauth_scope": "tools",
+    }
+    created = client.post(
+        url, json={**CONNECTION, **oauth, "oauth_client_secret": "synthetic-secret"}
+    )
+    try:
+        assert created.status_code == 200, created.text
+        data = created.json()["data"]
+        assert {key: data[key] for key in oauth} == oauth
+        assert "synthetic-secret" not in created.text
+        cleared = client.patch(
+            f"{url}/{CONNECTION['server_id']}",
+            json={"oauth_scope": ""},
+            headers={"If-Match": data["etag"]},
+        )
+        assert cleared.json()["data"]["oauth_scope"] is None
+        masked = client.patch(
+            f"{url}/{CONNECTION['server_id']}",
+            json={"oauth_token_url": "https://***@auth.example.test/token"},
+            headers={"If-Match": cleared.json()["data"]["etag"]},
+        )
+        assert masked.status_code == 422
+    finally:
+        client.delete(f"{url}/{CONNECTION['server_id']}")
+
+
 def test_save_without_the_version_is_refused(target: tuple[str, str, Any, Any]) -> None:
     method, url, first, _second = target
     before = latest_version(client, url)

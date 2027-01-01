@@ -2,6 +2,8 @@
 
 版を求めない更新の API を足すと、製品の ``tests/test_edit_version_coverage.py`` が失敗する。
 複数の項目をまとめて保存するなら ``require_if_match`` で版を求め、要らないなら理由を一覧に書く。
+OpenAPI に ``If-Match`` があるかだけを見る。受け取って比べない実装は、機能ごとの競合のテストで
+確かめる。
 """
 
 from __future__ import annotations
@@ -60,11 +62,18 @@ def assert_updates_require_version(
     """理由の無い「版を求めない更新」と、もう要らない理由が無いことを確かめる。"""
     found = updates_without_version(openapi)
     missing = found - set(product_updates) - set(SHARED_UPDATES_WITHOUT_VERSION)
-    assert not missing, (
-        "編集の版（If-Match）を求めない更新の API です。`require_if_match` で版を求めるか、"
-        f"要らない理由を一覧に書いてください（D-7584）: {sorted(missing)}"
-    )
-    stale = set(product_updates) - found
-    assert not stale, (
-        f"版を求めるようになったか、無くなった API です。一覧から消してください: {sorted(stale)}"
-    )
+    if missing:
+        raise AssertionError(
+            "編集の版（If-Match）を求めない更新の API です。`require_if_match` で版を求めるか、"
+            f"要らない理由を一覧に書いてください（D-7584）: {sorted(missing)}"
+        )
+    # 共通の一覧は、製品に無い API を飛ばす。
+    shared = {
+        f"{method.upper()} {path}" for path, item in openapi["paths"].items() for method in item
+    } & set(SHARED_UPDATES_WITHOUT_VERSION)
+    stale = (set(product_updates) | shared) - found
+    if stale:
+        raise AssertionError(
+            "版を求めるようになったか、無くなった API です。一覧から消してください: "
+            f"{sorted(stale)}"
+        )

@@ -61,3 +61,13 @@ def test_only_updates_that_require_a_version_pass() -> None:
         assert_updates_require_version(
             openapi, {plain: "理由", optional: "理由", "PUT /body": "もう要らない"}
         )
+
+
+def test_shared_list_also_drops_apis_that_now_require_a_version() -> None:
+    app = FastAPI()
+
+    @app.put("/api/settings/trace-recording")
+    def versioned(if_match: Annotated[str | None, Header(alias="If-Match")] = None) -> None: ...
+
+    with pytest.raises(AssertionError, match="trace-recording"):
+        assert_updates_require_version(app.openapi(), {})

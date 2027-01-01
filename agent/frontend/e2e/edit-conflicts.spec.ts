@@ -263,3 +263,22 @@ test("MCP 接続の名前を空にして保存できる（#7595）", async ({ pa
   await expect.poll(() => target.read(mockApi)).toBeFalsy();
   await expect(field).toHaveValue("");
 });
+
+test("MCP 接続の OAuth の欄は保存の後も残り、資格情報入りの Token URL は欄で断る", async ({ page, mockApi }) => {
+  const target = TARGETS.find((item) => item.name === "MCP 接続")!;
+  const url = target.seed(mockApi);
+  Object.assign(mockApi.state.mcpConnections.connections.at(-1)!, { auth_mode: "oauth_client_credentials" });
+  await page.goto(url);
+  const tokenUrl = page.locator("#mcp-server-oauth-token");
+  await tokenUrl.fill("https://user:pass@auth.example.test/token");
+  await page.locator("#mcp-server-oauth-client").fill("client-a");
+  await saveButton(page).click();
+  await expect(page.getByText("OAuth Token URL にユーザー名・パスワードや資格情報のパラメータを含めないでください。")).toBeVisible();
+  await expect(tokenUrl).toBeFocused();
+
+  await tokenUrl.fill("https://auth.example.test/token");
+  await saveButton(page).click();
+  await expect(page.getByText("外部接続を保存しました")).toBeVisible();
+  await expect(tokenUrl).toHaveValue("https://auth.example.test/token");
+  await expect(page.locator("#mcp-server-oauth-client")).toHaveValue("client-a");
+});

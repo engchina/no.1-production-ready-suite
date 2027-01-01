@@ -793,6 +793,10 @@ export interface McpConnectionSettings {
   configured: boolean;
   api_key_configured: boolean;
   oauth_configured: boolean;
+  /** OAuth の秘密でない 3 項目（token URL の資格情報は伏せて返る。#7588）。 */
+  oauth_token_url?: string | null;
+  oauth_client_id?: string | null;
+  oauth_scope?: string | null;
   session_configured: boolean;
   /** 共通 .env の PLATFORM_SERVICE_TOKEN_SECRET が 32 文字以上あるか（値は返らない）。 */
   service_token_configured: boolean;

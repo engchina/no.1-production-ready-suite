@@ -204,6 +204,20 @@ describe("mcpConnectionPayload", () => {
     }
   });
 
+  it("OAuth の欄は保存済みの値を出し、変えた項目だけを送る（空にしたら空を送る）", () => {
+    const saved = connection({
+      auth_mode: "oauth_client_credentials",
+      oauth_token_url: "https://auth.example.test/token",
+      oauth_client_id: "client-a",
+      oauth_scope: "tools",
+    });
+    const form = mcpFormOf(saved);
+    expect(form).toMatchObject({ oauthClientId: "client-a", oauthScope: "tools" });
+    const payload = mcpConnectionPayload({ ...form, oauthClientId: "client-b", oauthScope: "" }, editing(saved));
+    expect(payload).toMatchObject({ oauth_client_id: "client-b", oauth_scope: "" });
+    expect(payload.oauth_token_url).toBeUndefined();
+  });
+
   it("標準の接続（AIDP の Agent）は endpoint の URL とタイムアウトだけを送る", () => {
     const saved = connection({
       server_id: "aidp",

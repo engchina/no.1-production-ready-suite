@@ -5,7 +5,7 @@
  * 規則は backend（`agent/backend/app/features/agent/router.py` の接続の API）と同じ:
  * - `mcp` の接続は OCI 署名を使えず、`a2a` の接続はサービストークンを使えない。
  * - 標準の接続（`source: "builtin"`）の名前・プロトコル・認証・信頼・Agent card の URL は送らない。
- * - URL は変えたときだけ送る（保存済みの URL の資格情報は伏せて返るため。#1056）。
+ * - URL と OAuth の欄は変えたときだけ送る（保存済みの URL の資格情報は伏せて返るため。#1056）。空にしたら空を送って消す。
  */
 import type {
   McpAuthMode,
@@ -71,6 +71,9 @@ export function mcpFormOf(connection: McpConnectionSettings | undefined): McpCon
     baseUrl: connection.base_url ?? "",
     agentCardUrl: connection.agent_card_url ?? "",
     authMode: connection.auth_mode,
+    oauthTokenUrl: connection.oauth_token_url ?? "",
+    oauthClientId: connection.oauth_client_id ?? "",
+    oauthScope: connection.oauth_scope ?? "",
     serviceAudience: connection.service_audience ?? "",
     timeoutSeconds: String(connection.timeout_seconds),
     // 値を保存していない既存の外部の接続もオフ（backend が false を返す。#1875）。
@@ -185,10 +188,12 @@ export function mcpConnectionPayload(
     payload.service_audience = form.serviceAudience.trim();
   }
   if (form.authMode === "oauth_client_credentials") {
-    payload.oauth_token_url = form.oauthTokenUrl || undefined;
-    payload.oauth_client_id = form.oauthClientId || undefined;
+    const changed = (key: "oauthTokenUrl" | "oauthClientId" | "oauthScope") =>
+      form[key].trim() === context.baseline[key].trim() ? undefined : form[key].trim();
+    payload.oauth_token_url = changed("oauthTokenUrl");
+    payload.oauth_client_id = changed("oauthClientId");
     payload.oauth_client_secret = form.oauthClientSecret || undefined;
-    payload.oauth_scope = form.oauthScope || undefined;
+    payload.oauth_scope = changed("oauthScope");
   }
   return payload;
 }

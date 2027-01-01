@@ -83,8 +83,8 @@ flowchart TD
 （admin）は `RunCreateRequest.draft=true` で下書きを試せる（`agent_version="draft"`）。
 下書きの保存（`PATCH /agents/{id}`）と公開は、応答の `etag`（下書きの版）を `If-Match` で送る。無ければ 428、ほかの人が先に
 変えていれば 409（`EDIT_CONFLICT`。D-7584）。`enabled` だけの変更は版を求めない。
-スキル・自動実行・評価セット・MCP 接続・ツール権限・Sandbox の保存も同じ（#7588）。承認の「今後は自動で実行」と、
-実行の結果の記録は版を求めず、編集中の人の保存も止めない。
+スキル・自動実行・評価セット・MCP 接続・ツール権限・Sandbox の保存も同じ（#7588）。承認の「今後は自動で実行」と
+「評価ケースに追加」は版を求めないが、同じ項目を変えるので、編集中の人の保存は競合になる。実行の結果の記録は版に入らない。
 `POST /agents/{id}/versions/{version}/restore` はその版を公開し直し、下書きもその内容にする（ロールバック）。
 画面・API で作る Agent は下書きから始め、#770 より前の Agent（`versioned=false`）は読み込み時に現在の内容を
 v1 として公開する。

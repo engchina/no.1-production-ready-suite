@@ -1231,6 +1231,9 @@ function mcpConnection(payload: Json, current?: Json): Json {
     configured: Boolean(baseUrl) && ready,
     api_key_configured: apiKeyConfigured,
     oauth_configured: oauthConfigured,
+    oauth_token_url: merged.oauth_token_url || null,
+    oauth_client_id: merged.oauth_client_id || null,
+    oauth_scope: merged.oauth_scope || null,
     session_configured: Boolean(payload.session_id) || Boolean(current?.session_configured),
     service_token_configured: Boolean(merged.service_token_configured),
     // OCI 署名は「システム設定 › OCI 認証」の API キーを読めるか（接続ごとの値ではない。#5932）。

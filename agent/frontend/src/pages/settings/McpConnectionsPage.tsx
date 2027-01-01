@@ -770,6 +770,7 @@ function McpConnectionEditor({
   const [baseUrlError, setBaseUrlError] = useState<string | null>(null);
   const [agentCardUrlError, setAgentCardUrlError] = useState<string | null>(null);
   const [timeoutError, setTimeoutError] = useState<string | null>(null);
+  const [oauthTokenUrlError, setOauthTokenUrlError] = useState<string | null>(null);
   // 保存した回数。保存し直したら、前の設定（秘密を含む）でのツールの取得の結果を消す（messaging.md §10.4。#1014）。
   const [savedCount, setSavedCount] = useState(0);
   const editingId = connection?.server_id ?? null;
@@ -877,6 +878,13 @@ function McpConnectionEditor({
       exclusiveMin: true,
       max: MCP_TIMEOUT_MAX_SECONDS,
     });
+    const nextOauthTokenUrlError =
+      form.authMode === "oauth_client_credentials" &&
+      form.oauthTokenUrl.trim() !== formBaseline.oauthTokenUrl.trim() &&
+      mcpUrlCredentialProblem(form.oauthTokenUrl)
+        ? t("validation.mcpUrl.oauthToken")
+        : null;
+    setOauthTokenUrlError(nextOauthTokenUrlError);
     setServerIdError(nextServerIdError);
     setBaseUrlError(nextBaseUrlError);
     setAgentCardUrlError(nextAgentCardUrlError);
@@ -887,6 +895,7 @@ function McpConnectionEditor({
         ["mcp-server-base-url", nextBaseUrlError],
         ["mcp-server-agent-card-url", nextAgentCardUrlError],
         ["mcp-server-timeout", nextTimeoutError],
+        ["mcp-server-oauth-token", nextOauthTokenUrlError],
       ])
     ) {
       return;
@@ -1177,8 +1186,12 @@ function McpConnectionEditor({
                             width="full"
                             label={t("settings.mcpServers.oauthTokenUrl")}
                             className="col-span-full min-w-0"
+                            error={oauthTokenUrlError ?? undefined}
                             value={form.oauthTokenUrl}
-                            onValueChange={(value) => setForm({ ...form, oauthTokenUrl: value })}
+                            onValueChange={(value) => {
+                              setForm({ ...form, oauthTokenUrl: value });
+                              setOauthTokenUrlError(null);
+                            }}
                           />
                           <TextField
                             id="mcp-server-oauth-scope"

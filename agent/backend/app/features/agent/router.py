@@ -494,6 +494,10 @@ class McpConnectionSettings(BaseModel):
     # base_url を送らない）。
     base_url_masked: bool = False
     auth_mode: McpAuthMode
+    # OAuth の秘密でない 3 項目（secret は `oauth_configured` だけ。token URL の資格情報は伏せる）。
+    oauth_token_url: str | None = None
+    oauth_client_id: str | None = None
+    oauth_scope: str | None = None
     service_audience: str | None = None
     timeout_seconds: float
     # 由来: builtin(RAG / NL2SQL) / env / runtime。runtime だけ削除できる。
@@ -556,6 +560,18 @@ class McpConnectionPatch(BaseModel):
     @classmethod
     def _validate_timeout(cls, value: float | None) -> float | None:
         return _validate_mcp_timeout(value)
+
+    @field_validator("oauth_token_url")
+    @classmethod
+    def _validate_oauth_token_url(cls, value: str | None) -> str | None:
+        # 伏せて返した URL（`***`）も、書かれた資格情報もここで断る（#1056・#7588）。
+        value = value.strip() if value else value
+        if value and url_credential_error(value):
+            raise ValueError(
+                "OAuth Token URL にユーザー名・パスワードや資格情報の"
+                "パラメータを含めないでください。"
+            )
+        return value
 
     @field_validator("base_url", "agent_card_url")
     @classmethod
@@ -5101,6 +5117,9 @@ def _mcp_connection_settings(config: McpConnectionConfig) -> McpConnectionSettin
         configured=bool(config.base_url) and credentials_ready,
         api_key_configured=bool(config.api_key),
         oauth_configured=oauth_configured,
+        oauth_token_url=mask_url_credentials(config.oauth_token_url),
+        oauth_client_id=config.oauth_client_id,
+        oauth_scope=config.oauth_scope,
         session_configured=bool(config.session_id),
         service_token_configured=service_token_configured,
         oci_signature_configured=oci_signature_configured,

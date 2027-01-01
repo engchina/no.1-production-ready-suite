@@ -11,7 +11,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from starlette.exceptions import HTTPException
+from fastapi import HTTPException
 
 EDIT_CONFLICT_CODE = "EDIT_CONFLICT"
 EDIT_CONFLICT_MESSAGE = "ほかの操作で変更されています。最新の内容を読み込んでください。"
