@@ -77,15 +77,20 @@ env:
   E2E_MOBILE_SCOPE: ${{ github.event_name == 'pull_request' && 'responsive' || 'all' }}
   E2E_NIGHTLY_ONLY: skip
   E2E_RETRIES: ${{ github.event_name == 'pull_request' && '1' || '2' }}
+  # menu-only-screens: ナビの画面を、その画面の権限だけで開けるか（#7652）。backend の permissions.py だけの変更では
+  # e2e-impact が spec を選ばないので、smoke に入れる。
   RAG_E2E_SMOKE: >-
     e2e/card-error-boundary.spec.ts e2e/list-load-failure.spec.ts e2e/self-hosted-fonts.spec.ts
     e2e/sidebar-grouping.spec.ts e2e/db-gate.spec.ts e2e/scrollbar-stability.spec.ts
-  NL2SQL_E2E_SMOKE: tests/e2e/header-utilities.spec.ts tests/e2e/scrollbar-stability.spec.ts
+    e2e/menu-only-screens.spec.ts
+  NL2SQL_E2E_SMOKE: >-
+    tests/e2e/header-utilities.spec.ts tests/e2e/scrollbar-stability.spec.ts tests/e2e/menu-only-screens.spec.ts
   NL2SQL_E2E_SMOKE_DESKTOP: tests/e2e/db-admin-chat.spec.ts tests/e2e/database-gate.spec.ts
   AGENT_E2E_SMOKE: >-
     e2e/auth-login.spec.ts e2e/run-stream-auth.spec.ts e2e/agent-runtime-flow.spec.ts
     e2e/security-management.spec.ts e2e/appearance.spec.ts e2e/self-hosted-fonts.spec.ts
     e2e/permission-catalog.spec.ts e2e/vite-config.spec.ts e2e/scrollbar-stability.spec.ts
+    e2e/menu-only-screens.spec.ts
   # PR / main の push の e2e（smoke・impact・配置と画像比較）は、3 製品の playwright.config.ts の webServer が vite build の成果物を
   # vite preview で配信する（dev server より約 25〜30% 速い。build は job ごとに 1〜2 秒。#1583）。
   # nightly（e2e-nightly.yml）は e2e-impact の記録が dev server の URL と sourcemap を使うので dev server のまま。
@@ -325,9 +330,13 @@ jobs:
               - "rag/backend/app/rag/span_display.py"
               - "rag/backend/app/security/permissions.py"
               - "rag/backend/app/services/catalog.py"
+              # 「チャット」は Agent の API を読むので、Agent の権限の一覧でも判定する（menu-only-screens.spec.ts。#7652）。
+              - "agent/backend/app/security/permissions.py"
             nl2sql_frontend:
               - "nl2sql/frontend/**"
               - "nl2sql/backend/app/features/nl2sql/trace_spans.py"
+              - "nl2sql/backend/app/security/permissions.py"
+              - "agent/backend/app/security/permissions.py"
             agent_frontend:
               - "agent/frontend/**"
               - "agent/backend/app/features/agent/router.py"
