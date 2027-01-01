@@ -134,7 +134,9 @@ def test_rag_parser_save_then_nl2sql_save_then_rag_reads() -> None:
     assert reloaded.rag_parser_xml_tree_json_enabled is True
 
 
-def test_parser_save_keeps_api_key_saved_by_another_worker() -> None:
+def test_parser_save_keeps_api_key_saved_by_another_worker(
+    available_external_parser: None,
+) -> None:
     """解析エンジンだけの保存で、別 worker が保存した API key を前の値に戻さない（#7594）。"""
     settings = get_settings()
     settings.rag_parser_dots_ocr_api_key = "old-key"  # この worker が読んだ古い値
