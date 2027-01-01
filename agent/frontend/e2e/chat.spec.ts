@@ -114,7 +114,7 @@ for (const viewport of VIEWPORTS) {
       await expect(conversation.getByText("「今月の売上は？」への回答です。")).toBeVisible();
       await expect(composer).toHaveValue("");
       const first = mockApi.lastRequest("POST", "/api/runs");
-      expect(first?.body).toEqual({ goal: "今月の売上は？", agent_id: "default" });
+      expect(first?.body).toEqual({ goal: "今月の売上は？", agent_id: "default", client_request_id: expect.any(String) });
 
       // 2 回目は同じ会話（thread_id）で送る。
       await composer.fill("先月と比べると？");
