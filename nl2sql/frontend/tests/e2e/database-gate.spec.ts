@@ -585,6 +585,74 @@ test("保存済みデータの復元失敗も共通の起動案内へ統一す�
   });
 });
 
+for (const canRecover of [false, true]) {
+  const name = canRecover
+    ? "復旧の権限を持つ利用者は、保存領域の不通から自動で復旧する"
+    : "復旧の権限が無い利用者は、保存領域の不通で復旧を送らず案内と状態の取り直しだけにする";
+  test(`${name}（#7654）`, async ({ page }) => {
+    let ready = false;
+    let statusRequests = 0;
+    let recoveryRequests = 0;
+    const persistence = () => ({
+      mode: "oracle",
+      ready,
+      durable: true,
+      writable: ready,
+      snapshot_loaded: ready,
+      reason_code: ready ? null : "snapshot_load_failed",
+      checked_at: "2026-07-19T00:00:00Z",
+    });
+    await page.route("**/api/ready/database", (route) =>
+      fulfill(route, { status: "ok", check: "ok", detail: null })
+    );
+    await mockProfilePage(page);
+    await page.route("**/api/auth/me", (route) =>
+      fulfill(route, {
+        user_uuid: "member",
+        login_user_id: "MEMBER",
+        display_name: "一般の利用者",
+        status: "ACTIVE",
+        force_password_change: false,
+        role_codes: ["MEMBER"],
+        role_display_names: ["一般"],
+        is_system_admin: false,
+        permissions: ["menu.profiles", ...(canRecover ? ["nl2sql.persistence.recover"] : [])],
+        data_entitlements: [],
+        allowed_profile_ids: ["persisted"],
+        debug_mode: false,
+        password_change_allowed: true,
+      })
+    );
+    await page.route("**/api/nl2sql/persistence", (route) => {
+      statusRequests += 1;
+      return fulfill(route, persistence());
+    });
+    await page.route("**/api/nl2sql/persistence/recover", (route) => {
+      recoveryRequests += 1;
+      if (!canRecover) return fulfill(route, null, 403);
+      ready = true;
+      return fulfill(route, persistence());
+    });
+
+    await page.goto("/profiles");
+
+    if (!canRecover) {
+      const notice = page.getByRole("heading", { name: "保存済みの業務データを復元できません" });
+      await expect(notice).toBeVisible();
+      const before = statusRequests;
+      await page.getByRole("button", { name: "再試行" }).click();
+      await expect.poll(() => statusRequests).toBe(before + 1);
+      await expect(notice).toBeVisible();
+      // 保存領域が戻った後の「再試行」で、画面が開く。
+      ready = true;
+      await page.getByRole("button", { name: "再試行" }).click();
+    }
+    await expect(page.getByText("保存済みプロファイル")).toBeVisible();
+    await expect(page).toHaveURL(/\/profiles$/);
+    expect(recoveryRequests).toBe(canRecover ? 1 : 0);
+  });
+}
+
 test("Profile 保存が 503 のとき成功通知を出さず失敗を通知する", async ({ page }) => {
   await page.route("**/api/ready/database", (route) =>
     fulfill(route, { status: "ok", check: "ok", detail: null })
