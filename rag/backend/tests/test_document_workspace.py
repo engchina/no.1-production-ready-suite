@@ -24,6 +24,7 @@ from app.clients.oracle import (
 from app.config import Settings, get_settings
 from app.main import app
 from app.rag.document_cleanup import retry_due_document_cleanups
+from app.rag.personal_documents import PersonalDocumentLimits
 from app.rag.request_context import current_audit_request_context
 from app.rag.source_profile import (
     AUDIO_VIDEO_UPLOAD_REJECTED_MESSAGE,
@@ -132,7 +133,7 @@ class FakeWorkspaceOracle:
         detect_duplicate: bool,
         knowledge_base_ids: list[str] | None = None,
         classification: DocumentClassification | None = None,
-        personal_limits: object = None,
+        personal_limits: PersonalDocumentLimits | None = None,
     ) -> DocumentDetail:
         duplicate_of_document_id = next(
             (

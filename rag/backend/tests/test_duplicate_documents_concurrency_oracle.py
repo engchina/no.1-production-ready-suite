@@ -25,7 +25,7 @@ from app.clients.object_storage import ObjectStorageClient
 from app.clients.oracle import OracleClient, _execute
 from app.config import get_settings
 from app.rag.extracted_text_duplicate import extracted_text_sha256
-from app.rag.ingestion import IngestionCancelledError
+from app.rag.ingestion import IngestionCancelledError, IngestionPipeline
 from app.schemas.document import IngestionJobPhase, IngestionJobStatus, UploadResult
 from app.schemas.extraction import StructuredExtraction
 from tests.fixtures.synthetic_pdf import text_pdf
@@ -200,7 +200,7 @@ async def test_stopped_later_document_does_not_resume_beside_the_indexed_one(
         raise IngestionCancelledError("合成の取り消し")
 
     with monkeypatch.context() as patch:
-        patch.setattr(route.IngestionPipeline, "index_chunked", stop)
+        patch.setattr(IngestionPipeline, "index_chunked", stop)
         await _ingest(client, later)
     recipe = await client.ensure_default_document_recipe(later)
     # 取り消しは、分割の前の状態（確認待ち）へ戻る。

@@ -180,7 +180,8 @@ async def test_duplicate_gate_stops_before_saving_extraction_and_index() -> None
     storage = FakeObjectStorage()
     seen: list[str] = []
 
-    async def gate(text: str) -> None:
+    async def gate(text: str | None) -> None:
+        assert text is not None
         seen.append(text)
         raise ExtractedTextDuplicateError("doc-source")
 
@@ -209,7 +210,8 @@ async def test_passing_gate_lets_ingestion_continue_to_index() -> None:
     storage = FakeObjectStorage()
     seen: list[str] = []
 
-    async def gate(text: str) -> None:
+    async def gate(text: str | None) -> None:
+        assert text is not None
         seen.append(text)
 
     detail = await _pipeline(oracle, storage).ingest(
@@ -235,7 +237,7 @@ class _DuplicateOracle(_LeaseOracle):
         super().__init__(active=None)
         self.canonical = canonical
         self.duplicate_of = duplicate_of
-        self.hash_calls: list[tuple[str, str, bool]] = []
+        self.hash_calls: list[tuple[str, str | None, bool]] = []
 
     async def get_document(self, document_id: str) -> DocumentDetail:
         detail = await super().get_document(document_id)
