@@ -40,6 +40,7 @@ function settings(overrides: Partial<AnswerNoticeSettingsData> = {}): AnswerNoti
   const text = overrides.text ?? null;
   const contact = overrides.contact ?? null;
   return {
+    etag: "v1",
     enabled: true,
     text,
     default_text: DEFAULT_TEXT,
@@ -172,20 +173,20 @@ describe("AnswerNoticeSettingsPage", () => {
   });
 
   it("入力した文を保存し、表示の確認も入力中の値に変わる", async () => {
-    const update = vi.fn(async (payload: AnswerNoticeSettingsUpdate) => settings({ text: payload.text }));
+    const update = vi.fn(async (_version: string, payload: AnswerNoticeSettingsUpdate) => settings({ text: payload.text }));
     await renderPage({ get: async () => settings(), update });
     await typeText("窓口は https://example.com/help です。");
     const preview = host.querySelector('[data-testid="answer-notice-preview-notice"]');
     expect(preview?.querySelector("a")?.getAttribute("href")).toBe("https://example.com/help");
     await submit();
-    expect(update).toHaveBeenCalledWith({ enabled: true, text: "窓口は https://example.com/help です。", contact: null });
+    expect(update).toHaveBeenCalledWith("v1", { enabled: true, text: "窓口は https://example.com/help です。", contact: null });
     expect(host.querySelector('[data-testid="answer-notice-source"]')?.textContent).toBe(
       "管理者が変えた文を使っています。",
     );
   });
 
   it("「既定の文に戻す」で入力欄を既定の文にし、保存すると null を送る", async () => {
-    const update = vi.fn(async (payload: AnswerNoticeSettingsUpdate) => settings({ text: payload.text }));
+    const update = vi.fn(async (_version: string, payload: AnswerNoticeSettingsUpdate) => settings({ text: payload.text }));
     await renderPage({ get: async () => settings({ text: "独自の文", contact: "窓口 A" }), update });
     expect(textarea().value).toBe("独自の文");
     expect(contactInput().value).toBe("窓口 A");
@@ -193,11 +194,11 @@ describe("AnswerNoticeSettingsPage", () => {
     expect(textarea().value).toBe(DEFAULT_TEXT);
     expect(contactInput().value).toBe("既定の窓口");
     await submit();
-    expect(update).toHaveBeenCalledWith({ enabled: true, text: null, contact: null });
+    expect(update).toHaveBeenCalledWith("v1", { enabled: true, text: null, contact: null });
   });
 
   it("無効にすると表示の確認に注意書きを出さず、無効を保存する", async () => {
-    const update = vi.fn(async (payload: AnswerNoticeSettingsUpdate) =>
+    const update = vi.fn(async (_version: string, payload: AnswerNoticeSettingsUpdate) =>
       settings({ enabled: payload.enabled, text: payload.text }),
     );
     await renderPage({ get: async () => settings(), update });
@@ -207,7 +208,7 @@ describe("AnswerNoticeSettingsPage", () => {
     expect(host.querySelector('[data-testid="answer-notice-preview-notice"]')).toBeNull();
     expect(host.querySelector('[data-testid="answer-notice-preview"]')?.textContent).toContain("注意書きは無効です");
     await submit();
-    expect(update).toHaveBeenCalledWith({ enabled: false, text: null, contact: null });
+    expect(update).toHaveBeenCalledWith("v1", { enabled: false, text: null, contact: null });
   });
 
   it("空の本文は保存せず、欄の下に理由を出す", async () => {
@@ -223,7 +224,7 @@ describe("AnswerNoticeSettingsPage", () => {
 
 describe("AnswerNoticeSettingsPage の窓口（#2400）", () => {
   it("窓口を書くと表示の確認の案内の 1 行に入り、保存する", async () => {
-    const update = vi.fn(async (payload: AnswerNoticeSettingsUpdate) =>
+    const update = vi.fn(async (_version: string, payload: AnswerNoticeSettingsUpdate) =>
       settings({ text: payload.text, contact: payload.contact }),
     );
     await renderPage({ get: async () => settings(), update });
@@ -233,7 +234,7 @@ describe("AnswerNoticeSettingsPage の窓口（#2400）", () => {
     await typeContact("窓口 A（https://example.com/help）");
     expect(preview()).toContain("解決しない場合は、窓口 A（https://example.com/help）へお問い合わせください。");
     await submit();
-    expect(update).toHaveBeenCalledWith({ enabled: true, text: null, contact: "窓口 A（https://example.com/help）" });
+    expect(update).toHaveBeenCalledWith("v1", { enabled: true, text: null, contact: "窓口 A（https://example.com/help）" });
   });
 
   it("長すぎる窓口は保存せず、欄の下に理由を出す", async () => {

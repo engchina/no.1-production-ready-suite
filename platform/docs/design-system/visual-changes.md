@@ -542,4 +542,5 @@ QA に事前共有してください。
 | `SaveErrorBanner`（#7584） | 追加のみ。`onReloadLatest`（競合のときだけ「最新の内容を読み込む」を出す）と `EDIT_CONFLICT_CODE` を export。ナレッジベース・検索・回答プロファイル・業務 Agent の編集画面で使う |
 | `useEditableForm`・`isEditConflict`（#7588） | **新規 export**（見た目なし）。複数の項目をまとめて保存するフォームの入力・基準・版 |
 | `FormActionBar`（#7588） | 見た目は変わらない。保存の途中（loading）に変更が無くなっても、フォーカスを「保存」に残す |
+| データベース・OCI 認証・アップロード保存先・安全チェック・回答の注意書きの設定（#7588。`system-settings`） | 開いている間にほかの人が保存していたときだけ、操作の行の直上に `SaveErrorBanner`（「最新の内容を読み込む」つき）を出す。ほかの失敗の見た目は変わらない。製品の API 関数は `update(version, payload)` に変わる |
 | ツール権限・Sandbox（#7588） | 保存の失敗を、操作の行の中の文（ツール権限）と通知（Sandbox）から、操作の行の直上の `SaveErrorBanner` に変更 |

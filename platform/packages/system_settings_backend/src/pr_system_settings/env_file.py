@@ -9,10 +9,13 @@ import fcntl
 import re
 import stat
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
+
+from pr_backend_core.api.edit_version import ensure_edit_version
 
 DEFAULT_ENV_FILE_MODE = 0o600
 ENV_ASSIGNMENT_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
@@ -22,6 +25,8 @@ _SECTION_RE = re.compile(r"^# =====.*=====\s*$")
 
 _LOCKS_GUARD = threading.Lock()
 _PROCESS_LOCKS: dict[Path, threading.RLock] = {}
+# いま lock を持っている `.env`（`_PROCESS_LOCKS` の lock の中だけで読み書きする）。
+_HELD_PATHS: set[Path] = set()
 
 
 def _canonical_path(path: Path) -> Path:
@@ -35,20 +40,48 @@ def _process_lock_for(path: Path) -> threading.RLock:
 
 @contextmanager
 def locked_env_file(path: Path) -> Iterator[Path]:
-    """同一 `.env` の read-modify-replace 全体を process/thread 間で直列化する。"""
+    """同一 `.env` の read-modify-replace 全体を process/thread 間で直列化する。
+
+    同じ thread は入れ子にできる（内側は外側の lock をそのまま使う）。
+    """
     env_path = _canonical_path(path)
     process_lock = _process_lock_for(env_path)
     with process_lock:
+        if env_path in _HELD_PATHS:
+            # flock は開き直した fd では同じ process でも待ち続けるので、取り直さない。
+            yield env_path
+            return
         env_path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = env_path.with_name(f".{env_path.name}.lock")
         with lock_path.open("a+", encoding="utf-8") as lock_file:
             with suppress(OSError):
                 lock_path.chmod(DEFAULT_ENV_FILE_MODE)
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            _HELD_PATHS.add(env_path)
             try:
                 yield env_path
             finally:
+                _HELD_PATHS.discard(env_path)
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def versioned_env_update(
+    path: Path,
+    *,
+    get_settings: Callable[[], Any],
+    version_of: Callable[[Any], str],
+    expected: str,
+) -> Iterator[Any]:
+    """`.env` の lock の中で今の設定を読み直し、編集の版が合うときだけ保存させる（D-7584・#7588）。
+
+    違えば `EditConflictError`（保存しない）。呼び出し側は、この中で `.env` へ書いてから、渡された
+    Settings に反映する（書けなければ Settings も版も変わらない）。
+    """
+    with locked_env_file(path):
+        settings = get_settings()
+        ensure_edit_version(expected, version_of(settings))
+        yield settings
 
 
 def replace_env_file(
@@ -192,7 +225,7 @@ def write_env_values_locked(
 ) -> None:
     """`write_env_values` と同じ書き込みを、`locked_env_file` の lock を持っている側が行う。
 
-    DB の変更と失敗時の復元を、同じ lock の中で行うときに使う（lock は入れ子にできない）。
+    DB の変更と失敗時の復元を、同じ lock の中で行うときに使う。
     """
     lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
     next_lines: list[str] = []

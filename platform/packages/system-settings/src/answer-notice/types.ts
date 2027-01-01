@@ -16,6 +16,8 @@ export interface AnswerNoticeSettingsData {
   max_chars: number;
   contact_max_chars?: number;
   updated_at?: string | null;
+  /** 編集の版。保存のときに `If-Match` で送る（#7588）。 */
+  etag: string;
 }
 
 export interface AnswerNoticeSettingsUpdate {
@@ -29,7 +31,8 @@ export interface AnswerNoticeSettingsUpdate {
 /** 製品側の API 関数（fetch wrapper・認証・エラー形式は製品ごとに異なるため注入する）。 */
 export interface AnswerNoticeApi {
   get: (options?: { signal?: AbortSignal }) => Promise<AnswerNoticeSettingsData>;
-  update: (payload: AnswerNoticeSettingsUpdate) => Promise<AnswerNoticeSettingsData>;
+  /** `version` は `If-Match` で送る。 */
+  update: (version: string, payload: AnswerNoticeSettingsUpdate) => Promise<AnswerNoticeSettingsData>;
 }
 
 /** React Query key（製品の画面はその製品の設定だけを読む）。 */

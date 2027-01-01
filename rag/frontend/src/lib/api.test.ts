@@ -746,7 +746,7 @@ describe("api.request envelope", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await api.updateUploadStorageSettings(payload);
+    const result = await api.updateUploadStorageSettings("v1", payload);
 
     expect(result.backend).toBe("oci");
     expect(result.max_upload_bytes).toBe(209715200);
@@ -757,6 +757,7 @@ describe("api.request envelope", () => {
         body: JSON.stringify(payload),
       })
     );
+    expect(fetchMock.mock.calls[0][1].headers.get("If-Match")).toBe('"v1"');
   });
 
   it("getParserAdapterSettings は adapter readiness API を読む", async () => {
@@ -1016,7 +1017,7 @@ describe("api.request envelope", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await api.updateOciSettings(payload);
+    const result = await api.updateOciSettings("v1", payload);
 
     expect(result.config_file_exists).toBe(true);
     expect(fetchMock).toHaveBeenCalledWith(
@@ -1026,6 +1027,7 @@ describe("api.request envelope", () => {
         body: JSON.stringify(payload),
       })
     );
+    expect(fetchMock.mock.calls[0][1].headers.get("If-Match")).toBe('"v1"');
   });
 
   it("updateOciObjectStorageSettings は Object Storage payload を設定 API へ送る", async () => {
@@ -1051,7 +1053,7 @@ describe("api.request envelope", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await api.updateOciObjectStorageSettings(payload);
+    const result = await api.updateOciObjectStorageSettings("v1", payload);
 
     expect(result.object_storage_region).toBe("us-chicago-1");
     expect(result.object_storage_namespace).toBe("mytenancynamespace");
@@ -1062,6 +1064,7 @@ describe("api.request envelope", () => {
         body: JSON.stringify(payload),
       })
     );
+    expect(fetchMock.mock.calls[0][1].headers.get("If-Match")).toBe('"v1"');
   });
 
   it("testOciConfig は保存済み OCI config のテスト API を呼ぶ", async () => {

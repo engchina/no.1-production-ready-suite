@@ -12,7 +12,9 @@ from pydantic import BaseModel
 
 from pr_system_settings import oci as shared_oci
 from pr_system_settings import oci_connectivity
+from pr_system_settings.edit_version_coverage import latest_settings_headers
 from pr_system_settings.oci import build_oci_router
+from pr_system_settings.upload_storage import object_storage_etag
 
 
 class FakeSettings(BaseModel):
@@ -56,6 +58,7 @@ def test_patch_oci_writes_config_keeps_other_profiles_and_env(
 
     response = make_client(settings, env_file).patch(
         "/api/settings/oci",
+        headers=latest_settings_headers(make_client(settings, env_file), "/api/settings/oci"),
         json={
             "user": "ocid1.user.oc1..aaaa",
             "fingerprint": "ab:cd:ef",
@@ -92,7 +95,13 @@ def test_patch_oci_rejects_malformed_values_without_writing(
     oci_home: Path, tmp_path: Path, payload: dict[str, str]
 ) -> None:
     settings = FakeSettings(oci_config_file=str(oci_home / "config"))
-    response = make_client(settings, tmp_path / ".env").patch("/api/settings/oci", json=payload)
+    response = make_client(settings, tmp_path / ".env").patch(
+        "/api/settings/oci",
+        headers=latest_settings_headers(
+            make_client(settings, tmp_path / ".env"), "/api/settings/oci"
+        ),
+        json=payload,
+    )
     assert response.status_code == 422
     assert not (oci_home / "config").exists()
 
@@ -107,6 +116,7 @@ def test_object_storage_persist_failure_keeps_runtime(
     settings = FakeSettings(object_storage_region="ap-tokyo-1", object_storage_namespace="old")
     response = make_client(settings, tmp_path / ".env").patch(
         "/api/settings/oci/object-storage",
+        headers={"If-Match": object_storage_etag(settings)},
         json={"object_storage_region": "ap-osaka-1", "object_storage_namespace": "new"},
     )
     assert response.status_code == 500

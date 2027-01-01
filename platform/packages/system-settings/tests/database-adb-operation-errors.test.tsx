@@ -35,6 +35,8 @@ afterEach(() => {
 });
 
 const SETTINGS: DatabaseSettingsData = {
+  etag: "v1",
+  adb_etag: "a1",
   user: "app",
   dsn: "db_high",
   driver_mode: "thin",
@@ -64,14 +66,16 @@ class DemoApiError extends Error {}
 
 interface Behavior {
   lifecycle: string;
+  region?: string;
   save?: () => Promise<AdbInfoData>;
   start?: () => Promise<AdbInfoData>;
   stop?: () => Promise<AdbInfoData>;
 }
 
 async function renderPage(behavior: Behavior) {
+  const settings = { ...SETTINGS, region: behavior.region ?? SETTINGS.region };
   const api: DatabaseSettingsApi = {
-    getDatabaseSettings: () => Promise.resolve(SETTINGS),
+    getDatabaseSettings: () => Promise.resolve(settings),
     updateDatabaseSettings: never,
     uploadDatabaseWallet: never,
     downloadDatabaseWallet: () => Promise.resolve({ status: "already_configured", settings: SETTINGS }),
@@ -83,7 +87,7 @@ async function renderPage(behavior: Behavior) {
     getAidpIntegration: never,
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(DATABASE_SETTINGS_QUERY_KEY, SETTINGS);
+  client.setQueryData(DATABASE_SETTINGS_QUERY_KEY, settings);
   client.setQueryData(ADB_INFO_QUERY_KEY, info(behavior.lifecycle));
   await act(async () => {
     root.render(
@@ -164,6 +168,7 @@ describe("Autonomous Database 管理の操作の失敗（#6215）", () => {
   it("停止の前の保存で失敗したら、押した操作（停止）の文で出す", async () => {
     await renderPage({
       lifecycle: "AVAILABLE",
+      region: "", // リージョンが未設定なら、停止の前に保存する（設定済みで変えていなければ保存しない。#7588）。
       save: () => Promise.reject(new DemoApiError("リージョンを保存できません。")),
     });
 

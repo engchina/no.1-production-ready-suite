@@ -4,10 +4,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pr_backend_core.api import ListSort, OffsetParams, offset_params, paginate, sort_params
-from pr_backend_core.api.edit_version import EditConflictError, require_if_match
+from pr_backend_core.api.edit_version import require_if_match
 from pr_backend_core.observability.audit_target import set_audit_target
 
-from app.api.errors import EditConflictApiError
 from app.clients.oracle import OracleClient
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
@@ -195,8 +194,6 @@ async def update_knowledge_base(
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="ナレッジベースが見つかりません。") from exc
-    except EditConflictError as exc:
-        raise EditConflictApiError from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     set_audit_target(target_id=detail.id, name=detail.name)

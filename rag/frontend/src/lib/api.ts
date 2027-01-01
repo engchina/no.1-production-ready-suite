@@ -2931,10 +2931,10 @@ export const api = {
   // 設定: データベース
   getDatabaseSettings: (options: SettingsRequestOptions = {}) =>
     request<DatabaseSettingsData>("/api/settings/database", { signal: options.signal }),
-  updateDatabaseSettings: (body: DatabaseSettingsUpdate) =>
+  updateDatabaseSettings: (version: string, body: DatabaseSettingsUpdate) =>
     request<DatabaseSettingsData>("/api/settings/database", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
   uploadDatabaseWallet: (file: File) => {
@@ -2975,8 +2975,12 @@ export const api = {
   // 設定: Autonomous Database 管理
   getAdbInfo: (options: SettingsRequestOptions = {}) =>
     request<AdbInfoData>("/api/settings/database/adb", { signal: options.signal }),
-  updateAdbSettings: (body: AdbSettingsUpdate) =>
-    request<AdbInfoData>("/api/settings/database/adb/settings", jsonBody(body)),
+  updateAdbSettings: (version: string, body: AdbSettingsUpdate) =>
+    request<AdbInfoData>("/api/settings/database/adb/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
+      body: JSON.stringify(body),
+    }),
   startAdb: () =>
     request<AdbInfoData>("/api/settings/database/adb/start", {
       method: "POST",
@@ -3012,10 +3016,10 @@ export const api = {
   // 設定: 回答の注意書き（3 製品で共通の文。#2405）
   getAnswerNoticeSettings: (options: SettingsRequestOptions = {}) =>
     request<AnswerNoticeSettingsData>("/api/settings/answer-notice", { signal: options.signal }),
-  updateAnswerNoticeSettings: (body: AnswerNoticeSettingsUpdate) =>
+  updateAnswerNoticeSettings: (version: string, body: AnswerNoticeSettingsUpdate) =>
     request<AnswerNoticeSettingsData>("/api/settings/answer-notice", {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
 
@@ -3024,10 +3028,10 @@ export const api = {
     request<UploadStorageSettingsData>("/api/settings/upload-storage", {
       signal: options.signal,
     }),
-  updateUploadStorageSettings: (body: UploadStorageSettingsUpdate) =>
+  updateUploadStorageSettings: (version: string, body: UploadStorageSettingsUpdate) =>
     request<UploadStorageSettingsData>("/api/settings/upload-storage", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
   // 入力中の値で OCI Object Storage の bucket と権限を確かめる（保存しない。#2101）。
@@ -3151,10 +3155,10 @@ export const api = {
     }),
   getGuardrailSettings: (options: SettingsRequestOptions = {}) =>
     request<GuardrailSettingsData>("/api/settings/guardrail", { signal: options.signal }),
-  updateGuardrailSettings: (body: GuardrailSettingsUpdate) =>
+  updateGuardrailSettings: (version: string, body: GuardrailSettingsUpdate) =>
     request<GuardrailSettingsData>("/api/settings/guardrail", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
 
@@ -3190,16 +3194,16 @@ export const api = {
   // 設定: OCI config
   getOciSettings: (options: SettingsRequestOptions = {}) =>
     request<OciSettingsData>("/api/settings/oci", { signal: options.signal }),
-  updateOciSettings: (body: OciSettingsUpdate) =>
+  updateOciSettings: (version: string, body: OciSettingsUpdate) =>
     request<OciSettingsData>("/api/settings/oci", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
-  updateOciObjectStorageSettings: (body: OciObjectStorageSettingsUpdate) =>
+  updateOciObjectStorageSettings: (version: string, body: OciObjectStorageSettingsUpdate) =>
     request<UploadStorageSettingsData>("/api/settings/oci/object-storage", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
   readOciConfig: (body: OciConfigReadRequest) =>

@@ -13,20 +13,26 @@ import {
   FormSkeleton,
   FormStatus,
   PageBody,
+  SaveErrorBanner,
   TimedLoadingState,
   toast,
+  useEditableForm,
 } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw, Save, ShieldCheck } from "lucide-react";
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { useSettingsDraftGuard, type DraftGuardMessages } from "../guards/useSettingsDraftGuard";
 import { SYSTEM_SETTINGS_PATHS } from "../paths";
 import { GUARDRAIL_SETTINGS_MESSAGES, type GuardrailSettingsMessages } from "./messages";
-import { GUARDRAIL_SETTINGS_QUERY_KEY, type GuardrailSettingsApi, type GuardrailSettingsUpdate } from "./types";
+import { GUARDRAIL_SETTINGS_QUERY_KEY, type GuardrailSettingsApi, type GuardrailSettingsData, type GuardrailSettingsUpdate } from "./types";
 
 const OFFICIAL_DOCS_URL = "https://docs.oracle.com/en-us/iaas/Content/generative-ai/guardrails.htm";
+
+const selectionOf = (data?: GuardrailSettingsData): GuardrailSettingsUpdate => ({
+  input_enabled: data?.input_enabled ?? false,
+  output_enabled: data?.output_enabled ?? false,
+});
 
 export interface GuardrailSettingsPageProps {
   /** 製品の API 関数（GET / PATCH /api/settings/guardrail）。 */
@@ -44,17 +50,13 @@ export function GuardrailSettingsPage({ api, errorMessage, messages, draftGuardM
   const m = { ...GUARDRAIL_SETTINGS_MESSAGES, ...messages };
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: GUARDRAIL_SETTINGS_QUERY_KEY, queryFn: ({ signal }) => api.get({ signal }) });
+  const settings = query.data;
+  const edit = useEditableForm({ saved: selectionOf(settings), version: settings ? settings.etag : "" });
+  const { form: selection, setForm: setSelection, dirty } = edit;
   const save = useMutation({
-    mutationFn: (payload: GuardrailSettingsUpdate) => api.update(payload),
+    mutationFn: (payload: GuardrailSettingsUpdate) => api.update(edit.version, payload),
     onSuccess: (data) => queryClient.setQueryData(GUARDRAIL_SETTINGS_QUERY_KEY, data),
   });
-  const [selection, setSelection] = useState<GuardrailSettingsUpdate | null>(null);
-  useEffect(() => {
-    if (query.data) setSelection({ input_enabled: query.data.input_enabled, output_enabled: query.data.output_enabled });
-  }, [query.data]);
-  const settings = query.data;
-  const dirty = selection !== null && settings !== undefined
-    && (selection.input_enabled !== settings.input_enabled || selection.output_enabled !== settings.output_enabled);
   useSettingsDraftGuard(dirty, save.isPending, draftGuardMessages);
 
   if (query.isPending) {
@@ -73,10 +75,16 @@ export function GuardrailSettingsPage({ api, errorMessage, messages, draftGuardM
       </PageBody>
     );
   }
-  if (selection === null) return null;
   const warning = (selection.input_enabled || selection.output_enabled) && !settings.oci_configured
     ? settings.oci_warning_code === "oci_guardrails_compartment_missing" ? m.compartmentMissing : m.credentialsInvalid
     : null;
+  const saveError = (save.error && errorMessage?.(save.error)) || m.saveError;
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.get();
+    queryClient.setQueryData(GUARDRAIL_SETTINGS_QUERY_KEY, latest);
+    save.reset();
+    return { saved: selectionOf(latest), version: latest.etag };
+  });
   const sides = [
     { key: "input_enabled", label: m.input, description: m.inputDescription, id: "guardrail-input-description" },
     { key: "output_enabled", label: m.output, description: m.outputDescription, id: "guardrail-output-description" },
@@ -130,22 +138,23 @@ export function GuardrailSettingsPage({ api, errorMessage, messages, draftGuardM
               {warning}
             </Banner>
           ) : null}
+          <SaveErrorBanner message={reloadLatest ? saveError : null} attemptKey={save.submittedAt} onReloadLatest={reloadLatest} testId="guardrail-save-error" />
           <FormActionBar
             ariaLabel={m.actionsLabel}
             primaryActions={[{
               id: "save", label: m.save, icon: Save, loading: save.isPending, disabled: !dirty,
               onClick: () => save.mutate(selection, {
                 onSuccess: (data) => {
-                  setSelection({ input_enabled: data.input_enabled, output_enabled: data.output_enabled });
+                  edit.markSaved(selectionOf(data), data.etag, selection);
                   toast.success(m.saved);
                 },
               }),
             }]}
             secondaryActions={[{
               id: "reset", label: m.reset, icon: RotateCcw, disabled: !dirty || save.isPending,
-              onClick: () => { save.reset(); setSelection({ input_enabled: settings.input_enabled, output_enabled: settings.output_enabled }); },
+              onClick: () => { save.reset(); edit.discard(); },
             }]}
-            status={save.isError ? <FormStatus tone="danger" message={(save.error && errorMessage?.(save.error)) || m.saveError} />
+            status={save.isError && !reloadLatest ? <FormStatus tone="danger" message={saveError} />
               : dirty ? <FormStatus tone="warning" message={m.unsaved} /> : null}
           />
         </CardContent>

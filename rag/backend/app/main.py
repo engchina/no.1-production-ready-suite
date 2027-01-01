@@ -10,6 +10,11 @@ from fastapi.exceptions import RequestValidationError
 
 # 共有 backend インフラ（CORS / request-id / エラー envelope）。
 from pr_backend_core import ApiResponse
+from pr_backend_core.api.edit_version import (
+    EDIT_CONFLICT_CODE,
+    EDIT_CONFLICT_MESSAGE,
+    EditConflictError,
+)
 from pr_backend_core.api.errors import api_error_response, http_exception_messages
 from pr_backend_core.api.validation import validation_error_response
 from pr_backend_core.observability.metrics import MetricsMiddleware
@@ -271,6 +276,19 @@ def create_app() -> FastAPI:
             http_exception_messages(exc.detail, exc.status_code),
             headers=exc.headers,
             request_id=_response_request_id(request),
+        )
+
+    @app.exception_handler(EditConflictError)
+    async def edit_conflict_handler(request: Request, exc: EditConflictError) -> JSONResponse:
+        """編集を始めた後に、ほかの操作で対象が変わっている（保存しない。D-7584）。"""
+        body = ApiResponse[object](data=None, error_messages=[EDIT_CONFLICT_MESSAGE]).model_dump(
+            mode="json"
+        )
+        body["error_code"] = EDIT_CONFLICT_CODE
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=body,
+            headers={"X-Request-ID": _response_request_id(request)},
         )
 
     from app.rag.language_pack_contract import LanguagePackSnapshotError

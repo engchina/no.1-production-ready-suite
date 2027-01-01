@@ -813,7 +813,7 @@ router.include_router(
 router.include_router(
     build_answer_notice_router(
         load=lambda: get_security_service().load_answer_notice(),
-        save=lambda record: get_security_service().save_answer_notice(record),
+        save=lambda record, etag: get_security_service().save_answer_notice(record, etag),
         write_dependencies=[Depends(require_system_settings_write)],
     ),
     prefix="/settings",
