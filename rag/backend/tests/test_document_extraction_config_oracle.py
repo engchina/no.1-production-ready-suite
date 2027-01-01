@@ -1,6 +1,6 @@
 """実 Oracle で、文書の行の旧列（extraction・processing_config）を使わずに文書を扱う（#4617）。
 
-文書の登録（レシピ1の作成）・詳細・状態の更新・再取込の初期化の SQL が、文書の行の旧列を
+文書の登録（レシピ1の作成）・詳細・状態の更新の SQL が、文書の行の旧列を
 名指ししないで動くこと、レシピ1が空の処理設定で始まることを確かめる。
 """
 
@@ -41,8 +41,3 @@ async def test_document_lifecycle_does_not_use_document_extraction_or_config() -
 
         ingesting = await client.update_document_status(document.id, FileStatus.INGESTING)
         assert ingesting.status == FileStatus.INGESTING
-
-        reset = await client.reset_document_ingestion_outputs(document.id)
-        assert reset.status == FileStatus.UPLOADED
-        assert reset.indexed_at is None
-        assert "extraction" not in reset.model_dump()

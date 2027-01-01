@@ -6,6 +6,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from threading import Barrier
+from uuid import uuid4
 
 import pytest
 import test_runtime_checkpoint_oracle_live as checkpoints
@@ -13,6 +14,7 @@ from clock_support import RuntimeClock
 
 from app.features.agent.runtime import (
     AgentProfile,
+    RunAlreadySubmittedError,
     RunCreateRequest,
     RunState,
     RunStatus,
@@ -120,6 +122,29 @@ def test_same_text_does_not_merge_distinct_requests(conversation: Thread) -> Non
         (older.id, "回答A"),
         (newer.id, "回答B"),
     ]
+
+
+def test_same_submission_from_two_connections_creates_one_run(conversation: Thread) -> None:
+    """同じ送信が別の接続から同時に届いても、Run は 1 つ（#7603）。"""
+    request = RunCreateRequest(
+        goal="続き", agent_id="default", thread_id=conversation.tid, client_request_id=uuid4()
+    )
+    workers = [conversation.load(), conversation.load()]
+    ready = Barrier(2, timeout=15)
+
+    def submit(repo: Repository) -> tuple[bool, str]:
+        ready.wait()
+        try:
+            run = repo.create_builtin_run(request, created_by_user_uuid=conversation.owner)
+        except RunAlreadySubmittedError as exc:
+            return False, exc.run.id
+        return True, run.id
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(submit, workers))
+    assert sorted(created for created, _ in results) == [False, True]
+    assert results[0][1] == results[1][1]
+    assert [r.id for r in conversation.history()] == [conversation.first.id, results[0][1]]
 
 
 @pytest.mark.parametrize("state", ["queued", "cancelled", "failed"])

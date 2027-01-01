@@ -661,7 +661,7 @@ test("Wiki で選んだファイルをチャットでもそのまま使い、送
 
   await page.getByTestId("chat-send").click();
   await expect.poll(() => chat.sent).toEqual([{
-    goal: "資料の確認方法", agent_id: "rag-chat",
+    goal: "資料の確認方法", agent_id: "rag-chat", client_request_id: expect.any(String),
     file_scope: { method: "only", selected: [{ document_id: "doc-0", file_name: files[0].name }], search_answer_profile_id: profiles[0].id },
   }]);
   // 送った後も選択は残り、Wiki 検索へ戻っても同じ。
@@ -1799,7 +1799,7 @@ test("Wiki で選んだ分類は検索だけに効き、チャットの質問に
   await expect(page.getByTestId("chat-selected-files")).toHaveCount(0);
   await expectNoPageOverflow(page);
   await page.getByTestId("chat-send").click();
-  await expect.poll(() => chat.sent).toEqual([{ goal: "資料の確認方法", agent_id: "rag-chat" }]);
+  await expect.poll(() => chat.sent).toEqual([{ goal: "資料の確認方法", agent_id: "rag-chat", client_request_id: expect.any(String) }]);
 });
 
 // 詳細がシートになる幅では、選んだものの行（「詳細を開く」）が一覧の下に続く（#7541）。

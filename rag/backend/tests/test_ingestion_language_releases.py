@@ -85,7 +85,7 @@ async def test_worker_and_followup_job_keep_pinned_release(
             assert identity == pinned.id
             return identity
 
-        async def create_ingestion_job(self, item: IngestionJob) -> IngestionJob:
+        async def create_ingestion_job(self, item: IngestionJob, **_: object) -> IngestionJob:
             recorded.append(item)
             return item
 

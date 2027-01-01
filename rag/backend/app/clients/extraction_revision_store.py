@@ -24,6 +24,7 @@ from pr_backend_core.version_retention import versions_to_prune
 from app.clients.oracle import (
     OracleConnectionProtocol,
     ReviewedExtractionWrite,
+    _delete_unreferenced_extraction,
     _execute,
     _fetch_all,
     _fetch_one,
@@ -258,22 +259,8 @@ def commit_extraction_revision(
         changed_element_count=len(extraction_element_changes(source_extraction, write.extraction)),
         extraction=payload,
     )
-    _execute(
-        connection,
-        """
-        DELETE FROM rag_document_extractions e
-        WHERE e.document_id = :document_id
-          AND e.extraction_recipe_id = :extraction_recipe_id
-          AND NOT EXISTS (
-              SELECT 1 FROM rag_chunk_sets cs
-              WHERE cs.extraction_recipe_id = e.extraction_recipe_id
-          )
-          AND NOT EXISTS (
-              SELECT 1 FROM rag_document_recipes r
-              WHERE r.active_extraction_recipe_id = e.extraction_recipe_id
-          )
-        """,
-        {"document_id": document_id, "extraction_recipe_id": source_extraction_recipe_id},
+    _delete_unreferenced_extraction(
+        connection, document_id=document_id, extraction_recipe_id=source_extraction_recipe_id
     )
     _prune_revisions(connection, recipe_id, keep=(revision_no, base_revision_no))
     return revision_no

@@ -94,6 +94,63 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
     expect(sentApi.deleted).toEqual(["att-1"]);
   });
 
+  test("送れなかった質問の再送信は、同じ送信の ID と同じ添付で送る（#7603）", async ({ page }) => {
+    await mockAttachments(page, { enabled: true });
+    const bodies: { client_request_id?: string; attachment_ids?: string[] }[] = [];
+    await page.route("**/api/runs", (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      bodies.push(route.request().postDataJSON());
+      return bodies.length === 1 ? route.abort("connectionreset") : route.fallback();
+    });
+    await page.goto("/chat");
+    await page.getByTestId("chat-attachments-input").setInputFiles(csv);
+    await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
+    await page.getByRole("textbox", { name: "質問" }).fill("添付の表の件数は？");
+    await page.getByTestId("chat-send").click();
+    await page.getByTestId("chat-send-failure").getByRole("button", { name: "再送信" }).click();
+    await expect(page.getByText("「添付の表の件数は？」への回答です。")).toBeVisible();
+    expect(bodies[0].attachment_ids).toEqual(["att-1"]);
+    expect(bodies[1]).toEqual(bodies[0]);
+  });
+
+  test("添付した質問の後の確認の取り消しは、再送信でも前の質問の添付を付けない（#7603）", async ({ page, mockApi }) => {
+    await mockAttachments(page, { enabled: true });
+    const bodies: Record<string, unknown>[] = [];
+    await page.route("**/api/runs", (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      bodies.push(route.request().postDataJSON());
+      return bodies.length === 2 ? route.abort("connectionreset") : route.fallback();
+    });
+    // 添付した質問の回答が、利用者の確認を待つ。
+    const { runs } = mockApi.state;
+    runs.push = (run) => {
+      const artifacts = run.artifacts as unknown[];
+      const pending = { kind: "rag", condition_id: "screen", label: "画面", question: "どの画面ですか？", options: [] };
+      artifacts.push({
+        id: `${String(run.id)}-support`,
+        kind: "support_task",
+        name: "支援タスクの状態",
+        created_at: MOCK_NOW,
+        content: { pending_clarifications: [pending], clarification_cancellations: [] },
+      });
+      return Array.prototype.push.call(runs, run);
+    };
+    await page.goto("/chat");
+    await page.getByTestId("chat-attachments-input").setInputFiles(csv);
+    await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
+    await page.getByRole("textbox", { name: "質問" }).fill("添付の表の件数は？");
+    await page.getByTestId("chat-send").click();
+    await page.getByRole("button", { name: "資料の検索は不要" }).click();
+    const failure = page.getByTestId("chat-send-failure");
+    await expect(failure).toBeVisible();
+    await expect(page.getByTestId("chat-pending-turn")).not.toContainText("売上表.csv");
+    await failure.getByRole("button", { name: "再送信" }).click();
+    await expect.poll(() => bodies.length).toBe(3);
+    expect(bodies[0]).toMatchObject({ attachment_ids: ["att-1"] });
+    expect(bodies[1]).not.toHaveProperty("attachment_ids");
+    expect(bodies[2]).toEqual(bodies[1]);
+  });
+
   test("安全チェックが止めた質問は、質問と添付を入力欄に戻す (#7241)", async ({ page }) => {
     await mockAttachments(page, { enabled: true });
     await page.route("**/api/runs", (route) =>
