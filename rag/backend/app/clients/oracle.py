@@ -4661,49 +4661,44 @@ class OracleClient:
 
     async def list_answer_prompts(self) -> dict[str, dict[str, object]]:
         """編集した回答生成のプロンプトを {key: {content, updated_at}} で返す(未編集は含めない)。"""
-        rows = await self._fetch_all(
-            "SELECT prompt_key, content, updated_at FROM rag_answer_prompts", {}
-        )
-        return {
-            str(row["prompt_key"]): {
-                "content": str(row.get("content") or ""),
-                "updated_at": row.get("updated_at"),
-            }
-            for row in rows
-        }
+        return await self._run_transaction(_answer_prompt_rows)
 
-    async def save_answer_prompt(self, key: str, content: str) -> None:
-        """回答生成のプロンプトを保存する(同じ key は上書き)。"""
+    async def edit_answer_prompts(
+        self, edit: Callable[[dict[str, dict[str, object]]], Mapping[str, str | None]]
+    ) -> dict[str, dict[str, object]]:
+        """今の保存値を ``edit`` へ渡し、返った変更（None は既定へ戻す）を保存して、後の値を返す。
 
-        def operation(connection: OracleConnectionProtocol) -> None:
-            _execute(
-                connection,
-                """
-                MERGE INTO rag_answer_prompts target
-                USING (SELECT :prompt_key AS prompt_key FROM dual) source
-                ON (target.prompt_key = source.prompt_key)
-                WHEN MATCHED THEN UPDATE SET
-                    target.content = :content,
-                    target.updated_at = SYSTIMESTAMP
-                WHEN NOT MATCHED THEN INSERT (prompt_key, content)
-                VALUES (:prompt_key, :content)
-                """,
-                {"prompt_key": key, "content": content},
-            )
+        1 つの保存が別の行も移すので、行でなく表を lock する（行が無いときも直列になる）。
+        版の照合も ``edit`` の中で行い、断るときは例外を投げる(#7588)。
+        """
 
-        await self._run_transaction(operation)
+        def operation(connection: OracleConnectionProtocol) -> dict[str, dict[str, object]]:
+            _execute(connection, "LOCK TABLE rag_answer_prompts IN EXCLUSIVE MODE", {})
+            for key, content in edit(_answer_prompt_rows(connection)).items():
+                if content is None:
+                    _execute(
+                        connection,
+                        "DELETE FROM rag_answer_prompts WHERE prompt_key = :prompt_key",
+                        {"prompt_key": key},
+                    )
+                    continue
+                _execute(
+                    connection,
+                    """
+                    MERGE INTO rag_answer_prompts target
+                    USING (SELECT :prompt_key AS prompt_key FROM dual) source
+                    ON (target.prompt_key = source.prompt_key)
+                    WHEN MATCHED THEN UPDATE SET
+                        target.content = :content,
+                        target.updated_at = SYSTIMESTAMP
+                    WHEN NOT MATCHED THEN INSERT (prompt_key, content)
+                    VALUES (:prompt_key, :content)
+                    """,
+                    {"prompt_key": key, "content": content},
+                )
+            return _answer_prompt_rows(connection)
 
-    async def delete_answer_prompt(self, key: str) -> bool:
-        """保存した回答生成のプロンプトを消して既定値へ戻す。消した場合 True。"""
-
-        def operation(connection: OracleConnectionProtocol) -> int:
-            return _execute_count(
-                connection,
-                "DELETE FROM rag_answer_prompts WHERE prompt_key = :prompt_key",
-                {"prompt_key": key},
-            )
-
-        return await self._run_transaction(operation) > 0
+        return await self._run_transaction(operation)
 
     async def answer_prompt_overrides(self) -> dict[str, str]:
         """回答・解析へ渡すプロンプトの上書き({key: content})。編集できる key だけを渡す。"""
@@ -18296,6 +18291,19 @@ def _to_knowledge_base_summary(
         updated_at=knowledge_base.updated_at,
         archived_at=knowledge_base.archived_at,
     )
+
+
+def _answer_prompt_rows(connection: OracleConnectionProtocol) -> dict[str, dict[str, object]]:
+    rows = _fetch_all(
+        connection, "SELECT prompt_key, content, updated_at FROM rag_answer_prompts", {}
+    )
+    return {
+        str(row["prompt_key"]): {
+            "content": str(row.get("content") or ""),
+            "updated_at": row.get("updated_at"),
+        }
+        for row in rows
+    }
 
 
 def document_recipe_etag(processing_config: object) -> str:

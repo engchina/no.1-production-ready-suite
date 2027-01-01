@@ -2694,9 +2694,14 @@ async def put_run_admin_review(
     run_id: str,
     review: RunFeedbackRequest,
     request: Request,
+    if_match: IfMatchHeader = None,
     _: None = Depends(require_admin),
 ) -> ApiResponse[RunState]:
-    """管理者の評価（#774）。Agent 管理の権限でだれの回答にも付けられ、本人の評価とは別に残す。"""
+    """管理者の評価（#774）。Agent 管理の権限でだれの回答にも付けられ、本人の評価とは別に残す。
+
+    編集を始めたときの版（`If-Match`）と違えば保存せずに 409（#7588）。
+    """
+    expected_etag = require_if_match(if_match)
     if review.rating == "not_helpful" and review.reason is None:
         raise HTTPException(422, "解決しなかった理由を選んでください。")
     try:
@@ -2715,11 +2720,16 @@ async def put_run_admin_review(
                 user_uuid=_run_creator_user_uuid(request),
             ),
             admin=True,
+            expected_etag=expected_etag,
         )
     except RunNotRatableError as exc:
         raise HTTPException(
             status_code=409, detail="回答が出た Run にだけ評価を付けられます。"
         ) from exc
+    finally:
+        # フィードバックの一覧は、背景で書く事実の表を読む。書き終わるのを待ち、保存・競合の後の
+        # 取り直しが前の版を返さないようにする（間に合わなくても保存は済んでいる）。
+        await run_in_threadpool(run_facts_store.flush, 2.0)
     return ApiResponse(data=await _operation_run(request, updated))
 
 

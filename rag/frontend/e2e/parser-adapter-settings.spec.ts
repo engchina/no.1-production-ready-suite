@@ -1,6 +1,6 @@
 import { mockFeaturePrompts, verifyFeaturePrompt } from "./_feature-prompt-helpers";
 import { expect, test, type Page } from "./fixtures/test";
-import { refetchInBackground, refusedAsStale, reloadAfterEditConflict, editVersion, expectNoPageOverflow, mockLocalAuth, openSidebarNav } from "./_helpers";
+import { expectEditConflict, refetchInBackground, refusedAsStale, reloadAfterEditConflict, editVersion, expectNoPageOverflow, mockLocalAuth, openSidebarNav } from "./_helpers";
 import { findClippedPlaceholders } from "../../../platform/packages/ui/e2e/layout-checks";
 
 test.beforeEach(async ({ page }) => {
@@ -622,8 +622,8 @@ async function mockSectionRules(page: Page) {
     official: [{ name: "第1", pattern: "^第[0-9]+(\\s|$)", level: 1, enabled: true }],
     numbered: [{ name: "1.", pattern: "^[0-9]+\\.\\s", level: 1, enabled: true }],
   };
-  const envelope = () => ({
-    data: { mode: state.mode, rules: state.rules, presets, default_mode: "parser", default_rules: [] },
+  const envelope = (mode = state.mode) => ({
+    data: { etag: editVersion([mode, state.rules]), mode, rules: state.rules, presets, default_mode: "parser", default_rules: [] },
     error_messages: [],
     warning_messages: [],
   });
@@ -636,7 +636,7 @@ async function mockSectionRules(page: Page) {
     }
     await route.fulfill({ json: envelope() });
   });
-  return state;
+  return Object.assign(state, { envelope });
 }
 
 test("章節の抽出規則を独自の規則にして保存できる", { tag: "@responsive" }, async ({ page }) => {
@@ -742,6 +742,7 @@ test("図・画像の読み取りプロンプトは Vision の項目の中で編
         data: {
           prompts: [
             {
+              etag: editVersion(content),
               key: "image_retrieval",
               content,
               default_content: "既定の指示 {{image_metadata}}",
@@ -1510,13 +1511,23 @@ async function mockParserAdapters(
   });
 }
 
-function parserAdapterEnvelope(data: object) {
+interface ParserAdapterMock {
+  adapter_backend?: string;
+  adapters?: { backend: string; enabled: boolean; [key: string]: unknown }[];
+  connections?: readonly object[];
+  [key: string]: unknown;
+}
+
+/** 版は backend と同じく、解析エンジンの選択・解析後の処理・接続ごとに別（#7588）。 */
+function parserAdapterEnvelope(data: ParserAdapterMock) {
   const sourceRoutes = defaultSourceRoutes();
+  const { adapter_backend, adapters, connections, ...postParse } = data;
   return {
     data: {
+      etag: editVersion([adapter_backend, adapters?.map(({ backend, enabled }) => [backend, enabled])]),
+      post_parse_etag: editVersion(postParse),
       vision_image_purpose: "record",
       source_routes: sourceRoutes,
-      connections: defaultConnections(),
       capabilities: [
         { backend: "docling", modalities: ["pdf", "image"], extensions: [".pdf", ".png"] },
         // Unstructured の代表の拡張子（rag_parser_core.capabilities の一部。#3351 で .rst / .org を足し、
@@ -1542,6 +1553,10 @@ function parserAdapterEnvelope(data: object) {
         route_evidence: sourceRoutes,
       },
       ...data,
+      connections: (connections ?? defaultConnections()).map((connection) => ({
+        ...connection,
+        etag: editVersion(connection),
+      })),
     },
     error_messages: [],
     warning_messages: [],
@@ -1897,7 +1912,7 @@ test("画像の共通の読み取り指示は保存・再読込でき、固定�
     if (method !== "GET") requests.push(`${method}:${key}`);
     const part = (id: string, prompt_key: string | null = null) => ({ id, content: `## Step 1: 合成の${id}の指示`, prompt_key });
     await route.fulfill({ json: { data: {
-      prompts: ["image_retrieval", rulesKey].map(key => ({ key, content: saved.get(key) ?? builtin, default_content: builtin, customized: saved.has(key), required_placeholders: [], updated_at: null })),
+      prompts: ["image_retrieval", rulesKey].map(key => ({ etag: editVersion(saved.get(key) ?? null), key, content: saved.get(key) ?? builtin, default_content: builtin, customized: saved.has(key), required_placeholders: [], updated_at: null })),
       // 送る順: system → テンプレート → 共通の読み取り指示 → 対象の指示 → 周辺の読み方 → 出力形式（backend の readonly_prompt_stages）。
       stages: [{ id: "picture_description", phase: "ingestion", prompts: [
         part("system"), part("template", "image_retrieval"), { ...part("rules", rulesKey), content: saved.get(rulesKey) ?? builtin },
@@ -1985,4 +2000,119 @@ test("画像の用途は全体の既定を保存し再読込できる", { tag: "
     await expectNoPageOverflow(page);
     await purpose.locator("..").screenshot({path: testInfo.outputPath(`image-purpose-${testInfo.project.name}-${scheme}.png`)});
   }
+});
+
+// 解析エンジンの選択・解析後の処理・接続・章節の抽出規則は、版も保存も別（#7588）。
+const conflictSettings = (data: ParserAdapterMock = {}) =>
+  parserAdapterEnvelope({
+    adapter_backend: "docling",
+    effective_order: ["docling"],
+    config_source: "runtime",
+    vision_enabled: false,
+    field_extraction_enabled: false,
+    navigation_summary_enabled: false,
+    adapters: [
+      { ...disabledAdapter("docling"), enabled: true, selected: true, installed: true, status: "active" },
+      { ...disabledAdapter("unstructured"), installed: true, status: "available" },
+      disabledAdapter("dots_ocr"),
+    ],
+    ...data,
+  });
+
+async function openConflictSettings(page: Page) {
+  await mockFeaturePrompts(page);
+  await mockExtractionFields(page);
+  const sectionRules = await mockSectionRules(page);
+  await page.route("**/api/settings/parser-adapters", (route) => route.fulfill({ json: conflictSettings() }));
+  await page.goto("/settings/parser-adapters");
+  return sectionRules;
+}
+
+test("ほかの人が先に保存していたら、解析エンジンの選択を上書きせず、最新を読み込む", { tag: "@responsive" }, async ({ page }) => {
+  await openConflictSettings(page);
+  const docling = page.getByRole("radio", { name: "Docling", exact: true });
+  const dots = page.getByRole("radio", { name: /Dots\.OCR/ });
+  const unstructured = page.getByRole("radio", { name: /Unstructured/ });
+  await expect(docling).toBeChecked();
+  await dots.check();
+  const latest = conflictSettings({
+    adapter_backend: "unstructured",
+    effective_order: ["unstructured"],
+    adapters: [
+      { ...disabledAdapter("docling"), installed: true, status: "available" },
+      { ...disabledAdapter("unstructured"), enabled: true, selected: true, installed: true, status: "active" },
+      disabledAdapter("dots_ocr"),
+    ],
+  });
+  await expectEditConflict(page, {
+    url: "**/api/settings/parser-adapters",
+    latest,
+    version: latest.data.etag,
+    save: page.getByRole("group", { name: "文書解析の設定の操作" }).getByRole("button", { name: "保存", exact: true }),
+    testId: "parser-adapters-save-error",
+    kept: () => expect(dots).toBeChecked(),
+    reloaded: () => expect(unstructured).toBeChecked(),
+  });
+});
+
+test("ほかの人が先に保存していたら、解析後の処理を上書きせず、最新を読み込む", { tag: "@responsive" }, async ({ page }) => {
+  await openConflictSettings(page);
+  const vision = page.getByRole("switch", { name: "図・画像を AI で読み取る", exact: true });
+  const summary = page.getByRole("switch", { name: "章節の要約", exact: true });
+  await vision.click();
+  const latest = conflictSettings({ navigation_summary_enabled: true });
+  await expectEditConflict(page, {
+    url: "**/api/settings/parser-adapters",
+    latest,
+    version: latest.data.post_parse_etag,
+    save: page.getByRole("button", { name: "解析後の処理を保存", exact: true }),
+    testId: "post-parse-save-error",
+    kept: async () => {
+      await expect(vision).toBeChecked();
+      await expect(summary).not.toBeChecked();
+    },
+    reloaded: async () => {
+      await expect(vision).not.toBeChecked();
+      await expect(summary).toBeChecked();
+    },
+  });
+});
+
+test("ほかの人が先に保存していたら、外部の解析の接続を上書きせず、最新を読み込む", { tag: "@responsive" }, async ({ page }) => {
+  await openConflictSettings(page);
+  await dotsSettingsButton(page).click();
+  const model = dotsSheet(page).getByLabel("Model");
+  await model.fill("synthetic/mine");
+  const latest = conflictSettings({ connections: [{ ...defaultConnections()[0], model: "synthetic/theirs" }] });
+  await expectEditConflict(page, {
+    url: "**/api/settings/parser-adapters",
+    latest,
+    version: latest.data.connections[0].etag,
+    save: dotsSheetActions(page).getByRole("button", { name: "保存", exact: true }),
+    testId: "external-parser-dots_ocr-save-error",
+    kept: () => expect(model).toHaveValue("synthetic/mine"),
+    reloaded: () => expect(model).toHaveValue("synthetic/theirs"),
+  });
+});
+
+test("ほかの人が先に保存していたら、章節の抽出規則を上書きせず、最新を読み込む", { tag: "@responsive" }, async ({ page }) => {
+  const sectionRules = await openConflictSettings(page);
+  const editor = page.getByTestId("section-rules-editor");
+  const mode = editor.getByRole("combobox", { name: "方式" });
+  const original = (await mode.textContent())!;
+  await mode.click();
+  await page.getByRole("option", { name: "番号の規則：編・章・節・款・目・条" }).click();
+  const latest = sectionRules.envelope("numbered");
+  await expectEditConflict(page, {
+    url: "**/api/settings/section-rules",
+    latest,
+    version: latest.data.etag,
+    save: editor.getByRole("button", { name: "保存", exact: true }),
+    testId: "section-rules-save-error",
+    kept: () => expect(mode).toContainText("編・章・節・款・目・条"),
+    reloaded: async () => {
+      await expect(mode).not.toContainText("編・章・節・款・目・条");
+      await expect(mode).not.toHaveText(original);
+    },
+  });
 });

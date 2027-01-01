@@ -673,8 +673,11 @@ export const documentKnowledgeBases = (refs: { id: string; name: string }[]) => 
 });
 
 /** 保存の `If-Match` が今の版と違えば、backend と同じ競合の応答を返す（返したら true。#7588）。 */
-export async function refusedAsStale(route: Route, current: unknown): Promise<boolean> {
-  if (route.request().headers()["if-match"] === `"${editVersion(current)}"`) return false;
+export const refusedAsStale = (route: Route, current: unknown) => refusedAsStaleVersion(route, editVersion(current));
+
+/** `refusedAsStale` と同じ。今の版をそのまま渡す。 */
+export async function refusedAsStaleVersion(route: Route, version: string): Promise<boolean> {
+  if (route.request().headers()["if-match"] === `"${version}"`) return false;
   await route.fulfill({
     status: 409,
     json: {
@@ -699,4 +702,40 @@ export async function reloadAfterEditConflict(page: Page, testId: string): Promi
   await banner.getByRole("button", { name: "最新の内容を読み込む" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "破棄して読み込む" }).click();
   await expect(banner).toHaveCount(0);
+}
+
+/**
+ * 入力の途中でほかの人が保存したときの共通の確認（#7588）: 裏の取り直しで入力を消さず、保存は断って知らせ、
+ * 「最新の内容を読み込む」で最新の値にそろえる。`latest` は、ほかの人が保存した後の応答。
+ */
+export async function expectEditConflict(
+  page: Page,
+  options: {
+    url: string;
+    latest: unknown;
+    version: string;
+    save: Locator;
+    testId: string;
+    /** 自分の入力が残っていること。 */
+    kept: () => Promise<void>;
+    /** 最新の値になっていること。 */
+    reloaded: () => Promise<void>;
+  },
+): Promise<void> {
+  await page.route(options.url, async (route) => {
+    if (route.request().method() !== "GET") {
+      if (!(await refusedAsStaleVersion(route, options.version))) throw new Error("古い版で保存していません。");
+      return;
+    }
+    await route.fulfill({ json: options.latest });
+  });
+  const refetched = page.waitForResponse(options.url);
+  await refetchInBackground(page);
+  await refetched;
+  await options.kept();
+  await options.save.click();
+  await expect(page.getByTestId(options.testId)).toBeVisible();
+  await options.kept();
+  await reloadAfterEditConflict(page, options.testId);
+  await options.reloaded();
 }

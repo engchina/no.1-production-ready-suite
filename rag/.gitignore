@@ -177,6 +177,7 @@ backend/prompt-versions.json
 backend/extraction-fields.json
 backend/.extraction-fields.json.lock
 backend/section-rules.json
+backend/.section-rules.json.lock
 
 # Spyder project settings
 .spyderproject

@@ -30,6 +30,7 @@ function feedbackItem(id: string, question: string) {
     feedback_comment: "",
     admin_feedback_rating: null,
     admin_feedback_content: "",
+    admin_review_etag: "v1",
     created_at: "2026-07-19T00:00:00Z",
     feedback_updated_at: "2026-07-19T00:00:00Z",
     elapsed_ms: 120,
@@ -156,6 +157,7 @@ async function mockFeedbackApi(page: Page, options: MockOptions = {}) {
       rating: state.adminReviewPayload.rating,
       saved: true,
       feedback_content: state.adminReviewPayload.feedback_content,
+      etag: "v2",
       select_ai_feedback: {
         runtime: "oracle",
         executed: true,
@@ -904,4 +906,50 @@ test("Select AI feedback の削除に失敗し、続く取り直しも読めな�
   const detail = page.getByTestId("feedback-entry-detail-load-failed");
   await expect(detail).toContainText("合成の失敗: 削除できません。");
   await expect(detail).toContainText("合成の失敗: 表を読めません。");
+});
+
+test("ほかの管理者が先に保存していたら、レビューを上書きせず入力を残して知らせ、最新を読み込んで保存できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  let content = "最初のレビュー";
+  await mockFeedbackApi(page, {
+    items: () => [
+      { ...feedbackItem("hist-sales-1", "売上の推移を確認したい"), admin_feedback_rating: "bad", admin_feedback_content: content, admin_review_etag: encodeURIComponent(content) },
+    ],
+  });
+  await page.route("**/api/nl2sql/feedback/admin-review", (route) => {
+    if (route.request().headers()["if-match"] !== `"${encodeURIComponent(content)}"`) {
+      return route.fulfill({
+        status: 409,
+        json: { data: null, error_code: "EDIT_CONFLICT", error_messages: ["ほかの操作で変更されています。最新の内容を読み込んでください。"], warning_messages: [] },
+      });
+    }
+    content = String((route.request().postDataJSON() as Record<string, unknown>).feedback_content);
+    return envelope(route, { history_id: "hist-sales-1", rating: "bad", saved: true, feedback_content: content, etag: encodeURIComponent(content), select_ai_feedback: null });
+  });
+  await page.goto("/feedback-management?tab=appFeedback&feedback=hist-sales-1");
+  const comment = page.getByLabel("管理者レビューコメント（feedback_content）");
+  const save = page.getByRole("button", { name: "フィードバック保存", exact: true });
+  await expect(comment).toHaveValue("最初のレビュー");
+  await comment.fill("後の人のレビュー");
+  content = "先の人のレビュー";
+  await save.click();
+
+  const banner = page.getByTestId("app-feedback-save-error");
+  await expect(banner.getByRole("alert")).toContainText("ほかの操作で変更されています。最新の内容を読み込んでください。");
+  await expect(comment).toHaveValue("後の人のレビュー");
+  expect(content).toBe("先の人のレビュー");
+  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath("edit-conflict.png") });
+
+  await banner.getByRole("button", { name: "最新の内容を読み込む" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "破棄して読み込む" }).click();
+  await expect(banner).toHaveCount(0);
+  await expect(comment).toHaveValue("先の人のレビュー");
+  // 読み直した後は、続けて保存できる。
+  for (const text of ["読み直した後のレビュー", "続けて直したレビュー"]) {
+    await comment.fill(text);
+    await save.click();
+    await expect.poll(() => content).toBe(text);
+    await expect(comment).toBeEnabled();
+  }
+  await expect(banner).toHaveCount(0);
 });

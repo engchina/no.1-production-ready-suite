@@ -58,6 +58,7 @@ async function mockRetrieval(page: Page) {
     [
       "**/api/settings/answering",
       {
+        etag: "v1",
         neighbor_child_count: 3,
         answer_timeout_seconds: 600,
         rerank_enabled: true,
@@ -92,6 +93,7 @@ function chunkingSettings(strategy: string) {
     chunk_size: 800,
     overlap: 120,
     min_chars: 120,
+    etag: "v1",
     delimiter: ["\\n\\n"],
     context_header_enabled: true,
     chunk_child_target_chars: 1000,
@@ -151,6 +153,8 @@ async function mockParserAdapters(page: Page) {
   await page.route("**/api/settings/parser-adapters", (route) =>
     fulfillDocumentInspection(route, {
       json: apiEnvelope({
+        etag: "v1",
+        post_parse_etag: "v1",
         adapter_backend: "docling",
         effective_order: ["docling"],
         config_source: "runtime",
@@ -200,6 +204,7 @@ async function mockParserAdapters(page: Page) {
   await page.route("**/api/settings/section-rules", (route) =>
     fulfillDocumentInspection(route, {
       json: apiEnvelope({
+        etag: "v1",
         mode: "custom",
         rules: [
           { name: "章", pattern: "^第[0-9]+章", level: 1, enabled: true },
@@ -245,6 +250,7 @@ async function mockAnswerPrompts(page: Page) {
       json: apiEnvelope({
         prompts: [
           {
+            etag: "v1",
             key: "generation.role",
             content: "## Step 1: 合成の保存した役割の文",
             default_content: "## Step 1: 合成の役割の文",

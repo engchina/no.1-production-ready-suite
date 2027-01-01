@@ -66,7 +66,7 @@ describe("api.request envelope", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    await api.updateFileTypeDefaultsSettings({ entries: {} });
+    await api.updateFileTypeDefaultsSettings("v1", { entries: {} });
 
     const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(path).toBe("/api/settings/file-type-defaults");
@@ -950,7 +950,9 @@ describe("api.request envelope", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await api.updateParserAdapterSettings(requestPayload);
+    const result = await api.updateParserAdapterSettings("v1", requestPayload);
+
+    expect(fetchMock.mock.calls[0][1].headers.get("If-Match")).toBe('"v1"');
 
     expect(result.effective_order).toEqual(["docling"]);
     expect(result.adapters.map((adapter) => adapter.backend)).toContain("dots_ocr");

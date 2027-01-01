@@ -1,6 +1,6 @@
 import { exerciseSelectScrollbar } from "./_select-scrollbar";
 import { expect, test, type Page } from "./fixtures/test";
-import { expectNoPageOverflow, mockLocalAuth, openSearchableMultiSelect, openSidebarNav, searchableMultiSelectTrigger } from "./_helpers";
+import { expectEditConflict, editVersion, expectNoPageOverflow, mockLocalAuth, openSearchableMultiSelect, openSidebarNav, searchableMultiSelectTrigger } from "./_helpers";
 
 test.beforeEach(async ({ page }) => {
   await mockLocalAuth(page);
@@ -363,6 +363,7 @@ function chunkingEnvelope(overrides: ChunkingOverrides = {}) {
   ];
   return {
     data: {
+      etag: editVersion(overrides),
       strategy,
       chunk_size: overrides.chunk_size ?? 800,
       overlap: overrides.overlap ?? 120,
@@ -650,3 +651,20 @@ for (const viewport of [
     await expect(actions.getByRole("button", { name: "保存" })).toBeDisabled();
   });
 }
+
+test("ほかの人が先に保存していたら、文書分割の設定を上書きせず、最新を読み込む", { tag: "@responsive" }, async ({ page }) => {
+  await mockChunkingSettings(page);
+  await page.goto("/settings/chunking");
+  const size = page.getByRole("spinbutton", { name: "chunk サイズ(文字)", exact: true });
+  await size.fill("900");
+  const latest = chunkingEnvelope({ overlap: 100, chunk_size: 700 });
+  await expectEditConflict(page, {
+    url: "**/api/settings/chunking",
+    latest,
+    version: latest.data.etag,
+    save: page.getByRole("button", { name: "保存", exact: true }),
+    testId: "settings-chunking-save-error",
+    kept: () => expect(size).toHaveValue("900"),
+    reloaded: () => expect(size).toHaveValue("700"),
+  });
+});

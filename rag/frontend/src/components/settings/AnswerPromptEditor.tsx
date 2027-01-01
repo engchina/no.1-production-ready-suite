@@ -3,16 +3,19 @@ import {
   FormActionBar,
   FormGrid,
   FormStatus,
+  SaveErrorBanner,
   Skeleton,
   StatusBadge,
   TextareaField,
   TimedLoadingState,
+  useEditableForm,
 } from "@production-ready/ui";
 import { History, RotateCcw, Save } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
-import { ApiError, type AnswerPromptKey, type AnswerPromptStage, type AnswerPromptView } from "@/lib/api";
+import { api, ApiError, type AnswerPromptKey, type AnswerPromptStage, type AnswerPromptView } from "@/lib/api";
 import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { ja, t, type I18nKey } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
@@ -53,7 +56,8 @@ export function AnswerPromptPanel({
       </TimedLoadingState>
     );
   }
-  if (query.isError || !prompt) {
+  // 裏の取り直しの失敗では、編集中の欄を片付けない。
+  if (!prompt) {
     return (
       <ErrorState message={t("settings.answerPrompts.loadError")} onRetry={() => void query.refetch()} />
     );
@@ -65,6 +69,9 @@ export function AnswerPromptPanel({
   );
 }
 
+/** 編集欄の内容と、「既定に戻す」を押した後か（保存で、保存した内容の削除を送る）。 */
+const promptForm = (prompt: AnswerPromptView) => ({ content: prompt.content, restoreDefault: false });
+
 function AnswerPromptEditor({
   prompt,
   fieldLabel: suppliedLabel,
@@ -75,16 +82,20 @@ function AnswerPromptEditor({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const save = useSaveAnswerPrompt();
-  const [content, setContent] = useState(prompt.content);
-  // 編集欄が基にした保存値。保存値が変わったレンダーで、未編集なら編集欄を保存値へ揃える。
-  // 編集中の内容は背景の再取得で上書きしない(UX 契約 workspace-state。#276)。
-  const [baseContent, setBaseContent] = useState(prompt.content);
-  if (prompt.content !== baseContent) {
-    setBaseContent(prompt.content);
-    if (content === baseContent) setContent(prompt.content);
-  }
-  const [restoreDefault, setRestoreDefault] = useState(false);
-  const dirty = content !== prompt.content || (restoreDefault && prompt.customized);
+  const queryClient = useQueryClient();
+  // 編集中の内容と版は、背景の再取得で上書きしない（UX 契約 workspace-state。#276・#7588）。
+  const edit = useEditableForm({ saved: promptForm(prompt), version: prompt.etag });
+  const { content, restoreDefault } = edit.form;
+  const { dirty } = edit;
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.getAnswerPrompts();
+    const current = latest.prompts.find((item) => item.key === prompt.key) ?? prompt;
+    queryClient.setQueryData(["settings", "answer-prompts"], latest);
+    save.reset();
+    setShowError(false);
+    return { saved: promptForm(current), version: current.etag };
+  });
+  const saveError = save.error instanceof ApiError ? save.error.message : t("settings.answerPrompts.saveError");
   // 保存を押した後だけ欄のエラーを出す（直すと消える）。
   const [showError, setShowError] = useState(false);
   const fieldLabel = suppliedLabel ?? t(`settings.answerPrompts.${prompt.key}.field` as I18nKey);
@@ -103,10 +114,11 @@ function AnswerPromptEditor({
     setShowError(true);
     if (focusFirstInvalidField([[inputId, error]])) return;
     save.mutate(
-      { key: prompt.key, content: restoreDefault ? null : content },
+      { key: prompt.key, version: edit.version, content: restoreDefault ? null : content },
       // 保存の成功は Toast、失敗は操作の行の FormStatus（messaging.md §10.2）。
-      { onSuccess: () => {
-          setRestoreDefault(false);
+      { onSuccess: (data) => {
+          const saved = data.prompts.find((item) => item.key === prompt.key);
+          if (saved) edit.markSaved(promptForm(saved), saved.etag, edit.form);
           toast.success(t("settings.answerPrompts.saved"));
         } }
     );
@@ -115,15 +127,14 @@ function AnswerPromptEditor({
   function discard() {
     save.reset();
     setShowError(false);
-    setContent(prompt.content);
-    setRestoreDefault(false);
+    edit.discard();
   }
 
   function reset() {
     save.reset();
     setShowError(false);
-    setContent(prompt.default_content);
-    setRestoreDefault(true);
+    // 変えていないプロンプトは、もともと既定の文を使っている（消すものが無い）。
+    edit.setForm({ content: prompt.default_content, restoreDefault: prompt.customized });
   }
 
   return (
@@ -148,11 +159,20 @@ function AnswerPromptEditor({
           disabled={save.isPending}
           onChange={(event) => {
             save.reset();
-            setContent(event.target.value);
-            if (event.target.value !== prompt.default_content) setRestoreDefault(false);
+            const value = event.target.value;
+            edit.setForm((current) => ({
+              content: value,
+              restoreDefault: current.restoreDefault && value === prompt.default_content,
+            }));
           }}
         />
       </FormGrid>
+      <SaveErrorBanner
+        message={reloadLatest ? saveError : null}
+        attemptKey={save.submittedAt}
+        onReloadLatest={reloadLatest}
+        testId={`${inputId}-save-error`}
+      />
       <FormActionBar
         ariaLabel={t("settings.answerPrompts.actions.label")}
         primaryActions={[
@@ -182,13 +202,8 @@ function AnswerPromptEditor({
           onClick: reset,
         }}
         status={
-          save.isError ? (
-            <FormStatus
-              tone="danger"
-              message={
-                save.error instanceof ApiError ? save.error.message : t("settings.answerPrompts.saveError")
-              }
-            />
+          save.isError && !reloadLatest ? (
+            <FormStatus tone="danger" message={saveError} />
           ) : dirty ? (
             <FormStatus tone="warning" message={t(restoreDefault ? "settings.answerPrompts.resetPending" : "settings.answerPrompts.unsaved")} />
           ) : (

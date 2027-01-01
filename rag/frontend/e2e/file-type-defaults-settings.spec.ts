@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./fixtures/test";
-import { expectNoPageOverflow, mockLocalAuth } from "./_helpers";
+import { expectEditConflict, editVersion, expectNoPageOverflow, mockLocalAuth } from "./_helpers";
 
 const ROW_DEFAULTS = {
   preprocess_profile: null,
@@ -89,6 +89,7 @@ function settingsBody(overrides: Record<string, Record<string, unknown>> = {}) {
     },
   ].map((row) => ({ ...ROW_DEFAULTS, ...row, ...(overrides[row.file_type] ?? {}) }));
   return {
+    etag: editVersion(overrides),
     rows,
     chunking_options: [
       "structure_aware",
@@ -288,4 +289,21 @@ test("使えない選択肢があっても各選択欄の下に補助リンク�
   await expect(page.getByTestId("file-type-word-parser")).toBeVisible();
   await expectNoPageOverflow(page);
   await page.screenshot({ path: testInfo.outputPath("parser-links-removed.png"), fullPage: true });
+});
+
+test("ほかの人が先に保存していたら、形式別の既定を上書きせず、最新を読み込む", { tag: "@responsive" }, async ({ page }) => {
+  await mockSettings(page);
+  await page.goto("/settings/file-type-defaults");
+  const chunking = page.getByTestId("file-type-pdf-chunking");
+  await chooseSelectFieldOption(chunking, "ページ単位");
+  const latest = settingsBody({ pdf: { chunking_strategy: "fixed_size" } });
+  await expectEditConflict(page, {
+    url: "**/api/settings/file-type-defaults",
+    latest: { data: latest, error_messages: [], warning_messages: [] },
+    version: latest.etag,
+    save: page.getByRole("button", { name: "保存", exact: true }),
+    testId: "file-type-defaults-save-error",
+    kept: () => expect(chunking).toContainText("ページ単位"),
+    reloaded: () => expect(chunking).toContainText("固定長"),
+  });
 });

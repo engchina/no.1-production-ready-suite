@@ -434,8 +434,8 @@ export function useSectionRulesSettings() {
 export function useSaveSectionRulesSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { mode: SectionRulesMode; rules: SectionRule[] }) =>
-      api.saveSectionRulesSettings(body),
+    mutationFn: ({ version, ...body }: { version: string; mode: SectionRulesMode; rules: SectionRule[] }) =>
+      api.saveSectionRulesSettings(version, body),
     onSuccess: (data) => {
       qc.setQueryData(["settings", "section-rules"], data);
       void qc.invalidateQueries({ queryKey: ["documents"] });
@@ -1271,8 +1271,8 @@ export function useRuntimeKnowledge(searchAnswerProfileId: string) {
 export function useEditRuntimeKnowledge(searchAnswerProfileId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: RuntimeKnowledgeEditRequest) =>
-      api.editRuntimeKnowledge(searchAnswerProfileId, body),
+    mutationFn: ({ version, body }: { version: string; body: RuntimeKnowledgeEditRequest }) =>
+      api.editRuntimeKnowledge(searchAnswerProfileId, version, body),
     onSuccess: (data) => {
       qc.setQueryData(
         ["search-answer-profiles", searchAnswerProfileId, "runtime-knowledge"],
@@ -1401,8 +1401,8 @@ export function useAnswerPrompts() {
 export function useSaveAnswerPrompt() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ key, content }: { key: AnswerPromptKey; content: string | null }) =>
-      content === null ? api.resetAnswerPrompt(key) : api.saveAnswerPrompt(key, content),
+    mutationFn: ({ key, version, content }: { key: AnswerPromptKey; version: string; content: string | null }) =>
+      content === null ? api.resetAnswerPrompt(key, version) : api.saveAnswerPrompt(key, version, content),
     onSuccess: (data) => qc.setQueryData(["settings", "answer-prompts"], data),
   });
 }
@@ -1438,7 +1438,8 @@ export function useAnsweringSettings() {
 export function useUpdateAnsweringSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: AnsweringSettingsUpdate) => api.updateAnsweringSettings(payload),
+    mutationFn: ({ version, body }: { version: string | null; body: AnsweringSettingsUpdate }) =>
+      api.updateAnsweringSettings(version, body),
     onSuccess: (data) => {
       qc.setQueryData(["settings", "answering"], data);
     },
@@ -1923,7 +1924,8 @@ export function useFileTypeDefaultsSettings() {
 export function useUpdateFileTypeDefaultsSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: FileTypeDefaultsUpdate) => api.updateFileTypeDefaultsSettings(payload),
+    mutationFn: ({ version, body }: { version: string; body: FileTypeDefaultsUpdate }) =>
+      api.updateFileTypeDefaultsSettings(version, body),
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.fileTypeDefaultsSettings, data);
     },
@@ -1959,8 +1961,8 @@ export function usePreviewLanguagePack() {
 export function useUpdateChunkingSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: ChunkingSettingsUpdate) =>
-      api.updateChunkingSettings(payload),
+    mutationFn: ({ version, body }: { version: string; body: ChunkingSettingsUpdate }) =>
+      api.updateChunkingSettings(version, body),
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.chunkingSettings, data);
     },
@@ -1971,8 +1973,8 @@ export function useUpdateChunkingSettings() {
 export function useUpdateParserAdapterSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: ParserAdapterSettingsUpdate) =>
-      api.updateParserAdapterSettings(payload),
+    mutationFn: ({ version, body }: { version: string; body: ParserAdapterSettingsUpdate }) =>
+      api.updateParserAdapterSettings(version, body),
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.parserAdapterSettings, data);
       void qc.resetQueries({ queryKey: queryKeys.externalParserStatuses });
@@ -1995,7 +1997,8 @@ export function usePipelineSettings() {
 export function useUpdatePipelineSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: PipelineSettingsUpdate) => api.updatePipelineSettings(payload),
+    mutationFn: ({ version, body }: { version: string; body: PipelineSettingsUpdate }) =>
+      api.updatePipelineSettings(version, body),
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.pipelineSettings, data);
     },

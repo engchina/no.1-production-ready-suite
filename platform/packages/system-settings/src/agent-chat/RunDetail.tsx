@@ -375,11 +375,10 @@ export function RunDetail({
                 current={run.admin_review ?? null}
                 mode="admin"
                 onSaved={() => {
-                  void queryClient.invalidateQueries({ queryKey: ["runs"] });
-                  void queryClient.invalidateQueries({
-                    queryKey: ["evaluation-case-draft", run.id],
-                  });
+                  void queryClient.invalidateQueries({ queryKey: ["evaluation-case-draft", run.id] });
+                  return queryClient.invalidateQueries({ queryKey: ["runs"] });
                 }}
+                onReloadLatest={() => queryClient.refetchQueries({ queryKey: ["runs"], type: "active" }, { throwOnError: true })}
               />
               {reviewExtra?.(run)}
             </RunDetailSection>

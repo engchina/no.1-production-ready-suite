@@ -107,7 +107,13 @@ export interface ChatHistoryOffsetPage<T> extends OffsetPage<T> {
 }
 
 
-export interface FeedbackListData extends OffsetPage<HistoryItem> {
+export interface FeedbackListItem extends HistoryItem {
+  /** 管理者レビューの編集の版。保存のときに `If-Match` で送る（#7588）。 */
+  admin_review_etag: string;
+}
+
+
+export interface FeedbackListData extends OffsetPage<FeedbackListItem> {
   /** 絞り込み（評価・業務プロファイル・検索語）の前の全件（「N 件（全 M 件）」。#1891）。 */
   unfiltered_total: number;
 }
@@ -1133,6 +1139,7 @@ export interface AdminFeedbackReviewData {
   rating: FeedbackRating;
   saved: boolean;
   feedback_content: string;
+  etag: string;
   select_ai_feedback?: SelectAiFeedbackAddData | null;
 }
 

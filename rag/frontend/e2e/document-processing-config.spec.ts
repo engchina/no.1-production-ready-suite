@@ -750,6 +750,7 @@ test("グローバル設定に従う行に、全体の既定を変える画面�
   await page.route("**/api/settings/pipeline", (route) =>
     fulfillDocumentInspection(route, {
       json: ok({
+        etag: "v1",
         auto_parse_after_preprocess_enabled: true,
         auto_chunk_after_extract_enabled: true,
         auto_index_after_chunk_enabled: true,

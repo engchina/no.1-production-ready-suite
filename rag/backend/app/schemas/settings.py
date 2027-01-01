@@ -228,6 +228,8 @@ class SystemTablesOrphanDeletionData(SystemTablesStatusData):
 class ExternalParserConnectionData(BaseModel):
     """外部 GPU parser の非機密接続設定。"""
 
+    # 編集の版（保存のとき `If-Match` で送る。#7588）。
+    etag: str
     backend: ExternalParserBackendName
     protocol: ExternalParserProtocol
     endpoint: str
@@ -392,6 +394,8 @@ class FileTypeDefaultRowData(FileTypeDefaultEntry):
 class FileTypeDefaultsSettingsData(BaseModel):
     """「形式別の既定」の画面のデータ。"""
 
+    # 編集の版（保存のとき `If-Match` で送る。#7588）。
+    etag: str
     rows: list[FileTypeDefaultRowData]
     chunking_options: list[ChunkingStrategy]
     global_defaults: FileTypeDefaultsGlobalData
@@ -410,6 +414,10 @@ class FileTypeDefaultsUpdate(BaseModel):
 class ParserAdapterSettingsData(BaseModel):
     """任意 parser adapter 設定の非機密 runtime snapshot。"""
 
+    # 編集の版（保存のとき `If-Match` で送る。#7588）。画面の区画ごとに保存するので、解析エンジンの
+    # 選択（`etag`）・「解析後の処理」（`post_parse_etag`）・接続（`connections[].etag`）で分ける。
+    etag: str
+    post_parse_etag: str
     adapter_backend: ParserAdapterBackend
     effective_order: list[ParserAdapterBackendName]
     adapters: list[ParserAdapterStatusData]
@@ -619,6 +627,8 @@ class LanguagePackPreviewData(BaseModel):
 class ChunkingSettingsData(BaseModel):
     """文書分割設定の非機密 runtime snapshot。"""
 
+    # 編集の版（保存のとき `If-Match` で送る。#7588）。
+    etag: str
     strategy: ChunkingStrategyName
     chunk_size: int
     overlap: int
@@ -703,6 +713,8 @@ class AnswerRecordSettingsData(BaseModel):
 class AnswerPromptView(BaseModel):
     """編集できるプロンプト(生成の役割の文 generation.role / 図の読み取り image_retrieval など)。"""
 
+    # 編集の版（保存のとき `If-Match` で送る。#7588）。
+    etag: str
     key: str
     content: str
     default_content: str
@@ -750,6 +762,9 @@ class AnsweringSettingsData(BaseModel):
     (プロファイルの ``query`` に欄を持たない)。値は backend/.env の `RAG_*`(回答の設定)に保存する。
     """
 
+    # 編集の版（保存のとき `If-Match` で送る。#7588）。1 つの値だけを別の画面で変える
+    # `runtime_terms_answer_enabled` は含めない。
+    etag: str
     retrieval_query_limit: int = Field(default=100, ge=5, le=200, strict=True)
     # 検索経路ごとの候補に 1 つの文書が占める数の上限(#5854。0 = 上限なし)。
     retrieval_max_candidates_per_document: int = Field(default=0, ge=0, le=200, strict=True)
@@ -899,6 +914,8 @@ class PipelineSettingsData(BaseModel):
     「グローバル設定に従う」と同じ解決）。読み取り専用で、各項目はそれぞれの設定画面で変える。
     """
 
+    # 編集の版（保存のとき `If-Match` で送る。#7588）。
+    etag: str
     auto_parse_after_preprocess_enabled: bool
     auto_chunk_after_extract_enabled: bool
     auto_index_after_chunk_enabled: bool

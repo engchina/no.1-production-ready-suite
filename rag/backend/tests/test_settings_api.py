@@ -48,9 +48,9 @@ from app.schemas.settings import (
     EnterpriseAiModelSettings,
 )
 from app.security.permissions import permission_for_route
-from tests.support import AsgiTestClient
+from tests.latest_version_client import LatestVersionClient
 
-client = AsgiTestClient(app)
+client = LatestVersionClient(app)
 LLM_TEMPLATE = '{"input":"${user_message}"}'
 VLM_TEMPLATE = '{"input":"${data_base64}"}'
 
@@ -426,7 +426,6 @@ def test_update_external_parser_connection_retains_and_clears_secret(
     retained = client.patch(
         "/api/settings/parser-adapters",
         json={
-            "adapter_backend": "dots_ocr",
             "connections": [
                 {
                     "backend": "dots_ocr",
@@ -448,6 +447,7 @@ def test_update_external_parser_connection_retains_and_clears_secret(
         "model": "dots-model",
         "api_key_configured": True,
         "configured": True,
+        "etag": connection["etag"],
     }
     assert "top-secret" not in retained.text
     assert settings.rag_parser_dots_ocr_api_key == "top-secret"
@@ -462,7 +462,6 @@ def test_update_external_parser_connection_retains_and_clears_secret(
     cleared = client.patch(
         "/api/settings/parser-adapters",
         json={
-            "adapter_backend": "dots_ocr",
             "connections": [{"backend": "dots_ocr", "clear_api_key": True}],
         },
     )
@@ -496,8 +495,6 @@ def test_parser_settings_file_reloads_in_worker_and_model_save_does_not_touch_it
     response = client.patch(
         "/api/settings/parser-adapters",
         json={
-            "adapter_backend": "dots_ocr",
-            "dots_ocr_enabled": True,
             "connections": [
                 {
                     "backend": "dots_ocr",
@@ -510,6 +507,11 @@ def test_parser_settings_file_reloads_in_worker_and_model_save_does_not_touch_it
     )
 
     assert response.status_code == 200
+    selected = client.patch(
+        "/api/settings/parser-adapters",
+        json={"adapter_backend": "dots_ocr", "dots_ocr_enabled": True},
+    )
+    assert selected.status_code == 200
     assert not model_file.exists()
     assert stat.S_IMODE(parser_file.stat().st_mode) == 0o600
     lock_file = parser_file.with_name(f"{parser_file.name}.lock")
@@ -4061,7 +4063,7 @@ def test_retrieval_counts_save_reload_and_preserve_other_settings(
     assert saved.rag_retrieval_query_limit == value
     after = client.get("/api/settings/answering").json()["data"]
     assert after["retrieval_query_limit"] == value
-    for name in before.keys() - {"retrieval_query_limit"}:
+    for name in before.keys() - {"etag", "retrieval_query_limit"}:
         assert after[name] == before[name]
 
 
@@ -4082,7 +4084,7 @@ def test_candidates_per_document_save_reload_and_preserve_other_settings(
     assert saved.rag_retrieval_max_candidates_per_document == value
     after = client.get("/api/settings/answering").json()["data"]
     assert after["retrieval_max_candidates_per_document"] == value
-    for name in before.keys() - {"retrieval_max_candidates_per_document"}:
+    for name in before.keys() - {"etag", "retrieval_max_candidates_per_document"}:
         assert after[name] == before[name]
 
 

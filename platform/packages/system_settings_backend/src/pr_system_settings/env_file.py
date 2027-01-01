@@ -71,7 +71,7 @@ def versioned_env_update(
     *,
     get_settings: Callable[[], Any],
     version_of: Callable[[Any], str],
-    expected: str,
+    expected: str | None,
 ) -> Iterator[Any]:
     """`.env` の lock の中で今の設定を読み直し、編集の版が合うときだけ保存させる（D-7584・#7588）。
 

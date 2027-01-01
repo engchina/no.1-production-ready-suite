@@ -16,6 +16,12 @@ from app.clients.oracle import (
     document_recipe_etag,
 )
 from app.rag.extraction_field_adapter import FieldDefinition, field_schema_etag
+from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
+from app.rag.search_answer_profile_knowledge import (
+    edit_runtime_knowledge,
+    runtime_term_etag,
+    runtime_terms,
+)
 from app.schemas.document import DocumentClassification, DocumentProcessingConfig
 
 pytestmark = pytest.mark.usefixtures("oracle_db")
@@ -138,3 +144,57 @@ async def test_membership_changes_from_both_screens_do_not_deadlock() -> None:
             oracle.assign_documents_to_knowledge_base(second, documents),
             oracle.assign_documents_to_knowledge_base(second, documents[::-1]),
         )
+
+
+async def test_simultaneous_prompt_and_term_edits_save_only_one() -> None:
+    """プロンプトと用語は、版の照合を保存の lock の中で行う（行がまだ無いときも直列になる）。"""
+    oracle = OracleClient()
+    token = uuid4().hex[:8]
+    key = "answer_style.role"
+
+    async def save_prompt(number: int, opened: object) -> None:
+        def edit(saved: dict[str, dict[str, object]]) -> dict[str, str | None]:
+            if saved.get(key, {}).get("content") != opened:
+                raise EditConflictError
+            return {key: f"## Step 1: {token} {number}"}
+
+        await oracle.edit_answer_prompts(edit)
+
+    before = (await oracle.list_answer_prompts()).get(key, {}).get("content")
+    try:
+        results = await asyncio.gather(
+            save_prompt(1, before), save_prompt(2, before), return_exceptions=True
+        )
+        assert sorted(type(result).__name__ for result in results) == [
+            "EditConflictError",
+            "NoneType",
+        ]
+    finally:
+        await oracle.edit_answer_prompts(
+            lambda _saved: {key: None if before is None else str(before)}
+        )
+
+    base = await oracle.create_knowledge_base(name=f"synthetic-{token}")
+    profile = await oracle.create_search_answer_profile(
+        name=f"synthetic-{token}",
+        config=SearchAnswerProfileConfig(knowledge_base_ids=[base.id]),
+    )
+    payload = await edit_runtime_knowledge(
+        oracle, profile.id, selected=None, name="用語 A", content="説明 0"
+    )
+    opened_term = runtime_term_etag(runtime_terms(payload)[0])
+    edits = await asyncio.gather(
+        *(
+            edit_runtime_knowledge(
+                oracle,
+                profile.id,
+                selected="用語 A",
+                name="用語 A",
+                content=f"説明 {number}",
+                expected_etag=opened_term,
+            )
+            for number in (1, 2)
+        ),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(result, EditConflictError) for result in edits) == 1, edits
