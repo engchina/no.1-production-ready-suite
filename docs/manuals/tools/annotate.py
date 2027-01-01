@@ -115,7 +115,7 @@ def render(spec: dict[str, Any], base: Path) -> Path:
     layer = layer.resize(image.size, Image.Resampling.LANCZOS)
     image.paste(layer, mask=layer)
 
-    out = base / spec["out"]
+    out: Path = base / spec["out"]
     out.parent.mkdir(parents=True, exist_ok=True)
     image.save(out, optimize=True, dpi=(image.width / (width * 148 / 840 / 25.4),) * 2)
     return out
