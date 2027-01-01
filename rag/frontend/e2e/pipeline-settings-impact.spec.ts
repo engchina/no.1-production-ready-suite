@@ -79,6 +79,7 @@ async function mockChunking(page: Page) {
   await page.route("**/api/settings/chunking", (route) =>
     route.fulfill({
       json: envelope({
+        etag: "v1",
         strategy: "structure_aware",
         chunk_size: 800,
         overlap: 120,
@@ -115,6 +116,8 @@ async function mockParserAdapters(page: Page) {
   await page.route("**/api/settings/parser-adapters", (route) =>
     route.fulfill({
       json: envelope({
+        etag: "v1",
+        post_parse_etag: "v1",
         adapter_backend: "docling",
         effective_order: ["docling"],
         adapters: [

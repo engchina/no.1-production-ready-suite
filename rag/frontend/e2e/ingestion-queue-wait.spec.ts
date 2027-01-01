@@ -1,5 +1,5 @@
 import { emptyDocumentSections } from "./document-inspection-mocks";
-import { openFileListFilters, closeFileListFilters } from "./_helpers";
+import { documentKnowledgeBases, openFileListFilters, closeFileListFilters } from "./_helpers";
 import { expect, type Page, test } from "./fixtures/test";
 import { mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
@@ -107,7 +107,7 @@ async function mockDetail(page: Page, queued: boolean) {
     if (path.endsWith("/sections")) return route.fulfill(ok(emptyDocumentSections(DOC_ID)));
     if (path.endsWith("/recipes")) return route.fulfill(ok([recipeView(queued, queuedAt)]));
     if (path.endsWith("/ingestion-jobs")) return route.fulfill(ok(queued ? [chunkJob(queuedAt)] : []));
-    if (path.endsWith("/knowledge-bases")) return route.fulfill(ok([]));
+    if (path.endsWith("/knowledge-bases")) return route.fulfill(ok(documentKnowledgeBases([])));
     if (path.includes("/content")) {
       return route.fulfill({ status: 200, contentType: "text/plain", body: "本文" });
     }

@@ -2601,11 +2601,11 @@ def reload_env_settings_if_changed(settings: Settings) -> None:
                 "rag_env_settings_reload_failed", extra={"error_type": type(exc).__name__}
             )
             return
-        state.key, state.snapshot = key, snapshot
         same_files = previous_key is not None and [path for path, _ in previous_key] == [
             path for path, _ in key
         ]
         if previous is None or not same_files:
+            state.key, state.snapshot = key, snapshot
             return
         changed = [
             name
@@ -2617,6 +2617,9 @@ def reload_env_settings_if_changed(settings: Settings) -> None:
         if changed:
             load_persisted_model_settings(settings)
             load_persisted_parser_settings(settings)
+        # 反映が終わってから時刻を覚える。先に覚えると、同時に呼んだ別の thread が古い値のまま
+        # 「読み直し済み」と判断し、その値で編集の版を比べてしまう（#7588）。
+        state.key, state.snapshot = key, snapshot
 
 
 def resolve_model_settings_file(path_value: str) -> Path:

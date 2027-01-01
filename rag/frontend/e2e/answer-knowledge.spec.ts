@@ -1,5 +1,7 @@
 import { expect, type Page, type Route, test } from "./fixtures/test";
 import {
+  reloadAfterEditConflict,
+  refusedAsStaleVersion,
   enableSearchAnswer,
   expectBelowOrigin,
   expectNoPageOverflow,
@@ -559,4 +561,37 @@ test("Q&A の追加・取り込み・削除の失敗は、起点の直下に、�
   await expectBelowOrigin(deleteError, page.getByTestId("approved-faq-scroll-region"));
   await expect(page.getByText("Q&A を保存できませんでした。")).toHaveCount(0);
   await expectNoPageOverflow(page);
+});
+
+test("ほかの人が先に保存していたら、用語・同義語を上書きせず、最新を読み込む", { tag: "@responsive" }, async ({ page }) => {
+  await mockCommon(page);
+  await mockSearchAnswerProfileApi(page);
+  let description = "最初の説明";
+  const body = () => envelope({
+    search_answer_profile_id: "bv-1",
+    terms: [{ term: "受注", aliases: ["オーダー"], description, status: "approved", etag: encodeURIComponent(description) }],
+  });
+  await page.route("**/api/search-answer-profiles/bv-1/runtime-knowledge**", (route) => route.fulfill({ json: body() }));
+  await page.route("**/api/search-answer-profiles/bv-1/runtime-knowledge/edit", async (route) => {
+    if (await refusedAsStaleVersion(route, encodeURIComponent(description))) return;
+    description = (route.request().postDataJSON() as { content: string }).content;
+    await route.fulfill({ json: body() });
+  });
+  await page.goto("/search-answer-profiles?id=bv-1");
+  await page.getByRole("tab", { name: "用語・同義語", exact: true }).click();
+  await page.getByRole("button", { name: "受注 を編集" }).click();
+  const sheet = page.getByTestId("runtime-knowledge-sheet");
+  const field = sheet.getByRole("textbox", { name: "説明" });
+  const save = sheet.getByRole("button", { name: "保存", exact: true });
+  await field.fill("後の人の説明");
+  description = "先の人の説明";
+  await save.click();
+  await expect(page.getByTestId("runtime-knowledge-conflict")).toBeVisible();
+  await expect(field).toHaveValue("後の人の説明");
+  expect(description).toBe("先の人の説明");
+  await reloadAfterEditConflict(page, "runtime-knowledge-conflict");
+  await expect(field).toHaveValue("先の人の説明");
+  await field.fill("読み直した後の説明");
+  await save.click();
+  await expect.poll(() => description).toBe("読み直した後の説明");
 });

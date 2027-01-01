@@ -18,6 +18,7 @@ from typing import Any
 import anyio
 import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
+from edit_version_support import latest_version
 from pr_system_settings.chat_attachments import (
     ChatAttachmentReference,
     ChatAttachmentService,
@@ -416,14 +417,20 @@ def test_settings_api(api: FakeSandboxApi, monkeypatch: MonkeyPatch) -> None:
     monkeypatch.setattr(control_plane_store, "save_sandbox", saved.append)
     body = {"enabled": True, "project_ocid": f" {PROJECT} ", "region": "us-chicago-1"}
     api.network = "ALLOW_ALL"
-    data = client.put("/api/runtime/sandbox", json=body).json()["data"]
+    data = client.put(
+        "/api/runtime/sandbox", headers=latest_version(client, "/api/runtime/sandbox"), json=body
+    ).json()["data"]
     assert data["project_ocid"] == PROJECT
     assert data["status"]["usable"] is True
     assert data["status"]["network_mode"] == "ALLOW_ALL"
     assert saved[0].region == "us-chicago-1"
     # オフにしても入力した値は残り、OCI へは確かめに行かない。
     api.error = AssertionError("オフの間は呼ばない")
-    off = client.put("/api/runtime/sandbox", json={**body, "enabled": False})
+    off = client.put(
+        "/api/runtime/sandbox",
+        headers=latest_version(client, "/api/runtime/sandbox"),
+        json={**body, "enabled": False},
+    )
     assert off.json()["data"]["project_ocid"] == PROJECT
     assert off.json()["data"]["status"] is None
     for wrong in (
@@ -431,7 +438,14 @@ def test_settings_api(api: FakeSandboxApi, monkeypatch: MonkeyPatch) -> None:
         {**body, "project_ocid": "x"},
         {**body, "project_ocid": ""},
     ):
-        assert client.put("/api/runtime/sandbox", json=wrong).status_code == 422
+        assert (
+            client.put(
+                "/api/runtime/sandbox",
+                headers=latest_version(client, "/api/runtime/sandbox"),
+                json=wrong,
+            ).status_code
+            == 422
+        )
     assert len(saved) == 2
 
 
@@ -564,7 +578,11 @@ def test_changing_the_project_stops_sandboxes_left_in_the_old_one(api: FakeSandb
     api.add(f"agent-run-{_run_id()}")
     api.add(f"agent-run-{_run_id()}", "CREATING")
     other = api.add("agent-run-of-another-environment")
-    response = client.put("/api/runtime/sandbox", json={"enabled": False})
+    response = client.put(
+        "/api/runtime/sandbox",
+        headers=latest_version(client, "/api/runtime/sandbox"),
+        json={"enabled": False},
+    )
     assert response.status_code == 200
     for _ in range(100):
         if len(api.sandboxes) == 1:

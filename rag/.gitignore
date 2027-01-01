@@ -175,7 +175,9 @@ backend/prompt-versions.json
 
 # Field extraction schema saved by the backend (schema-driven field extraction)
 backend/extraction-fields.json
+backend/.extraction-fields.json.lock
 backend/section-rules.json
+backend/.section-rules.json.lock
 
 # Spyder project settings
 .spyderproject

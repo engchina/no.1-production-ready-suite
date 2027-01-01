@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { PlugZap, RotateCcw, Save } from "lucide-react";
@@ -26,13 +26,14 @@ import {
   SelectField,
   type DataTableColumn,
   type SelectFieldOption,
+  SaveErrorBanner,
+  useEditableForm,
 } from "@production-ready/ui";
 import { useAuth } from "@/components/security/AuthProvider";
-import { agentApi, type ToolPolicyConnection, type ToolPolicyTool } from "@/lib/api";
+import { agentApi, type ToolPolicyConnection, type ToolPolicySettings, type ToolPolicyTool } from "@/lib/api";
 import { PagedDataTable, QueryState } from "@/components/ListViews";
 import { ListSearchField, listCount, matchesSearch, NoMatchState, useListSearch } from "@/components/ListFilters";
 import { t } from "@/lib/i18n";
-import { useValuesChanged } from "@/lib/render-sync";
 import { permissionView, policyDecisionView } from "@production-ready/system-settings/agent-chat";
 import { canOpenRoute } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
@@ -51,14 +52,12 @@ function SettingsSaveBar({
   onDiscard,
   dirty,
   saving,
-  error,
 }: {
   section: string;
   onSave: () => void;
   onDiscard: () => void;
   dirty: boolean;
   saving: boolean;
-  error: Error | null;
 }) {
   return (
     <FormActionBar
@@ -68,9 +67,7 @@ function SettingsSaveBar({
         { id: "discard", label: t("common.discardChanges"), icon: RotateCcw, disabled: !dirty || saving, onClick: onDiscard },
       ]}
       status={
-        error ? (
-          <FormStatus tone="danger" message={t("settings.saveFailed", { reason: apiErrorMessage(error, t("common.error.retryLater")) })} />
-        ) : dirty ? (
+        dirty ? (
           <FormStatus tone="warning" message={t("settings.unsavedChanges")} />
         ) : null
       }
@@ -78,9 +75,22 @@ function SettingsSaveBar({
   );
 }
 
-interface ToolPolicyDraft {
+interface ToolPolicyForm {
   defaultMode: "approval" | "deny";
-  policies: Array<[string, ToolPolicyChoice]>;
+  policies: Record<string, ToolPolicyChoice>;
+}
+
+function toolPolicyFormOf(settings: ToolPolicySettings | undefined): ToolPolicyForm {
+  const entries = (names: string[] | undefined, choice: ToolPolicyChoice) =>
+    (names ?? []).map((name): [string, ToolPolicyChoice] => [name, choice]);
+  return {
+    defaultMode: settings?.default_mode ?? "approval",
+    policies: Object.fromEntries([
+      ...entries(settings?.allow, "allow"),
+      ...entries(settings?.ask, "ask"),
+      ...entries(settings?.deny, "deny"),
+    ]),
+  };
 }
 
 /** 判定の理由（#1832）。個別に指定していれば「ツール権限で指定」、既定に従うなら backend の理由。 */
@@ -154,10 +164,7 @@ function ConnectionErrors({
 }
 
 /** 「既定」は未指定と同じ意味なので外し、ツール名で並べて比べる。 */
-function toolPolicyDraftOf(
-  defaultMode: "approval" | "deny",
-  policies: Record<string, ToolPolicyChoice>
-): ToolPolicyDraft {
+function toolPolicyDraftOf({ defaultMode, policies }: ToolPolicyForm) {
   return {
     defaultMode,
     policies: Object.entries(policies)
@@ -176,38 +183,32 @@ export function ToolPolicySettingsPage() {
     queryKey: ["settings", "tool-policy"],
     queryFn: agentApi.getToolPolicySettings,
   });
+  const edit = useEditableForm<ToolPolicyForm>({
+    saved: toolPolicyFormOf(settings.data),
+    version: settings.data?.etag ?? "",
+    same: (left, right) => sameDraft(toolPolicyDraftOf(left), toolPolicyDraftOf(right)),
+  });
+  const { form, setForm, dirty } = edit;
+  const { defaultMode, policies: toolPolicies } = form;
   const mutation = useMutation({
-    mutationFn: agentApi.patchToolPolicySettings,
-    onSuccess: () => {
+    mutationFn: (submitted: ToolPolicyForm) => {
+      const namesOf = (choice: ToolPolicyChoice) =>
+        Object.keys(submitted.policies)
+          .filter((name) => submitted.policies[name] === choice)
+          .sort();
+      return agentApi.patchToolPolicySettings(edit.version, {
+        default_mode: submitted.defaultMode,
+        allow: namesOf("allow"),
+        ask: namesOf("ask"),
+        deny: namesOf("deny"),
+      });
+    },
+    onSuccess: (saved, submitted) => {
+      edit.markSaved(toolPolicyFormOf(saved), saved.etag, submitted);
       toast.success(t("common.saved"));
       void queryClient.invalidateQueries({ queryKey: ["settings", "tool-policy"] });
     },
   });
-  const [defaultMode, setDefaultMode] = useState<"approval" | "deny">("approval");
-  const [toolPolicies, setToolPolicies] = useState<Record<string, ToolPolicyChoice>>({});
-  const [baseline, setBaseline] = useState<ToolPolicyDraft | null>(null);
-
-  // server 値が変わったレンダーで、フォームと比較の基準を server 値に戻す（effect で setState しない）。
-  const serverChanged = useValuesChanged([settings.data]);
-  if (serverChanged && settings.data) {
-    const current = settings.data;
-    const nextPolicies: Record<string, ToolPolicyChoice> = {};
-    current.allow.forEach((name) => {
-      nextPolicies[name] = "allow";
-    });
-    current.ask.forEach((name) => {
-      nextPolicies[name] = "ask";
-    });
-    current.deny.forEach((name) => {
-      nextPolicies[name] = "deny";
-    });
-    setDefaultMode(current.default_mode);
-    setToolPolicies(nextPolicies);
-    setBaseline(toolPolicyDraftOf(current.default_mode, nextPolicies));
-  }
-
-  const draft = toolPolicyDraftOf(defaultMode, toolPolicies);
-  const dirty = baseline !== null && !sameDraft(draft, baseline);
   useSettingsLeaveGuard(dirty, mutation.isPending);
 
   // ツールは件数が増えるので、他の一覧と同じく検索・ページングの表にする（page-archetypes.md §0-4 / #535。#818）。
@@ -219,7 +220,7 @@ export function ToolPolicySettingsPage() {
   const failedConnections = (tools.data?.connections ?? []).filter((connection) => connection.error);
 
   function setPolicy(toolName: string, policy: ToolPolicyChoice) {
-    setToolPolicies((current) => ({ ...current, [toolName]: policy }));
+    setForm((current) => ({ ...current, policies: { ...current.policies, [toolName]: policy } }));
   }
 
   // 「既定に従う」には、選んだときの判定（MCP のツールは readOnlyHint と既定の動作で決まる）を添える。
@@ -319,31 +320,6 @@ export function ToolPolicySettingsPage() {
     },
   ];
 
-  function save() {
-    const allow: string[] = [];
-    const ask: string[] = [];
-    const deny: string[] = [];
-    for (const [toolName, policy] of Object.entries(toolPolicies)) {
-      if (policy === "allow") {
-        allow.push(toolName);
-      } else if (policy === "ask") {
-        ask.push(toolName);
-      } else if (policy === "deny") {
-        deny.push(toolName);
-      }
-    }
-    const submitted = draft;
-    mutation.mutate(
-      {
-        default_mode: defaultMode,
-        allow: allow.sort(),
-        ask: ask.sort(),
-        deny: deny.sort(),
-      },
-      { onSuccess: () => setBaseline(submitted) }
-    );
-  }
-
   return (
     <>
       <PageHeader title={t("nav.settingsToolPolicy")} subtitle={t("page.settings.toolPolicy.subtitle")} />
@@ -378,7 +354,7 @@ export function ToolPolicySettingsPage() {
                   { value: "approval", label: t("settings.toolPolicy.defaultModeApproval") },
                   { value: "deny", label: t("settings.toolPolicy.defaultModeDeny") },
                 ]}
-                onValueChange={setDefaultMode}
+                onValueChange={(defaultMode) => setForm((current) => ({ ...current, defaultMode }))}
               />
 
               {failedConnections.length ? (
@@ -421,18 +397,26 @@ export function ToolPolicySettingsPage() {
                 />
               </QueryState>
 
+              <SaveErrorBanner
+                message={mutation.error ? apiErrorMessage(mutation.error, t("common.error.save")) : null}
+                attemptKey={mutation.submittedAt}
+                testId="tool-policy-save-error"
+                onReloadLatest={edit.reloadOnConflict(mutation.error, async () => {
+                  const latest = await agentApi.getToolPolicySettings();
+                  queryClient.setQueryData(["settings", "tool-policy"], latest);
+                  mutation.reset();
+                  return { saved: toolPolicyFormOf(latest), version: latest.etag };
+                })}
+              />
               <SettingsSaveBar
                 section={t("nav.settingsToolPolicy")}
-                onSave={save}
+                onSave={() => mutation.mutate(form)}
                 dirty={dirty}
                 onDiscard={() => {
-                  if (!baseline) return;
                   mutation.reset();
-                  setDefaultMode(baseline.defaultMode);
-                  setToolPolicies(Object.fromEntries(baseline.policies));
+                  edit.discard();
                 }}
                 saving={mutation.isPending}
-                error={mutation.error}
               />
             </CardContent>
           </Card>

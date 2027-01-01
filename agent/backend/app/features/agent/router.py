@@ -46,9 +46,7 @@ from pr_backend_core.api import (
     sort_params,
 )
 from pr_backend_core.api.edit_version import (
-    EDIT_CONFLICT_CODE,
-    EDIT_CONFLICT_MESSAGE,
-    EditConflictError,
+    ensure_edit_version,
     require_if_match,
 )
 from pr_backend_core.bounded_calls import BoundedCallAborted
@@ -172,6 +170,7 @@ from app.features.agent.config import (
     SandboxRuntimeConfig,
     aidp_deployed,
     aidp_gateway_host,
+    mcp_connection_etag,
     runtime_config_store,
 )
 from app.features.agent.confirmation import (
@@ -225,6 +224,7 @@ from app.features.agent.evaluation import (
     EvaluationSetFullError,
     EvaluationSetInput,
     EvaluationSetsData,
+    EvaluationSetView,
     EvaluationSummary,
     JobStatus,
     cases_fingerprint,
@@ -357,6 +357,7 @@ from app.features.agent.skills import (
     AgentSkillDefinition,
     AgentSkillListItem,
     AgentSkillListOutput,
+    AgentSkillView,
     SkillMcpRequirement,
     reload_declared_skills,
     skill_registry,
@@ -421,6 +422,9 @@ from app.settings import MODEL_SETTINGS_STORE, get_settings
 from app.system_schema import system_schema_manager
 
 router = APIRouter(tags=["agent-runtime"])
+
+# 編集を始めたときの版（#7584・#7588）。
+IfMatchHeader = Annotated[str | None, Header(alias="If-Match")]
 logger = logging.getLogger(__name__)
 
 # 画面（チャット・実行履歴・承認）がそのまま出す理由。英語・内部の ID を出さない。
@@ -490,6 +494,10 @@ class McpConnectionSettings(BaseModel):
     # base_url を送らない）。
     base_url_masked: bool = False
     auth_mode: McpAuthMode
+    # OAuth の秘密でない 3 項目（secret は `oauth_configured` だけ。token URL の資格情報は伏せる）。
+    oauth_token_url: str | None = None
+    oauth_client_id: str | None = None
+    oauth_scope: str | None = None
     service_audience: str | None = None
     timeout_seconds: float
     # 由来: builtin(RAG / NL2SQL) / env / runtime。runtime だけ削除できる。
@@ -509,6 +517,8 @@ class McpConnectionSettings(BaseModel):
     # ツールの注釈（readOnlyHint）を既定の判定に使うか（#1832。標準の接続は常に True）。A2A の
     # 接続では、その Agent を既定で承認なしに呼ぶか（#5932）。
     trust_tool_annotations: bool = False
+    # 編集の版（#7588）。
+    etag: str
 
 
 class McpConnectionPreset(BaseModel):
@@ -550,6 +560,18 @@ class McpConnectionPatch(BaseModel):
     @classmethod
     def _validate_timeout(cls, value: float | None) -> float | None:
         return _validate_mcp_timeout(value)
+
+    @field_validator("oauth_token_url")
+    @classmethod
+    def _validate_oauth_token_url(cls, value: str | None) -> str | None:
+        # 伏せて返した URL（`***`）も、書かれた資格情報もここで断る（#1056・#7588）。
+        value = value.strip() if value else value
+        if value and url_credential_error(value):
+            raise ValueError(
+                "OAuth Token URL にユーザー名・パスワードや資格情報の"
+                "パラメータを含めないでください。"
+            )
+        return value
 
     @field_validator("base_url", "agent_card_url")
     @classmethod
@@ -609,6 +631,8 @@ class ToolPolicySettings(BaseModel):
     allow: list[str] = Field(default_factory=list)
     ask: list[str] = Field(default_factory=list)
     deny: list[str] = Field(default_factory=list)
+    # 編集の版（#7588）。
+    etag: str
 
 
 class ToolPolicySettingsPatch(BaseModel):
@@ -789,7 +813,7 @@ router.include_router(
 router.include_router(
     build_answer_notice_router(
         load=lambda: get_security_service().load_answer_notice(),
-        save=lambda record: get_security_service().save_answer_notice(record),
+        save=lambda record, etag: get_security_service().save_answer_notice(record, etag),
         write_dependencies=[Depends(require_system_settings_write)],
     ),
     prefix="/settings",
@@ -1525,6 +1549,14 @@ async def list_tool_definitions() -> ApiResponse[ToolDefinitionsData]:
     return ApiResponse(data=ToolDefinitionsData(tools=tool_registry.definitions()))
 
 
+def _skill_view(skill: AgentSkillDefinition) -> AgentSkillView:
+    return AgentSkillView.model_validate(skill.model_dump())
+
+
+def _persist_skill(skill: AgentSkillDefinition) -> None:
+    _persist(lambda: control_plane_store.save_skill(skill))
+
+
 def _skill_list_output(skills: list[AgentSkillDefinition], **metadata: Any) -> AgentSkillListOutput:
     """スキルの一覧の応答（各スキルに、業務 Agent の編集が使う判定を足す。#5859・#5867）。"""
     items = [
@@ -1556,16 +1588,16 @@ async def reload_agent_skills(
     return ApiResponse(data=_skill_list_output(skill_registry.list(), reloaded=counts))
 
 
-@router.get("/skills/{skill_id}", response_model=ApiResponse[AgentSkillDefinition])
+@router.get("/skills/{skill_id}", response_model=ApiResponse[AgentSkillView])
 async def get_agent_skill(
     skill_id: str,
     _: None = Depends(require_viewer),
-) -> ApiResponse[AgentSkillDefinition]:
+) -> ApiResponse[AgentSkillView]:
     """単一 skill の詳細(instructions / mcp_requirements)を返す(progressive disclosure)。"""
     skill = skill_registry.get(skill_id)
     if skill is None:
         raise HTTPException(status_code=404, detail=SKILL_NOT_FOUND_MESSAGE)
-    return ApiResponse(data=skill)
+    return ApiResponse(data=_skill_view(skill))
 
 
 @router.get("/skills/{skill_id}/export", response_class=Response)
@@ -1588,11 +1620,11 @@ async def export_agent_skill(
     )
 
 
-@router.post("/skills", response_model=ApiResponse[AgentSkillDefinition])
+@router.post("/skills", response_model=ApiResponse[AgentSkillView])
 async def create_agent_skill(
     payload: AgentSkillCreate,
     _: None = Depends(require_admin),
-) -> ApiResponse[AgentSkillDefinition]:
+) -> ApiResponse[AgentSkillView]:
     skill_id = payload.id.strip()
     if not skill_id:
         raise HTTPException(status_code=400, detail="スキルの ID を入力してください。")
@@ -1617,19 +1649,21 @@ async def create_agent_skill(
     )
     set_audit_target(target_id=skill.id, name=skill.name)
     try:
-        saved = skill_registry.upsert_custom(skill)
+        saved = skill_registry.upsert_custom(skill, persist=_persist_skill)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    _persist(lambda: control_plane_store.save_skill(saved))
-    return ApiResponse(data=saved)
+    return ApiResponse(data=_skill_view(saved))
 
 
-@router.patch("/skills/{skill_id}", response_model=ApiResponse[AgentSkillDefinition])
+@router.patch("/skills/{skill_id}", response_model=ApiResponse[AgentSkillView])
 async def patch_agent_skill(
     skill_id: str,
     patch: AgentSkillPatch,
+    if_match: IfMatchHeader = None,
     _: None = Depends(require_admin),
-) -> ApiResponse[AgentSkillDefinition]:
+) -> ApiResponse[AgentSkillView]:
+    """スキルを編集する。編集を始めたときの版を求める（#7588）。"""
+    expected_etag = require_if_match(if_match)
     current = skill_registry.get(skill_id)
     if current is None:
         raise HTTPException(status_code=404, detail=SKILL_NOT_FOUND_MESSAGE)
@@ -1663,11 +1697,12 @@ async def patch_agent_skill(
         }
     )
     try:
-        saved = skill_registry.upsert_custom(updated)
+        saved = skill_registry.upsert_custom(
+            updated, expected_etag=expected_etag, persist=_persist_skill
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    _persist(lambda: control_plane_store.save_skill(saved))
-    return ApiResponse(data=saved)
+    return ApiResponse(data=_skill_view(saved))
 
 
 @router.delete("/skills/{skill_id}", response_model=ApiResponse[AgentSkillListOutput])
@@ -1805,6 +1840,8 @@ class SandboxData(BaseModel):
     project_ocid: str | None = None
     region: str | None = None
     regions: list[str] = Field(default_factory=list)
+    # 編集の版（管理者にだけ返す。#7588）。
+    etag: str | None = None
     # オフの間は確かめない（None）。
     status: sandbox.SandboxStatus | None = None
 
@@ -1824,6 +1861,7 @@ async def _sandbox_data(*, admin: bool, refresh: bool) -> SandboxData:
                 "project_ocid": config.project_ocid,
                 "region": config.region,
                 "regions": list(sandbox.SANDBOX_REGIONS),
+                "etag": config.etag(),
             }
             if admin
             else {}
@@ -1842,10 +1880,15 @@ async def get_runtime_sandbox(request: Request) -> ApiResponse[SandboxData]:
 @router.put("/runtime/sandbox", response_model=ApiResponse[SandboxData])
 async def put_runtime_sandbox(
     patch: SandboxSettingsPatch,
+    if_match: IfMatchHeader = None,
     _: None = Depends(require_admin),
 ) -> ApiResponse[SandboxData]:
+    """Sandbox の設定を保存する。編集を始めたときの版を求める（#7588）。"""
+    expected_etag = require_if_match(if_match)
     config = SandboxRuntimeConfig(**patch.model_dump())
+    # 読む → 比べる → 保存する → 反映するの間に await を入れない（ほかの要求が間に入らない）。
     previous = runtime_config_store.get_sandbox()
+    ensure_edit_version(expected_etag, previous.etag())
     _persist(lambda: control_plane_store.save_sandbox(config))
     runtime_config_store.set_sandbox(config)
     if (previous.project_ocid, previous.region) != (config.project_ocid, config.region):
@@ -2651,9 +2694,14 @@ async def put_run_admin_review(
     run_id: str,
     review: RunFeedbackRequest,
     request: Request,
+    if_match: IfMatchHeader = None,
     _: None = Depends(require_admin),
 ) -> ApiResponse[RunState]:
-    """管理者の評価（#774）。Agent 管理の権限でだれの回答にも付けられ、本人の評価とは別に残す。"""
+    """管理者の評価（#774）。Agent 管理の権限でだれの回答にも付けられ、本人の評価とは別に残す。
+
+    編集を始めたときの版（`If-Match`）と違えば保存せずに 409（#7588）。
+    """
+    expected_etag = require_if_match(if_match)
     if review.rating == "not_helpful" and review.reason is None:
         raise HTTPException(422, "解決しなかった理由を選んでください。")
     try:
@@ -2672,11 +2720,16 @@ async def put_run_admin_review(
                 user_uuid=_run_creator_user_uuid(request),
             ),
             admin=True,
+            expected_etag=expected_etag,
         )
     except RunNotRatableError as exc:
         raise HTTPException(
             status_code=409, detail="回答が出た Run にだけ評価を付けられます。"
         ) from exc
+    finally:
+        # フィードバックの一覧は、背景で書く事実の表を読む。書き終わるのを待ち、保存・競合の後の
+        # 取り直しが前の版を返さないようにする（間に合わなくても保存は済んでいる）。
+        await run_in_threadpool(run_facts_store.flush, 2.0)
     return ApiResponse(data=await _operation_run(request, updated))
 
 
@@ -2970,8 +3023,11 @@ async def update_automation(
     automation_id: str,
     payload: AutomationInput,
     request: Request,
+    if_match: IfMatchHeader = None,
     _: None = Depends(require_admin),
 ) -> ApiResponse[AutomationView]:
+    """自動実行を編集する。編集を始めたときの版を求める（#7588）。"""
+    expected_etag = require_if_match(if_match)
     item = _automation_for_actor(request, automation_id)
     agent_changed = payload.agent_id != item.agent_id
     if agent_changed:
@@ -2982,7 +3038,9 @@ async def update_automation(
     if agent_changed or payload.enabled:
         _require_runnable_agent(payload.agent_id)
     try:
-        updated = automation_store.update(item.id, payload, now=datetime.now(UTC))
+        updated = automation_store.update(
+            item.id, payload, now=datetime.now(UTC), expected_etag=expected_etag
+        )
     except ControlPlaneStoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return ApiResponse(data=automation_view(updated))
@@ -3109,10 +3167,14 @@ async def get_run_evaluation_case(
     )
 
 
-@router.post("/evaluation-sets/{set_id}/cases", response_model=ApiResponse[EvaluationSet])
+def _evaluation_set_view(item: EvaluationSet) -> EvaluationSetView:
+    return EvaluationSetView.model_validate(item.model_dump())
+
+
+@router.post("/evaluation-sets/{set_id}/cases", response_model=ApiResponse[EvaluationSetView])
 async def append_evaluation_case(
     set_id: str, case: EvaluationCase, request: Request
-) -> ApiResponse[EvaluationSet]:
+) -> ApiResponse[EvaluationSetView]:
     """評価セットにケースを 1 件足す（フィードバックから追加するとき。#810）。
 
     同じ質問は 409、上限（50 件）は 409。`source_run_id` の Run は同じ業務 Agent のものだけ。
@@ -3130,13 +3192,13 @@ async def append_evaluation_case(
         raise HTTPException(status_code=409, detail=_SET_FULL_DETAIL) from exc
     except ControlPlaneStoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return ApiResponse(data=updated)
+    return ApiResponse(data=_evaluation_set_view(updated))
 
 
-@router.post("/evaluation-sets/from-template", response_model=ApiResponse[EvaluationSet])
+@router.post("/evaluation-sets/from-template", response_model=ApiResponse[EvaluationSetView])
 async def create_evaluation_set_from_template(
     payload: EvaluationSetFromTemplateRequest, request: Request
-) -> ApiResponse[EvaluationSet]:
+) -> ApiResponse[EvaluationSetView]:
     """業務 Agent の作成に使った業種テンプレートの評価ケースで評価セットを作る（#810）。"""
     agent = _require_evaluable_agent(request, payload.agent_id)
     template = find_template(agent.template_id) if agent.template_id else None
@@ -3158,7 +3220,7 @@ async def create_evaluation_set_from_template(
         created = evaluation_set_store.create(data, created_by=_run_creator_user_uuid(request))
     except ControlPlaneStoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return ApiResponse(data=created)
+    return ApiResponse(data=_evaluation_set_view(created))
 
 
 @router.get("/evaluation-sets", response_model=ApiResponse[EvaluationSetsData])
@@ -3200,36 +3262,38 @@ async def parse_evaluation_cases(
     return ApiResponse(data=EvaluationCasesData(cases=cases))
 
 
-@router.post("/evaluation-sets", response_model=ApiResponse[EvaluationSet])
+@router.post("/evaluation-sets", response_model=ApiResponse[EvaluationSetView])
 async def create_evaluation_set(
     payload: EvaluationSetInput, request: Request
-) -> ApiResponse[EvaluationSet]:
+) -> ApiResponse[EvaluationSetView]:
     _require_evaluable_agent(request, payload.agent_id)
     _require_case_sources(payload.cases, payload.agent_id)
     try:
         created = evaluation_set_store.create(payload, created_by=_run_creator_user_uuid(request))
     except ControlPlaneStoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return ApiResponse(data=created)
+    return ApiResponse(data=_evaluation_set_view(created))
 
 
-@router.get("/evaluation-sets/{set_id}", response_model=ApiResponse[EvaluationSet])
-async def get_evaluation_set(set_id: str, request: Request) -> ApiResponse[EvaluationSet]:
-    return ApiResponse(data=_evaluation_set_for_actor(request, set_id))
+@router.get("/evaluation-sets/{set_id}", response_model=ApiResponse[EvaluationSetView])
+async def get_evaluation_set(set_id: str, request: Request) -> ApiResponse[EvaluationSetView]:
+    return ApiResponse(data=_evaluation_set_view(_evaluation_set_for_actor(request, set_id)))
 
 
-@router.put("/evaluation-sets/{set_id}", response_model=ApiResponse[EvaluationSet])
+@router.put("/evaluation-sets/{set_id}", response_model=ApiResponse[EvaluationSetView])
 async def update_evaluation_set(
-    set_id: str, payload: EvaluationSetInput, request: Request
-) -> ApiResponse[EvaluationSet]:
+    set_id: str, payload: EvaluationSetInput, request: Request, if_match: IfMatchHeader = None
+) -> ApiResponse[EvaluationSetView]:
+    """評価セットを編集する。編集を始めたときの版を求める（#7588）。"""
+    expected_etag = require_if_match(if_match)
     current = _evaluation_set_for_actor(request, set_id)
     if payload.agent_id != current.agent_id:
         raise HTTPException(status_code=422, detail="評価セットの業務 Agent は変えられません。")
     try:
-        updated = evaluation_set_store.update(set_id, payload)
+        updated = evaluation_set_store.update(set_id, payload, expected_etag=expected_etag)
     except ControlPlaneStoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return ApiResponse(data=updated)
+    return ApiResponse(data=_evaluation_set_view(updated))
 
 
 @router.delete("/evaluation-sets/{set_id}", response_model=ApiResponse[None])
@@ -4717,18 +4781,12 @@ async def _switch_agent_model(request: Request, usage: ModelUsage, successor_mod
         raise ModelSwitchError(str(exc)) from exc
 
 
-def _edit_conflict() -> HTTPException:
-    return HTTPException(
-        status_code=409, detail={"code": EDIT_CONFLICT_CODE, "message": EDIT_CONFLICT_MESSAGE}
-    )
-
-
 @router.post("/agents/{agent_id}/publish", response_model=ApiResponse[AgentProfile])
 async def publish_agent(
     agent_id: str,
     payload: AgentPublishRequest,
     request: Request,
-    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+    if_match: IfMatchHeader = None,
     _: None = Depends(require_agent_builder),
 ) -> ApiResponse[AgentProfile]:
     """下書きを新しい版として公開する（#770）。利用者の Run はこの版で実行する。
@@ -4755,8 +4813,6 @@ async def publish_agent(
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=AGENT_NOT_FOUND_MESSAGE) from exc
-    except EditConflictError as exc:
-        raise _edit_conflict() from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ApiResponse(data=agent)
@@ -4986,7 +5042,7 @@ async def patch_agent(
     agent_id: str,
     patch: AgentProfilePatch,
     request: Request,
-    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+    if_match: IfMatchHeader = None,
     _: None = Depends(require_agent_builder),
 ) -> ApiResponse[AgentProfile]:
     """下書き・有効 / 無効を変える。下書きの変更は、編集を始めたときの版を求める（#7584）。"""
@@ -5005,8 +5061,6 @@ async def patch_agent(
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=AGENT_NOT_FOUND_MESSAGE) from exc
-    except EditConflictError as exc:
-        raise _edit_conflict() from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -5073,10 +5127,14 @@ def _mcp_connection_settings(config: McpConnectionConfig) -> McpConnectionSettin
         configured=bool(config.base_url) and credentials_ready,
         api_key_configured=bool(config.api_key),
         oauth_configured=oauth_configured,
+        oauth_token_url=mask_url_credentials(config.oauth_token_url),
+        oauth_client_id=config.oauth_client_id,
+        oauth_scope=config.oauth_scope,
         session_configured=bool(config.session_id),
         service_token_configured=service_token_configured,
         oci_signature_configured=oci_signature_configured,
         trust_tool_annotations=config.annotations_trusted(),
+        etag=mcp_connection_etag(config),
     )
 
 
@@ -5201,8 +5259,10 @@ def _builtin_patch_error(current: McpConnectionConfig, patch: McpConnectionPatch
     return None
 
 
-def _upsert_mcp_connection(server_id: str, payload: McpConnectionPatch) -> McpConnectionConfig:
-    config = runtime_config_store.upsert_mcp_server(
+def _upsert_mcp_connection(
+    server_id: str, payload: McpConnectionPatch, *, expected_etag: str | None = None
+) -> McpConnectionConfig:
+    return runtime_config_store.upsert_mcp_server(
         server_id,
         label=payload.label,
         protocol=payload.protocol,
@@ -5218,9 +5278,9 @@ def _upsert_mcp_connection(server_id: str, payload: McpConnectionPatch) -> McpCo
         oauth_scope=payload.oauth_scope,
         service_audience=payload.service_audience,
         trust_tool_annotations=payload.trust_tool_annotations,
+        expected_etag=expected_etag,
+        persist=lambda config: _persist(lambda: control_plane_store.save_mcp_connection(config)),
     )
-    _persist(lambda: control_plane_store.save_mcp_connection(config))
-    return config
 
 
 @router.get("/settings/mcp-connections", response_model=ApiResponse[McpConnectionsData])
@@ -5251,8 +5311,11 @@ async def create_mcp_connection(
 async def patch_mcp_connection(
     server_id: str,
     patch: McpConnectionPatch,
+    if_match: IfMatchHeader = None,
     _: None = Depends(require_admin),
 ) -> ApiResponse[McpConnectionSettings]:
+    """MCP 接続を編集する。編集を始めたときの版を求める（#7588）。"""
+    expected_etag = require_if_match(if_match)
     try:
         current = runtime_config_store.get_mcp(server_id)
     except KeyError as exc:
@@ -5263,7 +5326,7 @@ async def patch_mcp_connection(
     )
     if combination_error:
         raise HTTPException(status_code=400, detail=combination_error)
-    config = _upsert_mcp_connection(server_id, patch)
+    config = _upsert_mcp_connection(server_id, patch, expected_etag=expected_etag)
     return ApiResponse(data=_mcp_connection_settings(config))
 
 
@@ -5333,19 +5396,23 @@ async def list_tool_policy_tools(request: Request) -> ApiResponse[ToolPolicyTool
 @router.patch("/settings/tool-policy", response_model=ApiResponse[ToolPolicySettings])
 async def patch_tool_policy_settings(
     patch: ToolPolicySettingsPatch,
+    if_match: IfMatchHeader = None,
     _: None = Depends(require_admin),
 ) -> ApiResponse[ToolPolicySettings]:
+    """ツール権限を編集する。編集を始めたときの版を求める（#7588）。"""
+    expected_etag = require_if_match(if_match)
     try:
         _validate_tool_policy_patch(patch)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    policy = runtime_config_store.patch_tool_policy(
+    runtime_config_store.patch_tool_policy(
         default_mode=patch.default_mode,
         allow=patch.allow,
         ask=patch.ask,
         deny=patch.deny,
+        expected_etag=expected_etag,
+        persist=lambda policy: _persist(lambda: control_plane_store.save_tool_policy(policy)),
     )
-    _persist(lambda: control_plane_store.save_tool_policy(policy))
     return ApiResponse(data=_tool_policy_settings_response())
 
 
@@ -5613,6 +5680,7 @@ def _tool_policy_settings_response() -> ToolPolicySettings:
         allow=sorted(config.allow),
         ask=sorted(config.ask),
         deny=sorted(config.deny),
+        etag=config.etag(),
     )
 
 

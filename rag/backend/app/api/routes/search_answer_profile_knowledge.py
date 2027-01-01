@@ -3,7 +3,8 @@
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
+from fastapi import APIRouter, File, Form, Header, HTTPException, Response, UploadFile
+from pr_backend_core.api.edit_version import require_if_match
 from rag_engine.knowledge.approved_faq import ApprovedFaqImportRow
 
 from app.clients.oracle import OracleClient
@@ -22,6 +23,8 @@ from app.rag.search_answer_profile_knowledge import (
     load_approved_faq,
     load_runtime_knowledge_payload,
     read_approved_faq_excel,
+    runtime_term_etag,
+    runtime_terms,
     save_approved_faq_settings,
 )
 from app.schemas.common import ApiResponse
@@ -221,7 +224,10 @@ def _runtime_knowledge_data(
     search_answer_profile_id: str, payload: dict[str, object]
 ) -> RuntimeKnowledgeData:
     return RuntimeKnowledgeData.model_validate(
-        {"search_answer_profile_id": search_answer_profile_id, "terms": payload.get("terms") or []}
+        {
+            "search_answer_profile_id": search_answer_profile_id,
+            "terms": [{**term, "etag": runtime_term_etag(term)} for term in runtime_terms(payload)],
+        }
     )
 
 
@@ -242,9 +248,12 @@ async def get_runtime_knowledge(search_answer_profile_id: str) -> ApiResponse[Ru
     response_model=ApiResponse[RuntimeKnowledgeData],
 )
 async def post_runtime_knowledge_edit(
-    search_answer_profile_id: str, request: RuntimeKnowledgeEditRequest
+    search_answer_profile_id: str,
+    request: RuntimeKnowledgeEditRequest,
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ApiResponse[RuntimeKnowledgeData]:
-    """用語を 1 行追加・更新・削除する。"""
+    """用語を 1 行追加・更新・削除する。更新・削除は、編集を始めたときの版を求める（#7588）。"""
+    expected_etag = require_if_match(if_match) if request.selected else None
     oracle = OracleClient()
     await _require_search_answer_profile(oracle, search_answer_profile_id)
     try:
@@ -258,6 +267,7 @@ async def post_runtime_knowledge_edit(
             source=request.source,
             enabled=request.enabled,
             delete=request.delete,
+            expected_etag=expected_etag,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

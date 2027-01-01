@@ -1,6 +1,6 @@
 ---
 title: "意図的な見た目の変更と API の非互換（README §7）"
-version: 3.11.0
+version: 3.12.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -540,3 +540,10 @@ QA に事前共有してください。
 | `ServerPagedDataTable`（#7513） | **新規 export**（Agent の画面の部品から移した）。サーバーの 1 ページの表とページ送り |
 | `ListToolbar`（#7513） | 追加のみ。`matchedCount`（件数を見出しの右に出す画面の、シートの「N 件を表示」） |
 | `SaveErrorBanner`（#7584） | 追加のみ。`onReloadLatest`（競合のときだけ「最新の内容を読み込む」を出す）と `EDIT_CONFLICT_CODE` を export。ナレッジベース・検索・回答プロファイル・業務 Agent の編集画面で使う |
+| `useEditableForm`・`isEditConflict`（#7588） | **新規 export**（見た目なし）。複数の項目をまとめて保存するフォームの入力・基準・版 |
+| `FormActionBar`（#7588） | 見た目は変わらない。保存の途中（loading）に変更が無くなっても、フォーカスを「保存」に残す |
+| データベース・OCI 認証・アップロード保存先・安全チェック・回答の注意書きの設定（#7588。`system-settings`） | 開いている間にほかの人が保存していたときだけ、操作の行の直上に `SaveErrorBanner`（「最新の内容を読み込む」つき）を出す。ほかの失敗の見た目は変わらない。製品の API 関数は `update(version, payload)` に変わる |
+| 文書の所属ナレッジベース・分類と有効期間・処理設定、抽出する項目の定義（#7588。RAG） | 編集中にほかの人が保存していたときだけ、操作の行の直上に `SaveErrorBanner`（「最新の内容を読み込む」つき）を出す。所属ナレッジベースは、今の所属を読めるまで選べない |
+| 文書解析・文書分割・形式別の既定・工程の自動進行・回答の検索と生成・回答プロンプト・用語と同義語（#7588。RAG）、NL2SQL の管理者レビュー、Agent の管理者の評価 | 編集中にほかの人が保存していたときだけ、操作の行の直上（評価は評価の欄の下）に `SaveErrorBanner`（「最新の内容を読み込む」つき）を出す。保存中は欄を変えられない |
+| `FeedbackControls`（#7588） | **省略可の prop** `value.version`・`onReloadLatest` を足し、`onSubmit` の 2 つ目の引数で評価を始めたときの版を渡す。渡さない評価の見た目と動きは変わらない |
+| ツール権限・Sandbox（#7588） | 保存の失敗を、操作の行の中の文（ツール権限）と通知（Sandbox）から、操作の行の直上の `SaveErrorBanner` に変更 |

@@ -726,6 +726,20 @@ class RunFeedback(BaseModel):
     user_uuid: str | None = None
     updated_at: datetime = Field(default_factory=_now)
 
+    @computed_field
+    def etag(self) -> str:
+        return admin_review_etag(self)
+
+
+def admin_review_etag(review: RunFeedback | None) -> str:
+    """管理者の評価の編集の版（`If-Match`。#7588）。
+
+    評価が無いときは `unrated`（画面も同じ値を送る）。
+    """
+    if review is None:
+        return "unrated"
+    return edit_etag({"rating": review.rating, "reason": review.reason, "comment": review.comment})
+
 
 class RunNotRatableError(ValueError):
     """回答の無い Run（完了していない Run）には評価を付けられない（#774）。"""
@@ -1674,6 +1688,7 @@ class AgentRuntimeRepositoryContract(Protocol):
         *,
         admin: bool = False,
         replacing: datetime | None = None,
+        expected_etag: str | None = None,
     ) -> RunState: ...
     def thread_history(self, run_id: str) -> list[ChatHistoryTurn]: ...
     def thread_previous_runs(self, run_id: str) -> list[RunState]: ...
@@ -4231,11 +4246,13 @@ class AgentRuntimeRepository:
         *,
         admin: bool = False,
         replacing: datetime | None = None,
+        expected_etag: str | None = None,
     ) -> RunState:
         """回答への評価を保存する（上書き。#774）。完了していない Run は RunNotRatableError。
 
         `admin` は管理者の評価（本人の評価とは別の項目）。`replacing` は置き換える評価の日時で、
         その間に付け直されていたら何も変えない（送り先の結果を後から足すとき。#7352）。
+        `expected_etag` が今の管理者の評価の版と違えば `EditConflictError`（#7588）。
         """
         with self._lock:
             run = self._require_run(run_id)
@@ -4246,14 +4263,27 @@ class AgentRuntimeRepository:
             if run.status != RunStatus.COMPLETED or run_answer_text(run) is None:
                 raise RunNotRatableError(run_id)
             if admin:
-                run.admin_review = feedback
-            else:
-                run.feedback = feedback
-                self._refresh_review_outcome_locked(run)
+                reviewed = self._set_admin_review_locked(run_id, feedback, expected_etag)
+                self._record_fact_locked(reviewed)
+                return reviewed
+            run.feedback = feedback
+            self._refresh_review_outcome_locked(run)
             self._mark_run_changed(run)
             self._persist_locked()
             self._record_fact_locked(run)
             return run.model_copy(deep=True)
+
+    def _set_admin_review_locked(
+        self, run_id: str, review: RunFeedback, expected_etag: str | None
+    ) -> RunState:
+        run = self._require_run(run_id)
+        if run.status != RunStatus.COMPLETED or run_answer_text(run) is None:
+            raise RunNotRatableError(run_id)
+        ensure_edit_version(expected_etag, admin_review_etag(run.admin_review))
+        run.admin_review = review
+        self._mark_run_changed(run)
+        self._persist_locked()
+        return run.model_copy(deep=True)
 
     def _refresh_review_outcome_locked(self, run: RunState) -> None:
         """質問ごとの、資料の送り直しの結果を、質問の最初の実行に写す（#6057）。
@@ -5627,6 +5657,28 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
         return self._storage_transition(
             lambda: self._patch_agent_locked(agent_id, patch, expected_etag=expected_etag)
         )
+
+    def set_run_feedback(
+        self,
+        run_id: str,
+        feedback: RunFeedback,
+        *,
+        admin: bool = False,
+        replacing: datetime | None = None,
+        expected_etag: str | None = None,
+    ) -> RunState:
+        """管理者の評価は、別のプロセスの変更をそろえてから版を比べて保存する（#7588）。
+
+        書けなければ評価も版も保存先の値に戻り、同じ版で保存し直せる。
+        """
+        if not admin:
+            return super().set_run_feedback(run_id, feedback, replacing=replacing)
+        reviewed = self._storage_transition(
+            lambda: self._set_admin_review_locked(run_id, feedback, expected_etag)
+        )
+        with self._lock:
+            self._record_fact_locked(reviewed)
+        return reviewed
 
     def publish_agent(
         self,

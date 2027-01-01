@@ -28,6 +28,7 @@ const PRESET: McpConnectionPreset = {
 
 function connection(overrides: Partial<McpConnectionSettings>): McpConnectionSettings {
   return {
+    etag: "etag-a",
     server_id: "agent-a",
     label: "合成の Agent A",
     protocol: "a2a",
@@ -177,7 +178,7 @@ describe("mcpConnectionPayload", () => {
     const payload = mcpConnectionPayload(form, NEW);
     expect(payload).toEqual({
       timeout_seconds: 120,
-      label: null,
+      label: "",
       protocol: "a2a",
       auth_mode: "oci_signature",
       trust_tool_annotations: false,
@@ -201,6 +202,20 @@ describe("mcpConnectionPayload", () => {
     for (const key of ["api_key", "oauth_client_secret", "oauth_token_url", "service_audience"]) {
       expect(payload).not.toHaveProperty(key);
     }
+  });
+
+  it("OAuth の欄は保存済みの値を出し、変えた項目だけを送る（空にしたら空を送る）", () => {
+    const saved = connection({
+      auth_mode: "oauth_client_credentials",
+      oauth_token_url: "https://auth.example.test/token",
+      oauth_client_id: "client-a",
+      oauth_scope: "tools",
+    });
+    const form = mcpFormOf(saved);
+    expect(form).toMatchObject({ oauthClientId: "client-a", oauthScope: "tools" });
+    const payload = mcpConnectionPayload({ ...form, oauthClientId: "client-b", oauthScope: "" }, editing(saved));
+    expect(payload).toMatchObject({ oauth_client_id: "client-b", oauth_scope: "" });
+    expect(payload.oauth_token_url).toBeUndefined();
   });
 
   it("標準の接続（AIDP の Agent）は endpoint の URL とタイムアウトだけを送る", () => {

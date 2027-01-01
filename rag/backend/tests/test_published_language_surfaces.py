@@ -24,10 +24,10 @@ from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.services import source_reader
 from tests import test_wiki_graph_api as graph
 from tests.language_release_api_support import install_published_language
-from tests.support import AsgiTestClient
+from tests.latest_version_client import LatestVersionClient
 from tests.test_feedback_api import FakeFeedbackClient
 
-client = AsgiTestClient(app)
+client = LatestVersionClient(app)
 
 # 文書名の照合で無視する記号に、組み込みに無い記号を足した言語資源。
 IGNORE_STAR = {

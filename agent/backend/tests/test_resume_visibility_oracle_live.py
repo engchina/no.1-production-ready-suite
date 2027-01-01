@@ -338,7 +338,7 @@ def test_admin_review_uses_reviewer_scope(session: Session, source: FakeProductM
     source.unreadable_documents = {access.READABLE}
     response = client.put(
         f"/api/runs/{run.id}/admin-review",
-        headers=session.headers("system_admin"),
+        headers={**session.headers("system_admin"), "If-Match": '"unrated"'},
         json={"rating": "helpful"},
     )
     assert response.status_code == 200

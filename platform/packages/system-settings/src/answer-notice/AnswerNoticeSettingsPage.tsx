@@ -14,15 +14,17 @@ import {
   FormGrid,
   FormSkeleton,
   PageBody,
+  SaveErrorBanner,
   Switch,
   TextField,
   TextareaField,
   TimedLoadingState,
   toast,
+  useEditableForm,
 } from "@production-ready/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye, History, MessageSquareWarning, RefreshCw, Save } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { formatMessage } from "../auth/messages";
 import { useSettingsDraftGuard, type DraftGuardMessages } from "../guards/useSettingsDraftGuard";
@@ -92,6 +94,12 @@ export function answerNoticePayload(
   };
 }
 
+/** 空白・改行だけの違いは変更にしない（保存で除くため）。 */
+const sameForm = (left: AnswerNoticeForm, right: AnswerNoticeForm) =>
+  left.enabled === right.enabled &&
+  normalizeAnswerNoticeText(left.text) === normalizeAnswerNoticeText(right.text) &&
+  normalizeAnswerNoticeContact(left.contact) === normalizeAnswerNoticeContact(right.contact);
+
 function formFromSettings(data: AnswerNoticeSettingsData): AnswerNoticeForm {
   return {
     enabled: data.enabled,
@@ -121,35 +129,22 @@ export function AnswerNoticeSettingsPage({
     queryKey: ANSWER_NOTICE_QUERY_KEY,
     queryFn: ({ signal }) => api.get({ signal }),
   });
+  const edit = useEditableForm({
+    saved: query.data ? formFromSettings(query.data) : EMPTY_FORM,
+    version: query.data ? query.data.etag : "",
+    same: sameForm,
+  });
+  const { form, setForm, dirty } = edit;
   const save = useMutation({
-    mutationFn: (payload: AnswerNoticeSettingsUpdate) => api.update(payload),
+    mutationFn: (payload: AnswerNoticeSettingsUpdate) => api.update(edit.version, payload),
     onSuccess: (data) => {
       queryClient.setQueryData(ANSWER_NOTICE_QUERY_KEY, data);
     },
   });
-  const [form, setForm] = useState<AnswerNoticeForm>(EMPTY_FORM);
   const [error, setError] = useState<string | undefined>();
   const [contactError, setContactError] = useState<string | undefined>();
-  const baseline = useRef(EMPTY_FORM);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const dirty =
-    form.enabled !== baseline.current.enabled ||
-    normalizeAnswerNoticeText(form.text) !== normalizeAnswerNoticeText(baseline.current.text) ||
-    normalizeAnswerNoticeContact(form.contact) !== normalizeAnswerNoticeContact(baseline.current.contact);
   useSettingsDraftGuard(dirty, save.isPending, draftGuardMessages);
-
-  useEffect(() => {
-    if (!query.data) return;
-    const next = formFromSettings(query.data);
-    const previous = baseline.current;
-    baseline.current = next;
-    // 背景の再取得では、利用者が編集していない項目だけを更新する。
-    setForm((current) => ({
-      enabled: current.enabled === previous.enabled ? next.enabled : current.enabled,
-      text: current.text === previous.text ? next.text : current.text,
-      contact: current.contact === previous.contact ? next.contact : current.contact,
-    }));
-  }, [query.data]);
 
   function updateForm(update: Partial<AnswerNoticeForm>) {
     if (save.isPending) return;
@@ -183,8 +178,7 @@ export function AnswerNoticeSettingsPage({
     setContactError(undefined);
     save.mutate(answerNoticePayload(form, query.data.default_text, query.data.default_contact ?? ""), {
       onSuccess: (data) => {
-        baseline.current = formFromSettings(data);
-        setForm(baseline.current);
+        edit.markSaved(formFromSettings(data), data.etag, form);
         toast.success(m.saved);
       },
     });
@@ -221,6 +215,12 @@ export function AnswerNoticeSettingsPage({
     normalizedText === data.default_text && (normalizedContact || defaultContact) === defaultContact;
   const previewText = composeAnswerNotice(normalizedText, normalizedContact || defaultContact, contactTemplate);
   const saveError = (save.error && errorMessage?.(save.error)) || m.saveError;
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.get();
+    queryClient.setQueryData(ANSWER_NOTICE_QUERY_KEY, latest);
+    save.reset();
+    return { saved: formFromSettings(latest), version: latest.etag };
+  });
 
   return (
     <PageBody>
@@ -320,6 +320,12 @@ export function AnswerNoticeSettingsPage({
                   </FormGrid>
                     </div>
                   </fieldset>
+                  <SaveErrorBanner
+                    message={reloadLatest ? saveError : null}
+                    attemptKey={save.submittedAt}
+                    onReloadLatest={reloadLatest}
+                    testId="answer-notice-save-error"
+                  />
                   <FormActionBar
                     ariaLabel={m.actionsLabel}
                     // 設定のカードのフォームは、変更が無いと保存と変更を破棄を押せない（#6312・#6313）。
@@ -332,7 +338,7 @@ export function AnswerNoticeSettingsPage({
                           save.reset();
                           setError(undefined);
                           setContactError(undefined);
-                          setForm(baseline.current);
+                          edit.discard();
                         },
                       }),
                     ]}
@@ -343,7 +349,7 @@ export function AnswerNoticeSettingsPage({
                       disabled: isDefaultText || save.isPending,
                       onClick: () => updateForm({ text: data.default_text, contact: defaultContact }),
                     }}
-                    status={settingsFormStatus({ dirty, error: save.isError ? saveError : null })}
+                    status={settingsFormStatus({ dirty, error: save.isError && !reloadLatest ? saveError : null })}
                   />
                 </CardContent>
               </Card>

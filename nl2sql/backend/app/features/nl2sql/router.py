@@ -32,6 +32,7 @@ from pr_backend_core.api import (
     offset_params,
     sort_params,
 )
+from pr_backend_core.api.edit_version import require_if_match
 from pr_backend_core.chat_history_search import ChatHistorySearchRequest
 from pr_backend_core.chat_history_window import chat_history_days
 from pr_backend_core.observability.audit_target import set_audit_target
@@ -1825,13 +1826,19 @@ def save_user_feedback(
 def admin_review_feedback(
     req: AdminFeedbackReviewRequest,
     request: Request,
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> ApiResponse[AdminFeedbackReviewData]:
-    """管理者 review を保存し、必要な場合だけ Select AI feedback へ登録する。"""
+    """管理者 review を保存し、必要な場合だけ Select AI feedback へ登録する。
+
+    編集を始めたときの版（`If-Match`）と違えば保存せずに 409（#7588）。
+    """
+    expected_etag = require_if_match(if_match)
     req = checked_fields(req, "feedback_content")
     try:
         data = nl2sql_service.save_admin_feedback_review(
             req,
             allowed_profile_ids=_allowed_profile_ids_for_request(request),
+            expected_etag=expected_etag,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="対象の SQL 履歴が見つかりません。") from exc

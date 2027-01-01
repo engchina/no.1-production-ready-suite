@@ -29,9 +29,13 @@ from app.features.agent.runtime import (
     AgentRuntimeMigrationRequiredError,
     AgentRuntimeOracleCheckpointRepository,
     AgentRuntimeSnapshot,
+    Artifact,
+    FeedbackRating,
     RunCreateRequest,
+    RunFeedback,
     RunState,
     RunStatus,
+    admin_review_etag,
 )
 from app.features.agent.runtime_checkpoint_store import WRITER_ID
 
@@ -436,6 +440,27 @@ def test_edit_and_publish_are_refused_when_another_process_saved_first() -> None
 
     stored = next(item for item in table.snapshot().agents if item.id == "agent_versions")
     assert (stored.instructions, _version_numbers(stored)) == ("先の人", [1])
+
+
+def test_admin_review_can_be_saved_again_after_the_store_failed() -> None:
+    """管理者の評価を書けなかったら、評価も版も変えない。同じ版で保存し直せる（D-7584）。"""
+    run = _run("reviewed", RunStatus.COMPLETED)
+    run.artifacts = [Artifact(name="回答", kind="answer", content={"text": "合成の回答"})]
+    table = _SlowTable()
+    table.seed([run])
+    process = _process(table)
+    unrated = admin_review_etag(None)
+    review = RunFeedback(rating=FeedbackRating.HELPFUL)
+
+    table.fail_next = True
+    with pytest.raises(RuntimeError, match="ORA-03113"):
+        process.set_run_feedback(run.id, review, admin=True, expected_etag=unrated)
+    saved = process.set_run_feedback(run.id, review, admin=True, expected_etag=unrated)
+    assert saved.admin_review is not None
+
+    # 別のプロセスも、先に保存した評価を読んでから版を比べる。
+    with pytest.raises(EditConflictError):
+        _process(table).set_run_feedback(run.id, review, admin=True, expected_etag=unrated)
 
 
 def test_publish_skill_updates_reads_runs_of_another_process_first(

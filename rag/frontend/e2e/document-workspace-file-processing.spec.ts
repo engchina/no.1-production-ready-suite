@@ -2,6 +2,7 @@ import { findLoadingStandardViolations } from "../../../platform/packages/ui/e2e
 import { emptyDocumentSections, fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Locator, type Page, test } from "./fixtures/test";
 import {
+  documentKnowledgeBases,
   chromiumAccessibleNames,
   expectInfoChipsFit,
   expectNoPageOverflow,
@@ -2869,7 +2870,7 @@ async function mockDocumentWorkspace(
   await page.route("**/api/documents/doc-1/knowledge-bases", async (route) => {
     await fulfillDocumentInspection(route, {
       json: {
-        data: [{ id: "kb-1", name: "社内規程" }],
+        data: documentKnowledgeBases([{ id: "kb-1", name: "社内規程" }]),
         error_messages: [],
         warning_messages: [],
       },

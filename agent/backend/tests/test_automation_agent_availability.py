@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from edit_version_support import edit_headers
+from edit_version_support import edit_headers, latest_version
 from fastapi.testclient import TestClient
 
 from app.features.agent.automations import automation_store
@@ -64,19 +64,29 @@ def test_automation_can_be_disabled_after_agent_becomes_unavailable() -> None:
     assert client.patch(f"/api/agents/{AGENT_ID}", json={"enabled": False}).status_code == 200
 
     # 有効のままの保存は断る（実行できない業務 Agent の自動実行を動かし続けない）。
-    kept = client.put(f"/api/automations/{automation_id}", json=_body(goal="変更"))
+    kept = client.put(
+        f"/api/automations/{automation_id}",
+        headers=latest_version(client, f"/api/automations/{automation_id}"),
+        json=_body(goal="変更"),
+    )
     assert kept.status_code == 422
     assert "この業務 Agent は実行できない状態です。" in _messages(kept)[0]
 
     # 無効にする保存はできる。
-    disabled = client.put(f"/api/automations/{automation_id}", json=_body(enabled=False))
+    disabled = client.put(
+        f"/api/automations/{automation_id}",
+        headers=latest_version(client, f"/api/automations/{automation_id}"),
+        json=_body(enabled=False),
+    )
     assert disabled.status_code == 200
     assert disabled.json()["data"]["enabled"] is False
     assert disabled.json()["data"]["next_run_at"] is None
 
     # 無効のままなら、ほかの項目も直せる。
     renamed = client.put(
-        f"/api/automations/{automation_id}", json=_body(enabled=False, name="止めた要約")
+        f"/api/automations/{automation_id}",
+        headers=latest_version(client, f"/api/automations/{automation_id}"),
+        json=_body(enabled=False, name="止めた要約"),
     )
     assert renamed.status_code == 200
     assert renamed.json()["data"]["name"] == "止めた要約"
@@ -93,8 +103,16 @@ def test_automation_with_missing_agent_is_422_not_500() -> None:
     assert item.status_code == 200
     automation_id = item.json()["data"]["id"]
     runtime_repository.delete_agent(AGENT_ID)
-    kept = client.put(f"/api/automations/{automation_id}", json=_body())
+    kept = client.put(
+        f"/api/automations/{automation_id}",
+        headers=latest_version(client, f"/api/automations/{automation_id}"),
+        json=_body(),
+    )
     assert kept.status_code == 422
     assert "業務 Agent が見つかりません。" in _messages(kept)[0]
-    disabled = client.put(f"/api/automations/{automation_id}", json=_body(enabled=False))
+    disabled = client.put(
+        f"/api/automations/{automation_id}",
+        headers=latest_version(client, f"/api/automations/{automation_id}"),
+        json=_body(enabled=False),
+    )
     assert disabled.status_code == 200

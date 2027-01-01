@@ -159,8 +159,8 @@ KB が持つのは所属（スコープ）と名前・説明だけとする。�
 | `GET` | `/api/documents?knowledge_base_id={knowledge_base_id}&status=&q=&limit=&offset=` | 対象ナレッジベースの文書一覧（文書一覧 API の絞り込み）。 |
 | `POST` | `/api/knowledge-bases/{knowledge_base_id}/documents` | 既存文書を一括追加。 |
 | `DELETE` | `/api/knowledge-bases/{knowledge_base_id}/documents/{document_id}` | 文書をナレッジベースから外す。文書自体は削除しない。 |
-| `GET` | `/api/documents/{document_id}/knowledge-bases` | 文書の所属ナレッジベース一覧。 |
-| `PUT` | `/api/documents/{document_id}/knowledge-bases` | 文書の所属を指定リストに置換。 |
+| `GET` | `/api/documents/{document_id}/knowledge-bases` | 文書の所属ナレッジベースと編集の版（`{etag, knowledge_bases}`）。 |
+| `PUT` | `/api/documents/{document_id}/knowledge-bases` | 文書の所属を指定リストに置換。読んだときの `etag` を `If-Match` で送る（違えば 409。D-7584）。 |
 
 一括追加 payload:
 
@@ -388,6 +388,7 @@ KB の選択は、共有 UI の検索できる選択部品（`SearchableMultiSel
 
 項目抽出（「メタデータ/項目抽出」）で取り出す項目の定義は、KB ごとに持てる（`rag_knowledge_bases.extraction_fields`、
 `GET` / `PUT /api/knowledge-bases/{id}/extraction-fields`）。KB の詳細の「抽出する項目」で編集する。
+保存は、読んだときの `etag` を `If-Match` で送る（違えば 409。全体の既定の保存・戻す操作も同じ。D-7584）。
 
 - KB に定義が無い（NULL）ときは、全体の既定（「取込・検索・回答設定 › 文書解析」の「解析後の処理」の項目の定義、
   `extraction-fields.json`）を使う。既存の KB はすべて NULL のため、既存環境の抽出は変わらない。

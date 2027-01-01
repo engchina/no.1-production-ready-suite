@@ -1,0 +1,29 @@
+"""更新の API は、編集を始めたときの版を求める（D-7584・#7588）。
+
+ここに載せるのは、版を求めない更新の API と、その理由だけ。
+"""
+
+from __future__ import annotations
+
+from pr_system_settings.edit_version_coverage import assert_updates_require_version
+
+from app.main import app
+
+_ONE_VALUE = "1 つの値だけを変える"
+
+UPDATES_WITHOUT_VERSION = {
+    "PATCH /api/document-categories/{category_id}": _ONE_VALUE,
+    "PUT /api/documents/{document_id}/superseded-by": _ONE_VALUE,
+    "PATCH /api/documents/{document_id}/recipes/{recipe_id}/review-edits": "直した要素だけを送る",
+    "PUT /api/documents/{document_id}/sections": "base_revision を比べる（最初は版が無い）",
+    "PUT /api/search-answer-profiles/{search_answer_profile_id}/approved-faq/settings": _ONE_VALUE,
+    "PATCH /api/settings/answer-records": _ONE_VALUE,
+    "PATCH /api/settings/entity-index": _ONE_VALUE,
+    "PATCH /api/settings/evaluation-suite": _ONE_VALUE,
+    "PATCH /api/settings/preprocess": _ONE_VALUE,
+    "PATCH /api/settings/vector-index": _ONE_VALUE,
+}
+
+
+def test_updates_require_the_edited_version() -> None:
+    assert_updates_require_version(app.openapi(), UPDATES_WITHOUT_VERSION)

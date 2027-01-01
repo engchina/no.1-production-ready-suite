@@ -1,11 +1,14 @@
-"""業務 Agent の編集・公開の要求に付ける版（#7584）。"""
+"""編集・公開の要求に付ける版（#7584・#7588）。"""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
 from app.features.agent import router
 from app.features.agent.runtime import AgentRuntimeRepositoryContract
+
+MCP_CONNECTIONS = "/api/settings/mcp-connections"
 
 
 def edit_headers(agent_id: str, headers: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -15,3 +18,15 @@ def edit_headers(agent_id: str, headers: Mapping[str, str] | None = None) -> dic
     agent = next((item for item in repository.list_agents() if item.id == agent_id), None)
     etag = agent.etag if agent is not None else "missing"
     return {**(headers or {}), "If-Match": f'"{etag}"'}
+
+
+def latest_version(client: Any, url: str) -> dict[str, str]:
+    """`url` の対象の今の版を付けたヘッダー（対象が無ければ、どの版とも合わない値）。"""
+    listed = url.startswith(f"{MCP_CONNECTIONS}/")
+    data = client.get(MCP_CONNECTIONS if listed else url).json()["data"] or {}
+    if listed:
+        server_id = url.rsplit("/", 1)[1]
+        rows = data["connections"]
+        data = next((row for row in rows if row["server_id"] == server_id), {})
+    data = data.get("automation", data)
+    return {"If-Match": f'"{data.get("etag", "missing")}"'}

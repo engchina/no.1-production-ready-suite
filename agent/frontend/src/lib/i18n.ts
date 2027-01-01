@@ -922,7 +922,6 @@ const agentJa = {
   "sandbox.regionError": "リージョンを選択してください。",
   "sandbox.actions": "Sandbox の操作",
   "sandbox.saved": "Sandbox の設定を保存しました。",
-  "sandbox.saveFailed": "Sandbox の設定を保存できませんでした。",
   "storage.card.title": "保存先",
   "storage.card.persistent": "保存しています",
   "storage.card.notPersistent": "再起動で消えます",
@@ -989,6 +988,7 @@ const agentJa = {
   "validation.json.object": "{field}は JSON のオブジェクトで入力してください。",
   // MCP の URL（backend の `_validate_mcp_url`・`mcp_url.py` と同じ文言。#1056）。
   "validation.mcpUrl.scheme": "MCP の URL は http:// または https:// で始めてください。",
+  "validation.mcpUrl.oauthToken": "OAuth Token URL にユーザー名・パスワードや資格情報のパラメータを含めないでください。",
   "validation.mcpUrl.userinfo":
     "MCP の URL にユーザー名・パスワード（user:pass@）を含めないでください。資格情報は「認証」の欄（API キー・OAuth）で設定してください。",
   "validation.mcpUrl.secretQuery":
@@ -1038,7 +1038,6 @@ const agentJa = {
 
 
   "settings.saveActions": "{section} の保存",
-  "settings.saveFailed": "保存できませんでした。{reason}",
   "settings.unsavedChanges": "未保存の変更があります。",
   "settings.productMcp.authStatus": "サービス間認証の状態",
   "settings.productMcp.secret": "署名鍵（PLATFORM_SERVICE_TOKEN_SECRET）",

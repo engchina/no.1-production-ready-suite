@@ -62,6 +62,7 @@ from uuid import uuid4
 from agents import Agent, Runner
 from pr_backend_core import Page
 from pr_backend_core.api import DEFAULT_PAGE_LIMIT, ListSort, paginate, sort_rows
+from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version
 from pr_backend_core.bounded_calls import (
     Attempt,
     BoundedCallAborted,
@@ -359,6 +360,19 @@ class EvaluationSet(EvaluationSetInput):
     created_by_user_uuid: str | None = None
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)
+
+
+def evaluation_set_etag(item: EvaluationSetInput) -> str:
+    """編集画面で変えられる項目だけの版（#7588）。"""
+    return edit_etag(item.model_dump(mode="json", include={"name", "description", "cases"}))
+
+
+class EvaluationSetView(EvaluationSet):
+    """画面・API に返す評価セット（保存する定義に、編集の版を足す）。"""
+
+    @computed_field
+    def etag(self) -> str:
+        return evaluation_set_etag(self)
 
 
 class EvaluationSetItem(BaseModel):
@@ -970,12 +984,16 @@ class EvaluationSetStore:
             self._sets[item.id] = item
         return item.model_copy(deep=True)
 
-    def update(self, set_id: str, data: EvaluationSetInput) -> EvaluationSet:
+    def update(
+        self, set_id: str, data: EvaluationSetInput, *, expected_etag: str | None = None
+    ) -> EvaluationSet:
+        """評価セットを編集する。`expected_etag` が今の版と違えば `EditConflictError`（#7588）。"""
         with self._write_lock:
             with self._lock:
                 current = self._sets.get(set_id)
                 if current is None:
                     raise KeyError(set_id)
+                ensure_edit_version(expected_etag, evaluation_set_etag(current))
                 updated = current.model_copy(
                     update={
                         "name": data.name,

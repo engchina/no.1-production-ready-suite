@@ -11,12 +11,15 @@ import {
   FormActionBar,
   FormGrid,
   FormStatus,
+  SaveErrorBanner,
   RadioOptionGroup,
   TextField,
   TimedLoadingState,
   FormSkeleton,
+  useEditableForm,
 } from "@production-ready/ui";
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
 import {
   Files,
   Heading,
@@ -36,6 +39,7 @@ import {
 
 import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
+  api,
   ApiError,
   type ChunkingSettingsData,
   type ChunkingSettingsUpdate,
@@ -58,7 +62,7 @@ import { ChunkDelimiterSelect } from "./ChunkDelimiterSelect";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { focusFirstInvalidField, numberRangeError } from "@/lib/required-fields";
 import { t, type I18nKey } from "@/lib/i18n";
-import { useChunkingSettings, useUpdateChunkingSettings } from "@/lib/queries";
+import { queryKeys, useChunkingSettings, useUpdateChunkingSettings } from "@/lib/queries";
 import { toast } from "@/lib/toast";
 
 // 交差参照の解析の語は、入力中の改行・空行を残すため 1 行 1 語の文字列で持つ（保存の時に一覧にする。#2157）。
@@ -101,23 +105,23 @@ const STRATEGY_PARAM_FIELDS: Record<ChunkingStrategyName, ChunkingParamField[]> 
 export function ChunkingSettingsClient() {
   const query = useChunkingSettings();
   const save = useUpdateChunkingSettings();
-  const [form, setForm] = useState<ChunkingForm | null>(null);
+  const queryClient = useQueryClient();
   const [fieldErrors, setFieldErrors] = useState<ChunkingFieldErrors>({});
-  // 直前に取り込んだ server 値。server 値が変わったレンダーだけ、未編集ならフォームをそろえる。
-  // 保存の開始・終了（isPending）ではフォームを戻さない（失敗しても入力を残す。#966）。
-  const [base, setBase] = useState<string | null>(null);
-  const serverForm = query.data ? formFromSettings(query.data) : null;
-  const serverKey = serverForm ? serializeForm(serverForm) : null;
-  if (serverForm && serverKey !== base) {
-    setBase(serverKey);
-    if (form === null || serializeForm(form) === base) setForm(serverForm);
-  }
+  const edit = useEditableForm<ChunkingForm | null>({
+    saved: query.data ? formFromSettings(query.data) : null,
+    version: query.data?.etag ?? "",
+  });
+  const { form, setForm, dirty } = edit;
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.getChunkingSettings();
+    queryClient.setQueryData(queryKeys.chunkingSettings, latest);
+    save.reset();
+    setFieldErrors({});
+    return { saved: formFromSettings(latest), version: latest.etag };
+  });
 
   // 未保存の変更があるときは離脱を確認し、保存中は離脱を止める。
-  useLeaveGuard(
-    Boolean(serverKey && form && serializeForm(form) !== serverKey),
-    save.isPending
-  );
+  useLeaveGuard(dirty, save.isPending);
 
   if (query.isPending) {
     return (
@@ -135,7 +139,8 @@ export function ChunkingSettingsClient() {
     );
   }
 
-  if (query.isError) {
+  // 裏の取り直しの失敗では、編集中の欄を片付けない。
+  if (query.isError && !query.data) {
     return (
       <PageBody>
         <ApiErrorState
@@ -150,7 +155,6 @@ export function ChunkingSettingsClient() {
   const settings = query.data;
   if (!settings || !form) return null;
 
-  const dirty = serializeForm(form) !== serializeForm(formFromSettings(settings));
   const builtin = settings.builtin;
   const saveError =
     save.error instanceof ApiError ? save.error.message : t("settings.chunking.saveError");
@@ -169,7 +173,7 @@ export function ChunkingSettingsClient() {
 
   function resetForm() {
     save.reset();
-    setForm(formFromSettings(settings));
+    edit.discard();
     setFieldErrors({});
   }
 
@@ -191,11 +195,9 @@ export function ChunkingSettingsClient() {
       return;
     }
     // 選んだ方式で出していない欄は検証していないので、不正な値は保存済みの値で送る（#966）。
-    save.mutate(chunkingPayload(form, formFromSettings(settings)), {
+    save.mutate({ version: edit.version, body: chunkingPayload(form, edit.baseline ?? form) }, {
       onSuccess: (data) => {
-        const next = formFromSettings(data);
-        setBase(serializeForm(next));
-        setForm(next);
+        edit.markSaved(formFromSettings(data), data.etag, form);
         // 保存の成功は Toast、失敗は操作の行の FormStatus（messaging.md §10.2）。
         toast.success(t("settings.chunking.actions.saved"));
       },
@@ -211,7 +213,15 @@ export function ChunkingSettingsClient() {
         strategies={strategies}
         saving={save.isPending}
         errors={fieldErrors}
-        errorMessage={save.isError ? saveError : null}
+        errorMessage={save.isError && !reloadLatest ? saveError : null}
+        conflict={
+          <SaveErrorBanner
+            message={reloadLatest ? saveError : null}
+            attemptKey={save.submittedAt}
+            onReloadLatest={reloadLatest}
+            testId="settings-chunking-save-error"
+          />
+        }
         onStrategyChange={(strategy) => {
           const preset = chunkingStrategyPreset(strategy);
           updateForm({
@@ -241,6 +251,7 @@ function ChunkingCard({
   saving,
   errors,
   errorMessage,
+  conflict,
   onStrategyChange,
   onChange,
   onRestoreDefaults,
@@ -255,6 +266,8 @@ function ChunkingCard({
   saving: boolean;
   errors: ChunkingFieldErrors;
   errorMessage: string | null;
+  /** 競合の知らせ（操作の行の直上。#7588）。 */
+  conflict: ReactNode;
   onStrategyChange: (strategy: ChunkingStrategyName) => void;
   onChange: (update: Partial<ChunkingForm>) => void;
   onRestoreDefaults: () => void;
@@ -300,6 +313,7 @@ function ChunkingCard({
           disabled={saving}
         />
         <ParamsSection form={form} saving={saving} errors={errors} onChange={onChange} />
+        {conflict}
         <FormActionBar
           ariaLabel={t("settings.chunking.actions.label")}
           primaryActions={[

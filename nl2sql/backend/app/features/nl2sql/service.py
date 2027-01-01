@@ -41,6 +41,7 @@ from pr_backend_core.api import (
     paginate,
     sort_rows,
 )
+from pr_backend_core.api.edit_version import EditConflictError, ensure_edit_version
 from pr_backend_core.chat_progress import (
     ChatProgressParamValue,
     ChatProgressStepDetails,
@@ -292,6 +293,7 @@ from .models import (
     FeedbackEntriesData,
     FeedbackEntry,
     FeedbackListData,
+    FeedbackListItem,
     FeedbackRating,
     HistoryData,
     HistoryItem,
@@ -398,6 +400,7 @@ from .models import (
     SyntheticDataResultsData,
     TimingEnvelope,
     TraceProgressData,
+    admin_review_etag,
 )
 from .object_identity import (
     OracleObjectIdentity,
@@ -9843,14 +9846,43 @@ class Nl2SqlService:
         self,
         current: HistoryItem,
         updates: Mapping[str, Any],
+        *,
+        expected_review_etag: str | None = None,
     ) -> HistoryItem:
+        """履歴の一部の項目だけを保存する。
+
+        `expected_review_etag` が今の管理者レビューの版と違えば保存せずに `EditConflictError`
+        （#7588）。
+        """
         preview = current.model_copy(update=dict(updates))
         payload = preview.model_dump(mode="json")
         patch_payload = {key: payload[key] for key in updates if key in payload}
         repository = self._incremental_repository
         if repository is not None:
             try:
-                document = repository.patch_document("history", current.id, patch_payload)
+                if expected_review_etag is None:
+                    document = repository.patch_document("history", current.id, patch_payload)
+                else:
+                    saved = repository.get_document("history", current.id)
+                    if saved is None:
+                        raise KeyError(current.id)
+                    ensure_edit_version(
+                        expected_review_etag, admin_review_etag(HistoryItem.model_validate(saved))
+                    )
+                    # 読んでから書くまでの変更も、行の lock の中で比べて断る。
+                    document = repository.patch_document_if_current(
+                        "history",
+                        current.id,
+                        patch_payload,
+                        expected={
+                            key: saved.get(key)
+                            for key in ("admin_feedback_rating", "admin_feedback_content")
+                        },
+                    )
+                    if document is None:
+                        raise EditConflictError
+            except (EditConflictError, KeyError):
+                raise
             except Exception as exc:
                 self._raise_incremental_repository_failure(
                     operation="history_patch",
@@ -9876,6 +9908,7 @@ class Nl2SqlService:
             latest = next((entry for entry in self._history if entry.id == current.id), None)
             if latest is None:
                 raise KeyError(current.id)
+            ensure_edit_version(expected_review_etag, admin_review_etag(latest))
             updated = latest.model_copy(update=dict(updates))
             self._replace_history_cache_locked(updated)
         self._persist_entities([("history", updated.id, updated.model_dump(mode="json"))])
@@ -10083,6 +10116,7 @@ class Nl2SqlService:
         request: AdminFeedbackReviewRequest,
         *,
         allowed_profile_ids: set[str] | None = None,
+        expected_etag: str | None = None,
     ) -> AdminFeedbackReviewData:
         current = self._history_by_id(request.history_id)
         if current is None:
@@ -10091,13 +10125,14 @@ class Nl2SqlService:
             raise PermissionError(current.profile_id)
         _raise_if_history_not_ratable(current)
         feedback_content = request.feedback_content.strip()
-        self._patch_history_item(
+        updated = self._patch_history_item(
             current,
             {
                 "admin_feedback_rating": request.rating,
                 "admin_feedback_content": feedback_content,
                 "admin_feedback_updated_at": _utc_now(),
             },
+            expected_review_etag=expected_etag,
         )
 
         select_ai_feedback: SelectAiFeedbackAddData | None = None
@@ -10116,25 +10151,38 @@ class Nl2SqlService:
                     warnings=["Select AI feedback 登録用 response SQL を入力してください。"],
                 )
             else:
-                select_ai_feedback = self.add_select_ai_feedback(
-                    SelectAiFeedbackAddRequest(
-                        profile_id=current.profile_id or "default",
-                        profile_name=request.select_ai_profile_name.strip(),
-                        question=current.question,
-                        feedback_type=(
-                            "positive" if request.rating == FeedbackRating.GOOD else "negative"
-                        ),
-                        response=response,
-                        feedback_content=feedback_content,
-                        generated_sql=current.generated_sql,
+                try:
+                    select_ai_feedback = self.add_select_ai_feedback(
+                        SelectAiFeedbackAddRequest(
+                            profile_id=current.profile_id or "default",
+                            profile_name=request.select_ai_profile_name.strip(),
+                            question=current.question,
+                            feedback_type=(
+                                "positive" if request.rating == FeedbackRating.GOOD else "negative"
+                            ),
+                            response=response,
+                            feedback_content=feedback_content,
+                            generated_sql=current.generated_sql,
+                        )
                     )
-                )
+                except ProfileNotFoundError:
+                    # レビューは保存済み。新しい版を返し、次の保存を自分と競合させない。
+                    select_ai_feedback = SelectAiFeedbackAddData(
+                        runtime="oracle" if self._use_oracle_runtime() else "deterministic",
+                        executed=False,
+                        status="error",
+                        warnings=[
+                            "業務プロファイルが見つからないため、Select AI feedback に"
+                            "登録できませんでした。レビューは保存しました。"
+                        ],
+                    )
 
         return AdminFeedbackReviewData(
             history_id=request.history_id,
             rating=request.rating,
             saved=True,
             feedback_content=feedback_content,
+            etag=admin_review_etag(updated),
             select_ai_feedback=select_ai_feedback,
         )
 
@@ -10207,7 +10255,15 @@ class Nl2SqlService:
             if filtered
             else total
         )
-        page = paginate(items, total=total, limit=limit, offset=offset)
+        page = paginate(
+            [
+                FeedbackListItem(**item.model_dump(), admin_review_etag=admin_review_etag(item))
+                for item in items
+            ],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
         return FeedbackListData.model_validate({**dict(page), "unfiltered_total": unfiltered_total})
 
     def seed_demo_learning_data(self) -> DemoLearningData:

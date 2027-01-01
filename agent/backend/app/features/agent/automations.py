@@ -12,7 +12,7 @@
   モデルへ理由を返す。#1813）。編集画面は使えないツールを `approval_required_tools` で警告する。
 - 「前回」は、保存した `last_result`（Run を作った時点の結果）ではなく、前回の Run の今の状態を
   表示のときに Run の保存先から引く（`with_last_run_status`。#1812）。
-- 前回の Run が終わっていなければ、その回は飛ばす（Run を積み上げない）。
+- 前回の Run が終わっていなければ、その回は飛ばす（Run を積み上げない。同時に重なった回も。#7602）。
 - スケジューラは API のプロセス（gunicorn は 1 worker）で回す。dispatcher のモードでは
   queued の Run を作るだけで、実行は dispatcher が行う（重複して起動しない）。
 - 定義は Control Plane の定義と同じ保存先（`AGENT_CONTROL_PLANE_ITEMS`。kind `automation`。#764）。
@@ -29,7 +29,8 @@ from datetime import UTC, datetime, time, timedelta
 from enum import StrEnum
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
 from app.features.agent import builtin_runtime
 from app.features.agent.guardrails import GuardrailBlockedError
@@ -55,6 +56,9 @@ _ACTIVE_RUN_STATUSES = {
     RunStatus.WAITING_APPROVAL,
     RunStatus.WAITING_CONFIRMATION,
 }
+
+
+PREVIOUS_RUN_ACTIVE_MESSAGE = "前回の実行が終わっていないため、この回は実行しませんでした。"
 
 
 def _now() -> datetime:
@@ -164,6 +168,11 @@ class Automation(AutomationInput):
     updated_at: datetime = Field(default_factory=_now)
 
 
+def automation_etag(item: AutomationInput) -> str:
+    """編集画面で変えられる項目だけの版（#7588）。Run の記録では変わらない。"""
+    return edit_etag(item.model_dump(mode="json", include=set(AutomationInput.model_fields)))
+
+
 class AutomationView(Automation):
     """画面・API に返す自動実行（#1812）。
 
@@ -172,6 +181,10 @@ class AutomationView(Automation):
 
     # 前回の Run（`last_run_id`）の今の状態（完了・失敗・承認待ちなど）。Run の記録が無ければ None。
     last_run_status: RunStatus | None = None
+
+    @computed_field
+    def etag(self) -> str:
+        return automation_etag(self)
 
 
 def with_last_run_status(items: list[Automation]) -> list[AutomationView]:
@@ -280,12 +293,21 @@ class AutomationStore:
             self._items[item.id] = item
         return item.model_copy(deep=True)
 
-    def update(self, automation_id: str, data: AutomationInput, *, now: datetime) -> Automation:
+    def update(
+        self,
+        automation_id: str,
+        data: AutomationInput,
+        *,
+        now: datetime,
+        expected_etag: str | None = None,
+    ) -> Automation:
+        """自動実行を編集する。`expected_etag` が今の版と違えば `EditConflictError`（#7588）。"""
         with self._write_lock:
             with self._lock:
                 current = self._items.get(automation_id)
                 if current is None:
                     raise KeyError(automation_id)
+                ensure_edit_version(expected_etag, automation_etag(current))
                 updated = current.model_copy(update={**data.model_dump(), "updated_at": now})
                 # model_copy は検証しないため、schedule を model に戻す。
                 updated.schedule = data.schedule
@@ -414,17 +436,24 @@ def _schedule_execution(run: RunState) -> None:
     task.add_done_callback(_tasks.discard)
 
 
+# Run を作る途中の自動実行（前回の確認から、作った Run の記録まで）。その間は `last_run_id` に
+# 今回の Run がまだ無いので、重なった 2 つ目はこの印で飛ばす（#7602）。自動実行を動かすのは保存先を
+# 所有する 1 つのプロセスだけ（#4216）。
+_starting: set[str] = set()
+_starting_lock = threading.Lock()
+
+
 def fire(
     automation_id: str,
     *,
     trigger: str,
     now: datetime | None = None,
 ) -> AutomationFired:
-    """自動実行の Run を作る。前回の Run が終わっていない・利用者が実行できないときは作らない。"""
-    from app.features.agent.runtime import runtime_repository
+    """自動実行の Run を作る。前回の Run が終わっていない・利用者が実行できないときは作らない。
 
+    同じ自動実行が重なったら（二度押し・予定の時刻と「今すぐ実行」）、後の方を飛ばす（#7602）。
+    """
     current = now or _now()
-    item = automation_store.get(automation_id)
 
     def record(result: str, message: str, run_id: str | None = None) -> AutomationFired:
         def mutate(target: Automation) -> None:
@@ -438,13 +467,31 @@ def fire(
         automation_store.change_quietly(automation_id, mutate)
         return AutomationFired(run_id=run_id, result=result, message=message)
 
+    with _starting_lock:
+        starting = automation_id in _starting
+        _starting.add(automation_id)
+    if starting:
+        return record("skipped", PREVIOUS_RUN_ACTIVE_MESSAGE)
+    try:
+        return _start_run(automation_id, trigger=trigger, record=record)
+    finally:
+        with _starting_lock:
+            _starting.discard(automation_id)
+
+
+def _start_run(
+    automation_id: str, *, trigger: str, record: Callable[..., AutomationFired]
+) -> AutomationFired:
+    from app.features.agent.runtime import runtime_repository
+
+    item = automation_store.get(automation_id)
     if item.last_run_id:
         try:
             previous = runtime_repository.get_run(item.last_run_id)
         except KeyError:
             previous = None
         if previous is not None and previous.status in _ACTIVE_RUN_STATUSES:
-            return record("skipped", "前回の実行が終わっていないため、この回は実行しませんでした。")
+            return record("skipped", PREVIOUS_RUN_ACTIVE_MESSAGE)
     problem = owner_check(item)
     if problem:
         logger.warning("agent_automation_owner_rejected", extra={"automation_id": item.id})

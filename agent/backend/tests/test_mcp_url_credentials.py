@@ -15,6 +15,7 @@ from contextlib import suppress
 
 import httpx
 import pytest
+from edit_version_support import latest_version
 from pytest import MonkeyPatch
 from security_support import client
 
@@ -149,6 +150,7 @@ def test_patch_rejects_credentials_and_keeps_saved_url(created_ids: list[str]) -
 
     response = client.patch(
         "/api/settings/mcp-connections/patch1056",
+        headers=latest_version(client, "/api/settings/mcp-connections/patch1056"),
         json={"base_url": "https://erp.example.test/mcp?token=pw-1056"},
     )
 
@@ -178,7 +180,12 @@ def test_ordinary_query_is_saved_and_returned_as_is(created_ids: list[str]) -> N
 @pytest.fixture
 def legacy_connection() -> Iterator[str]:
     runtime_config_store.restore_mcp_server(
-        McpConnectionConfig(server_id="legacy1056", base_url=LEGACY_URL, auth_mode="none")
+        McpConnectionConfig(
+            server_id="legacy1056",
+            base_url=LEGACY_URL,
+            auth_mode="none",
+            oauth_token_url=TOKEN_URL,
+        )
     )
     yield "legacy1056"
     runtime_config_store.remove_mcp_server("legacy1056")
@@ -188,6 +195,7 @@ def _listed(server_id: str) -> dict[str, object]:
     response = client.get("/api/settings/mcp-connections")
     assert response.status_code == 200, response.text
     assert "pa55-1056" not in response.text and "k-1056" not in response.text
+    assert "tp-1056" not in response.text
     (connection,) = [
         item for item in response.json()["data"]["connections"] if item["server_id"] == server_id
     ]
@@ -199,24 +207,30 @@ def test_list_masks_saved_credentials(legacy_connection: str) -> None:
 
     assert connection["base_url"] == MASKED_LEGACY_URL
     assert connection["base_url_masked"] is True
+    assert connection["oauth_token_url"] == "https://***@idp.example.test/token?client_secret=***"
     # 保存した URL は壊さない。
     assert runtime_config_store.get_mcp(legacy_connection).base_url == LEGACY_URL
 
 
 def test_save_without_url_keeps_saved_url_and_masks_response(legacy_connection: str) -> None:
     response = client.patch(
-        f"/api/settings/mcp-connections/{legacy_connection}", json={"timeout_seconds": 20}
+        f"/api/settings/mcp-connections/{legacy_connection}",
+        headers=latest_version(client, f"/api/settings/mcp-connections/{legacy_connection}"),
+        json={"timeout_seconds": 20},
     )
 
     assert response.status_code == 200, response.text
     assert "pa55-1056" not in response.text and "k-1056" not in response.text
     assert response.json()["data"]["base_url"] == MASKED_LEGACY_URL
+    assert "tp-1056" not in response.text
+    assert runtime_config_store.get_mcp(legacy_connection).oauth_token_url == TOKEN_URL
     assert runtime_config_store.get_mcp(legacy_connection).base_url == LEGACY_URL
 
 
 def test_masked_url_cannot_overwrite_saved_url(legacy_connection: str) -> None:
     response = client.patch(
         f"/api/settings/mcp-connections/{legacy_connection}",
+        headers=latest_version(client, f"/api/settings/mcp-connections/{legacy_connection}"),
         json={"base_url": MASKED_LEGACY_URL},
     )
 

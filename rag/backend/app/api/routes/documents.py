@@ -22,6 +22,7 @@ from fastapi import (
     Depends,
     File,
     Form,
+    Header,
     HTTPException,
     Path,
     Query,
@@ -30,6 +31,7 @@ from fastapi import (
     UploadFile,
 )
 from pr_backend_core.api import OffsetParams, offset_params, paginate
+from pr_backend_core.api.edit_version import require_if_match
 from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.oracle_errors import oracle_error_codes
 from pydantic import Field, ValidationError
@@ -72,6 +74,8 @@ from app.clients.oracle import (
     RecipeActivationConflictError,
     RecipeActivationFencedError,
     ReviewedExtractionWrite,
+    document_knowledge_bases_etag,
+    document_recipe_etag,
     is_transient_oracle_error,
     oracle_error_log_fields,
 )
@@ -283,6 +287,7 @@ from app.schemas.extraction import (
 )
 from app.schemas.knowledge_base import (
     DocumentKnowledgeBaseReplaceRequest,
+    DocumentKnowledgeBasesData,
     KnowledgeBaseRef,
 )
 from app.schemas.language_pack_release import LanguagePackDocumentStatus
@@ -1561,6 +1566,7 @@ async def _document_recipe_view(
             {**row, "active_recipe_subset": row.get("candidate_recipe_subset")}, effective
         )
     return DocumentRecipeView(
+        etag=document_recipe_etag(row.get("processing_config")),
         recipe_id=recipe_id,
         document_id=str(row["document_id"]),
         slot_no=int(str(row["slot_no"])),
@@ -1653,16 +1659,25 @@ async def create_document_recipe(
 
 @router.put("/{document_id}/recipes/{recipe_id}", response_model=ApiResponse[DocumentRecipeView])
 async def update_document_recipe(
-    document_id: str, recipe_id: str, request: DocumentProcessingConfigInput
+    document_id: str,
+    recipe_id: str,
+    request: DocumentProcessingConfigInput,
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ApiResponse[DocumentRecipeView]:
-    """選択レシピの明示設定を保存する(準備中の解析エンジンは 422。#3374)。"""
+    """選択レシピの明示設定を保存する(準備中の解析エンジンは 422。#3374)。
+
+    ほかの人が先に変えていたら 409（#7588）。
+    """
+    expected_etag = require_if_match(if_match)
     try:
         _merge_document_processing_config(request)
     except KbAdapterConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     oracle = OracleClient()
     try:
-        await oracle.update_document_recipe_config(document_id, recipe_id, request)
+        await oracle.update_document_recipe_config(
+            document_id, recipe_id, request, expected_etag=expected_etag
+        )
         row = await oracle.get_document_recipe(document_id, recipe_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -4415,27 +4430,46 @@ def _document_delete_response(
     )
 
 
-@router.get("/{document_id}/knowledge-bases", response_model=ApiResponse[list[KnowledgeBaseRef]])
+@router.get(
+    "/{document_id}/knowledge-bases", response_model=ApiResponse[DocumentKnowledgeBasesData]
+)
 async def list_document_knowledge_bases(
     document_id: str,
-) -> ApiResponse[list[KnowledgeBaseRef]]:
+) -> ApiResponse[DocumentKnowledgeBasesData]:
     """ドキュメントの所属ナレッジベース一覧を返す。"""
     oracle = OracleClient()
     if not await oracle.document_exists(document_id):
         raise HTTPException(status_code=404, detail="ドキュメントが見つかりません。")
-    return ApiResponse(data=await oracle.list_document_knowledge_bases(document_id))
+    return _document_knowledge_bases_response(
+        await oracle.list_document_knowledge_bases(document_id)
+    )
 
 
-@router.put("/{document_id}/knowledge-bases", response_model=ApiResponse[list[KnowledgeBaseRef]])
+def _document_knowledge_bases_response(
+    refs: list[KnowledgeBaseRef],
+) -> ApiResponse[DocumentKnowledgeBasesData]:
+    return ApiResponse(
+        data=DocumentKnowledgeBasesData(
+            etag=document_knowledge_bases_etag(refs), knowledge_bases=refs
+        )
+    )
+
+
+@router.put(
+    "/{document_id}/knowledge-bases", response_model=ApiResponse[DocumentKnowledgeBasesData]
+)
 async def replace_document_knowledge_bases(
     document_id: str,
     request: DocumentKnowledgeBaseReplaceRequest,
-) -> ApiResponse[list[KnowledgeBaseRef]]:
-    """ドキュメントの所属ナレッジベースを指定リストへ置換する。"""
+    if_match: Annotated[str | None, Header()] = None,
+) -> ApiResponse[DocumentKnowledgeBasesData]:
+    """ドキュメントの所属ナレッジベースを指定リストへ置換する。ほかの人が先に変えていたら 409。"""
+    expected_etag = require_if_match(if_match)
     try:
         refs = await OracleClient().replace_document_knowledge_bases(
             document_id,
             request.knowledge_base_ids,
+            expected_etag=expected_etag,
         )
     except KeyError as exc:
         raise HTTPException(
@@ -4444,17 +4478,24 @@ async def replace_document_knowledge_bases(
         ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return ApiResponse(data=refs)
+    return _document_knowledge_bases_response(refs)
 
 
 @router.put("/{document_id}/classification", response_model=ApiResponse[DocumentDetail])
 async def save_document_classification(
     document_id: str,
     body: DocumentClassification,
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ApiResponse[DocumentDetail]:
-    """文書の分類と有効期間を保存する。検索の分類フィルタと基準日の絞り込みに使う。"""
+    """文書の分類と有効期間を保存する。検索の分類フィルタと基準日の絞り込みに使う。
+
+    ほかの人が先に変えていたら 409（#7588）。
+    """
+    expected_etag = require_if_match(if_match)
     try:
-        detail = await OracleClient().save_document_classification(document_id, body)
+        detail = await OracleClient().save_document_classification(
+            document_id, body, expected_etag=expected_etag
+        )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="ドキュメントが見つかりません。") from exc
     return ApiResponse(data=detail)

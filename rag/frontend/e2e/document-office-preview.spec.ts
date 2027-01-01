@@ -1,7 +1,7 @@
 import structuredSource from "./fixtures/structured-source-reader.json" with { type: "json" };
 import { fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Page, test } from "./fixtures/test";
-import { mockDatabaseReady, mockLocalAuth, expectNoPageOverflow } from "./_helpers";
+import { documentKnowledgeBases, mockDatabaseReady, mockLocalAuth, expectNoPageOverflow } from "./_helpers";
 
 function ok(json: unknown) {
   return { data: json, error_messages: [], warning_messages: [] };
@@ -91,7 +91,7 @@ async function mockWorkspace(
     fulfillDocumentInspection(route, { json: ok([]) })
   );
   await page.route("**/api/documents/doc-1/knowledge-bases", (route) =>
-    fulfillDocumentInspection(route, { json: ok([{ id: "kb-1", name: "社内規程" }]) })
+    fulfillDocumentInspection(route, { json: ok(documentKnowledgeBases([{ id: "kb-1", name: "社内規程" }])) })
   );
   await page.route("**/api/documents/doc-1/recipes/recipe-1/{extraction-export,extraction-view}**", (route) =>
     fulfillDocumentInspection(route, {

@@ -145,6 +145,13 @@ class KnowledgeBaseDocumentAssignmentRequest(BaseModel):
         return _unique_clean_ids(values)
 
 
+class DocumentKnowledgeBasesData(BaseModel):
+    """文書の所属ナレッジベースと、その版（保存のとき `If-Match` で送る。#7588）。"""
+
+    etag: str
+    knowledge_bases: list[KnowledgeBaseRef]
+
+
 class DocumentKnowledgeBaseReplaceRequest(BaseModel):
     """文書の所属ナレッジベースを置換する request。"""
 

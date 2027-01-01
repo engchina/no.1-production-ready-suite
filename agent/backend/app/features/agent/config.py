@@ -12,9 +12,11 @@ from contextlib import ExitStack, contextmanager
 from threading import Lock
 from typing import Literal
 
+from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version
 from pydantic import BaseModel, Field
 
 from app.features.agent.approval_transaction import approval_stack
+from app.features.agent.mcp_url import mask_url_credentials
 from app.settings import get_settings
 
 # 認証方式。`oci_signature` は「システム設定 › OCI 認証」の API キーでリクエストに署名する（#5932。
@@ -134,6 +136,17 @@ class ToolPolicyRuntimeConfig(BaseModel):
     ask: set[str] = Field(default_factory=set)
     deny: set[str] = Field(default_factory=set)
 
+    def etag(self) -> str:
+        """「ツール権限」の画面の編集の版（#7588）。"""
+        return edit_etag(
+            {
+                "default_mode": self.default_mode,
+                "allow": sorted(self.allow),
+                "ask": sorted(self.ask),
+                "deny": sorted(self.deny),
+            }
+        )
+
 
 class SandboxRuntimeConfig(BaseModel):
     """Sandbox の設定（#5128。「実行環境」の画面で管理者が変える。既定はオフ）。"""
@@ -141,6 +154,29 @@ class SandboxRuntimeConfig(BaseModel):
     enabled: bool = False
     project_ocid: str = ""
     region: str = ""
+
+    def etag(self) -> str:
+        """「Sandbox」の欄の編集の版（#7588）。"""
+        return edit_etag(self.model_dump(mode="json"))
+
+
+def mcp_connection_etag(config: McpConnectionConfig) -> str:
+    """MCP 接続の編集の版（#7588）。秘密の値は入れず、URL の資格情報は伏せる。"""
+    return edit_etag(
+        {
+            "label": config.label,
+            "protocol": config.protocol,
+            "base_url": mask_url_credentials(config.base_url),
+            "agent_card_url": mask_url_credentials(config.agent_card_url),
+            "auth_mode": config.effective_auth_mode(),
+            "timeout_seconds": config.timeout_seconds,
+            "oauth_token_url": mask_url_credentials(config.oauth_token_url),
+            "oauth_client_id": config.oauth_client_id,
+            "oauth_scope": config.oauth_scope,
+            "service_audience": config.service_audience,
+            "trust_tool_annotations": config.annotations_trusted(),
+        }
+    )
 
 
 def _product_connections() -> list[McpConnectionConfig]:
@@ -240,19 +276,26 @@ class AgentRuntimeConfigStore:
         oauth_scope: str | None = None,
         service_audience: str | None = None,
         trust_tool_annotations: bool | None = None,
+        expected_etag: str | None = None,
+        persist: Callable[[McpConnectionConfig], None] | None = None,
     ) -> McpConnectionConfig:
         """接続を追加・更新する。None は「変えない」、空文字は「消す」。
 
         組み込みの接続のプロトコルは変えない（何を変えてよいかの検証は API の層）。
+        `expected_etag` が今の版と違えば保存せずに `EditConflictError`（#7588）。`persist` は
+        保存先への書き込みで、失敗したら今の接続を変えない。
         """
         sid = server_id.strip()
         if not sid:
             raise ValueError("server_id is required")
         with self._lock:
-            config = self._mcp_servers.get(sid)
-            if config is None:
-                config = McpConnectionConfig(server_id=sid, source="runtime")
-                self._mcp_servers[sid] = config
+            current = self._mcp_servers.get(sid)
+            ensure_edit_version(expected_etag, mcp_connection_etag(current) if current else "")
+            config = (
+                current.model_copy(deep=True)
+                if current is not None
+                else McpConnectionConfig(server_id=sid, source="runtime")
+            )
             if label is not None:
                 config.label = label or None
             if protocol is not None and config.source != "builtin":
@@ -281,6 +324,9 @@ class AgentRuntimeConfigStore:
                 config.service_audience = service_audience or None
             if trust_tool_annotations is not None and config.source != "builtin":
                 config.trust_tool_annotations = trust_tool_annotations
+            if persist is not None:
+                persist(config)
+            self._mcp_servers[sid] = config
             return config.model_copy(deep=True)
 
     def restore_mcp_server(self, stored: McpConnectionConfig) -> None:
@@ -356,17 +402,25 @@ class AgentRuntimeConfigStore:
         allow: list[str] | None = None,
         ask: list[str] | None = None,
         deny: list[str] | None = None,
+        expected_etag: str | None = None,
+        persist: Callable[[ToolPolicyRuntimeConfig], None] | None = None,
     ) -> ToolPolicyRuntimeConfig:
+        """ツール権限を変える（`expected_etag`・`persist` は `upsert_mcp_server` と同じ）。"""
         with self._lock:
+            ensure_edit_version(expected_etag, self._tool_policy.etag())
+            candidate = self._tool_policy.model_copy(deep=True)
             if default_mode is not None:
-                self._tool_policy.default_mode = default_mode
+                candidate.default_mode = default_mode
             if allow is not None:
-                self._tool_policy.allow = set(allow)
+                candidate.allow = set(allow)
             if ask is not None:
-                self._tool_policy.ask = set(ask)
+                candidate.ask = set(ask)
             if deny is not None:
-                self._tool_policy.deny = set(deny)
-            return self._tool_policy.model_copy(deep=True)
+                candidate.deny = set(deny)
+            if persist is not None:
+                persist(candidate)
+            self._tool_policy = candidate
+            return candidate.model_copy(deep=True)
 
 
 def _declared_state() -> tuple[dict[str, McpConnectionConfig], ToolPolicyRuntimeConfig]:
