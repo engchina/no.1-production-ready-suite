@@ -2878,7 +2878,8 @@ def test_tool_guardrail_masks_sensitive_values_inside_text() -> None:
         ("abcdefab-cdef-4abc-8111-111111111112", None),
         ("21808263-4061-4375-8123-123456789012", None),
         ("ID は 21808263-4061-4375-B1EB-FE27EEA55AF9 です", None),
-        # 手前に数字・日本語が続く UUID。
+        # 手前に数字・日本語、直後に日本語が続く UUID。
+        ("21808263-4061-4375-b1eb-fe27eea55af9です", None),
         ("3 13326636-5861-49eb-806a-96186f65dba0", None),
         ("ジョブIDはabcdefab-cdef-4abc-8111-111111111112", None),
         # UUID の隣・UUID の形でない番号は、これまでどおり伏せる。
