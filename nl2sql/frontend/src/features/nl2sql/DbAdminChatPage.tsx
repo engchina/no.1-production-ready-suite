@@ -917,14 +917,12 @@ function DbAdminChatTurn({
             />
           ))}
           </div>
-          {statementList.expanded || statementList.hiddenCount > 0 ? (
-            <CollapsedListToggle
-              state={statementList}
-              controls={statementListId}
-              labels={collapsedListLabels()}
-              testId={`${TEST_ID}-statements-toggle-${turn.turn_id}`}
-            />
-          ) : null}
+          <CollapsedListToggle
+            state={statementList}
+            controls={statementListId}
+            labels={collapsedListLabels()}
+            testId={`${TEST_ID}-statements-toggle-${turn.turn_id}`}
+          />
           <SchemaSyncNotice
             sync={schemaSync}
             testId={`${TEST_ID}-schema-sync-notice`}
