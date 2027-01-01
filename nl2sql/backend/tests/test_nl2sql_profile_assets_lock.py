@@ -97,12 +97,13 @@ class _Service(Nl2SqlService):
         super().__init__(store=MemoryNl2SqlStore())
         self._incremental_repository = repository
         vars(self)["_oracle_adapter"] = oracle
+        self.audits: list[dict[str, Any]] = []
 
     def _use_oracle_runtime(self) -> bool:
         return True
 
-    def _record_admin_audit(self, **_kwargs: Any) -> None:
-        return None
+    def _record_admin_audit(self, **kwargs: Any) -> None:
+        self.audits.append(kwargs)
 
     def _submit_select_ai_db_profile_list_refresh_after_mutation(
         self, **_kwargs: object
@@ -383,6 +384,11 @@ def test_profile_remains_when_one_of_the_renamed_assets_cannot_be_deleted(
     with pytest.raises(ProfileOracleCleanupFailed):
         suite.delete()
     assert suite.repository.get_profile(P1) is not None
+    # 前の名前だけ消えたら、監査に一部の成功と失敗の内容を残す。
+    assert [
+        (item["detail"]["success_count"], item["detail"]["error_count"], item["error_message"])
+        for item in suite.api.audits
+    ] == ([(1, 1, "profile cleanup failed")] if failed == "PROFILE_B" else [])
 
     suite.oracle.fail_drop = False
     suite.delete()
