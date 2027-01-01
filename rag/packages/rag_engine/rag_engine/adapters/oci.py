@@ -842,11 +842,12 @@ def _openai_parsed[StructuredOutputT: BaseModel](
     provider: LlmProviderSettings,
 ) -> StructuredOutputT:
     """`_openai_parsed_once` を、流量の制限（429）のときは順番を待って呼ぶ（#7639。回答の期限・取消は待つ間も確かめる）。"""
-    return queued(
+    parsed: StructuredOutputT = queued(
         str(getattr(provider, "base_url", "") or ""),
         lambda: _openai_parsed_once(input_messages, settings, text_format, provider),
         check=check_deadline,
     )
+    return parsed
 
 
 def _openai_parsed_once[StructuredOutputT: BaseModel](

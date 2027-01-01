@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -50,8 +51,8 @@ def queue(monkeypatch: pytest.MonkeyPatch) -> tuple[AiQueue, Clock]:
     clock = Clock()
     made = AiQueue(clock=clock, random=lambda: 1.0)
     monkeypatch.setattr(module, "_queues", {"host": made})
-    monkeypatch.setattr(module.time, "sleep", clock.sleep)
-    monkeypatch.setattr(module.asyncio, "sleep", clock.asleep)
+    monkeypatch.setattr(time, "sleep", clock.sleep)
+    monkeypatch.setattr(asyncio, "sleep", clock.asleep)
     return made, clock
 
 
