@@ -143,6 +143,28 @@ interface DraftState<T> {
   sourceVersion: string;
 }
 
+const openedState = <T>(initial: T, version: string): DraftState<T> => ({
+  baseline: initial,
+  draft: initial,
+  source: JSON.stringify(initial),
+  version,
+  conflicted: false,
+  sourceVersion: version,
+});
+
+/**
+ * 残していた下書きの state。版を残していない下書きは、今の版から始めたとは扱わない（同じ項目が変わっていれば、
+ * 保存をサーバーが断る）。
+ */
+export function restoredState<T>(
+  base: T,
+  draft: T,
+  started: { version: string; conflicted: boolean } | null
+): DraftState<T> {
+  const { version, conflicted } = started ?? { version: "unknown", conflicted: false };
+  return { ...openedState(base, version), draft, conflicted };
+}
+
 /** サーバーの値が変わっていたら、利用者が変えた項目を残して取り込む。同じなら `state` をそのまま返す。 */
 export function followInitial<T>(
   state: DraftState<T>,
@@ -182,28 +204,12 @@ export function useEntityEditorDraft<T>({
   const confirm = useConfirm();
   const [restored] = useState(() => readEditorDraft(field, scope, isDraft));
   const [stored, setStored] = useState<DraftState<T>>(() => {
-    const opened = {
-      baseline: initial,
-      draft: initial,
-      source: JSON.stringify(initial),
-      version: initialVersion,
-      conflicted: false,
-      sourceVersion: initialVersion,
-    };
+    const opened = openedState(initial, initialVersion);
     if (restored === null) return opened;
     const base = readEditorDraft(field, baselineScope(scope), isDraft);
     if (base === null) return { ...opened, draft: restored };
-    const started = readEditorDraft(field, versionScope(scope), isStoredVersion) ?? {
-      // 版を残していない下書きは、今の版から始めたとは扱わない（同じ項目が変わっていれば断る）。
-      version: "unknown",
-      conflicted: false,
-    };
-    return followInitial(
-      { ...started, baseline: base, draft: restored, source: JSON.stringify(base), sourceVersion: started.version },
-      initial,
-      initialVersion,
-      signature
-    );
+    const started = readEditorDraft(field, versionScope(scope), isStoredVersion);
+    return followInitial(restoredState(base, restored, started), initial, initialVersion, signature);
   });
   const state = saving ? stored : followInitial(stored, initial, initialVersion, signature);
   if (state !== stored) setStored(state);

@@ -145,3 +145,27 @@ test("ほかの人が元の内容に戻していても、最新を読み込ん�
   await save.click();
   await expect.poll(() => agent.instructions).toBe("読み直した後の指示");
 });
+
+test("読み込みの確認を開いている間に一覧が届いても、ほかの人の変更を古い内容に戻さない", async ({ page, mockApi }) => {
+  const agent = seedAgent(mockApi);
+  await page.goto("/agents?id=agent-7584");
+  const instructions = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(instructions).toHaveValue("最初の指示");
+  const actions = page.getByTestId("agent-form-actions");
+  await instructions.fill("自分の指示");
+  agent.instructions = "先の人の指示";
+  await actions.getByRole("button", { name: "保存", exact: true }).click();
+  const reload = page.getByTestId("agent-save-error").getByRole("button", { name: "最新の内容を読み込む" });
+  await expect(reload).toBeVisible();
+  await actions.getByRole("button", { name: "変更を破棄" }).click();
+  await reload.click();
+  const confirm = page.getByRole("alertdialog").getByRole("button", { name: "破棄して読み込む" });
+  await expect(confirm).toBeVisible();
+  // ほかのタブから戻ったときの取り直し。
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByRole("textbox", { name: "指示", exact: true, includeHidden: true })).toHaveValue("先の人の指示");
+  await confirm.click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByTestId("agent-save-error")).toHaveCount(0);
+  await expect(instructions).toHaveValue("先の人の指示");
+});

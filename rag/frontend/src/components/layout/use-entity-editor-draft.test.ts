@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { followInitial, rebaseDraft } from "./use-entity-editor-draft";
+import { followInitial, rebaseDraft, restoredState } from "./use-entity-editor-draft";
 
 // #7235: 復元した下書きは、利用者が変えた項目だけを最新の値に重ねる。
 describe("rebaseDraft", () => {
@@ -86,5 +86,11 @@ describe("followInitial", () => {
     const edited = { ...open(value("old")), draft: value("old", "B ") };
     const state = followInitial(edited, value("old", "B"), "v2", trimmed);
     expect([state.version, state.conflicted]).toEqual(["v2", false]);
+  });
+
+  it("版を残していない下書きは、同じ項目が変わっていれば今の版を送らない", () => {
+    const restored = restoredState(value("old"), value("old", "自分の説明"), null);
+    expect(followInitial(restored, value("old", "ほかの人の説明"), "v2").version).not.toBe("v2");
+    expect(followInitial(restored, value("new"), "v2").version).toBe("v2");
   });
 });

@@ -102,6 +102,11 @@ interface AgentDraft {
 const DEFAULT_CLARIFICATION_MAX_ROUNDS = 3;
 const CLARIFICATION_MAX_ROUNDS_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
 
+/** 保存済みの内容と版が変わったかを比べる値。 */
+function savedKeyOf(agent: AgentProfile | undefined): string {
+  return JSON.stringify([agentDraftOf(agent), agent?.etag]);
+}
+
 function agentDraftOf(agent: AgentProfile | undefined): AgentDraft {
   return {
     name: agent?.name ?? "",
@@ -186,7 +191,7 @@ export function AgentEditorView({
 }) {
   const queryClient = useQueryClient();
   const saved = agentDraftOf(agent);
-  const savedKey = JSON.stringify([saved, agent?.etag]);
+  const savedKey = savedKeyOf(agent);
   const [name, setName] = useState(saved.name);
   const [agentDescription, setAgentDescription] = useState(saved.description);
   const [instructions, setInstructions] = useState(saved.instructions);
@@ -341,6 +346,15 @@ export function AgentEditorView({
   });
   const pending = createAgent.isPending || patchAgent.isPending;
 
+  /** 保存済みの内容と、その版を、フォームと基準に取り込む。 */
+  function takeSaved(latest: AgentProfile) {
+    const next = agentDraftOf(latest);
+    setSeenKey(savedKeyOf(latest));
+    setVersion(latest.etag);
+    setBaseline(next);
+    fillForm(next);
+  }
+
   function fillForm(next: AgentDraft) {
     setName(next.name);
     setAgentDescription(next.description);
@@ -375,12 +389,7 @@ export function AgentEditorView({
   const formDirty = !sameDraft(draft, baseline) || (!agent && !newEnabled);
   // 保存済みの内容が変わったら、変更していないときだけフォームを取り直す。編集中の内容は上書きせず、編集を始めた
   // ときの版のまま送る（ほかの人が先に保存していれば、サーバーが断る。#87・#7584）。
-  if (agent && savedKey !== seenKey && !formDirty) {
-    setSeenKey(savedKey);
-    setVersion(agent.etag);
-    setBaseline(saved);
-    fillForm(saved);
-  }
+  if (agent && savedKey !== seenKey && !formDirty) takeSaved(agent);
   useReportDirty(formDirty, (dirty) => dirtySources.report("agent", dirty));
   const { confirmClose } = useEditorLeaveGuard(dirtySources.anyDirty, pending);
 
@@ -517,9 +526,12 @@ export function AgentEditorView({
   const saveAttemptKey = Math.max(createAgent.submittedAt, patchAgent.submittedAt);
   const reloadLatest = async () => {
     await queryClient.refetchQueries({ queryKey: ["agents"], exact: true }, { throwOnError: true });
-    // 入力を捨て、読み直した内容を、前に取り込んだものと同じでもフォームに取り込む。
-    discardChanges();
-    setSeenKey("");
+    // 確認を待つ間にも一覧が届くので、描画のときの値ではなく、読み直した内容をそのまま取り込む。
+    const latest = queryClient
+      .getQueryData<Awaited<ReturnType<typeof agentApi.listAgents>>>(["agents"])
+      ?.agents.find((item) => item.id === agent?.id);
+    if (!latest) throw new Error("agent not found");
+    takeSaved(latest);
     patchAgent.reset();
   };
   const onReloadLatest =
