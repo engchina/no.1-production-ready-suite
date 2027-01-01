@@ -70,6 +70,19 @@ def test_worker_reclaims_expired_claim(monkeypatch: Any) -> None:
     assert claimed["claimed_by"] == worker.worker_id
 
 
+def test_worker_runs_waiting_job_before_reclaimed_one() -> None:
+    """失敗が続いて何度も拾い直す反映が、後から受け付けた反映を止めない（#7612）。"""
+    sync = {"job_type": "profile_sync", "payload": {"status": "queued"}, "etag": "v1"}
+    failing = {**sync, "job_id": "failing", "status": "claimed", "claimed_at": time.time() - 61}
+    waiting = {**sync, "job_id": "waiting", "status": "queued"}
+    failing["created_at"], waiting["created_at"] = "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"
+    worker = _worker([failing, waiting])
+
+    claimed = [worker.claim_next(), worker.claim_next()]
+
+    assert [item and item["job_id"] for item in claimed] == ["waiting", "failing"]
+
+
 def test_worker_does_not_steal_live_claim(monkeypatch: Any) -> None:
     monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_claim_timeout_seconds", 60.0)
     worker = _worker(

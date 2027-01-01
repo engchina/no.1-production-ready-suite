@@ -60,7 +60,14 @@ class OntologyWorker:
         ]
         # worker が異常終了しても、期限切れ claim を ETag 付きで安全に回収する。
         jobs = [document for document in (*queued, *stale_claims) if self._accepts(document)]
-        jobs.sort(key=lambda item: (str(item.get("created_at") or ""), str(item["job_id"])))
+        # 回収は受付の後に回す。失敗を繰り返す 1 件が、ほかの受付を止めないようにする。
+        jobs.sort(
+            key=lambda item: (
+                item["status"] != "queued",
+                str(item.get("created_at") or ""),
+                str(item["job_id"]),
+            )
+        )
         for document in jobs:
             claimed = dict(document)
             claimed["claimed_from_status"] = document["status"]

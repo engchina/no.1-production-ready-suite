@@ -67,7 +67,7 @@ async def import_example(file: UploadFile) -> ApiResponse[ImportData]:
 - `external` の worker は、反映と、そのほかの job（構築・公開前の確認）を別の thread で 1 件ずつ処理する。反映は構築の終わりを待たない（#7612）。
 - 実行の期限は、動き始めた時刻から数える（`NL2SQL_PROFILE_SYNC_JOB_TIMEOUT_SECONDS`、既定 300 秒）。動き始めるときに job payload の `deadline_at` に保存し、取得時に期限切れを `PROFILE_SYNC_TIMEOUT` へ収束させる。
 - 待つ時間の上限は、受付の時刻から `NL2SQL_ONTOLOGY_WORKER_CLAIM_TIMEOUT_SECONDS`（既定 3900 秒）。始める前に止まった反映（待ちの上限・停止・thread を作れない）は `PROFILE_SYNC_NOT_STARTED` にし、「まだ反映していません」と知らせる。`inprocess` で受け付けた process が落ちて残った queued は、次の取得のときに動かす。
-- `external` の worker が拾った後、始める前に止まった反映（worker の停止・DB の一時的な失敗）は、60 秒で別の拾い直しに移す。まだ Oracle に何も書いていないので安全。前の実行を待っている worker は、15 秒ごとに claim を延ばす。動き始めた反映は拾い直さない。
+- `external` の worker が拾った後、始める前に止まった反映（worker の停止・DB の一時的な失敗）は、60 秒で別の拾い直しに移す。まだ Oracle に何も書いていないので安全。前の実行を待っている worker は、15 秒ごとに claim を延ばす。動き始めた反映は拾い直さない。拾い直しは、受付の job より後に回す。
 - API は認可用 `peek()` の後に scope を確認し、初めて状態を回復する `get()` を呼ぶ。起動時の DB 読み取りは行わない。
 - 同期開始は queued の取得済み ETag で claim する。各 phase / 終了 / 失敗の保存と次の Oracle 操作の前に、その実行が保持する ETag を検証する。running / terminal の再配送で Oracle 反映を再送しない。
 - 正常停止では、このプロセスが開始した job を off-loop で中断してから pool を閉じる。同期呼び出しの強制 kill は行わず、中断後の戻り値を破棄し後続 phase を開始しない。
