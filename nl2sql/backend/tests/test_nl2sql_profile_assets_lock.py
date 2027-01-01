@@ -16,6 +16,7 @@ from app.features.nl2sql import router
 from app.features.nl2sql import service as service_module
 from app.features.nl2sql.incremental_store import (
     PROFILE_ASSETS_LOCK_COLLECTION,
+    IncrementalVersionConflict,
     MemoryIncrementalNl2SqlRepository,
     ProfileAssetsBusy,
 )
@@ -24,6 +25,8 @@ from app.features.nl2sql.models import (
     ProfileSelectAiConfig,
     ProfileSyncJobData,
     ProfileSyncJobRequest,
+    SchemaCatalog,
+    SchemaTable,
 )
 from app.features.nl2sql.ontology_store import InMemoryOntologyStore
 from app.features.nl2sql.ontology_worker import OntologyWorker
@@ -264,6 +267,34 @@ def test_delete_waits_for_the_running_reflection(suite: _Suite) -> None:
     assert suite.repository.get_document(PROFILE_ASSETS_LOCK_COLLECTION, P1) is None
 
 
+@pytest.mark.parametrize("edited", [False, True])
+def test_delete_continues_after_the_reflection_of_a_rename(suite: _Suite, edited: bool) -> None:
+    """反映が旧名の印を消して版が進んでも削除でき、ほかの人が保存した内容は消さない（#7611）。"""
+    name = "PROFILE_A" if edited else "PROFILE_B"
+    suite.save("APP.OLD_T", name=name)
+    suite.oracle.hold_first = True
+    suite.start("b")
+    suite.worker()
+    assert suite.oracle.entered.wait(10)
+    conflicts: list[str] = []
+
+    def delete() -> None:
+        try:
+            suite.delete()
+        except IncrementalVersionConflict as exc:
+            conflicts.append(exc.current_etag)
+
+    suite.run(delete)
+    time.sleep(0.05)
+    if edited:
+        suite.save("APP.NEW_T", name=name)
+    suite.finish()
+
+    remaining = suite.repository.get_profile(P1)
+    assert (remaining is not None) == bool(conflicts) == edited
+    assert suite.oracle.tables(name) == (["NEW_T"] if edited else [])
+
+
 def test_delete_is_refused_when_the_reflection_does_not_end(
     suite: _Suite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -365,6 +396,44 @@ def test_running_process_keeps_extending_the_lease(
     suite.save("APP.NEW_T")
 
 
+def test_late_end_of_an_old_run_keeps_the_lock_of_the_next_one(suite: _Suite) -> None:
+    """期限が切れた実行が後から終わっても、次の実行の印を外さない。"""
+    past = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+    with suite.api.profile_assets_lock(P1, "sync"):
+        suite.repository.patch_document(PROFILE_ASSETS_LOCK_COLLECTION, P1, {"expires_at": past})
+        suite.repository.claim_profile_assets(P1, owner="next", operation="delete")
+    with pytest.raises(ProfileAssetsBusy, match="削除中です"):
+        suite.save("APP.NEW_T")
+
+
+def test_profile_without_the_incremental_store_is_also_locked() -> None:
+    service = Nl2SqlService(store=MemoryNl2SqlStore())
+    service._incremental_repository = None
+    service.create_profile(Nl2SqlProfile(id=P1, name="PROFILE_A"))
+    with (
+        service.profile_assets_lock(P1, "delete"),
+        pytest.raises(ProfileAssetsBusy, match="削除中です"),
+    ):
+        service.update_profile(P1, lambda profile: profile)
+    service.update_profile(P1, lambda profile: profile)
+
+
+def test_reading_an_old_profile_while_deleting_does_not_fail(
+    suite: _Suite, caplog: pytest.LogCaptureFixture
+) -> None:
+    """読み取りのときの範囲の移行は、削除中なら保存せずに、読んだ内容を返す。"""
+    profile = suite.api.get_profile(P1)
+    old = profile.model_copy(
+        update={"id": "old", "name": "OLD", "allowed_tables": [], "object_scope_version": 1}
+    )
+    suite.repository.save_profile(old, expected_etag=None)
+    suite.repository.claim_profile_assets("old", owner="x", operation="delete")
+    table = SchemaTable(owner="APP", table_name="NEW_T", logical_name="NEW_T")
+    suite.api._catalog = SchemaCatalog(refreshed_at="now", tables=[table])
+    assert suite.api.reload_profile("old").id == "old"
+    assert "migration_persist_failed" not in caplog.text
+
+
 def test_missing_profile_has_no_lock(suite: _Suite) -> None:
     with pytest.raises(ProfileNotFoundError), suite.api.profile_assets_lock("none", "sync"):
         pass
@@ -373,16 +442,35 @@ def test_missing_profile_has_no_lock(suite: _Suite) -> None:
 def test_api_returns_409_with_the_reason(suite: _Suite, monkeypatch: pytest.MonkeyPatch) -> None:
     """保存・取り込み・アーカイブ・Oracle の資産の API は、どれも同じ 409 を返す。"""
     monkeypatch.setattr(router, "nl2sql_service", suite.api)
+    monkeypatch.setattr(router, "_assert_select_ai_credential_ready", lambda: None)
     monkeypatch.setattr(service_module, "_PROFILE_DELETE_WAIT_SECONDS", 0.0)
     client = TestClient(app)
     base = f"/api/nl2sql/profiles/{P1}"
+    suite.api.update_profile(
+        P1, lambda item: item.model_copy(update={"glossary": {"用語": "説明"}})
+    )
+    material = suite.api.export_profile_learning_material_xlsx(P1)[1]
     etag = {"If-Match": f'"{suite.api.get_profile(P1).etag}"'}
+
+    def assets() -> list[Any]:
+        body = {"confirmation": "ADMIN_EXECUTE"}
+        return [
+            client.post(f"{base}/select-ai-profile", json=body),
+            client.post(f"/api/nl2sql/select-ai/profiles/refresh?profile_id={P1}"),
+            client.post("/api/nl2sql/select-ai/assets/cleanup", json={**body, "profile_id": P1}),
+        ]
+
     with suite.api.profile_assets_lock(P1, "delete"):
         responses = [
             client.patch(base, json={"description": "x"}, headers=etag),
             client.post(f"{base}/archive"),
             client.delete(base, headers=etag),
-            client.post(f"{base}/select-ai-profile", json={"confirmation": "ADMIN_EXECUTE"}),
+            client.post(f"{base}/restore"),
+            client.post(
+                f"{base}/learning-material/import",
+                files={"file": ("m.xlsx", material)},
+            ),
+            *assets(),
         ]
     for response in responses:
         assert response.status_code == 409, response.text
@@ -390,5 +478,5 @@ def test_api_returns_409_with_the_reason(suite: _Suite, monkeypatch: pytest.Monk
         assert "削除中です" in response.json()["problem"]["detail"]
     with suite.api.profile_assets_lock(P1, "sync"):
         assert client.patch(base, json={"description": "x"}, headers=etag).status_code == 200
-        refused = client.post(f"{base}/select-ai-profile", json={"confirmation": "ADMIN_EXECUTE"})
-    assert refused.json()["problem"]["code"] == "PROFILE_SYNC_RUNNING"
+        codes = [(item.status_code, item.json()["problem"]["code"]) for item in assets()]
+    assert codes == [(409, "PROFILE_SYNC_RUNNING")] * 3
