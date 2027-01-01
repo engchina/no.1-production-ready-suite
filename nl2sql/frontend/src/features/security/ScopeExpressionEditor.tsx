@@ -543,6 +543,45 @@ function RelatedEditor({
       (catalog.data.object_scope_version !== node.object_scope_version ||
         (selectedTarget && !catalog.data.objects.includes(selectedTarget))),
   );
+  const chooseProfile = (profileId: string) =>
+    patch({
+      profile_id: profileId,
+      object_scope_version: eligible.find((p) => p.id === profileId)?.object_scope_version ?? 1,
+      target_owner: "",
+      target_object: "",
+      relation_source: "MANUAL",
+      relation_id: "",
+      relation_version: "",
+      join_keys: [{ source_column: "", target_column: "" }],
+      condition: { kind: "group", operator: "AND", children: [blankCondition([])] },
+    });
+  const chooseTarget = (name: string) => {
+    // 引用名は dot を含み得るため、単純な split(".") ではなく引用規則どおりに分ける。
+    const target = splitDbObjectName(name);
+    patch({
+      target_owner: target?.owner ?? "",
+      target_object: target?.name ?? "",
+      object_scope_version: catalog.data!.object_scope_version,
+      relation_source: "MANUAL",
+      relation_id: "",
+      relation_version: "",
+      join_keys: [{ source_column: "", target_column: "" }],
+      condition: { kind: "group", operator: "AND", children: [blankCondition([])] },
+    });
+  };
+  const chooseRelation = (relationId: string) => {
+    const relation = catalog.data?.relations.find((r) => r.id === relationId);
+    patch(
+      relation
+        ? {
+            relation_source: relation.source,
+            relation_id: relation.id,
+            relation_version: relation.version,
+            join_keys: relation.join_keys,
+          }
+        : { relation_source: "MANUAL", relation_id: "", relation_version: "" },
+    );
+  };
   return (
     <fieldset
       className="grid min-w-0 gap-block rounded-md border border-border p-text sm:p-frame"
@@ -572,25 +611,9 @@ function RelatedEditor({
             ? [{ value: node.profile_id, label: text("expression.unavailable") }]
             : []),
         ]}
-        onValueChange={(profileId) =>
-            patch({
-              profile_id: profileId,
-              object_scope_version:
-                eligible.find((p) => p.id === profileId)
-                  ?.object_scope_version ?? 1,
-              target_owner: "",
-              target_object: "",
-              relation_source: "MANUAL",
-              relation_id: "",
-              relation_version: "",
-              join_keys: [{ source_column: "", target_column: "" }],
-              condition: {
-                kind: "group",
-                operator: "AND",
-                children: [blankCondition([])],
-              },
-            })
-          }
+        onValueChange={chooseProfile}
+        // 業務プロファイルの範囲が変わったときの案内（再選択）どおり、同じ対象の選び直しで作り直す。
+        onReselect={stale ? chooseProfile : undefined}
       />
       {profiles.error ? (
         <DataLoadFailure
@@ -625,24 +648,8 @@ function RelatedEditor({
               ]
             : []),
         ]}
-        onValueChange={(name) => {
-            // 引用名は dot を含み得るため、単純な split(".") ではなく引用規則どおりに分ける。
-            const target = splitDbObjectName(name);
-            patch({
-              target_owner: target?.owner ?? "",
-              target_object: target?.name ?? "",
-              object_scope_version: catalog.data!.object_scope_version,
-              relation_source: "MANUAL",
-              relation_id: "",
-              relation_version: "",
-              join_keys: [{ source_column: "", target_column: "" }],
-              condition: {
-                kind: "group",
-                operator: "AND",
-                children: [blankCondition([])],
-              },
-            });
-          }}
+        onValueChange={chooseTarget}
+        onReselect={stale ? chooseTarget : undefined}
       />
       {catalog.error ? (
         <DataLoadFailure
@@ -679,25 +686,9 @@ function RelatedEditor({
                 .filter((r) => r.target === selectedTarget)
                 .map((r) => ({ value: r.id, label: `${r.source} · ${r.id}` })) ?? []),
             ]}
-            onValueChange={(relationId) => {
-                const relation = catalog.data?.relations.find(
-                  (r) => r.id === relationId,
-                );
-                patch(
-                  relation
-                    ? {
-                        relation_source: relation.source,
-                        relation_id: relation.id,
-                        relation_version: relation.version,
-                        join_keys: relation.join_keys,
-                      }
-                    : {
-                        relation_source: "MANUAL",
-                        relation_id: "",
-                        relation_version: "",
-                      },
-                );
-              }}
+            onValueChange={chooseRelation}
+            // 関連の定義が変わっていれば、同じ関連の選び直しで今の定義を入れる。
+            onReselect={chooseRelation}
           />
           {node.join_keys.map((key, index) => (
             <div
