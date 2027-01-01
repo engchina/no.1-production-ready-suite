@@ -2878,10 +2878,17 @@ def test_tool_guardrail_masks_sensitive_values_inside_text() -> None:
         ("abcdefab-cdef-4abc-8111-111111111112", None),
         ("21808263-4061-4375-8123-123456789012", None),
         ("ID は 21808263-4061-4375-B1EB-FE27EEA55AF9 です", None),
+        # 手前に数字・日本語が続く UUID。
+        ("3 13326636-5861-49eb-806a-96186f65dba0", None),
+        ("ジョブIDはabcdefab-cdef-4abc-8111-111111111112です", None),
         # UUID の隣・UUID の形でない番号は、これまでどおり伏せる。
         (
             "21808263-4061-4375-b1eb-fe27eea55af9 4111-1111-1111-1111",
             "21808263-4061-4375-b1eb-fe27eea55af9 ***MASKED_CREDIT_CARD***",
+        ),
+        (
+            "4111 1111 1111 1111 21808263-4061-4375-b1eb-fe27eea55af9",
+            "***MASKED_CREDIT_CARD***21808263-4061-4375-b1eb-fe27eea55af9",
         ),
         ("card-4111111111111111", "card-***MASKED_CREDIT_CARD***"),
         ("21808263-4061-4375-b1eb", "***MASKED_CREDIT_CARD***b1eb"),
@@ -2890,7 +2897,7 @@ def test_tool_guardrail_masks_sensitive_values_inside_text() -> None:
 def test_tool_guardrail_keeps_uuids_that_look_like_card_numbers(
     text: str, expected: str | None
 ) -> None:
-    """ID を伏せると、続きの取得・取消・文書の参照ができなくなる（#7648）。"""
+    """ID を伏せると、続きの取得・取消ができなくなる（#7648）。"""
     result = tool_registry.invoke(
         ToolCall(name="echo", arguments={"value": text}), context=ToolInvocationContext()
     )

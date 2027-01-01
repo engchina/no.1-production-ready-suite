@@ -1373,11 +1373,12 @@ _INLINE_SECRET_PATTERN = re.compile(
 _BEARER_TOKEN_PATTERN = re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
 _EMAIL_PATTERN = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
 _SSN_PATTERN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
-# UUID は先に読み、カード番号の候補にしない。数字だけの区切りが続く UUID（約 6,500 件に 1 件）を
-# 伏せると、呼び先の job_id・document_id が壊れ、続きの取得も取消もできない（#7648）。
+# UUID は先に読み、カード番号の候補にしない（手前の数字から始まる候補も、UUID へまたがない）。
+# 数字だけの区切りが続く UUID（約 6,500 件に 1 件）を伏せると、呼び先の job_id などが壊れ、続きの
+# 取得も取消もできない（#7648）。日本語に続く UUID も読むため、境界は `\b` でなく英数字で見る。
+_UUID = r"(?<![0-9a-z])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9a-z])"
 _CREDIT_CARD_CANDIDATE_PATTERN = re.compile(
-    r"(?P<uuid>\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b)|\b(?:\d[ -]?){13,19}\b",
-    re.IGNORECASE,
+    rf"(?P<uuid>{_UUID})|\b(?:(?!{_UUID})\d[ -]?){{13,19}}\b", re.IGNORECASE
 )
 _NON_READONLY_SQL_PATTERN = re.compile(
     r"\b(insert|update|delete|drop|alter|truncate|merge|create|grant|revoke)\b",
