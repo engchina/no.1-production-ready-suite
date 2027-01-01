@@ -681,6 +681,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     # 実体の索引を持つ文書の数（拡張の開閉の案内。#1388）。
     # プロファイルとガイドが継承するシステム設定の窓口（読み取りだけ。#2683）。
     ("GET", "/search-answer-profiles/inherited-contact"): _any(MENU_SEARCH_ANSWER_PROFILES),
+    # 言語資源の上書きの欄が継承する、公開中の値（上書きできる項目だけ。#7637）。
+    ("GET", "/search-answer-profiles/inherited-language-pack"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("GET", "/search-answer-profiles/answer-models"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("GET", _BV): _SEARCH_ANSWER_PROFILE_READ,
     ("PATCH", _BV): _any(MENU_SEARCH_ANSWER_PROFILES),
@@ -846,7 +848,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/settings/chunking"): _any(MENU_SETTINGS_CHUNKING),
     ("GET", "/settings/file-type-defaults"): _any(MENU_SETTINGS_FILE_TYPE_DEFAULTS),
     ("PATCH", "/settings/file-type-defaults"): _any(MENU_SETTINGS_FILE_TYPE_DEFAULTS),
-    # 検索・回答プロファイルの言語資源の上書きの欄も、全体の値を読む（#2181）。
+    # プロファイルの上書きの欄は `/search-answer-profiles/inherited-language-pack` を読む（#7637）。
+    # SEARCH_ANSWER_PROFILES_MANAGE は #2181 からの許可で、今は使う画面が無い（#7637 で確認）。
     ("GET", "/settings/language-pack"): _any(
         MENU_SETTINGS_LANGUAGE_PACK, SEARCH_ANSWER_PROFILES_MANAGE
     ),

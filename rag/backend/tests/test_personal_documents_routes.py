@@ -244,6 +244,7 @@ HIDDEN = [
     "POST /search-answer-profiles",
     "GET /search-answer-profiles/answer-models",
     "GET /search-answer-profiles/inherited-contact",
+    "GET /search-answer-profiles/inherited-language-pack",
     "GET /search-answer-profiles/{search_answer_profile_id}",
     "PATCH /search-answer-profiles/{search_answer_profile_id}",
     "GET /search-answer-profiles/{search_answer_profile_id}/approved-faq",

@@ -13,6 +13,7 @@ import {
 import {
   expectNoPageOverflow,
   expectSearchablePanelFits,
+  mockAuthUser,
   mockDatabaseReady,
   mockLocalAuth,
   openSearchableMultiSelect,
@@ -20,6 +21,8 @@ import {
   selectSearchAnswerProfile,
 } from "./_helpers";
 
+/** プロファイルが継承する言語資源（上書きできる項目と値。#7637）。 */
+const INHERITED_LANGUAGE_PACK = "**/api/search-answer-profiles/inherited-language-pack";
 /** 検索・回答プロファイルの query が持つ欄（ほかの欄は backend が検証エラーにする。#4784）。 */
 const PROFILE_QUERY_FIELDS = ["max_anchors_per_document", "support_guide_enabled", "wiki_search_enabled", "graph_search_enabled"];
 
@@ -124,18 +127,16 @@ test("言語資源の上書き（検索・回答の項目だけ）を検索・�
     updateBody = body;
   });
   const fields = [
-    { section: "numbers", key: "article_units", kind: "words", choices: [], ingest: true, max_chars: 40 },
     { section: "question_cues", key: "subquestion_reference_followers", kind: "words", choices: [], ingest: false, max_chars: 40 },
     { section: "answer_check_cues", key: "related_stopwords", kind: "words", choices: [], ingest: false, max_chars: 40 },
   ];
-  const effective = {
-    numbers: { article_units: ["条"] },
+  const values = {
     question_cues: { subquestion_reference_followers: ["の欄"] },
     answer_check_cues: { related_stopwords: ["なぜ", "原因"] },
   };
-  await page.route("**/api/settings/language-pack", (route) =>
+  await page.route(INHERITED_LANGUAGE_PACK, (route) =>
     route.fulfill({
-      json: { data: { fields, builtin: effective, overrides: {}, effective, hash: "a" }, error_messages: [], warning_messages: [] },
+      json: { data: { fields, values }, error_messages: [], warning_messages: [] },
     }),
   );
   await page.goto("/search-answer-profiles?id=bv-default");
@@ -143,9 +144,7 @@ test("言語資源の上書き（検索・回答の項目だけ）を検索・�
   await expect(section).not.toHaveAttribute("open");
   await section.locator("summary").click();
   await expect(section).toHaveAttribute("open", "");
-  // 取込の項目（条の単位）は出さない。
-  await expect(section.getByLabel("条の単位", { exact: true })).toHaveCount(0);
-  // 検索と回答で読む節だけを出す（質問の節は出し、業務ガイドの取込の節は出さない。#4784）。
+  // 返した項目の節だけを出す（上書きできる項目を選ぶのは backend。#7637）。
   await expect(section.getByRole("tablist", { name: "言語資源の使い道", exact: true }).getByRole("tab")).toHaveText([
     "質問を読む",
     "回答を確かめて表す",
@@ -337,11 +336,11 @@ test("モデル・継承する窓口・言語資源の読み取りの失敗は�
   await page.route("**/api/search-answer-profiles/inherited-contact", (route) =>
     route.fulfill(fail ? failure("窓口の設定を読み取れませんでした。") : ok({ enabled: true, contact: "窓口 A" }))
   );
-  await page.route("**/api/settings/language-pack", (route) =>
+  await page.route(INHERITED_LANGUAGE_PACK, (route) =>
     route.fulfill(
       fail
         ? failure("言語資源を読み取れませんでした。")
-        : ok({ fields: [], builtin: {}, overrides: {}, effective: {}, hash: "a" })
+        : ok({ fields: [], values: {} })
     )
   );
   await page.goto("/search-answer-profiles?id=new");
@@ -1671,10 +1670,10 @@ test("言語資源の全体再取得は継承欄だけを更新し、編集中�
   let causeValue = "なぜ";
   let pastValue = "以前";
   let calls = 0;
-  await page.route("**/api/settings/language-pack", (route) => {
+  await page.route(INHERITED_LANGUAGE_PACK, (route) => {
     calls++;
-    const effective = { answer_check_cues: { related_stopwords: [causeValue], sentence_line_endings: [pastValue], quote_sentence_end_chars: ["以後"] } };
-    return route.fulfill({ json: { data: { fields, effective, builtin: effective, overrides: {}, hash: causeValue }, error_messages: [], warning_messages: [] } });
+    const values = { answer_check_cues: { related_stopwords: [causeValue], sentence_line_endings: [pastValue], quote_sentence_end_chars: ["以後"] } };
+    return route.fulfill({ json: { data: { fields, values }, error_messages: [], warning_messages: [] } });
   });
   await page.goto("/search-answer-profiles?id=bv-default");
   const section = page.getByTestId("search-answer-profile-language-pack");
@@ -1766,14 +1765,41 @@ test("プロファイルの知識の Tab は段階順で、質問の理解を出
 });
 
 
-test("固定返信は全体の値ではなく組み込みの値を使い、二欄を別々に戻しても他の上書きを残す (#5463)", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("検索・回答プロファイルの権限だけの利用者が、編集画面を開いて保存できる (#7637)", { tag: "@responsive" }, async ({ page }) => {
+  let body = null as Record<string, unknown> | null;
+  await mockDefaultSearchAnswerProfile(page, (value) => { body = value; });
+  await mockProfileLanguagePackSuccess(page);
+  await mockAuthUser(page, { permissions: ["menu.search_answer_profiles"], allowed_search_answer_profile_ids: ["bv-default"] });
+  // 設定の画面の API は、それぞれの設定の権限が無ければ 403（backend の `ROUTE_PERMISSIONS`）。
+  const forbidden: string[] = [];
+  await page.route("**/api/settings/**", (route) => {
+    forbidden.push(new URL(route.request().url()).pathname);
+    return route.fulfill({
+      status: 403,
+      json: { data: null, error_messages: ["この機能を利用する権限がありません。"], warning_messages: [], error_code: "SECURITY_ROUTE_FORBIDDEN" },
+    });
+  });
+  await page.goto("/search-answer-profiles?id=bv-default");
+  const reply = page.getByLabel("根拠不足の前置き", { exact: true });
+  await expect(reply).toHaveValue("合成の前置き。");
+  await reply.fill("上書きの前置き。");
+  await page.getByRole("textbox", { name: "説明", exact: true }).fill("合成の説明");
+  await page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true }).click();
+  await expect.poll(() => body?.config).toMatchObject({
+    language_pack: { answer_labels: { insufficient_evidence_summary: "上書きの前置き。" } },
+  });
+  await expect(page).toHaveURL(/\/search-answer-profiles\?id=bv-default$/);
+  await expect(page.getByRole("heading", { name: "この機能を利用する権限がありません" })).toHaveCount(0);
+  expect(forbidden).toEqual([]);
+  await expectNoPageOverflow(page);
+});
+
+test("固定返信は継承する組み込みの値を示し、二欄を別々に戻しても他の上書きを残す (#5463)", { tag: "@responsive" }, async ({ page }, testInfo) => {
   let body = null as Record<string, unknown> | null;
   const unchanged = { answer_check_cues: { related_stopwords: ["合成の保持語"] }, answer_labels: { abstention_guidance: "合成の保持する案内。" } };
   await mockDefaultSearchAnswerProfile(page, value => { body = value; }, {}, { language_pack: unchanged });
-  // 固定返信は組み込みの値を使う。以前に全体で変えた値（effective）は使わない（#5463）。
   const labels = { insufficient_evidence_summary: "組み込みの合成要約。", empty_search_guidance: "組み込みの合成案内。", abstention_guidance: "全体の別案内。" };
-  const effective = { answer_labels: { ...labels, insufficient_evidence_summary: "旧い全体の合成要約。", empty_search_guidance: "旧い全体の合成案内。" }, answer_check_cues: { related_stopwords: ["全体の語"] }, question_cues: { subquestion_reference_followers: ["合成の印"] } };
-  const builtin = { ...effective, answer_labels: labels };
+  const values = { answer_labels: labels, answer_check_cues: { related_stopwords: ["全体の語"] }, question_cues: { subquestion_reference_followers: ["合成の印"] } };
   const fields = [
     ...Object.keys(labels).map(key => ({ section: "answer_labels", key, kind: "text", multiline: true, choices: [], ingest: false, max_chars: 2000 })),
     { section: "answer_check_cues", key: "related_stopwords", kind: "words", choices: [], ingest: false, max_chars: 40 },
@@ -1784,7 +1810,7 @@ test("固定返信は全体の値ではなく組み込みの値を使い、二�
     draftReads += 1;
     await route.fulfill({ json: { data: { draft_effective: { answer_labels: { insufficient_evidence_summary: "未公開の草稿。" } } }, error_messages: [], warning_messages: [] } });
   });
-  await page.route("**/api/settings/language-pack", route => route.fulfill({ json: { data: { fields, builtin, overrides: {}, effective, hash: "published-v2", current_release: { id: "v2", version: 2, effective } }, error_messages: [], warning_messages: [] } }));
+  await page.route(INHERITED_LANGUAGE_PACK, route => route.fulfill({ json: { data: { fields, values }, error_messages: [], warning_messages: [] } }));
   await page.goto("/search-answer-profiles?id=bv-default");
   const section = page.getByTestId("empty-evidence-response-settings");
   const summary = section.getByLabel("根拠不足の前置き", { exact: true });
@@ -1795,7 +1821,6 @@ test("固定返信は全体の値ではなく組み込みの値を使い、二�
   await expect(guidance).toHaveValue(labels.empty_search_guidance);
   await expect(preview).toHaveJSProperty("textContent", labels.insufficient_evidence_summary + labels.empty_search_guidance);
   expect(draftReads).toBe(0);
-  await expect(section).not.toContainText("旧い全体の");
   // 「窓口」と同じ形の fieldset（見出しは legend。入力欄とプレビューはその中。#5463）。枠は持たない（#6199）。
   await expect(section).toHaveJSProperty("tagName", "FIELDSET");
   await expect(section.locator("legend")).toHaveText("根拠がないときの固定返信");
@@ -1848,12 +1873,12 @@ test("固定返信の読込みと再試行は折り畳みの外に出し、再�
   const pending = new Promise<void>(resolve => { release = resolve; });
   let fail = false;
   let calls = 0;
-  await page.route("**/api/settings/language-pack", async route => {
+  await page.route(INHERITED_LANGUAGE_PACK, async route => {
     calls += 1;
     await pending;
     await route.fulfill(fail
       ? { status: 500, json: { data: null, error_messages: ["合成の読取り失敗。"], warning_messages: [] } }
-      : { json: { data: { fields, builtin: { answer_labels: labels }, effective: { answer_labels: labels }, overrides: {}, hash: "published-v2" }, error_messages: [], warning_messages: [] } });
+      : { json: { data: { fields, values: { answer_labels: labels } }, error_messages: [], warning_messages: [] } });
   });
   await page.goto("/search-answer-profiles?id=bv-default");
   const loading = page.getByTestId("search-answer-profile-language-pack-loading");
@@ -1902,15 +1927,15 @@ test("固定返信の読込みと再試行は折り畳みの外に出し、再�
 
 /** 成功状態のフォーム構造を検査するテスト用。未モック API の 404 を成功状態と混ぜない。 */
 async function mockProfileLanguagePackSuccess(page: Page) {
-  const effective = {
+  const values = {
     answer_labels: { insufficient_evidence_summary: "合成の前置き。", empty_search_guidance: "合成の確認案内。" },
     answer_check_cues: { related_stopwords: ["合成の語"] },
   };
   const fields = [
-    ...Object.keys(effective.answer_labels).map(key => ({ section: "answer_labels", key, kind: "text", multiline: true, choices: [], ingest: false, max_chars: 1000 })),
+    ...Object.keys(values.answer_labels).map(key => ({ section: "answer_labels", key, kind: "text", multiline: true, choices: [], ingest: false, max_chars: 1000 })),
     { section: "answer_check_cues", key: "related_stopwords", kind: "words", choices: [], ingest: false, max_chars: 40 },
   ];
-  await page.route("**/api/settings/language-pack", route => route.fulfill({ json: { data: { fields, builtin: effective, overrides: {}, effective, hash: "synthetic-published" }, error_messages: [], warning_messages: [] } }));
+  await page.route(INHERITED_LANGUAGE_PACK, route => route.fulfill({ json: { data: { fields, values }, error_messages: [], warning_messages: [] } }));
 }
 
 
@@ -1920,12 +1945,12 @@ test("固定返信の保存済みBOMは保持し、NEL編集と個別の組み�
   const savedGuidance = "\uFEFF合成の保存済み上書き。\uFEFF";
   const unrelated = { answer_check_cues: { related_stopwords: ["合成の保持語"] }, answer_labels: { abstention_guidance: "\uFEFF合成の維持する別案内。\uFEFF" } };
   await mockDefaultSearchAnswerProfile(page, value => { body = value; }, {}, { language_pack: { ...unrelated, answer_labels: { ...unrelated.answer_labels, empty_search_guidance: savedGuidance } } });
-  const effective = { answer_labels: globalLabels, answer_check_cues: { related_stopwords: ["全体の語"] } };
+  const values = { answer_labels: globalLabels, answer_check_cues: { related_stopwords: ["全体の語"] } };
   const fields = [
     ...Object.keys(globalLabels).map(key => ({ section: "answer_labels", key, kind: "text", multiline: true, choices: [], ingest: false, max_chars: 2000 })),
     { section: "answer_check_cues", key: "related_stopwords", kind: "words", choices: [], ingest: false, max_chars: 40 },
   ];
-  await page.route("**/api/settings/language-pack", route => route.fulfill({ json: { data: { fields, builtin: effective, overrides: {}, effective, hash: "synthetic-BOM-published" }, error_messages: [], warning_messages: [] } }));
+  await page.route(INHERITED_LANGUAGE_PACK, route => route.fulfill({ json: { data: { fields, values }, error_messages: [], warning_messages: [] } }));
   await page.goto("/search-answer-profiles?id=bv-default");
   const section = page.getByTestId("empty-evidence-response-settings");
   const summary = section.getByLabel("根拠不足の前置き", { exact: true });

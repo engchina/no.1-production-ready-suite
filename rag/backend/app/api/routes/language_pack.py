@@ -85,19 +85,7 @@ def _resolve(overrides: Mapping[str, Mapping[str, Any]]) -> LanguagePack:
 def _data(pack: LanguagePack) -> LanguagePackData:
     builtin = builtin_pack()
     return LanguagePackData(
-        fields=[
-            LanguagePackFieldData(
-                section=spec.section,
-                key=spec.key,
-                kind=spec.kind.value,
-                choices=list(spec.choices),
-                ingest=spec.ingest,
-                max_chars=spec.max_chars,
-                min_value=spec.min_value,
-                multiline=spec.multiline,
-            )
-            for spec in FIELD_SPECS
-        ],
+        fields=[LanguagePackFieldData.from_spec(spec) for spec in FIELD_SPECS],
         builtin=_sections(builtin),
         overrides=overrides_from(pack, builtin),
         effective=_sections(pack),

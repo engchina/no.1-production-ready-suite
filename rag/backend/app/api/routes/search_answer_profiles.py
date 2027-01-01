@@ -14,16 +14,21 @@ from pr_backend_core.observability.audit_target import set_audit_target
 from app.clients.oracle import OracleClient, SearchAnswerProfileNameConflictError
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
+from app.rag.language_pack_releases import pack_from_release
+from app.rag.profile_language import inherited_profile_language, profile_language_fields
+from app.rag.published_language import initialized_current_release
 from app.rag.search_answer_profile_config import validate_profile_answer_model
 from app.schemas.common import ApiResponse, Page
 from app.schemas.search_answer_profile import (
     InheritedAnswerContactData,
+    InheritedLanguagePackData,
     SearchAnswerProfileCreateRequest,
     SearchAnswerProfileDetail,
     SearchAnswerProfileStatus,
     SearchAnswerProfileSummary,
     SearchAnswerProfileUpdateRequest,
 )
+from app.schemas.settings import LanguagePackFieldData
 
 router = APIRouter()
 
@@ -103,6 +108,27 @@ async def inherited_answer_contact() -> ApiResponse[InheritedAnswerContactData]:
 
     enabled, contact = inherited_answer_notice_contact()
     return ApiResponse(data=InheritedAnswerContactData(enabled=enabled, contact=contact))
+
+
+@router.get("/inherited-language-pack", response_model=ApiResponse[InheritedLanguagePackData])
+async def inherited_language_pack() -> ApiResponse[InheritedLanguagePackData]:
+    """プロファイルの言語資源の上書きの欄が継承する、公開中の値（読み取りだけ。#7637）。
+
+    言語資源の設定 API（``/settings/language-pack``）は言語資源の設定の権限なので、プロファイルの
+    画面の権限で、上書きできる項目の値だけを読む。値は回答に使うものと同じ
+    （``inherited_profile_language``）。
+    """
+    pack = inherited_profile_language(pack_from_release(await initialized_current_release()))
+    sections = pack.to_dict()
+    fields = profile_language_fields()
+    values: dict[str, dict[str, object]] = {}
+    for spec in fields:
+        values.setdefault(spec.section, {})[spec.key] = sections[spec.section][spec.key]
+    return ApiResponse(
+        data=InheritedLanguagePackData(
+            fields=[LanguagePackFieldData.from_spec(spec) for spec in fields], values=values
+        )
+    )
 
 
 @router.get("/{search_answer_profile_id}", response_model=ApiResponse[SearchAnswerProfileDetail])

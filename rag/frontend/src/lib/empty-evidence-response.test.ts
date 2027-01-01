@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { effectiveEmptyEvidenceResponsePreview, isEmptyEvidenceResponseField, withBuiltinEmptyEvidenceResponse } from "./empty-evidence-response";
+import { effectiveEmptyEvidenceResponsePreview, isEmptyEvidenceResponseField } from "./empty-evidence-response";
 import { overridesFromTexts } from "./language-pack";
 import type { LanguagePackField } from "./api";
 
@@ -47,14 +47,5 @@ describe("根拠なし固定返信の基本本文", () => {
     expect(isEmptyEvidenceResponseField(fields[0])).toBe(true);
     expect(isEmptyEvidenceResponseField({ section: "other", key: fields[0].key })).toBe(false);
     expect(isEmptyEvidenceResponseField({ section: "answer_labels", key: "other" })).toBe(false);
-  });
-
-  it("プロファイルの土台は固定返信の 2 項目だけ組み込みの値にし、全体の値を継承しない", () => {
-    const effective = { answer_labels: { insufficient_evidence_summary: "全体の前置き。", empty_search_guidance: "全体の案内。", other: "全体の別項目。" }, question_cues: { words: ["語"] } };
-    const builtin = { answer_labels: { insufficient_evidence_summary: "組み込みの前置き。", empty_search_guidance: "組み込みの案内。", other: "組み込みの別項目。" } };
-    expect(withBuiltinEmptyEvidenceResponse(effective, builtin)).toEqual({
-      answer_labels: { insufficient_evidence_summary: "組み込みの前置き。", empty_search_guidance: "組み込みの案内。", other: "全体の別項目。" },
-      question_cues: { words: ["語"] },
-    });
   });
 });
