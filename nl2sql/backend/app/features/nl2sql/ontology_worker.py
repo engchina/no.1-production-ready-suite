@@ -15,6 +15,16 @@ logger = logging.getLogger(__name__)
 
 # 実行前に失敗した job を即時に再 claim できる回数。超えたら claim 期限切れの回収に任せる。
 _MAX_IMMEDIATE_RECLAIMS = 3
+# 始める前の反映の claim の期限。Oracle に何も書いていないので早く拾い直せる（#7612）。待っている
+# worker は claim を延ばす（`ProfileSyncService._renew_claim`）。
+UNSTARTED_SYNC_CLAIM_SECONDS = 60.0
+
+
+def _claim_seconds(document: dict[str, Any]) -> float:
+    payload = document.get("payload") or {}
+    if document.get("job_type") == "profile_sync" and payload.get("status") == "queued":
+        return UNSTARTED_SYNC_CLAIM_SECONDS
+    return max(30.0, get_settings().nl2sql_ontology_worker_claim_timeout_seconds)
 
 
 class OntologyWorker:
@@ -39,16 +49,14 @@ class OntologyWorker:
         return self.lane == "all" or is_sync == (self.lane == "profile_sync")
 
     def claim_next(self) -> dict[str, Any] | None:
-        settings = get_settings()
         now = time.time()
-        claim_timeout = max(30.0, settings.nl2sql_ontology_worker_claim_timeout_seconds)
         queued = self.runtime.store.list_documents("jobs", {"status": "queued"})
         in_flight_statuses = ("claimed", "running")
         stale_claims = [
             document
             for status in in_flight_statuses
             for document in self.runtime.store.list_documents("jobs", {"status": status})
-            if float(document.get("claimed_at") or 0.0) <= now - claim_timeout
+            if float(document.get("claimed_at") or 0.0) <= now - _claim_seconds(document)
         ]
         # worker が異常終了しても、期限切れ claim を ETag 付きで安全に回収する。
         jobs = [document for document in (*queued, *stale_claims) if self._accepts(document)]

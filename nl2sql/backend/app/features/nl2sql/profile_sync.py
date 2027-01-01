@@ -42,6 +42,8 @@ _TERMINAL_STATUSES = {
     ProfileSyncJobStatus.FAILED,
     ProfileSyncJobStatus.CANCELLED,
 }
+# 待つ間に worker の claim を延ばす間隔。`UNSTARTED_SYNC_CLAIM_SECONDS` より十分に短くする。
+_CLAIM_RENEW_SECONDS = 15.0
 _ORACLE_ERROR_CODE_RE = re.compile(r"\bORA-\d{4,5}\b", re.IGNORECASE)
 
 
@@ -306,16 +308,20 @@ class ProfileSyncService:
                 return
             if code == "PROFILE_SYNC_TIMEOUT" and not self._expired(job):
                 return
+            # 保存が競合したら、その間に動き始めた反映かもしれない。理由は毎回、今の状態から決める。
+            error_code, error_message = code, message
             if job.status == ProfileSyncJobStatus.QUEUED:
-                code = "PROFILE_SYNC_NOT_STARTED"
-                message = "Oracle 反映を始められず、まだ反映していません。再試行してください。"
+                error_code = "PROFILE_SYNC_NOT_STARTED"
+                error_message = (
+                    "Oracle 反映を始められず、まだ反映していません。再試行してください。"
+                )
             failed = job.model_copy(
                 update={
                     "status": ProfileSyncJobStatus.FAILED,
                     "phase": ProfileSyncJobPhase.FAILED,
                     "failed_phase": job.phase,
-                    "error_code": code,
-                    "error_message_ja": message,
+                    "error_code": error_code,
+                    "error_message_ja": error_message,
                     "finished_at": _now(),
                 }
             )
@@ -324,11 +330,11 @@ class ProfileSyncService:
             except OntologyVersionConflict:
                 continue
             logger.warning(
-                message,
+                error_message,
                 extra={
                     "job_id": job_id,
                     "profile_id": job.profile_id,
-                    "error_code": code,
+                    "error_code": error_code,
                     "phase": job.phase.value,
                 },
             )
@@ -403,25 +409,38 @@ class ProfileSyncService:
         return result
 
     def _execute(self, job_id: str) -> ProfileSyncJobData:
-        job = self.get(job_id)
-        if job is None:
-            raise RuntimeError("Oracle Profile 同期 job が見つかりません。")
-        # 実行中の再配送は再送しない。終了済み job も再実行しない。
-        if job.status != ProfileSyncJobStatus.QUEUED:
-            return job
-        try:
-            # 同じ業務プロファイルの反映と削除は 1 つずつ動かす。前の実行が終わるまで受付のまま
-            # 待ち、待つ間に期限が過ぎたら `get` が期限切れにする（#7610・#7611）。
-            with self._service.profile_assets_lock(
-                job.profile_id, "sync", wait_seconds=self._remaining_seconds(job)
-            ):
-                return self._execute_exclusively(job_id)
-        except ProfileAssetsBusy:
-            return self.get(job_id) or job
-        except KeyError:
-            # 待つ間に削除された。削除の側の取消より後に受け付けた job も、ここで止める。
-            self.cancel_for_profile(job.profile_id)
-            return self.get(job_id) or job
+        while True:
+            job = self.get(job_id)
+            if job is None:
+                raise RuntimeError("Oracle Profile 同期 job が見つかりません。")
+            # 実行中の再配送は再送しない。終了済み job も再実行しない。
+            if job.status != ProfileSyncJobStatus.QUEUED:
+                return job
+            try:
+                # 同じ業務プロファイルの反映と削除は 1 つずつ動かす。前の実行が終わるまで受付の
+                # まま待ち、待つ間に期限が過ぎたら `get` が期限切れにする（#7610・#7611）。
+                with self._service.profile_assets_lock(
+                    job.profile_id,
+                    "sync",
+                    wait_seconds=min(_CLAIM_RENEW_SECONDS, self._remaining_seconds(job)),
+                ):
+                    return self._execute_exclusively(job_id)
+            except ProfileAssetsBusy:
+                self._renew_claim(job_id)
+            except KeyError:
+                # 待つ間に削除された。削除の側の取消より後に受け付けた job も、ここで止める。
+                self.cancel_for_profile(job.profile_id)
+                return self.get(job_id) or job
+
+    def _renew_claim(self, job_id: str) -> None:
+        """待っている worker が生きていることを、claim の時刻で示す（#7612）。"""
+        document = self.store.get_job(job_id)
+        if document and document["status"] == "claimed":
+            # 競合は、中断・取消・引き継ぎのどれか。次の周回で読み直す。
+            with suppress(OntologyVersionConflict):
+                self.store.save_job(
+                    {**document, "claimed_at": time.time()}, expected_etag=str(document["etag"])
+                )
 
     def _execute_exclusively(self, job_id: str) -> ProfileSyncJobData:
         job = self.get(job_id)

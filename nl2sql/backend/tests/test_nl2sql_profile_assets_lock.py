@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.features.nl2sql import router
+from app.features.nl2sql import ontology_worker, profile_sync, router
 from app.features.nl2sql import service as service_module
 from app.features.nl2sql.incremental_store import (
     PROFILE_ASSETS_LOCK_COLLECTION,
@@ -402,6 +402,83 @@ def test_shutdown_before_the_start_says_nothing_was_reflected(
     done = suite.done(job)
     assert done.error_code == "PROFILE_SYNC_NOT_STARTED"
     assert suite.oracle.writes == 0
+
+
+@pytest.mark.parametrize("cause", ["shutdown", "wait_limit"])
+def test_interruption_that_meets_the_start_does_not_deny_the_reflection(
+    suite: _Suite, monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    """中断の保存の直前に動き始めた反映を、「まだ反映していません」と知らせない（#7612）。"""
+    suite.oracle.hold_first = True
+    job = suite.start("old")
+    original = suite.store.save_job
+
+    def save(document: Any, **kwargs: Any) -> dict[str, Any]:
+        if document["status"] == "failed" and not suite.threads:
+            suite.settings.nl2sql_ontology_worker_claim_timeout_seconds = 3900.0
+            suite.worker()
+            assert suite.oracle.entered.wait(10)
+        return original(document, **kwargs)
+
+    monkeypatch.setattr(suite.store, "save_job", save)
+    if cause == "shutdown":
+        suite.sync._inprocess_jobs.add(job)
+        suite.sync.shutdown()
+    else:
+        suite.settings.nl2sql_ontology_worker_claim_timeout_seconds = 0.0
+        suite.sync.get(job)
+    suite.finish()
+
+    done = suite.done(job)
+    assert suite.oracle.writes == 1 and done.started_at
+    assert done.error_code == ("PROFILE_SYNC_INTERRUPTED" if cause == "shutdown" else "")
+
+
+@pytest.mark.parametrize("cause", ["stopped", "database_error"])
+def test_claimed_job_that_never_started_is_picked_up_soon(
+    suite: _Suite, monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    """拾われた後、始める前に止まった反映を、待ちの上限まで残さない（#7612）。"""
+    job = suite.start("old")
+    if cause == "stopped":
+        assert OntologyWorker(SimpleNamespace(store=suite.store), None).claim_next()
+    else:
+        with monkeypatch.context() as broken:
+            broken.setattr(_Service, "_claim_profile_assets", lambda *_a, **_k: 1 / 0)
+            suite.worker().join(10)
+    suite.worker().join(10)
+    waiting = suite.sync.get(job)
+    assert (
+        waiting is not None and waiting.status.value == "queued"
+    )  # 生きているかもしれない間は奪わない
+    monkeypatch.setattr(ontology_worker, "UNSTARTED_SYNC_CLAIM_SECONDS", 0.0)
+    suite.oracle.hold_first = True
+    suite.worker()
+    assert suite.oracle.entered.wait(10)
+    suite.worker().join(10)  # 動き始めた反映は拾い直さない
+    suite.finish()
+
+    assert suite.done(job).status.value == "succeeded"
+    assert suite.oracle.writes == 1
+
+
+def test_waiting_worker_keeps_its_claim(suite: _Suite, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(profile_sync, "_CLAIM_RENEW_SECONDS", 0.02)
+    job = suite.start("old")
+    claims: set[float] = set()
+    with suite.api.profile_assets_lock(P1, "delete"):
+        suite.worker()
+        for _ in range(500):
+            document = suite.store.get_job(job)
+            assert document is not None
+            claims.add(float(document.get("claimed_at") or 0.0))
+            if len(claims) > 3:
+                break
+            time.sleep(0.01)
+    suite.finish()
+
+    assert len(claims) > 3
+    assert suite.done(job).status.value == "succeeded"
 
 
 @pytest.mark.parametrize("operation", ["sync", "delete"])
