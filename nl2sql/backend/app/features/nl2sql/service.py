@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import base64
+import contextvars
 import copy
 import csv
 import hashlib
@@ -236,6 +237,7 @@ from .models import (
     CsvImportColumn,
     DbAdminAiAnalysisData,
     DbAdminAiAnalysisRequest,
+    DbAdminChatActiveRun,
     DbAdminChatAnalyzeData,
     DbAdminChatAnalyzeRequest,
     DbAdminChatData,
@@ -4468,10 +4470,31 @@ DB_ADMIN_CHAT_TURN_LIMIT = 50
 # 会話の名前の既定（最初の質問の先頭）。
 _DB_ADMIN_CHAT_DEFAULT_TITLE_CHARS = 120
 _DB_ADMIN_CHAT_OUTCOME_MESSAGE_CHARS = 300
+# 実行中の印（#7609）の期限と、実行する process が延ばす間隔。落ちたら期限の後に
+# 「結果を確認できません」になる。
+_DB_ADMIN_CHAT_RUN_LEASE_SECONDS = 60.0
+_DB_ADMIN_CHAT_RUN_HEARTBEAT_SECONDS = 15.0
 
 
 class DbAdminChatConversationFullError(ValueError):
     """DB 管理チャットの会話の往復が上限に達した（#2319。新しい会話を始める）。"""
+
+
+class DbAdminChatConflictError(RuntimeError):
+    """同じターンの SQL が実行中か、ほかの画面で SQL が置き換わった（#7609。409）。"""
+
+
+def _ensure_db_admin_chat_turn_writable(latest: DbAdminChatTurn, revision: int) -> None:
+    """実行・SQL の置き換えを始めてよいか（保存先の行 lock の中で確かめる）。"""
+
+    if latest.active_run is not None and latest.active_run.status == "running":
+        raise DbAdminChatConflictError(
+            "この回答の SQL は実行中です。完了後にもう一度実行してください。"
+        )
+    if latest.revision != revision:
+        raise DbAdminChatConflictError(
+            "ほかの画面で SQL が変わりました。今の SQL を確かめてから、やり直してください。"
+        )
 
 
 def _db_admin_chat_statement_status(result: DbAdminExecuteData) -> DbAdminChatStatementStatus:
@@ -4538,10 +4561,50 @@ def _db_admin_chat_statement_last_execution(
     )
 
 
+def _db_admin_chat_settled_turn(turn: DbAdminChatTurn) -> DbAdminChatTurn:
+    """止まった実行の印を、対象の文の最後の実行（`unconfirmed`）に移す（#7609）。
+
+    印は 1 つだけなので、ほかの文を実行すると置き換わる。文ごとに残して、その文を実行し直すまで
+    「結果を確認できません」を消さない。
+    """
+
+    run = turn.active_run
+    if run is None or run.status == "running":
+        return turn
+    lost = [
+        DbAdminChatStatementLastExecution(
+            index=item.index,
+            executed_at=run.started_at,
+            mode=run.mode,
+            batch_id=run.batch_id,
+            status="unconfirmed",
+            outcome="結果を確認できない（実行の途中で止まった）",
+        )
+        for item in turn.plan.statements
+        if run.statement_index in (None, item.index)
+    ]
+    indexes = {item.index for item in lost}
+    kept = [item for item in turn.statement_executions if item.index not in indexes]
+    return turn.model_copy(
+        update={
+            "active_run": None,
+            "statement_executions": sorted([*kept, *lost], key=lambda item: item.index),
+        }
+    )
+
+
 def _db_admin_chat_turn_outcome(turn: DbAdminChatTurn) -> str:
     """ターンの文ごとの最後の実行の要約を、続きの質問の文脈の 1 つの文にする。"""
 
-    lines = [f"#{item.index}: {item.outcome}" for item in turn.statement_executions if item.outcome]
+    turn = _db_admin_chat_settled_turn(turn)
+    outcomes = {item.index: item.outcome for item in turn.statement_executions if item.outcome}
+    run = turn.active_run
+    if run is not None:
+        targets = [
+            item.index for item in turn.plan.statements if run.statement_index in (None, item.index)
+        ]
+        outcomes |= dict.fromkeys(targets, "実行中")
+    lines = [f"#{index}: {outcome}" for index, outcome in sorted(outcomes.items())]
     return "\n".join(lines)[:2000]
 
 
@@ -15116,7 +15179,8 @@ class Nl2SqlService:
         """ターンの SQL の 1 文か、すべての文を実行し、文ごとの最後の実行の要約を残す（#2333）。
 
         画面から SQL を受け取らない。確認語の待ち（`confirmation_required`）だけの応答は、要約に
-        残さない（監査と同じ）。
+        残さない（監査と同じ）。同じターンの実行は 1 つだけで、重なったら
+        `DbAdminChatConflictError`（#7609）。
         """
 
         self._require_db_admin_chat_permission()
@@ -15136,24 +15200,93 @@ class Nl2SqlService:
             "turn_id": request.turn_id,
             "statement_total": len(turn.plan.statements),
         }
-        if request.mode == "all":
-            data, confirmation_given = self._execute_db_admin_chat_all(turn, request, audit_link)
-        else:
-            data, confirmation_given = self._execute_db_admin_chat_statement(
-                turn, request, audit_link
-            )
-        if any(item.status == "confirmation_required" for item in data.statements):
-            return data
-        self._save_db_admin_chat_execution(
-            request.conversation_id, turn, data, confirmation_given=confirmation_given
+        run_statements = (
+            self._execute_db_admin_chat_all
+            if request.mode == "all"
+            else self._execute_db_admin_chat_statement
         )
+        # 実行中の印は、確認語などを確かめた所（`run_scope.enter_context`）で付け、要約の保存まで
+        # 保つ。途中の例外は、どこで出ても「結果を確認できません」にする。
+        with ExitStack() as run_scope:
+            data, confirmation_given = run_statements(turn, request, audit_link, run_scope)
+            if any(item.status == "confirmation_required" for item in data.statements):
+                return data
+            self._save_db_admin_chat_execution(
+                request.conversation_id, turn, data, confirmation_given=confirmation_given
+            )
         return data
+
+    @contextmanager
+    def _db_admin_chat_active_run(
+        self, turn: DbAdminChatTurn, request: DbAdminChatTurnExecuteRequest, batch_id: str
+    ) -> Iterator[None]:
+        """SQL を実行する間、ターンに実行中の印を付けて期限を延ばす（#7609）。
+
+        終わったら印は残し、要約の保存（`_save_db_admin_chat_execution`）が同時に外す。例外で
+        終わったら DB に反映したかが分からないので、すぐに「結果を確認できません」にする。
+        """
+
+        def expires_at(seconds: float) -> str:
+            return (datetime.now(UTC) + timedelta(seconds=seconds)).isoformat()
+
+        def claim(latest: DbAdminChatTurn) -> DbAdminChatTurn:
+            _ensure_db_admin_chat_turn_writable(latest, turn.revision)
+            run = DbAdminChatActiveRun(
+                batch_id=batch_id,
+                mode=request.mode,
+                statement_index=request.statement_index,
+                started_at=_utc_now(),
+                expires_at=expires_at(_DB_ADMIN_CHAT_RUN_LEASE_SECONDS),
+            )
+            return _db_admin_chat_settled_turn(latest).model_copy(update={"active_run": run})
+
+        def extend(seconds: float) -> None:
+            def change(latest: DbAdminChatTurn) -> DbAdminChatTurn:
+                run = latest.active_run
+                if run is None or run.batch_id != batch_id:
+                    return latest
+                return latest.model_copy(
+                    update={
+                        "active_run": run.model_copy(update={"expires_at": expires_at(seconds)})
+                    }
+                )
+
+            try:
+                self._db_admin_chat_store.update_turn(request.conversation_id, turn.turn_id, change)
+            except Exception:
+                # 次の間隔で延ばし直す。延ばせないまま期限が過ぎたら「結果を確認できません」になる。
+                logger.warning("nl2sql_db_admin_chat_run_heartbeat_failed", exc_info=True)
+
+        self._db_admin_chat_store.update_turn(request.conversation_id, turn.turn_id, claim)
+        stopped = threading.Event()
+
+        def beat() -> None:
+            while not stopped.wait(_DB_ADMIN_CHAT_RUN_HEARTBEAT_SECONDS):
+                extend(_DB_ADMIN_CHAT_RUN_LEASE_SECONDS)
+
+        heartbeat = threading.Thread(
+            target=contextvars.copy_context().run,
+            args=(beat,),
+            name="nl2sql-db-admin-chat-run",
+            daemon=True,
+        )
+        heartbeat.start()
+        finished = False
+        try:
+            yield
+            finished = True
+        finally:
+            stopped.set()
+            heartbeat.join()
+            if not finished:
+                extend(0)
 
     def _execute_db_admin_chat_statement(
         self,
         turn: DbAdminChatTurn,
         request: DbAdminChatTurnExecuteRequest,
         audit_link: dict[str, Any],
+        run_scope: ExitStack,
     ) -> tuple[DbAdminChatExecuteData, bool]:
         """1 文を実行する。SELECT は押せば実行、変える文は確認語があるときだけ実行する。"""
 
@@ -15182,6 +15315,9 @@ class Nl2SqlService:
             # 確認語は対象の名前で確かめたので、管理 SQL の実行には ADMIN_EXECUTE として渡す。
             internal_confirmation = "ADMIN_EXECUTE"
             confirmation_given = True
+        run_scope.enter_context(
+            self._db_admin_chat_active_run(turn, request, audit_link["batch_id"])
+        )
         result = self._execute_db_admin_sql(
             DbAdminExecuteRequest(
                 sql=statement.sql,
@@ -15299,6 +15435,7 @@ class Nl2SqlService:
         turn: DbAdminChatTurn,
         request: DbAdminChatTurnExecuteRequest,
         audit_link: dict[str, Any],
+        run_scope: ExitStack,
     ) -> tuple[DbAdminChatExecuteData, bool]:
         """すべての文を上から順に、1 つの管理の接続とトランザクションで実行する。
 
@@ -15340,6 +15477,7 @@ class Nl2SqlService:
         ]
         raw: list[dict[str, Any]] = []
         unavailable_status = ""
+        run_scope.enter_context(self._db_admin_chat_active_run(turn, request, batch_id))
         if self._use_oracle_runtime():
             try:
                 raw = self._oracle_adapter.execute_admin_script(
@@ -15553,15 +15691,12 @@ class Nl2SqlService:
         *,
         confirmation_given: bool,
     ) -> None:
-        """文ごとの最後の実行の要約（と「すべて実行」の要約）をターンに残す。
+        """文ごとの最後の実行の要約（と「すべて実行」の要約）をターンに残し、実行中の印を外す。
 
-        実行の間に SQL が置き換わった（版が進んだ）ら残さない。
+        実行の間に SQL が置き換わった（版が進んだ）ら要約は残さない。
         ほかの文の要約は保ったまま差し替える。
         """
 
-        latest = self._db_admin_chat_store.get_turn(conversation_id, turn.turn_id)
-        if latest is None or latest.revision != turn.revision:
-            return
         executed_at = data.timing.finished_at or _utc_now()
         changed = {
             outcome.index: _db_admin_chat_statement_last_execution(
@@ -15574,13 +15709,9 @@ class Nl2SqlService:
             for outcome in data.statements
             if outcome.status != "confirmation_required"
         }
-        kept = [item for item in latest.statement_executions if item.index not in changed]
-        update: dict[str, Any] = {
-            "statement_executions": sorted([*kept, *changed.values()], key=lambda item: item.index),
-            "correction_attempts": record_failures(latest, list(changed.values())),
-        }
+        run_all: DbAdminChatRunAllSummary | None = None
         if data.mode == "all":
-            update["last_run_all"] = DbAdminChatRunAllSummary(
+            run_all = DbAdminChatRunAllSummary(
                 executed_at=executed_at,
                 batch_id=data.batch_id,
                 confirmation_given=confirmation_given,
@@ -15594,7 +15725,28 @@ class Nl2SqlService:
                 rolled_back=data.rolled_back,
                 warnings=data.warnings[:5],
             )
-        self._db_admin_chat_store.update_turn(conversation_id, latest.model_copy(update=update))
+
+        def record(latest: DbAdminChatTurn) -> DbAdminChatTurn:
+            update: dict[str, Any] = {}
+            if latest.active_run is not None and latest.active_run.batch_id == data.batch_id:
+                update["active_run"] = None
+            if latest.revision == turn.revision:
+                saved = {item.index: item for item in latest.statement_executions}
+                # 実行しなかった文は、前の「結果を確認できない」を残す。
+                saved |= {
+                    index: item
+                    for index, item in changed.items()
+                    if item.status != "not_run"
+                    or index not in saved
+                    or saved[index].status != "unconfirmed"
+                }
+                update["statement_executions"] = [saved[index] for index in sorted(saved)]
+                update["correction_attempts"] = record_failures(latest, list(changed.values()))
+                if run_all is not None:
+                    update["last_run_all"] = run_all
+            return latest.model_copy(update=update)
+
+        self._db_admin_chat_store.update_turn(conversation_id, turn.turn_id, record)
 
     def replace_db_admin_chat_turn_sql(
         self,
@@ -15611,6 +15763,7 @@ class Nl2SqlService:
         `statement_index` があればその文だけを置き換える（#2333）。版を進め、
         変わった文の実行の要約と
         「すべて実行」の要約は消す（確認語からやり直す）。番号と SQL が同じ文の要約は残す。
+        実行中と、読んだ後にほかの画面で SQL が変わったときは `DbAdminChatConflictError`（#7609）。
         """
 
         self._require_db_admin_chat_permission()
@@ -15631,18 +15784,7 @@ class Nl2SqlService:
                 [*current[: statement_index - 1], replacements[0], *current[statement_index:]]
             )
         plan = self._db_admin_chat_plan(corrected)
-        attempts = record_failures(turn, turn.statement_executions)
         delta = len(plan.statements) - len(turn.plan.statements)
-        if statement_index is not None:
-            attempts = [
-                a.model_copy(update={"statement_index": a.statement_index + delta})
-                if a.statement_index > statement_index
-                else a
-                for a in attempts
-            ]
-        elif delta:
-            # 文の対応を決められない全体の差し替えでは、別の文へ履歴を結び付けない。
-            attempts = []
         previous_sql = {item.index: item.sql for item in turn.plan.statements}
         unchanged = {
             item.index for item in plan.statements if previous_sql.get(item.index) == item.sql
@@ -15650,28 +15792,43 @@ class Nl2SqlService:
         # 前の SQL の文ごとの注意（列を確かめられなかった object など）は、新しい SQL の注意に
         # 替える。
         previous_warnings = set(_db_admin_chat_plan_warnings(turn.plan))
-        updated = turn.model_copy(
-            update={
-                "plan": plan,
-                "warnings": list(
-                    dict.fromkeys(
-                        [
-                            *(item for item in turn.warnings if item not in previous_warnings),
-                            *_db_admin_chat_plan_warnings(plan),
-                        ]
-                    )
-                ),
-                "correction_attempts": attempts,
-                "revision": turn.revision + 1,
-                "corrected": True,
-                "statement_executions": [
-                    item for item in turn.statement_executions if item.index in unchanged
-                ],
-                "last_run_all": None,
-            }
-        )
-        self._db_admin_chat_store.update_turn(conversation_id, updated)
-        return updated
+
+        def replace(latest: DbAdminChatTurn) -> DbAdminChatTurn:
+            _ensure_db_admin_chat_turn_writable(latest, turn.revision)
+            latest = _db_admin_chat_settled_turn(latest)
+            attempts = record_failures(latest, latest.statement_executions)
+            if statement_index is not None:
+                attempts = [
+                    a.model_copy(update={"statement_index": a.statement_index + delta})
+                    if a.statement_index > statement_index
+                    else a
+                    for a in attempts
+                ]
+            elif delta:
+                # 文の対応を決められない全体の差し替えでは、別の文へ履歴を結び付けない。
+                attempts = []
+            return latest.model_copy(
+                update={
+                    "plan": plan,
+                    "warnings": list(
+                        dict.fromkeys(
+                            [
+                                *(w for w in latest.warnings if w not in previous_warnings),
+                                *_db_admin_chat_plan_warnings(plan),
+                            ]
+                        )
+                    ),
+                    "correction_attempts": attempts,
+                    "revision": latest.revision + 1,
+                    "corrected": True,
+                    "statement_executions": [
+                        item for item in latest.statement_executions if item.index in unchanged
+                    ],
+                    "last_run_all": None,
+                }
+            )
+
+        return self._db_admin_chat_store.update_turn(conversation_id, turn_id, replace)
 
     def _schema_refresh_after_db_admin_statements(
         self,

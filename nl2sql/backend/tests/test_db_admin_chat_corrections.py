@@ -136,7 +136,7 @@ def test_previous_revision_candidate_is_also_suppressed() -> None:
             index=1, status="failed", outcome="ORA-00942", executed_at="2026-10-22"
         )
     ]
-    service._db_admin_chat_store.update_turn(ids[0], updated)
+    service._db_admin_chat_store.update_turn(*ids, lambda _: updated)
     result = service.analyze_db_admin_chat_failure(
         *ids, DbAdminChatAnalyzeRequest(statement_index=1), **OWNER
     )
@@ -202,7 +202,7 @@ def test_analysis_does_not_trust_client_sql_or_other_statement_history() -> None
             index=2, status="failed", outcome="ORA-00942", executed_at="2026-10-22"
         )
     ]
-    service._db_admin_chat_store.update_turn(ids[0], updated)
+    service._db_admin_chat_store.update_turn(*ids, lambda _: updated)
     req = DbAdminChatAnalyzeRequest.model_validate(
         {
             "statement_index": 2,
@@ -234,7 +234,7 @@ def test_analysis_requires_saved_failure() -> None:
     turn = service._db_admin_chat_store.get_turn(*ids)
     assert turn is not None
     turn.statement_executions = []
-    service._db_admin_chat_store.update_turn(ids[0], turn)
+    service._db_admin_chat_store.update_turn(*ids, lambda _: turn)
     with pytest.raises(ValueError, match="保存された失敗"):
         service.analyze_db_admin_chat_failure(
             *ids, DbAdminChatAnalyzeRequest(statement_index=1), **OWNER
@@ -379,7 +379,7 @@ def test_single_statement_fix_preserves_other_sql_and_execution_summaries(
         )
         for i in range(1, 4)
     ]
-    service._db_admin_chat_store.update_turn(ids[0], turn)
+    service._db_admin_chat_store.update_turn(*ids, lambda _: turn)
     result = service.analyze_db_admin_chat_failure(
         *ids, DbAdminChatAnalyzeRequest(statement_index=index), **OWNER
     )

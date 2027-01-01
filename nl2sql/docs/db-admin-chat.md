@@ -1,10 +1,10 @@
 ---
 title: "DB 管理チャット（#2264）"
-version: 2.0.1
+version: 2.1.0
 status: approved
 owner: nl2sql
 created: 2026-10-18
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # DB 管理チャット（#2264）
@@ -38,6 +38,15 @@ updated: 2026-12-30
 - **止めるのは許されない文だけ**: 止める文はその文だけを「実行できない」にし、同じターンのほかの文は 1 文ずつ実行できる。**「すべて実行」は止める文が 1 つでもあれば始めない**（画面は押せず理由を出し、API は 400）。黙って飛ばすと、利用者が並べた順の前提（作ってから入れる・確かめてから消す）が崩れるため。
 - **「すべて実行」の停止と結果**: 上から順に実行し、最初のエラーで止める。失敗した文と実行しなかった文（`not_run`）を文ごとに示す。
 - **生成の指示**: 読むことが複数あるときは 1 つの SELECT に 1 つのことを読ませ、文を並べる（UNION で 1 つにまとめない）。結果を文ごとに並べて読めるようにするため。
+
+## 同時の実行（#7609。[D-7609](./decisions/D-7609-db-admin-chat-single-run.md)）
+
+同じターンの実行は 1 つだけ動かす（文が違っても、「すべて実行」でも）。ほかのタブや、読み込み直した画面からの実行が重なって、更新が 2 回走るのを防ぐ。
+
+- **実行中の印**: 確認語と列の検査を通った後、SQL を実行する前に、ターンの JSON に `active_run`（`batch_id`・`mode`・文の番号・始めた時刻・期限）を付ける。取れなければ SQL を実行せず 409（「この回答の SQL は実行中です。…」）。実行する process が、監査と要約の保存が終わるまで、15 秒ごとに期限を 60 秒先へ延ばす。要約の保存と同時に外す。
+- **結果を確認できません**: backend が落ちて期限が過ぎた印と、想定外の例外で終わった実行は、`active_run.status` が `unconfirmed` になる（期限は応答を作るときにサーバーの時計で判定する）。自動ではやり直さない。「すべて実行」が止まったときは、どの文まで進んだか分からないので、画面は案内を「すべて実行」と各文の「実行」の近くに出す。ほかの文の実行か SQL の置き換えを始めるときは、印を対象の文の最後の実行（`statement_executions` の `status: unconfirmed`）に移し、その文を実行し直すか、その文の SQL が変わるまで残す。続きの質問の文脈にも「結果を確認できない」と渡す。
+- **保存**: 実行中の印・要約・SQL の置き換えは、どれも `DbAdminChatStore.update_turn` が行を lock して最新のターンを読み直し、変えた項目だけを書く。実行中の SQL の置き換えと、読んだ後に別の画面で SQL が変わったときの実行・置き換えは 409。
+- **画面**: 実行中は「実行中です」を出し、3 秒ごとに会話を読み直して、終わったら結果の要約を出す。409 は通知で知らせて、会話を読み直す。応答を受け取れない実行と 5xx は、失敗と決めずに、会話を読み直せるまで 3 秒ごとに続けてから今の状態を出す。
 
 ## 列の検査（#2352）
 
@@ -75,8 +84,8 @@ updated: 2026-12-30
 | API | 権限 | 内容 |
 |---|---|---|
 | `POST /api/nl2sql/db-admin-chat/generate` | `menu.db_admin_chat` | `{question, conversation_id, client_turn_id, model_id}` → `{conversation, turn}`。`model_id` は選んだモデル（省略は既定。選べないモデルは 422 で、生成も保存もしない）で、ターンの `chat_model_id` に残す（使ったモデルは `model`）。SQL を作ってターンとして保存し、実行はしない。`conversation_id` が空なら新しい会話（会話の ID は最初のターンの ID）。同じ `client_turn_id` の送り直しは保存済みのターンを返す（二重に生成しない）。画面が停止した（接続が切れた）生成は保存しない。モデルが無いと 409、生成の失敗は 502、往復の上限（50）は 409、他人・無い会話は 404 |
-| `POST /api/nl2sql/db-admin-chat/execute` | `menu.db_admin_chat` | `{conversation_id, turn_id, mode, statement_index, confirmation, row_limit}` → `DbAdminChatExecuteData`（`mode`・`batch_id`・`committed` / `rolled_back`・`stopped_at`・文ごとの `statements[]`（`index`・`status`: succeeded / failed / blocked / not_run / confirmation_required・その文だけの `result`（管理 SQL を実行と同じ `DbAdminExecuteData`））・DB 構造の再取得・警告）。`mode="statement"` は `statement_index`（1 始まり）の 1 文、`mode="all"` はすべての文（止める文を含むと 400）。SQL は画面から受け取らず、ターンに保存した SQL を実行し、ターンに文ごとの最後の実行の要約を残す。確認語が合わなければ `confirmation_required` を返し実行しない（要約にも残さない） |
-| `PUT /api/nl2sql/db-admin-chat/conversations/{id}/turns/{turn_id}/plan` | `menu.db_admin_chat` | `{sql, statement_index}` → ターン。AI のエラー分析で直した SQL に置き換え（`statement_index` があればその文だけ。無い番号は 400）、サーバーが分類し直す（列の検査もし直す。版を進め、変わった文の実行の要約と「すべて実行」の要約は消す。番号と SQL が同じ文の要約は残す） |
+| `POST /api/nl2sql/db-admin-chat/execute` | `menu.db_admin_chat` | `{conversation_id, turn_id, mode, statement_index, confirmation, row_limit}` → `DbAdminChatExecuteData`（`mode`・`batch_id`・`committed` / `rolled_back`・`stopped_at`・文ごとの `statements[]`（`index`・`status`: succeeded / failed / blocked / not_run / confirmation_required・その文だけの `result`（管理 SQL を実行と同じ `DbAdminExecuteData`））・DB 構造の再取得・警告）。`mode="statement"` は `statement_index`（1 始まり）の 1 文、`mode="all"` はすべての文（止める文を含むと 400）。SQL は画面から受け取らず、ターンに保存した SQL を実行し、ターンに文ごとの最後の実行の要約を残す。確認語が合わなければ `confirmation_required` を返し実行しない（要約にも残さない）。同じターンが実行中なら 409（#7609） |
+| `PUT /api/nl2sql/db-admin-chat/conversations/{id}/turns/{turn_id}/plan` | `menu.db_admin_chat` | `{sql, statement_index}` → ターン。AI のエラー分析で直した SQL に置き換え（`statement_index` があればその文だけ。無い番号は 400）、サーバーが分類し直す（列の検査もし直す。版を進め、変わった文の実行の要約と「すべて実行」の要約は消す。番号と SQL が同じ文の要約は残す）。同じターンが実行中か、別の画面で SQL が変わったら 409（#7609） |
 | `GET /api/nl2sql/db-admin-chat/models` | `menu.db_admin_chat` | 選べる「回答するモデル」（`models`）と、選ばないときに使うモデルの名前（`default_model_name`）。D-7510 |
 | `GET /api/nl2sql/db-admin-chat/conversations` | `menu.db_admin_chat` | 会話の履歴（最後の更新の順・往復の数 `turn_count` つき・offset 型。既定 100 件）。system_admin は全員の会話（利用者の表示名つき） |
 | `POST /api/nl2sql/db-admin-chat/conversations/search` | `menu.db_admin_chat` | 会話名・質問・説明・SQL の検索（#7301）。本人の会話だけ（system_admin も）。期間の外も探す |

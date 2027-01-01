@@ -114,7 +114,7 @@ for (const viewport of VIEWPORTS) {
       await expect(conversation.getByText("「今月の売上は？」への回答です。")).toBeVisible();
       await expect(composer).toHaveValue("");
       const first = mockApi.lastRequest("POST", "/api/runs");
-      expect(first?.body).toEqual({ goal: "今月の売上は？", agent_id: "default" });
+      expect(first?.body).toEqual({ goal: "今月の売上は？", agent_id: "default", client_request_id: expect.any(String) });
 
       // 2 回目は同じ会話（thread_id）で送る。
       await composer.fill("先月と比べると？");
@@ -441,7 +441,7 @@ test("送信の応答を読めなかったときは、送った質問の下に�
   const failed = pendingTurn.locator('[data-status="failed"]');
   await expect(failed).toContainText("送信できませんでした");
   const failure = page.getByTestId("chat-send-failure");
-  await expect(failure.getByRole("alert")).toContainText("サーバーに届きませんでした。通信状態を確認し、再送信してください。");
+  await expect(failure.getByRole("alert")).toContainText("サーバーの応答を確認できませんでした。通信状態を確認し、再送信してください。");
   await expect(failure).not.toContainText("実行に失敗しました");
   await expect(failure).not.toContainText("JSON");
   // 場所は変えない: 送った質問（吹き出し）の下・入力欄の上（messaging.md §11.3）。
@@ -456,6 +456,59 @@ test("送信の応答を読めなかったときは、送った質問の下に�
   await expect(page.getByTestId("chat-conversation").getByText("「今月の売上は？」への回答です。")).toBeVisible();
   await expect(pendingTurn).toHaveCount(0);
 });
+
+// #7603: 質問は届いて Run ができたのに応答だけが届かなかったとき、再送信で質問と回答を二重に作らない。
+for (const continued of [false, true]) {
+  test(`応答が届かなかった質問の再送信は、届いていた回答を 1 つだけ出す（#7603）（${continued ? "続きの質問" : "新しい会話"}）`, async ({
+    page,
+    mockApi,
+  }) => {
+    const bodies: Record<string, unknown>[] = [];
+    let loseResponse = false;
+    await page.route("**/api/runs", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      bodies.push(route.request().postDataJSON());
+      if (!loseResponse) return route.fallback();
+      loseResponse = false;
+      // サーバー（mock）は受け付けるが、画面には応答が届かない。
+      await page.evaluate(
+        (body) => fetch("/api/runs?lost", { method: "POST", headers: { "Content-Type": "application/json" }, body }),
+        route.request().postData()
+      );
+      await route.abort("connectionreset");
+    });
+    await page.goto("/chat");
+    const composer = page.getByRole("textbox", { name: "質問" });
+    const conversation = page.getByTestId("chat-conversation");
+    if (continued) {
+      await composer.fill("最初の質問");
+      await composer.press("Enter");
+      await expect(conversation.getByText("「最初の質問」への回答です。")).toBeVisible();
+    }
+    const before = mockApi.state.runs.length;
+    loseResponse = true;
+    await composer.fill("今月の売上は？");
+    await composer.press("Enter");
+    const failure = page.getByTestId("chat-send-failure");
+    await expect(failure).toBeVisible();
+    expect(mockApi.state.runs).toHaveLength(before + 1);
+
+    await failure.getByRole("button", { name: "再送信" }).click();
+    await expect(conversation.getByText("「今月の売上は？」への回答です。")).toHaveCount(1);
+    await expect(conversation.getByText("今月の売上は？", { exact: true })).toHaveCount(1);
+    await expect(page.getByTestId("chat-pending-turn")).toHaveCount(0);
+    expect(mockApi.state.runs).toHaveLength(before + 1);
+    const [lost, resent] = bodies.slice(-2);
+    expect(lost.client_request_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(resent.client_request_id).toBe(lost.client_request_id);
+
+    // 同じ文でも、新しく送った質問は別の送信。
+    await composer.fill("今月の売上は？");
+    await composer.press("Enter");
+    await expect(conversation.getByText("「今月の売上は？」への回答です。")).toHaveCount(2);
+    expect(bodies.at(-1)?.client_request_id).not.toBe(lost.client_request_id);
+  });
+}
 
 // #5191: 安全チェック（OCI Guardrails）が止めた質問は送信の失敗ではない（送り直しても同じ）。「再送信」を出さず、
 // 理由と書き換えの案内を出し、空の入力欄に質問を戻す。

@@ -94,6 +94,11 @@ const nl2sqlJa = {
   "dbAdminChat.runAll.last": "前回のすべて実行（{at}）",
   "dbAdminChat.runAll.failed": "すべて実行できませんでした。",
   "dbAdminChat.contextTables": "生成に渡した表: {tables}",
+  // 別の画面で始めた実行・結果を確認できない実行（#7609）。
+  "dbAdminChat.activeRun.running": "実行中です",
+  "dbAdminChat.activeRun.unconfirmed":
+    "実行の途中で止まったため、結果を確認できません。データベースの内容を確かめてから、もう一度実行するかを決めてください。",
+  "dbAdminChat.activeRun.unconfirmed.readOnly": "実行の途中で止まったため、結果を確認できません。",
   "dbAdminChat.execute.failed": "SQL を実行できませんでした。",
   "dbAdminChat.fullResultHint":
     "すべての行が必要なときは、「管理 SQL を実行」で取得件数上限を指定して実行してください。",
