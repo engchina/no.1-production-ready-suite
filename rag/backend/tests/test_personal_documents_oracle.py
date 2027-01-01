@@ -292,6 +292,15 @@ def test_personal_document_is_in_no_list(world: World) -> None:
             assert not world.leaked(response.text), (who, operation)
             assert personal_base not in response.text, (who, operation)
     assert answered > len(lists)
+    # 業務ガイドの資料の候補（D-7644）に出るのは、共通の資料だけ。
+    for who in ("owner", "other", "admin"):
+        response = client.get(
+            f"/api/search-answer-profiles/{world.profile}/document-candidates",
+            headers=world.headers[who],
+            params={"q": world.token},
+        )
+        assert [item["id"] for item in response.json()["data"]["items"]] == [world.shared], who
+        assert not world.leaked(response.text), who
     # ナレッジベースの ID を指定しても、無いナレッジベースと同じ。
     for who in ("owner", "other", "admin"):
         for operation in HIDDEN:

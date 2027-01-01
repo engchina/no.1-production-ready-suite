@@ -698,6 +698,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PUT", f"{_BV}/approved-faq/settings"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("GET", f"{_BV}/runtime-knowledge"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/runtime-knowledge/edit"): _any(MENU_SEARCH_ANSWER_PROFILES),
+    # 業務ガイドの資料に選べる文書（プロファイルのナレッジベースの文書の名前・分類・登録日時・状態
+    # だけ。`GET /documents` の許可は広げない。D-7644）。
+    ("GET", f"{_BV}/document-candidates"): _any(MENU_SEARCH_ANSWER_PROFILES),
     # 業務ガイド（#1237）。他の知識と同じく、プロファイルの管理の画面の権限で扱う。
     ("GET", f"{_BV}/support-guides"): _any(MENU_SEARCH_ANSWER_PROFILES),
     ("POST", f"{_BV}/support-guides"): _any(MENU_SEARCH_ANSWER_PROFILES),

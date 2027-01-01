@@ -18,7 +18,7 @@ import { ApiError, type DocumentDetail } from "@/lib/api";
 import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { useDocument, useDocumentCandidates, useSaveDocumentSupersededBy } from "@/lib/queries";
+import { ALL_DOCUMENT_CANDIDATES, useDocument, useDocumentCandidates, useSaveDocumentSupersededBy } from "@/lib/queries";
 import { useValuesChanged } from "@/lib/render-sync";
 import { APP_ROUTES } from "@/lib/routes";
 
@@ -41,10 +41,7 @@ export function DocumentVersionEditor({ document: doc }: { document: DocumentDet
   // 候補は欄に触れたときに初めて読む（文書詳細を開くたびに文書の一覧を読まない）。
   const [pickerActive, setPickerActive] = useState(false);
   const [query, setQuery] = useState("");
-  const documents = useDocumentCandidates(
-    { q: query || undefined },
-    { enabled: pickerActive },
-  );
+  const documents = useDocumentCandidates(ALL_DOCUMENT_CANDIDATES, query || undefined, { enabled: pickerActive });
   const candidates = [
     ...new Map(
       (documents.data?.pages ?? [])

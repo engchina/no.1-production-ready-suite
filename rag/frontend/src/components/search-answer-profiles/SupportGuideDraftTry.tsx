@@ -15,8 +15,10 @@ import {
 
 import { CitationCard } from "@production-ready/system-settings/rag-screens/search/CitationCard";
 import { AnswerText } from "@production-ready/system-settings/rag-screens/search/AnswerText";
+import { useAuth } from "@/components/security/AuthProvider";
 import type { SupportGuideDraftTryData } from "@/lib/api";
 import { citationCountLabel } from "@production-ready/system-settings/rag-screens/lib/chunk-metadata";
+import { canViewDocumentSource } from "@production-ready/system-settings/rag-screens/lib/document-view";
 import { t } from "@/lib/i18n";
 import { useTrySupportGuideDraft } from "@/lib/queries";
 
@@ -135,6 +137,8 @@ export function SupportGuideDraftTry({
 }
 
 function DraftTryResult({ result }: { result: SupportGuideDraftTryData }) {
+  // この画面の権限（`menu.search_answer_profiles`）だけでは原文を読めないので、根拠は抜粋だけを見せる（D-7644）。
+  const canPreview = canViewDocumentSource(useAuth().hasPermission);
   const guide = result.guide;
   const seconds = (result.elapsed_ms / 1000).toFixed(1);
   const title = result.guide_used
@@ -183,7 +187,7 @@ function DraftTryResult({ result }: { result: SupportGuideDraftTryData }) {
           <Sparkles size={16} className="text-accent-fg" aria-hidden />
           {t("supportGuides.try.answer")}
         </h5>
-        <AnswerText text={result.answer} citations={result.citations} />
+        <AnswerText text={result.answer} citations={canPreview ? result.citations : []} />
         {result.notice ? (
           <Banner severity="info" title={t("answer.notice.label")}>
             <p className="whitespace-pre-wrap break-words">{result.notice}</p>
@@ -199,7 +203,7 @@ function DraftTryResult({ result }: { result: SupportGuideDraftTryData }) {
           {/* trace_id を渡さない（試した回答にはフィードバックを付けない）。 */}
           <ul className="bounded-scroll-area-lg space-y-action pr-text">
             {result.citations.map((chunk, index) => (
-              <CitationCard key={chunk.chunk_id} chunk={chunk} index={index} sourceKind="answer" />
+              <CitationCard key={chunk.chunk_id} chunk={chunk} index={index} sourceKind="answer" preview={canPreview} />
             ))}
           </ul>
         </section>

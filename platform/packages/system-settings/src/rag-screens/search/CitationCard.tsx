@@ -11,8 +11,8 @@ export { citationEvidenceItem, EVIDENCE_LABELS } from "./citation-evidence";
 /** 根拠のカードの操作の設定（RAG 検索・実行履歴で渡す）。 */
 export interface CitationCardOptions {
   /**
-   * 引用箇所のプレビューを出すか。文書を読む権限（backend の `_DOCUMENT_VIEW`）が無い利用者の画面
-   * （実行履歴だけの利用者。#1890）では false にする（押すと 403 で権限なしの画面へ移るため）。
+   * 引用箇所のプレビューを出すか。文書を読む権限（`canViewDocumentSource`）が無い利用者もいる画面
+   * （実行履歴 #1890・業務ガイドの「試す」 #7644）では、無ければ false にする（押すと 403 で権限なしの画面へ移るため）。
    */
   preview?: boolean;
   /**

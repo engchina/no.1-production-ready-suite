@@ -41,6 +41,7 @@ import { formatNumber } from "@production-ready/system-settings/rag-screens/lib/
 import { t } from "@/lib/i18n";
 import { isPageSize, listCountProps } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 import {
+  ALL_DOCUMENT_CANDIDATES,
   AssignDocumentsPartialError,
   useAssignDocumentsToKnowledgeBase,
   useDocuments,
@@ -197,6 +198,8 @@ function DocumentAssignment({
       id={id}
       testId="knowledge-base-add-documents"
       title={t("knowledgeBases.assignment.title")}
+      source={ALL_DOCUMENT_CANDIDATES}
+      emptyHint={t("documentPicker.noOptionsHint")}
       unavailableReason={(document) =>
         documentHasKnowledgeBase(document, knowledgeBase.id) ? t("documentPicker.alreadyAdded") : undefined
       }

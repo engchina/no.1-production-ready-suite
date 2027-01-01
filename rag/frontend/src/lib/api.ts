@@ -2866,6 +2866,14 @@ export const api = {
       jsonBody(body),
       { timeoutMs: ANSWER_GENERATION_TIMEOUT_MS },
     ),
+  /** 業務ガイドの資料に選べる文書（プロファイルのナレッジベースの文書だけ。D-7644）。 */
+  listSupportGuideDocumentCandidates: (id: string, params: { q?: string; limit: number; offset: number }) => {
+    const search = new URLSearchParams({ limit: String(params.limit), offset: String(params.offset) });
+    if (params.q) search.set("q", params.q);
+    return request<Page<SupportGuideDocumentCandidate>>(
+      `/api/search-answer-profiles/${encodeURIComponent(id)}/document-candidates?${search.toString()}`,
+    );
+  },
   listEvaluationModels: () => request<CompareModel[]>("/api/evaluation/models"),
   listProfileAnswerModels: () => request<CompareModel[]>("/api/search-answer-profiles/answer-models"),
 
@@ -3503,6 +3511,12 @@ export interface SupportGuideAnswerSummary {
   /** 下書きで試し、その下書きを使ったとき true。 */
   draft?: boolean;
 }
+
+/** 文書を選ぶ画面に出す項目。 */
+export type SupportGuideDocumentCandidate = Pick<
+  DocumentSummary,
+  "id" | "file_name" | "category_name" | "uploaded_at" | "status"
+>;
 
 /** 下書きで試した回答（#1288）。利用者の回答の履歴・評価には入らない。 */
 export interface SupportGuideDraftTryData {
