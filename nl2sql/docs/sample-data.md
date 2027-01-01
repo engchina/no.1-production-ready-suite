@@ -4,7 +4,7 @@ version: 1.0.1
 status: approved
 owner: nl2sql
 created: 2026-09-13
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # 業務別サンプルデータ
@@ -78,6 +78,7 @@ updated: 2026-12-30
 `sample_data/<種類>/manifest.json` は、サンプルの SQL を開発の ADB の空のスキーマに入れ、その目録（DOMAIN の型、表・ビュー・列の型と NULL 可否・コメント・制約・行数）から作ります。判定とローカルの決定論ランタイムの目録はこの manifest を使い、DDL を解析しません。SQL を変えたら manifest と問題集の期待SQLの結果を確かめ直してください（`tests/test_nl2sql_sample_datasets.py` が SQL と manifest の食い違いを検査します）。
 
 - 操作権限は `nl2sql.sample_data.manage`。API と domain service で認可を強制します。
+- Oracle ランタイムの取り込み・削除は、DB 構造の一覧を直接書き換えず、差分同期の job だけが更新します（#7705）。
 - ローカルの決定論ランタイムは従来どおりカタログ状態を更新します。実テーブルへの SQL 適用は Oracle ランタイムで実施します。
 
 固定定義は `backend/app/features/nl2sql/sample_datasets.py`、SQL・manifest・問題集は隣接する `sample_data/`、日本語の表示は `frontend/src/lib/i18n.ts` で管理します。
