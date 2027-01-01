@@ -12,6 +12,7 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryFile
 
@@ -47,6 +48,21 @@ def shutdown(proc: subprocess.Popen[bytes]) -> None:
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
+
+
+def report_exit(
+    product: str,
+    proc: subprocess.Popen[bytes],
+    failure: type[BaseException] | None,
+    *_: object,
+) -> None:
+    """検査が失敗したとき、止める前にサーバーが落ちていたら終了コードを残す（#7640）。
+
+    負の値は signal（-9 は強制終了、-11 は不正なメモリの参照）。
+    """
+    code = proc.poll()
+    if failure is not None and code is not None:
+        print(product, "検査中に終了:", code, file=sys.stderr)
 
 
 @contextmanager
@@ -126,6 +142,8 @@ def running_servers(
             fd = sock.fileno()
             env = os.environ.copy()
             env["TMPDIR"] = str(temp_dir)
+            # native の異常終了でも、落ちた場所の stack をログに残す（#7640）。
+            env["PYTHONFAULTHANDLER"] = "1"
             mode = "serve"
             if product == browser:
                 mode = "browser"
@@ -141,6 +159,7 @@ def running_servers(
                 pass_fds=(fd,),
             )
             stack.callback(shutdown, proc)
+            stack.push(partial(report_exit, product, proc))
             running[product] = proc
             sock.close()
         client = Client()
