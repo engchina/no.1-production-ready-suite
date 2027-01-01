@@ -62,7 +62,6 @@ from app.clients.oracle_run_history import RunHistoryStore
 from app.config import (
     FILE_TYPE_DEFAULTS_STORE,
     MODEL_SETTINGS_STORE,
-    PARSER_SECRET_ATTRS,
     PARSER_SETTINGS_STORE,
     SMALL_TO_BIG_SETTING_FIELDS,
     Settings,
@@ -409,19 +408,24 @@ async def update_parser_adapter_settings(
     if parser_fields:
         # 解析エンジンは RAG 専用の parser-settings.json に保存する（共有の model-settings.json には
         # 書かない。#1701）。API key は JSON に書かず backend/.env に保存する（#106）。
+        changed_secrets = {
+            ENGINE_SPECS[connection.backend].api_key_field
+            for connection in payload.connections
+            if connection.api_key or connection.clear_api_key
+        }
         try:
             with PARSER_SETTINGS_STORE.lock(settings):
                 PARSER_SETTINGS_STORE.reload_if_changed(settings)
                 candidate = _parser_adapter_settings_candidate(settings, payload)
-                PARSER_SETTINGS_STORE.save(candidate)
+                PARSER_SETTINGS_STORE.save(candidate, secrets=changed_secrets)
         except OSError as exc:
             raise HTTPException(
                 status_code=500,
                 detail="文書解析の設定を保存できませんでした。",
             ) from exc
-        # 保存したファイルから読み直し、API key は保存した値にそろえる。
+        # 保存したファイルから読み直し、変えた API key は保存した値にそろえる。
         PARSER_SETTINGS_STORE.load(settings)
-        for name in PARSER_SECRET_ATTRS:
+        for name in changed_secrets:
             setattr(settings, name, getattr(candidate, name))
     return ApiResponse(data=_parser_adapter_settings_data(settings))
 

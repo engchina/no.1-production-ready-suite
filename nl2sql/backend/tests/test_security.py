@@ -3468,13 +3468,15 @@ def test_deepsec_config_patch_updates_runtime_without_restart(
     assert "NL2SQL_ORACLE_DEEPSEC_ENABLED=true" in env_text
     assert "NL2SQL_ORACLE_DEEPSEC_DATA_USER=DEEPSEC_DATA_USER" in env_text
     assert "NL2SQL_ORACLE_DEEPSEC_DATA_USER_PASSWORD=DeepSecret!456" in env_text
-    # 既存の DeepSec key の位置で置き換え、他の製品設定は残す（#211）。
+    # 既存の key は同じ位置で置き換え、無い key は末尾に足し、他の製品設定は残す（#211）。
     assert env_text == (
         "NL2SQL_LOG_LEVEL=INFO\n"
         "NL2SQL_ORACLE_DEEPSEC_ENABLED=true\n"
-        "NL2SQL_ORACLE_DEEPSEC_DATA_USER=DEEPSEC_DATA_USER\n"
         "NL2SQL_ORACLE_DEEPSEC_DATA_USER_PASSWORD=DeepSecret!456\n"
         "NL2SQL_RUNTIME_MODE=oracle\n"
+        "\n"
+        "# Deep Data Security\n"
+        "NL2SQL_ORACLE_DEEPSEC_DATA_USER=DEEPSEC_DATA_USER\n"
     )
 
 

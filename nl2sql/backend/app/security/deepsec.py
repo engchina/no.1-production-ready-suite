@@ -16,7 +16,7 @@ from typing import Any
 from pr_backend_core.api import InvalidCursorError, decode_cursor, encode_cursor
 from pr_backend_core.oracle_name_order import names_keyset_after_sql, names_order_by_sql
 from pr_backend_core.text_match import match_contains_sql, match_key
-from pr_system_settings.env_file import locked_env_file, replace_env_file
+from pr_system_settings.env_file import locked_env_file, replace_env_file, write_env_values_locked
 
 from app.clients.oracle_runtime import (
     OraclePoolManager,
@@ -131,28 +131,6 @@ _ORACLE_MISSING_PRINCIPAL_RE = re.compile(
     r"\bORA-52516\b(?::\s*END USER or DATA ROLE\s+(?P<name>\"?[^\s\"]+\"?))?",
     re.IGNORECASE,
 )
-_DEEPSEC_CONFIG_KEYS = frozenset(
-    {
-        _DEEPSEC_ENABLED_KEY,
-        _DEEPSEC_DATA_USER_KEY,
-        _DEEPSEC_DATA_USER_PASSWORD_KEY,
-    }
-)
-_ENV_ASSIGNMENT_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=")
-
-
-def _env_assignment_key(line: str) -> str | None:
-    match = _ENV_ASSIGNMENT_RE.match(line)
-    return match.group(1) if match else None
-
-
-def _format_env_value(value: str) -> str:
-    if not value:
-        return '""'
-    if re.search(r"\s|#|=|'|\\", value):
-        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
-        return f'"{escaped}"'
-    return value
 
 
 def _strict_identifier(value: str) -> str:
@@ -226,32 +204,16 @@ def _looks_like_missing_scope_filters_column(exc: Exception) -> bool:
 
 
 def _write_deepsec_config_env_locked(settings: Settings, env_path: Path) -> None:
-    """DeepSec の 3 key を書く。既存の key があればその位置に、なければ末尾の節に置く。"""
-    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
-    insert_at: int | None = None
-    next_lines: list[str] = []
-    for line in lines:
-        if _env_assignment_key(line) in _DEEPSEC_CONFIG_KEYS:
-            if insert_at is None:
-                insert_at = len(next_lines)
-            continue
-        next_lines.append(line)
-    deepsec_lines = [
-        f"{_DEEPSEC_ENABLED_KEY}=true",
-        f"{_DEEPSEC_DATA_USER_KEY}={_format_env_value(settings.oracle_deepsec_data_user)}",
-        (
-            f"{_DEEPSEC_DATA_USER_PASSWORD_KEY}="
-            f"{_format_env_value(settings.oracle_deepsec_data_user_password)}"
-        ),
-    ]
-    if insert_at is None:
-        if next_lines and next_lines[-1].strip():
-            next_lines.append("")
-        next_lines.append("# Deep Data Security")
-        next_lines.extend(deepsec_lines)
-    else:
-        next_lines[insert_at:insert_at] = deepsec_lines
-    replace_env_file(env_path, "\n".join(next_lines).rstrip() + "\n")
+    """DeepSec の 3 key を書く（呼び出し側が `locked_env_file` の lock を持つ）。"""
+    write_env_values_locked(
+        env_path,
+        {
+            _DEEPSEC_ENABLED_KEY: "true",
+            _DEEPSEC_DATA_USER_KEY: settings.oracle_deepsec_data_user,
+            _DEEPSEC_DATA_USER_PASSWORD_KEY: settings.oracle_deepsec_data_user_password,
+        },
+        section_comment="# Deep Data Security",
+    )
 
 
 def _write_deepsec_config_env(settings: Settings) -> None:

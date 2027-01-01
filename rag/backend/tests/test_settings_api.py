@@ -452,10 +452,11 @@ def test_update_external_parser_connection_retains_and_clears_secret(
     assert settings.rag_parser_dots_ocr_api_key == "top-secret"
     parser = _persisted_parser(settings)
     assert parser["dots_ocr_api_host"] == "https://dots.example.com"
-    # parser の API key も JSON ではなく .env に保存する（#106）。
+    # parser の API key は JSON に書かない（#106）。
     assert "dots_ocr_api_key" not in parser
     assert "top-secret" not in PARSER_SETTINGS_STORE.path(settings).read_text(encoding="utf-8")
-    assert _saved_env_value(settings, "RAG_PARSER_DOTS_OCR_API_KEY") == "top-secret"
+    # 送っていない key は `.env` にも書かない（#7594）。
+    assert _saved_env_value(settings, "RAG_PARSER_DOTS_OCR_API_KEY") is None
 
     cleared = client.patch(
         "/api/settings/parser-adapters",

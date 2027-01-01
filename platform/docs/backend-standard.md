@@ -412,7 +412,7 @@ API・worker・RAG の独立微サービス・browser の共通 schema、JST 時
 ### 同時の保存（#7594）
 
 - **今の値を読んでから書き終えるまでを、保存先の 1 つの lock の中で行い、変えた項目だけを書く。** lock の外で読んだ値や、送られていない項目を書くと、同時に保存したほかの人・worker・製品の変更を前の値で戻す。
-- `.env` は `pr_system_settings.env_file.write_env_values` だけで書く（製品ごとの写しを作らない）。1 つのファイルの全体を置き換える設定は `replace_env_file` で書き、書きかけの内容を読ませない。
+- `.env` は `pr_system_settings.env_file.write_env_values` で書く（製品ごとの写しを作らない。DB の変更と失敗時の復元も同じ lock に入れるときは `write_env_values_locked`）。1 つのファイルの全体を置き換える設定は `replace_env_file` で書き、書きかけの内容を読ませない。
 - 1 つの DB の行に別々の項目を持つときは、行を `FOR UPDATE` で読み、同じ transaction で書く（NL2SQL は `update_document`）。process の中の lock だけでは、別の worker と重なる。
 
 ## テストの並列実行（pytest-xdist、#344）

@@ -1122,9 +1122,10 @@ def test_database_save_preserves_uploaded_wallet_and_writes_env_like_rag(
     assert resp.status_code == 200
     env_text = env_file.read_text(encoding="utf-8")
     assert "PLATFORM_ORACLE_USER=ADMIN" in env_text
-    assert "PLATFORM_ORACLE_PASSWORD=old-password" in env_text
     assert "PLATFORM_ORACLE_DSN=mydb_high" in env_text
-    assert "PLATFORM_ORACLE_CLIENT_LIB_DIR=" in env_text
+    # 送っていない秘密と、画面に欄の無い項目は書かない（#7594）。
+    assert "PLATFORM_ORACLE_PASSWORD=" not in env_text
+    assert "PLATFORM_ORACLE_CLIENT_LIB_DIR=" not in env_text
     assert f"PLATFORM_ORACLE_WALLET_DIR={wallet_dir}" in env_text
     assert settings.oracle_wallet_dir == str(wallet_dir)
     data = resp.json()["data"]
