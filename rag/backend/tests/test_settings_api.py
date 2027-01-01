@@ -3934,19 +3934,15 @@ def test_term_usage_settings_are_independent(
     monkeypatch.setattr(settings, "rag_runtime_terms_search_enabled", False)
     monkeypatch.setattr(settings, "rag_runtime_terms_answer_enabled", False)
     env_file = _settings_env_file(monkeypatch, tmp_path)
-    for key, value in (
-        ("runtime_terms_search_enabled", search),
-        ("runtime_terms_answer_enabled", answer),
-    ):
-        response = client.patch("/api/settings/answering", json={key: value})
-        assert response.status_code == 200
-    data = client.get("/api/settings/answering").json()["data"]
+    usages = (
+        ("/api/settings/answering", "runtime_terms_search_enabled", search),
+        ("/api/settings/answer-terms", "runtime_terms_answer_enabled", answer),
+    )
+    for path, key, value in usages:
+        assert client.patch(path, json={key: value}).status_code == 200
     reloaded = Settings(_env_file=env_file)
-    for key, value in (
-        ("runtime_terms_search_enabled", search),
-        ("runtime_terms_answer_enabled", answer),
-    ):
-        assert data[key] is value
+    for path, key, value in usages:
+        assert client.get(path).json()["data"][key] is value
         assert getattr(reloaded, "rag_" + key) is value
 
 

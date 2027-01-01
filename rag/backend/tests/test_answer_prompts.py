@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,7 +15,7 @@ from rag_engine.knowledge.prompt_files import IMAGE_RETRIEVAL_PROMPT_KEY, read_p
 
 from app.api.routes import settings as settings_routes
 from app.clients.parser_service import ParserServiceClient
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.main import app
 from app.rag.answer_engine import AnswerEngine
 from app.rag.answer_prompts import (
@@ -162,6 +163,35 @@ def test_answer_prompts_api_rejects_keys_without_an_edit_field(
     if key in shown:
         assert shown[key]["prompt_key"] is None
         assert shown[key]["content"] != "## Step 1: 残っている保存値"
+
+
+def test_prompt_screen_permission_reads_and_saves_only_the_term_switch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """「回答プロンプト」の権限で用語の切り替えを使え、ほかの回答の設定は見えない（#7643）。"""
+    monkeypatch.setattr(settings_routes, "BACKEND_ENV_FILE", tmp_path / ".env")
+    monkeypatch.setattr(get_settings(), "rag_runtime_terms_answer_enabled", False)
+    auth = enable_production_auth(monkeypatch)
+    auth.user_with_permissions("prompt-admin", ["menu.settings_prompts"])
+    auth.user_with_permissions("retrieval-admin", ["menu.settings_retrieval"])
+    path = "/api/settings/answer-terms"
+
+    headers = login(client, "prompt-admin")
+    assert client.get(path, headers=headers).json()["data"] == {
+        "runtime_terms_answer_enabled": False
+    }
+    body = {"runtime_terms_answer_enabled": True}
+    assert client.patch(path, json=body, headers=headers).status_code == 200
+    assert client.get(path, headers=headers).json()["data"] == body
+    answering = "/api/settings/answering"
+    assert client.get(answering, headers=headers).status_code == 403
+    assert client.patch(answering, json={}, headers=headers).status_code == 403
+
+    # 「検索方法」の権限だけでは、この切り替えを読めず変えられない。
+    other = login(client, "retrieval-admin")
+    assert client.get(path, headers=other).status_code == 403
+    assert client.patch(path, json=body, headers=other).status_code == 403
+    assert "runtime_terms_answer_enabled" not in client.get(answering, headers=other).json()["data"]
 
 
 def test_answer_prompt_edit_requires_the_screen_permission_of_each_prompt(

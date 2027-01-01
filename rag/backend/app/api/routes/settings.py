@@ -143,6 +143,7 @@ from app.schemas.settings import (
     AnswerPromptView,
     AnswerRecordSettingsData,
     AnswerRecordSettingsUpdate,
+    AnswerTermSettings,
     ChunkingSettingsData,
     ChunkingSettingsUpdate,
     ChunkingStrategyStatusData,
@@ -576,13 +577,8 @@ async def update_answering_settings(
     """回答の検索と生成の全体既定を backend/.env と現在プロセスへ反映する(#593)。
 
     送った項目だけを変える。この画面の項目は全体設定だけで決め、検索・回答プロファイルでは上書きしない。
-    1 つの値だけを変える別の画面（`runtime_terms_answer_enabled`）の保存は、版を求めない（#7588）。
     """
-    expected_etag = (
-        None
-        if payload.model_fields_set == {"runtime_terms_answer_enabled"}
-        else require_if_match(if_match)
-    )
+    expected_etag = require_if_match(if_match)
     updates = {
         field: value
         for field, value in (
@@ -596,7 +592,6 @@ async def update_answering_settings(
             ("rag_hybrid_search_backend", payload.hybrid_search_backend),
             ("rag_rrf_method_ratio", payload.rrf_method_ratio),
             ("rag_runtime_terms_search_enabled", payload.runtime_terms_search_enabled),
-            ("rag_runtime_terms_answer_enabled", payload.runtime_terms_answer_enabled),
             ("rag_neighbor_child_count", payload.neighbor_child_count),
             ("rag_rerank_enabled", payload.rerank_enabled),
             ("rag_entity_expansion_enabled", payload.entity_expansion_enabled),
@@ -654,9 +649,6 @@ async def update_answering_settings(
                 "RAG_RUNTIME_TERMS_SEARCH_ENABLED": _format_env_bool(
                     candidate.rag_runtime_terms_search_enabled
                 ),
-                "RAG_RUNTIME_TERMS_ANSWER_ENABLED": _format_env_bool(
-                    candidate.rag_runtime_terms_answer_enabled
-                ),
                 "RAG_HYBRID_SEARCH_BACKEND": candidate.rag_hybrid_search_backend,
                 "RAG_RETRIEVAL_QUERY_LIMIT": str(candidate.rag_retrieval_query_limit),
                 "RAG_RETRIEVAL_MAX_CANDIDATES_PER_DOCUMENT": str(
@@ -685,7 +677,6 @@ def _answering_settings_data(settings: Settings) -> AnsweringSettingsData:
         min_similarity=settings.rag_min_similarity,
         rerank_min_relevance_score=settings.rag_rerank_min_relevance_score,
         runtime_terms_search_enabled=settings.rag_runtime_terms_search_enabled,
-        runtime_terms_answer_enabled=settings.rag_runtime_terms_answer_enabled,
         hybrid_search_backend=settings.rag_hybrid_search_backend,
         rrf_method_ratio=settings.rag_rrf_method_ratio,
         neighbor_child_count=settings.rag_neighbor_child_count,
@@ -702,14 +693,38 @@ def _answering_settings_data(settings: Settings) -> AnsweringSettingsData:
         section_expansion_max_levels=settings.rag_section_expansion_max_levels,
         answer_timeout_seconds=round(settings.rag_answer_timeout_seconds),
     )
-    data.etag = edit_etag(
-        data.model_dump(mode="json", exclude={"etag", "runtime_terms_answer_enabled"})
-    )
+    data.etag = edit_etag(data.model_dump(mode="json", exclude={"etag"}))
     return data
 
 
 def _answering_etag(settings: Settings) -> str:
     return _answering_settings_data(settings).etag
+
+
+@router.get("/answer-terms", response_model=ApiResponse[AnswerTermSettings])
+async def get_answer_term_settings() -> ApiResponse[AnswerTermSettings]:
+    """登録した用語・同義語を回答の補助情報に使うかを返す（#7643）。"""
+    return ApiResponse(
+        data=AnswerTermSettings(
+            runtime_terms_answer_enabled=get_settings().rag_runtime_terms_answer_enabled
+        )
+    )
+
+
+@router.patch("/answer-terms", response_model=ApiResponse[AnswerTermSettings])
+async def update_answer_term_settings(
+    payload: AnswerTermSettings,
+) -> ApiResponse[AnswerTermSettings]:
+    """backend/.env と現在プロセスへ反映する。1 つの値だけなので版を求めない（#7588）。"""
+    enabled = payload.runtime_terms_answer_enabled
+    _write_env_values(
+        BACKEND_ENV_FILE,
+        {"RAG_RUNTIME_TERMS_ANSWER_ENABLED": _format_env_bool(enabled)},
+        section_comment="# 回答の検索と生成",
+        error_detail="用語・同義語の使用の設定を backend/.env へ保存できませんでした。",
+    )
+    _apply_settings(get_settings(), {"rag_runtime_terms_answer_enabled": enabled})
+    return ApiResponse(data=payload)
 
 
 @router.get("/answer-records", response_model=ApiResponse[AnswerRecordSettingsData])

@@ -1978,7 +1978,6 @@ export interface AnsweringSettingsData {
   hybrid_search_backend?: "oracle_hybrid_index" | "oracle_separate_sql";
   rrf_method_ratio?: [number, number];
   runtime_terms_search_enabled?: boolean;
-  runtime_terms_answer_enabled?: boolean;
   neighbor_child_count: number;
   rerank_enabled: boolean;
   entity_expansion_enabled: boolean;
@@ -2007,6 +2006,11 @@ export interface AnsweringSettingsData {
 }
 
 export type AnsweringSettingsUpdate = Partial<Omit<AnsweringSettingsData, "config_source">>;
+
+/** 登録した用語・同義語を回答の補助情報に使うか（「回答プロンプト」の画面の項目。#7643）。 */
+export interface AnswerTermSettings {
+  runtime_terms_answer_enabled: boolean;
+}
 
 /** 回答の記録の保持日数(0 は無期限)。 */
 export interface AnswerRecordSettingsData {
@@ -3159,12 +3163,12 @@ export const api = {
 
   // 設定: 回答の検索と生成・回答の記録
   getAnsweringSettings: () => request<AnsweringSettingsData>("/api/settings/answering"),
-  // 版は、複数の項目をまとめて保存するときだけ送る（1 つの値だけの切り替えは null。#7588）。
-  updateAnsweringSettings: (version: string | null, body: AnsweringSettingsUpdate) =>
-    request<AnsweringSettingsData>(
-      "/api/settings/answering",
-      version === null ? { ...jsonBody(body), method: "PATCH" } : versionedBody("PATCH", version, body),
-    ),
+  updateAnsweringSettings: (version: string, body: AnsweringSettingsUpdate) =>
+    request<AnsweringSettingsData>("/api/settings/answering", versionedBody("PATCH", version, body)),
+  getAnswerTermSettings: () => request<AnswerTermSettings>("/api/settings/answer-terms"),
+  // 1 つの値だけなので版を送らない（#7588）。
+  updateAnswerTermSettings: (body: AnswerTermSettings) =>
+    request<AnswerTermSettings>("/api/settings/answer-terms", { ...jsonBody(body), method: "PATCH" }),
   getAnswerRecordSettings: () =>
     request<AnswerRecordSettingsData>("/api/settings/answer-records"),
   updateAnswerRecordSettings: (body: { retention_days: number }) =>

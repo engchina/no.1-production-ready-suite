@@ -26,6 +26,7 @@ import {
   type DocumentClassification,
   type AnswerPromptKey,
   type AnsweringSettingsUpdate,
+  type AnswerTermSettings,
   type DocumentKnowledgeBaseReplaceRequest,
   type DocumentSupersededByRequest,
   type DocumentProcessingConfig,
@@ -1453,10 +1454,30 @@ export function useAnsweringSettings() {
 export function useUpdateAnsweringSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ version, body }: { version: string | null; body: AnsweringSettingsUpdate }) =>
+    mutationFn: ({ version, body }: { version: string; body: AnsweringSettingsUpdate }) =>
       api.updateAnsweringSettings(version, body),
     onSuccess: (data) => {
       qc.setQueryData(["settings", "answering"], data);
+    },
+  });
+}
+
+/** 登録した用語・同義語を回答の補助情報に使うか(「回答プロンプト」の画面。#7643)。 */
+export function useAnswerTermSettings() {
+  return useQuery({
+    queryKey: ["settings", "answer-terms"],
+    queryFn: api.getAnswerTermSettings,
+    retry: false,
+  });
+}
+
+/** 用語・同義語の使用を保存する。 */
+export function useUpdateAnswerTermSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AnswerTermSettings) => api.updateAnswerTermSettings(body),
+    onSuccess: (data) => {
+      qc.setQueryData(["settings", "answer-terms"], data);
     },
   });
 }
