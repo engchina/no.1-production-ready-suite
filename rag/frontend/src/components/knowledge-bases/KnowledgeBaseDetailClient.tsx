@@ -93,6 +93,7 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: { knowledgeBaseId
   return (
     <KnowledgeBaseEditor
       initial={kb}
+      onReload={() => detail.refetch({ throwOnError: true })}
       onBack={() => backToList()}
       // アーカイブした対象へ戻らないよう、一覧へ履歴を積まずに戻る（検索・回答プロファイルと同じ）。
       onArchived={() => backToList({ replace: true })}

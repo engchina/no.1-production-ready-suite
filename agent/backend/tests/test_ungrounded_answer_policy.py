@@ -24,6 +24,7 @@ from typing import Any
 import anyio
 import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
+from edit_version_support import edit_headers
 from mcp_support import FakeProductMcp, fake_product_mcp, nl2sql_needs_clarification
 from pr_system_settings.answer_notice import DEFAULT_ANSWER_NOTICE_TEXT, AnswerNoticeRecord
 from pytest import MonkeyPatch
@@ -708,11 +709,15 @@ def test_api_reads_and_writes_the_policy_with_the_versions(api_agent: None) -> N
     created = client.post("/api/agents", json={"id": API_AGENT_ID, "name": "API の業務 Agent"})
     assert created.status_code == 200, created.text
     assert created.json()["data"]["ungrounded_answer_policy"] == "annotate"
-    v1 = client.post(f"/api/agents/{API_AGENT_ID}/publish", json={}).json()["data"]
+    v1 = client.post(
+        f"/api/agents/{API_AGENT_ID}/publish", json={}, headers=edit_headers(API_AGENT_ID)
+    ).json()["data"]
     assert v1["versions"][0]["ungrounded_answer_policy"] == "annotate"
 
     patched = client.patch(
-        f"/api/agents/{API_AGENT_ID}", json={"ungrounded_answer_policy": "refuse"}
+        f"/api/agents/{API_AGENT_ID}",
+        json={"ungrounded_answer_policy": "refuse"},
+        headers=edit_headers(API_AGENT_ID),
     )
     assert patched.status_code == 200, patched.text
     data = patched.json()["data"]
@@ -724,7 +729,9 @@ def test_api_reads_and_writes_the_policy_with_the_versions(api_agent: None) -> N
     )
     assert listed["ungrounded_answer_policy"] == "refuse"
 
-    v2 = client.post(f"/api/agents/{API_AGENT_ID}/publish", json={}).json()["data"]
+    v2 = client.post(
+        f"/api/agents/{API_AGENT_ID}/publish", json={}, headers=edit_headers(API_AGENT_ID)
+    ).json()["data"]
     assert [item["ungrounded_answer_policy"] for item in v2["versions"]] == ["annotate", "refuse"]
     assert v2["unpublished_changes"] is False
 
@@ -736,7 +743,9 @@ def test_api_reads_and_writes_the_policy_with_the_versions(api_agent: None) -> N
 
     # 選択肢に無い値は保存しない。
     invalid = client.patch(
-        f"/api/agents/{API_AGENT_ID}", json={"ungrounded_answer_policy": "ignore"}
+        f"/api/agents/{API_AGENT_ID}",
+        json={"ungrounded_answer_policy": "ignore"},
+        headers=edit_headers(API_AGENT_ID),
     )
     assert invalid.status_code == 422, invalid.text
     invalid_created = client.post(

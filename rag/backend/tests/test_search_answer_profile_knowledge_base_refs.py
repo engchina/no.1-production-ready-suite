@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from pr_backend_core.api.edit_version import EditConflictError
 
 from app.clients.oracle import (
     OracleClient,
@@ -186,3 +187,30 @@ async def test_rename_search_answer_profile_rejects_a_taken_name(
     with pytest.raises(SearchAnswerProfileNameConflictError):
         await client.update_search_answer_profile("bv-1", name="ＦＡＱ", update_fields={"name"})
     assert pool.connection.commits == 0
+
+
+async def test_stale_profile_update_is_refused_before_the_write() -> None:
+    """読んだ後に変わった検索・回答プロファイルは上書きしない。今の版なら書く（#7584）。"""
+    row = _search_answer_profile_row("bv-1", ["kb-1"])
+
+    def client_for(pool: FakeOraclePool) -> OracleClient:
+        return OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
+
+    stale = FakeOraclePool(execute_results=[[], [row]])
+    with pytest.raises(EditConflictError):
+        await client_for(stale).update_search_answer_profile(
+            "bv-1", description="後の説明", update_fields={"description"}, expected_etag="old"
+        )
+    assert stale.connection.commits == 0
+    assert not any("UPDATE rag_search" in call.statement for call in stale.connection.calls)
+
+    current = await client_for(
+        FakeOraclePool(execute_results=[[row], []])
+    )._get_search_answer_profile_with_oracle("bv-1")
+    assert current is not None
+    fresh = FakeOraclePool(execute_results=[[], [row]])
+    updated = await client_for(fresh).update_search_answer_profile(
+        "bv-1", description="後の説明", update_fields={"description"}, expected_etag=current.etag
+    )
+    assert fresh.connection.commits == 1
+    assert updated.etag != current.etag

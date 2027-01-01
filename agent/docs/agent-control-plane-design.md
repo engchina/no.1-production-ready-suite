@@ -81,6 +81,8 @@ flowchart TD
 内容・公開日時・公開者・メモ）を作り、`published_version` にする。通常の Run は公開中の版の内容で実行し
 （`RunState.metadata.agent_version`）、公開していない Agent の Run は 409（`agent_unpublished`）。Agent 管理
 （admin）は `RunCreateRequest.draft=true` で下書きを試せる（`agent_version="draft"`）。
+下書きの保存（`PATCH /agents/{id}`）と公開は、応答の `etag`（下書きの版）を `If-Match` で送る。無ければ 428、ほかの人が先に
+変えていれば 409（`EDIT_CONFLICT`。D-7584）。`enabled` だけの変更は版を求めない。
 `POST /agents/{id}/versions/{version}/restore` はその版を公開し直し、下書きもその内容にする（ロールバック）。
 画面・API で作る Agent は下書きから始め、#770 より前の Agent（`versioned=false`）は読み込み時に現在の内容を
 v1 として公開する。

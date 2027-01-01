@@ -18,6 +18,7 @@ import anyio
 import pytest
 from agents import FunctionTool
 from agents.testing import ScriptedModel, assistant_message, function_call
+from edit_version_support import edit_headers
 from mcp_support import (
     DEFAULT_OUTPUTS,
     FakeProductMcp,
@@ -697,7 +698,7 @@ def test_profiles_the_editor_cannot_use_are_not_saved(
                 }
             }
         },
-        headers=headers,
+        headers=edit_headers(AGENT_ID, headers),
     )
     assert patched.status_code == 400
     calls_before = len(mcp.calls_of("nl2sql_list_profiles"))
@@ -707,12 +708,14 @@ def test_profiles_the_editor_cannot_use_are_not_saved(
             "name": "名前だけ変える",
             "data_scopes": {"nl2sql": {"profile_ids": ["profile-sales"]}},
         },
-        headers=headers,
+        headers=edit_headers(AGENT_ID, headers),
     )
     assert unchanged.status_code == 200, unchanged.text
     assert len(mcp.calls_of("nl2sql_list_profiles")) == calls_before
     # 範囲を外す（未設定に戻す）のは確かめずに保存できる。
-    cleared = client.patch(f"/api/agents/{AGENT_ID}", json={"data_scopes": {}}, headers=headers)
+    cleared = client.patch(
+        f"/api/agents/{AGENT_ID}", json={"data_scopes": {}}, headers=edit_headers(AGENT_ID, headers)
+    )
     assert cleared.status_code == 200
     assert cleared.json()["data"]["data_scopes"] == {}
 
@@ -741,7 +744,7 @@ def test_scopes_keep_their_type_across_repeated_saves(
                 "data_scopes": {"nl2sql": {"profile_ids": list(ids), "default_profile_id": ids[0]}},
                 "output_fields": [{"key": "item", "label": "項目"}],
             },
-            headers=headers,
+            headers=edit_headers(AGENT_ID, headers),
         )
         assert response.status_code == 200, response.text
         assert response.json()["data"]["data_scopes"]["nl2sql"]["profile_ids"] == list(ids)

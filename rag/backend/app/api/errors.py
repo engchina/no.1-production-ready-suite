@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from fastapi import HTTPException
+from pr_backend_core.api.edit_version import EDIT_CONFLICT_CODE, EDIT_CONFLICT_MESSAGE
 from pr_system_settings.model import EnterpriseAiModelNotRegisteredError
 
 from app.rag.answer_failure import DOCUMENT_REPROCESS_REQUIRED_CODE
@@ -66,6 +67,15 @@ class DocumentFileMissingError(CodedApiError):
 
     def __init__(self, message: str) -> None:
         super().__init__(status_code=404, detail=message)
+
+
+class EditConflictApiError(CodedApiError):
+    """編集を始めた後に、ほかの操作で対象が変わっている（409。保存しない。#7584）。"""
+
+    code = EDIT_CONFLICT_CODE
+
+    def __init__(self) -> None:
+        super().__init__(status_code=409, detail=EDIT_CONFLICT_MESSAGE)
 
 
 class SourceVersionStaleError(CodedApiError):

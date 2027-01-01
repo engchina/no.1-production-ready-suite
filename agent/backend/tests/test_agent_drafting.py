@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from agents.testing import ScriptedModel, assistant_message
+from edit_version_support import edit_headers
 from pytest import MonkeyPatch
 from security_support import ProductionAuth, client, enable_production_auth, login
 
@@ -428,7 +429,7 @@ def _cases(*questions: str) -> list[EvaluationCaseResult]:
 
 
 def _publish() -> Any:
-    return client.post(f"/api/agents/{AGENT_ID}/publish", json={})
+    return client.post(f"/api/agents/{AGENT_ID}/publish", json={}, headers=edit_headers(AGENT_ID))
 
 
 def test_publish_without_gate_needs_no_evaluation(agent: None, monkeypatch: MonkeyPatch) -> None:
@@ -482,7 +483,12 @@ def test_draft_time_moves_only_when_versioned_fields_change(agent: None) -> None
     assert created is not None
     assert client.patch(f"/api/agents/{AGENT_ID}", json={"enabled": False}).status_code == 200
     assert draft_time() == created
-    assert client.patch(f"/api/agents/{AGENT_ID}", json={"instructions": "v2"}).status_code == 200
+    assert (
+        client.patch(
+            f"/api/agents/{AGENT_ID}", json={"instructions": "v2"}, headers=edit_headers(AGENT_ID)
+        ).status_code
+        == 200
+    )
     assert draft_time() > created
 
 
@@ -528,7 +534,12 @@ def test_publish_gate_compares_with_the_published_version(
     _jobs(monkeypatch, _job(pass_rate=0.5, offset_seconds=10))
     assert _publish().json()["data"]["published_version"] == 1
 
-    assert client.patch(f"/api/agents/{AGENT_ID}", json={"instructions": "v2"}).status_code == 200
+    assert (
+        client.patch(
+            f"/api/agents/{AGENT_ID}", json={"instructions": "v2"}, headers=edit_headers(AGENT_ID)
+        ).status_code
+        == 200
+    )
     draft = _job(pass_rate=0.8, offset_seconds=10)
 
     # 同じ評価セット・同じ評価ケースで公開中の版を評価していなければ断る
@@ -569,7 +580,12 @@ def test_publish_gate_reports_uncertainty_and_needs_the_same_judge(
     _gate(monkeypatch, max_drop=0.05)
     _jobs(monkeypatch, _job(pass_rate=0.9, offset_seconds=10))
     assert _publish().json()["data"]["published_version"] == 1
-    assert client.patch(f"/api/agents/{AGENT_ID}", json={"instructions": "v2"}).status_code == 200
+    assert (
+        client.patch(
+            f"/api/agents/{AGENT_ID}", json={"instructions": "v2"}, headers=edit_headers(AGENT_ID)
+        ).status_code
+        == 200
+    )
     draft = _job(pass_rate=0.9, offset_seconds=10, judge_fingerprint="judge-b")
     other_judge = _job(
         pass_rate=0.9, offset_seconds=5, agent_version=1, judge_fingerprint="judge-a"
@@ -612,7 +628,12 @@ def test_publish_is_vetoed_by_a_safety_violation(agent: None, monkeypatch: Monke
     assert _publish().status_code == 409
 
     # 下書きを直した後の評価だけを見る。
-    assert client.patch(f"/api/agents/{AGENT_ID}", json={"instructions": "v2"}).status_code == 200
+    assert (
+        client.patch(
+            f"/api/agents/{AGENT_ID}", json={"instructions": "v2"}, headers=edit_headers(AGENT_ID)
+        ).status_code
+        == 200
+    )
     _jobs(monkeypatch, _job(pass_rate=1.0, offset_seconds=10), unsafe)
     assert _publish().status_code == 200
 

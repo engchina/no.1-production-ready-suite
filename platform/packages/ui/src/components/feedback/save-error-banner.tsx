@@ -1,6 +1,13 @@
-import { useEffect, useRef } from "react";
+import { RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
+import { toast } from "../../store/toast-store";
 import { Banner } from "../ui/banner";
+import { Button } from "../ui/button";
+import { useConfirm } from "../ui/confirm-dialog";
+
+/** 編集を始めた後にほかの操作で対象が変わり、保存しなかったときの `error_code`（3 製品で共通。#7584）。 */
+export const EDIT_CONFLICT_CODE = "EDIT_CONFLICT";
 
 export interface SaveErrorBannerProps {
   /** 保存の失敗の文言（原因 + 次の行動。i18n 済みの文字列か `ApiError.message`）。空なら何も描かない。 */
@@ -13,6 +20,41 @@ export interface SaveErrorBannerProps {
   title?: string;
   testId?: string;
   className?: string;
+  /**
+   * 競合（`EDIT_CONFLICT_CODE`）のときに渡す。「最新の内容を読み込む」を出し、確認の後に呼ぶ。最新を読み直して
+   * 入力を置き換え、読めなければ reject する（入力は残す）。
+   */
+  onReloadLatest?: () => Promise<void>;
+}
+
+function ReloadLatestButton({ onReload, onFailed }: { onReload: () => Promise<void>; onFailed: (failed: boolean) => void }) {
+  const confirm = useConfirm();
+  const [loading, setLoading] = useState(false);
+  const reload = async () => {
+    const ok = await confirm({
+      title: "最新の内容を読み込みますか？",
+      description: "入力中の内容は失われます。",
+      confirmLabel: "破棄して読み込む",
+      tone: "warning",
+      dismissOnOverlay: false,
+    });
+    if (!ok) return;
+    setLoading(true);
+    onFailed(false);
+    try {
+      await onReload();
+      toast.success("最新の内容を読み込みました。");
+    } catch {
+      onFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+  return (
+    <Button type="button" size="sm" variant="secondary" icon={RefreshCw} loading={loading} onClick={() => void reload()}>
+      最新の内容を読み込む
+    </Button>
+  );
 }
 
 /**
@@ -25,7 +67,15 @@ export interface SaveErrorBannerProps {
  *   Banner を画面の中ほどへ入れる。Banner の直下が確定の行なので、ボタンと失敗が並んで見える。
  * - 次の保存を始めるまで残す（呼び出し側は mutation の `error` をそのまま渡す）。
  */
-export function SaveErrorBanner({ message, attemptKey, title, testId, className }: SaveErrorBannerProps) {
+export function SaveErrorBanner({
+  message,
+  attemptKey,
+  title,
+  testId,
+  className,
+  onReloadLatest,
+}: SaveErrorBannerProps) {
+  const [reloadFailed, setReloadFailed] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -40,8 +90,14 @@ export function SaveErrorBanner({ message, attemptKey, title, testId, className 
   if (!message) return null;
   return (
     <div ref={ref} data-testid={testId} className={className}>
-      <Banner severity="danger" title={title}>
-        {message}
+      <Banner
+        severity="danger"
+        title={title}
+        action={
+          onReloadLatest ? <ReloadLatestButton onReload={onReloadLatest} onFailed={setReloadFailed} /> : undefined
+        }
+      >
+        {onReloadLatest && reloadFailed ? "最新の内容を読み込めませんでした。もう一度お試しください。" : message}
       </Banner>
     </div>
   );

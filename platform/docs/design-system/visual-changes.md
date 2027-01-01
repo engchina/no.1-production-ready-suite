@@ -538,3 +538,4 @@ QA に事前共有してください。
 | `Pagination` / `OffsetPagination` / `PagedDataTable`（#7513） | `showSinglePage` / `showSinglePagePagination` を**削除**（1 件以上なら 1 ページでも出すのが既定）。`hideSinglePage`（狭い一覧）、`showWhenEmpty` / `showPaginationWhenEmpty`（0 件でも出す）を追加 |
 | `ServerPagedDataTable`（#7513） | **新規 export**（Agent の画面の部品から移した）。サーバーの 1 ページの表とページ送り |
 | `ListToolbar`（#7513） | 追加のみ。`matchedCount`（件数を見出しの右に出す画面の、シートの「N 件を表示」） |
+| `SaveErrorBanner`（#7584） | 追加のみ。`onReloadLatest`（競合のときだけ「最新の内容を読み込む」を出す）と `EDIT_CONFLICT_CODE` を export。ナレッジベース・検索・回答プロファイル・業務 Agent の編集画面で使う |

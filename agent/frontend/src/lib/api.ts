@@ -1305,9 +1305,10 @@ export const agentApi = {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
-  publishAgent: (agentId: string, note = "") =>
+  publishAgent: (agentId: string, version: string, note = "") =>
     request<AgentProfile>(`/api/agents/${encodeURIComponent(agentId)}/publish`, {
       method: "POST",
+      headers: { "If-Match": `"${version}"` },
       body: JSON.stringify({ note }),
     }),
   /** 公開中の版に固定したスキルと今のスキルの差（#1867）。 */
@@ -1463,11 +1464,15 @@ export const agentApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  patchAgent: (agentId: string, payload: AgentProfilePatchPayload) =>
+  patchAgent: (agentId: string, version: string, payload: AgentProfilePatchPayload) =>
     request<AgentProfile>(`/api/agents/${agentId}`, {
       method: "PATCH",
+      headers: { "If-Match": `"${version}"` },
       body: JSON.stringify(payload),
     }),
+  /** 有効 / 無効の切り替え。下書きの編集と重ならないので、版を付けない。 */
+  setAgentEnabled: (agentId: string, enabled: boolean) =>
+    request<AgentProfile>(`/api/agents/${agentId}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
   /** データの範囲に選べるプロファイル（#1378。編集者として RAG / NL2SQL に問い合わせる）。 */
   listDataScopeCandidates: (connection: AgentDataScopeConnection) =>
     request<DataScopeCandidates>(`/api/agent-data-scopes/${encodeURIComponent(connection)}/candidates`),

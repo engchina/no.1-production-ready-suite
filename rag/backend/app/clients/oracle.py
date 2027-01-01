@@ -36,6 +36,7 @@ from pr_backend_core.api import (
     sort_order_by_sql,
     text_sort_sql,
 )
+from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version
 from pr_backend_core.oracle_dsn import (
     CONNECT_TEST_RETRY_COUNT,
     apply_cli_connect_mode,
@@ -2479,14 +2480,19 @@ class OracleClient:
         description: str | None = None,
         default_search_mode: SearchMode | None = None,
         update_fields: set[str] | None = None,
+        expected_etag: str | None = None,
     ) -> KnowledgeBaseDetail:
-        """ナレッジベースの基本情報を更新する。`retrieval_config` は変えない(#6189)。"""
+        """ナレッジベースの基本情報を更新する。`retrieval_config` は変えない(#6189)。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7584)。
+        """
         return await self._update_knowledge_base_with_oracle(
             knowledge_base_id=knowledge_base_id,
             name=name,
             description=description,
             default_search_mode=default_search_mode,
             update_fields=update_fields,
+            expected_etag=expected_etag,
         )
 
     async def archive_knowledge_base(self, knowledge_base_id: str) -> KnowledgeBaseDetail:
@@ -4906,14 +4912,19 @@ class OracleClient:
         description: str | None = None,
         config: SearchAnswerProfileConfig | None = None,
         update_fields: set[str] | None = None,
+        expected_etag: str | None = None,
     ) -> SearchAnswerProfileDetail:
-        """検索・回答プロファイルを更新する。"""
+        """検索・回答プロファイルを更新する。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7584)。
+        """
         return await self._update_search_answer_profile_with_oracle(
             search_answer_profile_id=search_answer_profile_id,
             name=name,
             description=description,
             config=config,
             update_fields=update_fields,
+            expected_etag=expected_etag,
         )
 
     async def list_profile_answer_models(self) -> list[tuple[str, str, str]]:
@@ -8498,6 +8509,7 @@ class OracleClient:
         description: str | None,
         default_search_mode: SearchMode | None,
         update_fields: set[str] | None,
+        expected_etag: str | None = None,
     ) -> KnowledgeBaseDetail:
         """Oracle knowledge base table を更新する。
 
@@ -8523,6 +8535,7 @@ class OracleClient:
                 _with_tenant_bind({"id": knowledge_base_id}),
             )
             existing = _require_active_knowledge_base(connection, knowledge_base_id)
+            ensure_edit_version(expected_etag, _knowledge_base_etag(existing))
             if (
                 "name" in fields
                 and name is not None
@@ -8761,6 +8774,7 @@ class OracleClient:
         config: SearchAnswerProfileConfig | None,
         update_fields: set[str] | None,
         edit_config: Callable[[SearchAnswerProfileConfig], SearchAnswerProfileConfig] | None = None,
+        expected_etag: str | None = None,
     ) -> SearchAnswerProfileDetail:
         """Oracle search answer profile table を更新する。
 
@@ -8799,6 +8813,7 @@ class OracleClient:
             if existing.status != SearchAnswerProfileStatus.ACTIVE:
                 # アーカイブ済みは編集・保存しない（画面の読み取り専用と同じ。#961）。
                 raise ValueError(ARCHIVED_SEARCH_ANSWER_PROFILE_UPDATE_MESSAGE)
+            ensure_edit_version(expected_etag, _search_answer_profile_etag(existing))
             if edit_config is not None:
                 requested_config = edit_config(
                     parse_search_answer_profile_config(existing.profile_config)
@@ -18194,12 +18209,35 @@ def _to_knowledge_base_summary(
     )
 
 
+def _knowledge_base_etag(knowledge_base: StoredKnowledgeBase) -> str:
+    """更新 API で変えられる項目だけの版。文書の追加・状態の変更では変わらない（#7584）。"""
+    return edit_etag(
+        {
+            "name": knowledge_base.name,
+            "description": knowledge_base.description or "",
+            "default_search_mode": knowledge_base.default_search_mode,
+        }
+    )
+
+
+def _search_answer_profile_etag(view: StoredSearchAnswerProfile) -> str:
+    """更新 API で変えられる項目だけの版（#7584）。"""
+    return edit_etag(
+        {
+            "name": view.name,
+            "description": view.description or "",
+            "config": view.profile_config,
+        }
+    )
+
+
 def _to_knowledge_base_detail(
     knowledge_base: StoredKnowledgeBase,
 ) -> KnowledgeBaseDetail:
     adapter_config = parse_adapter_config(knowledge_base.retrieval_config)
     return KnowledgeBaseDetail(
         **_to_knowledge_base_summary(knowledge_base).model_dump(),
+        etag=_knowledge_base_etag(knowledge_base),
         retrieval_config=knowledge_base.retrieval_config,
         adapter_config=adapter_config,
     )
@@ -18232,6 +18270,7 @@ def _to_search_answer_profile_detail(view: StoredSearchAnswerProfile) -> SearchA
     config = parse_search_answer_profile_config(view.profile_config)
     return SearchAnswerProfileDetail(
         **_to_search_answer_profile_summary(view).model_dump(),
+        etag=_search_answer_profile_etag(view),
         config=config,
         knowledge_bases=[],
     )

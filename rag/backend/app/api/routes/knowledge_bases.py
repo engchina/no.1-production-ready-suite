@@ -2,10 +2,12 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pr_backend_core.api import ListSort, OffsetParams, offset_params, paginate, sort_params
+from pr_backend_core.api.edit_version import EditConflictError, require_if_match
 from pr_backend_core.observability.audit_target import set_audit_target
 
+from app.api.errors import EditConflictApiError
 from app.clients.oracle import OracleClient
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
@@ -175,9 +177,11 @@ async def get_knowledge_base(
 async def update_knowledge_base(
     knowledge_base_id: str,
     request: KnowledgeBaseUpdateRequest,
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> ApiResponse[KnowledgeBaseDetail]:
     """ナレッジベースを更新する。`adapter_config`・`retrieval_config` は 422 で拒否する。"""
     _reject_server_managed_config(request.model_fields_set)
+    expected_etag = require_if_match(if_match)
     update_fields = set(request.model_fields_set)
     oracle = OracleClient()
     try:
@@ -187,9 +191,12 @@ async def update_knowledge_base(
             description=request.description,
             default_search_mode=request.default_search_mode,
             update_fields=update_fields,
+            expected_etag=expected_etag,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="ナレッジベースが見つかりません。") from exc
+    except EditConflictError as exc:
+        raise EditConflictApiError from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     set_audit_target(target_id=detail.id, name=detail.name)

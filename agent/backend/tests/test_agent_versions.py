@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from checkpoint_support import load_state
+from edit_version_support import edit_headers
 from pytest import MonkeyPatch
 from security_support import (
     ProductionAuth,
@@ -95,7 +96,11 @@ def test_runs_use_published_version_until_republished_and_can_roll_back(
     scheduled: list[str],
 ) -> None:
     client.post("/api/agents", json={"id": AGENT_ID, "name": "経理", "instructions": "v1 の指示"})
-    published = client.post(f"/api/agents/{AGENT_ID}/publish", json={"note": "最初の公開"})
+    published = client.post(
+        f"/api/agents/{AGENT_ID}/publish",
+        json={"note": "最初の公開"},
+        headers=edit_headers(AGENT_ID),
+    )
     assert published.status_code == 200, published.text
     v1 = published.json()["data"]
     assert v1["published_version"] == 1
@@ -104,7 +109,11 @@ def test_runs_use_published_version_until_republished_and_can_roll_back(
     assert v1["unpublished_changes"] is False
 
     # 下書きを変えても、利用者の Run は公開中の v1 の内容で実行する。
-    patched = client.patch(f"/api/agents/{AGENT_ID}", json={"instructions": "v2 の指示（作業中）"})
+    patched = client.patch(
+        f"/api/agents/{AGENT_ID}",
+        json={"instructions": "v2 の指示（作業中）"},
+        headers=edit_headers(AGENT_ID),
+    )
     assert patched.json()["data"]["unpublished_changes"] is True
     run = client.post("/api/runs", json={"goal": "質問", "agent_id": AGENT_ID}).json()["data"]
     assert run["metadata"]["agent_version"] == 1
@@ -114,7 +123,9 @@ def test_runs_use_published_version_until_republished_and_can_roll_back(
     ).json()["data"]
     assert _instructions_used(draft_run["id"]) == "v2 の指示（作業中）"
 
-    v2 = client.post(f"/api/agents/{AGENT_ID}/publish", json={}).json()["data"]
+    v2 = client.post(
+        f"/api/agents/{AGENT_ID}/publish", json={}, headers=edit_headers(AGENT_ID)
+    ).json()["data"]
     assert v2["published_version"] == 2
     run2 = client.post("/api/runs", json={"goal": "質問", "agent_id": AGENT_ID}).json()["data"]
     assert _instructions_used(run2["id"]) == "v2 の指示（作業中）"
@@ -177,7 +188,12 @@ def test_replay_refuses_unavailable_agent_with_reason(scheduled: list[str]) -> N
     assert unpublished.status_code == 409, unpublished.text
     assert "公開していない業務 Agent" in unpublished.json()["error_messages"][0]
 
-    assert client.post(f"/api/agents/{AGENT_ID}/publish", json={"note": "公開"}).status_code == 200
+    assert (
+        client.post(
+            f"/api/agents/{AGENT_ID}/publish", json={"note": "公開"}, headers=edit_headers(AGENT_ID)
+        ).status_code
+        == 200
+    )
     assert client.patch(f"/api/agents/{AGENT_ID}", json={"enabled": False}).status_code == 200
     disabled = client.post(f"/api/runs/{source_id}/replay")
     assert disabled.status_code == 409, disabled.text
@@ -187,14 +203,20 @@ def test_replay_refuses_unavailable_agent_with_reason(scheduled: list[str]) -> N
 
 
 def _publish() -> dict[str, Any]:
-    response = client.post(f"/api/agents/{AGENT_ID}/publish", json={})
+    response = client.post(
+        f"/api/agents/{AGENT_ID}/publish", json={}, headers=edit_headers(AGENT_ID)
+    )
     assert response.status_code == 200, response.text
     data: dict[str, Any] = response.json()["data"]
     return data
 
 
 def _publish_with_instructions(instructions: str) -> dict[str, Any]:
-    patched = client.patch(f"/api/agents/{AGENT_ID}", json={"instructions": instructions})
+    patched = client.patch(
+        f"/api/agents/{AGENT_ID}",
+        json={"instructions": instructions},
+        headers=edit_headers(AGENT_ID),
+    )
     assert patched.status_code == 200, patched.text
     return _publish()
 
@@ -291,7 +313,11 @@ def test_runs_of_pruned_versions_stay_readable_and_never_use_draft(
     repository._runs[run["id"]].status = RunStatus.COMPLETED  # noqa: SLF001 - 状態だけを作る
     for index in range(2, 7):
         _publish_with_instructions(f"v{index}")
-    client.patch(f"/api/agents/{AGENT_ID}", json={"instructions": "下書き（未公開）"})
+    client.patch(
+        f"/api/agents/{AGENT_ID}",
+        json={"instructions": "下書き（未公開）"},
+        headers=edit_headers(AGENT_ID),
+    )
     agents = client.get("/api/agents").json()["data"]["agents"]
     assert 1 not in _versions(next(item for item in agents if item["id"] == AGENT_ID))
     detail = client.get(f"/api/runs/{run['id']}")
@@ -453,3 +479,43 @@ def test_more_unfinished_versions_than_the_limit_are_all_kept() -> None:
         repository._runs[run.id].status = RunStatus.COMPLETED  # noqa: SLF001 - 状態だけを作る
     agent = _publish_versions(repository, [9])
     assert [item.version for item in agent.versions] == [5, 6, 7, 8, 9]
+
+
+def test_stale_edit_and_publish_do_not_overwrite_another_edit(scheduled: list[str]) -> None:
+    """2 人が同じ下書きを開き、先の人が保存した後の保存・公開は断る（#7584）。"""
+    created = client.post("/api/agents", json={"id": AGENT_ID, "name": "対象 A"})
+    assert created.status_code == 200, created.text
+    opened = edit_headers(AGENT_ID)
+    first = client.patch(
+        f"/api/agents/{AGENT_ID}", json={"instructions": "先の人の指示"}, headers=opened
+    )
+    assert first.status_code == 200, first.text
+
+    late = client.patch(
+        f"/api/agents/{AGENT_ID}", json={"description": "後の人の説明"}, headers=opened
+    )
+    publish = client.post(f"/api/agents/{AGENT_ID}/publish", json={}, headers=opened)
+    for refused in (late, publish):
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["error_code"] == "EDIT_CONFLICT"
+    [agent] = [item for item in runtime_repository.list_agents() if item.id == AGENT_ID]
+    assert (agent.instructions, agent.description) == ("先の人の指示", "")
+    assert agent.published_version is None
+
+    # 版の無い保存・公開は通さない。
+    assert client.patch(f"/api/agents/{AGENT_ID}", json={"name": "x"}).status_code == 428
+    assert client.post(f"/api/agents/{AGENT_ID}/publish", json={}).status_code == 428
+
+
+def test_toggle_and_publish_do_not_disturb_an_open_edit(scheduled: list[str]) -> None:
+    """有効 / 無効の切り替えと公開は、編集中の人の保存を止めない（#7584）。"""
+    created = client.post("/api/agents", json={"id": AGENT_ID, "name": "対象 A"})
+    assert created.status_code == 200, created.text
+    opened = edit_headers(AGENT_ID)
+    assert client.patch(f"/api/agents/{AGENT_ID}", json={"enabled": False}).status_code == 200
+    assert client.patch(f"/api/agents/{AGENT_ID}", json={"enabled": True}).status_code == 200
+    published = client.post(f"/api/agents/{AGENT_ID}/publish", json={}, headers=opened)
+    assert published.status_code == 200, published.text
+    saved = client.patch(f"/api/agents/{AGENT_ID}", json={"instructions": "続き"}, headers=opened)
+    assert saved.status_code == 200, saved.text
+    assert f'"{saved.json()["data"]["etag"]}"' == edit_headers(AGENT_ID)["If-Match"]

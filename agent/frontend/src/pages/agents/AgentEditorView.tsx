@@ -20,6 +20,7 @@ import {
   ObjectActionBar,
   TimedLoadingState,
   PageHeader,
+  EDIT_CONFLICT_CODE,
   SaveErrorBanner,
   Section,
   StatusBadge,
@@ -39,6 +40,7 @@ import {
   apiErrorMessage,
 } from "@production-ready/ui";
 import {
+  ApiError,
   agentApi,
   type ClarificationPolicy,
   type UngroundedAnswerPolicy,
@@ -68,7 +70,6 @@ import { evaluationHref, useSkillUpdatePublish } from "@/components/agents/Skill
 import { useCanEditEvaluationSets } from "@/components/evaluation/AddToEvaluationCase";
 import { AgentChat, formatNumber } from "@production-ready/system-settings/agent-chat";
 import { t } from "@/lib/i18n";
-import { useValuesChanged } from "@/lib/render-sync";
 import { sameDraft, useDirtySources, useEditorLeaveGuard } from "@/lib/leave-guard";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 import { AgentVersionBadges, AgentVersionsSection } from "@/pages/agents/AgentsPage";
@@ -185,7 +186,7 @@ export function AgentEditorView({
 }) {
   const queryClient = useQueryClient();
   const saved = agentDraftOf(agent);
-  const savedKey = JSON.stringify(saved);
+  const savedKey = JSON.stringify([saved, agent?.etag]);
   const [name, setName] = useState(saved.name);
   const [agentDescription, setAgentDescription] = useState(saved.description);
   const [instructions, setInstructions] = useState(saved.instructions);
@@ -204,6 +205,9 @@ export function AgentEditorView({
   // スキルの更新だけを公開する（#1867。下書きの変更は公開しない）。
   const publishSkillUpdates = useSkillUpdatePublish();
   const [baseline, setBaseline] = useState<AgentDraft>(saved);
+  // 最後に取り込んだ保存済みの内容と、保存で `If-Match` に送る下書きの版（#7584）。
+  const [seenKey, setSeenKey] = useState(savedKey);
+  const [version, setVersion] = useState(agent?.etag ?? "");
   const [nameError, setNameError] = useState<string | null>(null);
   // 新規作成で選んだ業種テンプレート（#780）。作成した業務 Agent に残す（#810）。
   const [templateId, setTemplateId] = useState<string | null>(null);
@@ -312,10 +316,11 @@ export function AgentEditorView({
     },
   });
   const patchAgent = useMutation({
-    mutationFn: (payload: AgentProfilePatchPayload) => agentApi.patchAgent(agent?.id ?? "", payload),
-    onSuccess: (_data, payload) => {
+    mutationFn: (payload: AgentProfilePatchPayload) => agentApi.patchAgent(agent?.id ?? "", version, payload),
+    onSuccess: (updated, payload) => {
       toast.success(t("agent.saved"));
-      // 保存に成功した内容を基準にする（一覧の再取得を待たずに dirty を解く）。
+      // 保存に成功した内容と版を基準にする（一覧の再取得を待たずに dirty を解く）。
+      setVersion(updated.etag);
       setBaseline({
         name: payload.name ?? "",
         description: payload.description ?? "",
@@ -334,12 +339,7 @@ export function AgentEditorView({
   });
   const pending = createAgent.isPending || patchAgent.isPending;
 
-  // 保存済みの内容が変わったときだけフォームを取り直す。有効状態の切替や他の Agent の保存による
-  // 一覧の再取得で、編集中の内容を上書きしない（#87）。
-  const isExisting = Boolean(agent);
-  const savedChanged = useValuesChanged([isExisting, savedKey]);
-  if (savedChanged && isExisting) {
-    const next = JSON.parse(savedKey) as AgentDraft;
+  function fillForm(next: AgentDraft) {
     setName(next.name);
     setAgentDescription(next.description);
     setInstructions(next.instructions);
@@ -352,7 +352,6 @@ export function AgentEditorView({
     setSkillPolicy(next.skill_policy);
     setOutputFields(next.output_fields);
     setOutputErrors({});
-    setBaseline(next);
     setNameError(null);
   }
 
@@ -372,6 +371,14 @@ export function AgentEditorView({
   // Agent のフォームの dirty を 1 つの離脱ガードで守る（#87）。
   const dirtySources = useDirtySources();
   const formDirty = !sameDraft(draft, baseline) || (!agent && !newEnabled);
+  // 保存済みの内容が変わったら、変更していないときだけフォームを取り直す。編集中の内容は上書きせず、編集を始めた
+  // ときの版のまま送る（ほかの人が先に保存していれば、サーバーが断る。#87・#7584）。
+  if (agent && savedKey !== seenKey && !formDirty) {
+    setSeenKey(savedKey);
+    setVersion(agent.etag);
+    setBaseline(saved);
+    fillForm(saved);
+  }
   useReportDirty(formDirty, (dirty) => dirtySources.report("agent", dirty));
   const { confirmClose } = useEditorLeaveGuard(dirtySources.anyDirty, pending);
 
@@ -388,20 +395,8 @@ export function AgentEditorView({
 
   /** 「変更を破棄」: 保存済みの内容（新規は空のフォーム）に戻す（#618。確認は出さない。RAG と同じ）。 */
   function discardChanges() {
-    setName(baseline.name);
-    setAgentDescription(baseline.description);
-    setInstructions(baseline.instructions);
-    setSkillIds(baseline.skill_ids);
-    setModelId(baseline.model_id);
-    setDataScopes(baseline.data_scopes);
-    setClarificationPolicy(baseline.clarification_policy);
-    setClarificationMaxRounds(baseline.clarification_max_rounds);
-    setUngroundedAnswerPolicy(baseline.ungrounded_answer_policy);
-    setSkillPolicy(baseline.skill_policy);
-    setOutputFields(baseline.output_fields);
-    setOutputErrors({});
+    fillForm(baseline);
     setNewEnabled(true);
-    setNameError(null);
     setTemplateId(null);
     setDraftCases([]);
   }
@@ -518,6 +513,14 @@ export function AgentEditorView({
         : null;
   const error = createAgent.error ?? patchAgent.error;
   const saveAttemptKey = Math.max(createAgent.submittedAt, patchAgent.submittedAt);
+  const reloadLatest = async () => {
+    await queryClient.refetchQueries({ queryKey: ["agents"], exact: true }, { throwOnError: true });
+    // 入力を捨てると、読み直した内容をフォームが取り込む。
+    discardChanges();
+    patchAgent.reset();
+  };
+  const onReloadLatest =
+    error instanceof ApiError && error.errorCode === EDIT_CONFLICT_CODE ? reloadLatest : undefined;
 
   return (
     <>
@@ -565,6 +568,7 @@ export function AgentEditorView({
                 message={error ? apiErrorMessage(error, t("common.error.save")) : null}
                 attemptKey={saveAttemptKey}
                 testId="agent-try-save-error"
+                onReloadLatest={onReloadLatest}
               />
               <AgentChat tryTarget={{ agent, blocked: Boolean(tryBlockedReason) }} />
             </Section>
@@ -1000,6 +1004,7 @@ export function AgentEditorView({
             message={error ? apiErrorMessage(error, t("common.error.save")) : null}
             attemptKey={saveAttemptKey}
             testId="agent-save-error"
+            onReloadLatest={onReloadLatest}
           />
           {!readOnly ? (
             // 確定はフォームの末尾の左（作成・保存 → 変更を破棄）。複数のカードを 1 つの保存で確定するので、

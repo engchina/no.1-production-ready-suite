@@ -14,6 +14,7 @@ from typing import Any, cast
 
 import pytest
 from pr_backend_core.api import ListSort
+from pr_backend_core.api.edit_version import EditConflictError
 from pr_backend_core.oracle_pool import SharedOraclePool
 from pr_backend_core.oracle_session import init_oracle_session
 
@@ -2035,6 +2036,31 @@ async def test_knowledge_base_write_binds_include_requested_scope(
         assert update.parameters["access_knowledge_base_id_1"] == "kb-2"
     else:
         assert "access_knowledge_base_id_" not in update.statement
+
+
+async def test_stale_knowledge_base_update_is_refused_before_the_write() -> None:
+    """読んだ後に変わった KB は上書きしない。文書の件数の変化は版を変えない（#7584）。"""
+    row = _oracle_knowledge_base_row()
+
+    def client_for(pool: FakeOraclePool) -> OracleClient:
+        return OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
+
+    stale = FakeOraclePool(execute_results=[[{"knowledge_base_id": "kb-1"}], [row]])
+    with pytest.raises(EditConflictError):
+        await client_for(stale).update_knowledge_base(
+            "kb-1", description="後の説明", expected_etag="old"
+        )
+    assert stale.connection.commits == 0
+
+    opened = await client_for(FakeOraclePool(execute_results=[[row]])).get_knowledge_base("kb-1")
+    assert opened is not None
+    grown = dict(row, document_count=99, updated_at=datetime(2030, 1, 1, tzinfo=UTC))
+    fresh = FakeOraclePool(execute_results=[[{"knowledge_base_id": "kb-1"}], [grown]])
+    updated = await client_for(fresh).update_knowledge_base(
+        "kb-1", description="後の説明", expected_etag=opened.etag
+    )
+    assert fresh.connection.commits == 1
+    assert updated.etag != opened.etag
 
 
 async def test_oracle_client_protects_default_knowledge_base() -> None:

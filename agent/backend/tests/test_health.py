@@ -18,6 +18,8 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
+from edit_version_support import edit_headers
+
 os.environ["AGENT_CORS_ORIGINS"] = '["http://localhost:3002"]'
 
 import anyio
@@ -2473,6 +2475,7 @@ def test_agent_profile_crud() -> None:
     patch = client.patch(
         "/api/agents/agent_echo_only",
         json={"description": "更新済み", "instructions": "更新後も echo のみ利用する。"},
+        headers=edit_headers("agent_echo_only"),
     )
     assert patch.status_code == 200
     assert patch.json()["data"]["description"] == "更新済み"

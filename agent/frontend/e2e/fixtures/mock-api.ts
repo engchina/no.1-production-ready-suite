@@ -13,6 +13,7 @@
  * - どの handler も扱わなかった /api は 404 で終端し、テスト終了時に失敗させる。
  */
 import { expect, test as base, type Page, type Route } from "./test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import {
@@ -1621,7 +1622,9 @@ function decideConfirmation(state: MockApiState, run: Json, confirmationId: stri
   return { run, next_run: nextRun, question: null };
 }
 
-function handle(state: MockApiState, method: string, path: string, query: URLSearchParams, body: Json) {
+function handle(state: MockApiState, method: string, path: string, query: URLSearchParams, body: Json,
+  ifMatch?: string
+) {
   // チャットの「個人用の資料も検索」（#7352。資料が無いので出さない）。
   if (method === "GET" && path === "/rag/api/personal-documents/usage") return { searchable_files: 0 };
   const segments = path.replace(/^\/api\/?/, "").split("/").map(decodeURIComponent);
@@ -2666,6 +2669,17 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
         }
       }
     };
+    // 下書きの編集の版（backend の AgentProfile.etag）。保存・公開は、画面が見ていた版を求める（#7584）。
+    const agentEtag = (agent: Json) =>
+      createHash("sha256").update(JSON.stringify(VERSIONED.map((field) => agent[field] ?? null))).digest("hex");
+    const withEtag = (agent: Json) => ({ ...agent, etag: agentEtag(agent) });
+    const requireCurrentVersion = (agent: Json) => {
+      const version = ifMatch;
+      if (!version) throw new HttpError(428, "編集を始めたときの版（If-Match）がありません。画面を再読み込みしてください。");
+      if (version !== `"${agentEtag(agent)}"`) {
+        throw new HttpError(409, "ほかの操作で変更されています。最新の内容を読み込んでください。", "EDIT_CONFLICT");
+      }
+    };
     const requireKnownSkills = (skillIds: unknown) => {
       const known = new Set(state.skills.map((skill) => String(skill.id)));
       const unknown = [...new Set(((skillIds as string[] | undefined) ?? []).filter((id) => !known.has(id)))].sort();
@@ -2701,7 +2715,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     // 一覧は利用者の対象範囲の業務 Agent だけ（backend の list_agents）。
     if (method === "GET" && at("agents"))
       return {
-        agents: state.agents.filter((agent) => agentAllowed(state, agent.id)),
+        agents: state.agents.filter((agent) => agentAllowed(state, agent.id)).map(withEtag),
         share_approvals: state.agents.filter((agent) => {
           const sharing = agent.share_request as Json | null | undefined;
           return sharing?.status === "approved" && sharing.requested_by_user_uuid === state.auth.currentUser?.user_uuid && !agentAllowed(state, agent.id);
@@ -2772,6 +2786,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     if (method === "PATCH" && at("agents", "*")) {
       const agent = findOr404(state.agents, "id", second, "agent");
       requireManagesAgent(state, agent);
+      if (Object.keys(body).some((key) => key !== "enabled")) requireCurrentVersion(agent);
       if (body.name !== undefined && body.name !== null && !String(body.name).trim()) {
         throw new HttpError(422, "業務 Agent の名前を入力してください。");
       }
@@ -2802,7 +2817,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       // スキルの更新（#1855）も公開していない変更に数える。
       agent.draft_changed = unpublishedChanges(agent);
       agent.unpublished_changes = Boolean(agent.draft_changed) || Boolean((agent.skill_updates as string[] | undefined)?.length);
-      return agent;
+      return withEtag(agent);
     }
     // 固定したスキルと今のスキルの差（#1867）。mock は変わったスキルごとに決まった差分を返す。
     if (method === "GET" && at("agents", "*", "skill-updates")) {
@@ -2867,6 +2882,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     if (method === "POST" && at("agents", "*", "publish")) {
       const agent = findOr404(state.agents, "id", second, "agent");
       requireManagesAgent(state, agent);
+      requireCurrentVersion(agent);
       if (state.publishEvaluationRefusal) {
         throw new HttpError(409, state.publishEvaluationRefusal, "publish_evaluation_required");
       }
@@ -3444,7 +3460,8 @@ export async function installMockApi(page: Page): Promise<MockApi> {
         method,
         url.pathname,
         url.searchParams,
-        (body && typeof body === "object" ? body : {}) as Json
+        (body && typeof body === "object" ? body : {}) as Json,
+        route.request().headers()["if-match"]
       );
       if (data === undefined) {
         mockApi.unmocked.push(`${method} ${url.pathname}${url.search}`);

@@ -1052,6 +1052,69 @@ test("検索・回答プロファイルの保存に失敗すると、理由を�
   await expectNoPageOverflow(page);
 });
 
+// #7584: ほかの人が先に保存した内容を、黙って上書きしない。
+test("検索・回答プロファイルをほかの人が先に保存していたら、上書きせず最新を読み込める", { tag: "@responsive" }, async ({ page }, testInfo) => {
+  await mockSearchAnswerProfiles(page, [accountingView]);
+  const message = "ほかの操作で変更されています。最新の内容を読み込んでください。";
+  let stored = {
+    ...accountingView,
+    config: { version: 1, knowledge_base_ids: ["kb-1"], query: {} },
+    knowledge_bases: [{ id: "kb-1", name: "ナレッジベース A", status: "ACTIVE" }],
+    description: "合成の説明",
+    etag: "v1",
+  };
+  const sent: string[] = [];
+  await page.route("**/api/search-answer-profiles/bv-1", async (route) => {
+    const request = route.request();
+    if (request.method() === "PATCH") {
+      const version = request.headers()["if-match"] ?? "";
+      sent.push(version);
+      if (version !== `"${stored.etag}"`) {
+        return route.fulfill({
+          status: 409,
+          json: { data: null, error_messages: [message], warning_messages: [], error_code: "EDIT_CONFLICT" },
+        });
+      }
+      stored = { ...stored, ...request.postDataJSON(), etag: `${stored.etag}+` };
+    }
+    return route.fulfill({ json: { data: stored, error_messages: [], warning_messages: [] } });
+  });
+  await page.goto("/search-answer-profiles?id=bv-1");
+  const description = page.getByRole("textbox", { name: "説明", exact: true });
+  await expect(description).toHaveValue("合成の説明");
+  await description.fill("後の人の説明");
+  // 開いた後に、ほかの人が先に保存する。
+  stored = { ...stored, description: "先の人の説明", etag: "v2" };
+  const save = page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true });
+  await save.click();
+
+  const banner = page.getByTestId("search-answer-profile-save-error");
+  await expect(banner.getByRole("alert")).toContainText(message);
+  await expect(banner).toBeInViewport();
+  await expect(description).toHaveValue("後の人の説明");
+  await expect(page.getByText(message)).toHaveCount(1);
+  expect(stored.description).toBe("先の人の説明");
+  await page.screenshot({ path: testInfo.outputPath("edit-conflict.png") });
+
+  // 取りやめれば入力は残る。読み込むと最新に置き換わり、続けて保存できる。
+  await banner.getByRole("button", { name: "最新の内容を読み込む" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "最新の内容を読み込みますか？" });
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(description).toHaveValue("後の人の説明");
+  await banner.getByRole("button", { name: "最新の内容を読み込む" }).click();
+  await dialog.getByRole("button", { name: "破棄して読み込む" }).click();
+  await expect(description).toHaveValue("先の人の説明");
+  await expect(banner).toHaveCount(0);
+  await description.fill("読み直した後の説明");
+  await save.click();
+  await expect(page.getByText("検索・回答プロファイルを更新しました")).toBeVisible();
+  // 一覧の取り直しを待たずに続けて保存しても、自分の保存とは競合しない。
+  await description.fill("続けて直した説明");
+  await save.click();
+  await expect.poll(() => stored.description).toBe("続けて直した説明");
+  expect(sent).toEqual(['"v1"', '"v2"', '"v2+"']);
+});
+
 test("URL の検索・回答プロファイルが存在しないときは別の対象へ置き換えず、一覧へ戻る導線を出す", async ({ page }) => {
   await mockSearchAnswerProfiles(page, [accountingView]);
   await page.goto("/search-answer-profiles?id=bv-missing");

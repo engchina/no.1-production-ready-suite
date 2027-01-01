@@ -1026,11 +1026,13 @@ export function useUpdateKnowledgeBase() {
   return useMutation({
     mutationFn: ({
       id,
+      version,
       payload,
     }: {
       id: string;
+      version: string;
       payload: KnowledgeBaseUpdateRequest;
-    }) => api.updateKnowledgeBase(id, payload),
+    }) => api.updateKnowledgeBase(id, version, payload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["knowledge-bases"] });
     },
@@ -1479,11 +1481,13 @@ export function useUpdateSearchAnswerProfile() {
   return useMutation({
     mutationFn: ({
       id,
+      version,
       payload,
     }: {
       id: string;
+      version: string;
       payload: SearchAnswerProfileUpdateRequest;
-    }) => api.updateSearchAnswerProfile(id, payload),
+    }) => api.updateSearchAnswerProfile(id, version, payload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["search-answer-profiles"] });
     },

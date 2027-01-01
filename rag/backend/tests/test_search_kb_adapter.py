@@ -61,6 +61,7 @@ class FakeSearchOracle:
         if config is None:
             return None
         return KnowledgeBaseDetail(
+            etag="v1",
             id=knowledge_base_id,
             name=f"KB {knowledge_base_id}",
             status=KnowledgeBaseStatus.ACTIVE,

@@ -6,6 +6,7 @@ import contextlib
 from collections.abc import Iterator
 
 import pytest
+from edit_version_support import edit_headers
 from fastapi.testclient import TestClient
 
 from app.features.agent.runtime import runtime_repository
@@ -37,7 +38,9 @@ def test_agent_name_must_not_be_blank() -> None:
     assert _messages(created) == ["業務 Agent の名前を入力してください。"]
 
     assert client.post("/api/agents", json={"id": AGENT_ID, "name": "経理"}).status_code == 200
-    patched = client.patch(f"/api/agents/{AGENT_ID}", json={"name": ""})
+    patched = client.patch(
+        f"/api/agents/{AGENT_ID}", json={"name": ""}, headers=edit_headers(AGENT_ID)
+    )
     assert patched.status_code == 422
     assert _messages(patched) == ["業務 Agent の名前を入力してください。"]
     # 名前を送らない変更（有効の切り替えなど）は通す。
@@ -52,8 +55,12 @@ def test_agent_api_errors_are_japanese() -> None:
     assert _messages(duplicate) == ["同じ ID の業務 Agent があります。"]
 
     for response in (
-        client.patch("/api/agents/missing-925", json={"name": "x"}),
-        client.post("/api/agents/missing-925/publish", json={}),
+        client.patch(
+            "/api/agents/missing-925", json={"name": "x"}, headers=edit_headers("missing-925")
+        ),
+        client.post(
+            "/api/agents/missing-925/publish", json={}, headers=edit_headers("missing-925")
+        ),
         client.request("DELETE", "/api/agents/missing-925"),
     ):
         assert response.status_code == 404
@@ -78,13 +85,19 @@ def test_unknown_skill_message_tells_how_to_fix() -> None:
     skill_registry.remove(SKILL_ID)
 
     expected = [f"登録されていないスキルがあります: {SKILL_ID}。スキルの選択から外してください。"]
-    saved = client.patch(f"/api/agents/{AGENT_ID}", json={"skill_ids": [SKILL_ID]})
+    saved = client.patch(
+        f"/api/agents/{AGENT_ID}", json={"skill_ids": [SKILL_ID]}, headers=edit_headers(AGENT_ID)
+    )
     assert saved.status_code == 400
     assert _messages(saved) == expected
-    published = client.post(f"/api/agents/{AGENT_ID}/publish", json={})
+    published = client.post(
+        f"/api/agents/{AGENT_ID}/publish", json={}, headers=edit_headers(AGENT_ID)
+    )
     assert published.status_code == 400
     assert _messages(published) == expected
 
     # 外せば保存できる。
-    removed = client.patch(f"/api/agents/{AGENT_ID}", json={"skill_ids": []})
+    removed = client.patch(
+        f"/api/agents/{AGENT_ID}", json={"skill_ids": []}, headers=edit_headers(AGENT_ID)
+    )
     assert removed.status_code == 200

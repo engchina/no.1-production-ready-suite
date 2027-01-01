@@ -95,6 +95,7 @@ class ScopedFakeOracle:
     @staticmethod
     def _view(view_id: str) -> SearchAnswerProfileDetail:
         return SearchAnswerProfileDetail(
+            etag="v1",
             id=view_id,
             name=f"検索・回答プロファイル {view_id}",
             status=SearchAnswerProfileStatus.ACTIVE,
@@ -105,6 +106,7 @@ class ScopedFakeOracle:
     @staticmethod
     def _base(base_id: str) -> KnowledgeBaseDetail:
         return KnowledgeBaseDetail(
+            etag="v1",
             id=base_id,
             name=f"KB {base_id}",
             status=KnowledgeBaseStatus.ACTIVE,

@@ -18,6 +18,8 @@ import {
  *   開き直すと復元し、`discard` か保存（`markSaved`）で消す。編集を始めたときの基準も残し、復元では
  *   利用者が変えた項目だけを最新の値に重ねる（ほかの画面で変わった項目を、下書きの古い値で戻さない。#7235）。
  * - 開いている間にサーバーの値が変わったとき（取り直し）も、同じ重ね方で取り込む（`followInitial`）。
+ * - `version` は、画面の値が取り込んだサーバーの版。利用者が変えた項目をほかの人も変えていたら進めない。古い版で
+ *   保存した要求をサーバーが断り、ほかの人の変更を黙って上書きしない（#7584）。
  * - dirty は `signature` で比べる（前後の空白や、順序に意味のない集合を正規化するのは呼び出し側）。
  * - dirty の間は、サイドナビ・内部リンク・再読込・ブラウザの戻る / 進むで確認する。下書きはこのタブに
  *   残るため、確認は「破棄」ではなく「移動する」。画面内の「一覧へ戻る」は `confirmLeave` を先に通す。
@@ -28,6 +30,8 @@ export interface EntityEditorDraftOptions<T> {
   scope: string;
   /** サーバーの値（新規は空の値）。dirty の基準。中身が変わったら下書きに取り込む。 */
   initial: T;
+  /** `initial` の編集の版（詳細の `etag`。新規は無い）。 */
+  version?: string;
   /** 保存の要求の途中か。終わるまで `initial` を取り込まない（保存した値と取り違えないため）。 */
   saving: boolean;
   isDraft: (value: unknown) => value is T;
@@ -42,10 +46,12 @@ export interface EntityEditorDraft<T> {
   dirty: boolean;
   /** 保存していない下書きを復元して開いたか（dirty の間だけ true）。 */
   restored: boolean;
+  /** 保存で `If-Match` に送る版。 */
+  version: string;
   /** 変更を元に戻す（基準の値へ戻し、下書きを消す）。 */
   discard: () => void;
-  /** 保存に成功した値を新しい基準にする（下書きも消える）。 */
-  markSaved: (saved: T) => void;
+  /** 保存に成功した値と、応答の版を新しい基準にする（下書きも消える）。 */
+  markSaved: (saved: T, version?: string) => void;
   /** 画面内の移動（一覧へ戻る など）の前に呼ぶ。dirty でなければ確認せずに true。 */
   confirmLeave: () => Promise<boolean>;
 }
@@ -83,8 +89,17 @@ export function readEditorDraft<T>(
   );
 }
 
-/** 下書きの基準を残す scope。 */
+/** 下書きと、その基準・版を消す。 */
+function removeEditorDraft(field: WorkspaceField, scope: string) {
+  for (const key of [scope, baselineScope(scope), versionScope(scope)]) removeWorkspace(field, key);
+}
+
+/** 下書きの基準と、その版を残す scope。 */
 const baselineScope = (scope: string) => `${scope}:baseline`;
+const versionScope = (scope: string) => `${scope}:version`;
+
+const isStoredVersion = (value: unknown): value is { version: string; conflicted: boolean } =>
+  isPlainObject(value) && typeof value.version === "string" && typeof value.conflicted === "boolean";
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -102,24 +117,53 @@ export function rebaseDraft<T>(base: T, draft: T, latest: T): T {
   return JSON.stringify(base) === JSON.stringify(draft) ? latest : draft;
 }
 
+/** 利用者が変えた項目を、`latest` でも別の値に変えているか（`rebaseDraft` と同じ単位で比べる）。 */
+function changesOverlap(base: unknown, draft: unknown, latest: unknown): boolean {
+  if (isPlainObject(base) && isPlainObject(draft) && isPlainObject(latest)) {
+    return [...new Set([...Object.keys(latest), ...Object.keys(draft), ...Object.keys(base)])].some((key) =>
+      changesOverlap(base[key], draft[key], latest[key])
+    );
+  }
+  const [from, mine, theirs] = [base, draft, latest].map((value) => JSON.stringify(value));
+  return mine !== from && theirs !== from && mine !== theirs;
+}
+
 interface DraftState<T> {
   baseline: T;
   draft: T;
   /** 最後に取り込んだサーバーの値（中身で比べる）。 */
   source: string;
+  /** 保存で送る版。 */
+  version: string;
+  /** 同じ項目をほかの人も変えた（`version` を進めず、保存はサーバーが断る）。 */
+  conflicted: boolean;
+  /** 最後に見たサーバーの版。 */
+  sourceVersion: string;
 }
 
-/** サーバーの値の中身が変わっていたら、利用者が変えた項目を残して取り込む。同じなら `state` をそのまま返す。 */
-export function followInitial<T>(state: DraftState<T>, initial: T): DraftState<T> {
+/** サーバーの値が変わっていたら、利用者が変えた項目を残して取り込む。同じなら `state` をそのまま返す。 */
+export function followInitial<T>(state: DraftState<T>, initial: T, latestVersion = ""): DraftState<T> {
   const source = JSON.stringify(initial);
-  if (source === state.source) return state;
-  return { baseline: initial, draft: rebaseDraft(state.baseline, state.draft, initial), source };
+  if (source === state.source && latestVersion === state.sourceVersion) return state;
+  const conflicted =
+    state.conflicted ||
+    // 保存した版をサーバーが整えて返しただけなら、ほかの人の変更ではない。
+    (latestVersion !== state.version && changesOverlap(state.baseline, state.draft, initial));
+  return {
+    baseline: initial,
+    draft: rebaseDraft(state.baseline, state.draft, initial),
+    source,
+    version: conflicted ? state.version : latestVersion,
+    conflicted,
+    sourceVersion: latestVersion,
+  };
 }
 
 export function useEntityEditorDraft<T>({
   field,
   scope,
   initial,
+  version: initialVersion = "",
   saving,
   isDraft,
   signature,
@@ -128,18 +172,34 @@ export function useEntityEditorDraft<T>({
   const confirm = useConfirm();
   const [restored] = useState(() => readEditorDraft(field, scope, isDraft));
   const [stored, setStored] = useState<DraftState<T>>(() => {
-    const opened = { baseline: initial, draft: initial, source: JSON.stringify(initial) };
+    const opened = {
+      baseline: initial,
+      draft: initial,
+      source: JSON.stringify(initial),
+      version: initialVersion,
+      conflicted: false,
+      sourceVersion: initialVersion,
+    };
     if (restored === null) return opened;
     const base = readEditorDraft(field, baselineScope(scope), isDraft);
-    return { ...opened, draft: base === null ? restored : rebaseDraft(base, restored, initial) };
+    if (base === null) return { ...opened, draft: restored };
+    const started = readEditorDraft(field, versionScope(scope), isStoredVersion) ?? {
+      version: initialVersion,
+      conflicted: false,
+    };
+    return followInitial(
+      { ...started, baseline: base, draft: restored, source: JSON.stringify(base), sourceVersion: started.version },
+      initial,
+      initialVersion
+    );
   });
-  const state = saving ? stored : followInitial(stored, initial);
+  const state = saving ? stored : followInitial(stored, initial, initialVersion);
   if (state !== stored) setStored(state);
-  const { baseline, draft } = state;
-  const latest = useRef(initial);
+  const { baseline, draft, version, conflicted } = state;
+  const latest = useRef({ initial, version: initialVersion });
   useEffect(() => {
-    latest.current = initial;
-  }, [initial]);
+    latest.current = { initial, version: initialVersion };
+  }, [initial, initialVersion]);
   const setDraft = useCallback<Dispatch<SetStateAction<T>>>(
     (next) =>
       setStored((current) => ({
@@ -154,11 +214,11 @@ export function useEntityEditorDraft<T>({
     if (dirty) {
       writeWorkspace(field, draft, scope);
       writeWorkspace(field, baseline, baselineScope(scope));
+      writeWorkspace(field, { version, conflicted }, versionScope(scope));
     } else {
-      removeWorkspace(field, scope);
-      removeWorkspace(field, baselineScope(scope));
+      removeEditorDraft(field, scope);
     }
-  }, [baseline, dirty, draft, field, scope]);
+  }, [baseline, conflicted, dirty, draft, field, scope, version]);
 
   const confirmNavigation = () =>
     confirm({
@@ -175,13 +235,26 @@ export function useEntityEditorDraft<T>({
     setDraft,
     dirty,
     restored: restored !== null && dirty,
-    discard: () => setDraft(baseline),
-    markSaved: (saved) => {
+    version,
+    discard: () =>
+      setStored((current) => ({
+        ...current,
+        draft: current.baseline,
+        version: current.conflicted ? current.sourceVersion : current.version,
+        conflicted: false,
+      })),
+    markSaved: (saved, savedVersion = "") => {
       // 保存の途中に届いた値は保存で上書きした前の値なので、取り込まない。
-      const source = JSON.stringify(latest.current);
-      setStored((current) => ({ ...current, baseline: saved, source }));
-      removeWorkspace(field, scope);
-      removeWorkspace(field, baselineScope(scope));
+      const source = JSON.stringify(latest.current.initial);
+      setStored((current) => ({
+        ...current,
+        baseline: saved,
+        source,
+        version: savedVersion,
+        conflicted: false,
+        sourceVersion: latest.current.version,
+      }));
+      removeEditorDraft(field, scope);
     },
     confirmLeave: async () => !dirty || (await confirmNavigation()),
   };

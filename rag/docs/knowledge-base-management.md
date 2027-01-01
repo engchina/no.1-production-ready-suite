@@ -105,7 +105,7 @@ migration `20260930_001_default_descriptions` も説明が空の DEFAULT に同�
 | `GET` | `/api/knowledge-bases?status=ACTIVE&q=&limit=50&offset=0&ids=` | 一覧。文書数・索引済み数・エラー数も返す。`ids`（繰り返し、最大 200）を渡すとその ID の KB だけを返す（status を省くとアーカイブ済みも返す。#302）。 |
 | `POST` | `/api/knowledge-bases` | 作成。 |
 | `GET` | `/api/knowledge-bases/{knowledge_base_id}` | 詳細。 |
-| `PATCH` | `/api/knowledge-bases/{knowledge_base_id}` | 名前、説明を更新。 |
+| `PATCH` | `/api/knowledge-bases/{knowledge_base_id}` | 名前、説明を更新。詳細の `etag` を `If-Match` で送る。無ければ 428、ほかの人が先に変えていれば 409（`EDIT_CONFLICT`。D-7584）。 |
 | `POST` | `/api/knowledge-bases/{knowledge_base_id}/archive` | アーカイブ。文書と chunk は削除しない。 |
 
 - 名前は tenant 内で一意（全角と半角・大文字小文字・空白などの表記の違いを区別せず、アーカイブ済みを含む。D-7419）。作成・改名で重複すると 409 と理由を返す（#282）。

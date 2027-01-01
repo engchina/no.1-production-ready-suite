@@ -3220,6 +3220,7 @@ class FakeStagingOracle:
     ) -> KnowledgeBaseDetail:
         now = datetime.now(UTC)
         return KnowledgeBaseDetail(
+            etag="v1",
             id="kb-1",
             name=name,
             description=description,
@@ -3232,6 +3233,7 @@ class FakeStagingOracle:
     async def archive_knowledge_base(self, knowledge_base_id: str) -> KnowledgeBaseDetail:
         now = datetime.now(UTC)
         return KnowledgeBaseDetail(
+            etag="v1",
             id=knowledge_base_id,
             name="archived",
             status=KnowledgeBaseStatus.ARCHIVED,

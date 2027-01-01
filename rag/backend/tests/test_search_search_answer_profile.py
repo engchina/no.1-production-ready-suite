@@ -78,6 +78,7 @@ class FakeViewOracle:
         if config is None:
             return None
         return SearchAnswerProfileDetail(
+            etag="v1",
             id=search_answer_profile_id,
             name=f"view {search_answer_profile_id}",
             status=SearchAnswerProfileStatus.ACTIVE,
@@ -290,6 +291,7 @@ class FakeViewAndKbOracle:
         if config is None:
             return None
         return SearchAnswerProfileDetail(
+            etag="v1",
             id=search_answer_profile_id,
             name=f"view {search_answer_profile_id}",
             status=SearchAnswerProfileStatus.ACTIVE,
@@ -303,6 +305,7 @@ class FakeViewAndKbOracle:
         if config is None:
             return None
         return KnowledgeBaseDetail(
+            etag="v1",
             id=knowledge_base_id,
             name=f"KB {knowledge_base_id}",
             status=KnowledgeBaseStatus.ACTIVE,

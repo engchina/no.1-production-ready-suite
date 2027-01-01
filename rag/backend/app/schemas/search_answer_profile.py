@@ -77,6 +77,7 @@ class SearchAnswerProfileSummary(SearchAnswerProfileRef):
 class SearchAnswerProfileDetail(SearchAnswerProfileSummary):
     """詳細表示用の検索・回答プロファイル情報。"""
 
+    etag: str = Field(description="編集の版。更新のときに `If-Match` で送る(#7584)。")
     config: SearchAnswerProfileConfig = Field(default_factory=SearchAnswerProfileConfig)
     knowledge_bases: list[SearchAnswerProfileKnowledgeBaseRef] = Field(
         default_factory=list,
