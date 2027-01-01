@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import Awaitable, Callable
 from io import BytesIO
 from typing import Any
 from uuid import uuid4
@@ -24,7 +23,8 @@ from app.clients.object_storage import ObjectStorageClient
 from app.clients.oracle import OracleClient, _execute
 from app.config import get_settings
 from app.rag.extracted_text_duplicate import extracted_text_sha256
-from app.schemas.document import FileStatus, IngestionJobPhase, IngestionJobStatus, UploadResult
+from app.rag.ingestion import IngestionCancelledError
+from app.schemas.document import IngestionJobPhase, IngestionJobStatus, UploadResult
 from app.schemas.extraction import StructuredExtraction
 from tests.fixtures.synthetic_pdf import text_pdf
 
@@ -174,65 +174,35 @@ async def test_same_text_ingested_at_the_same_time_is_indexed_once() -> None:
         await _assert_one_is_indexed(client, pair)
 
 
-Prepare = Callable[[OracleClient, str, str], Awaitable[None]]
-
-
-async def _stopped(client: OracleClient, _earlier: str, later: str, status: FileStatus) -> None:
-    recipe = await client.ensure_default_document_recipe(later)
-    await client.update_document_recipe_status(recipe_id=str(recipe["recipe_id"]), status=status)
-
-
-async def _later_failed(client: OracleClient, earlier: str, later: str) -> None:
-    await _stopped(client, earlier, later, FileStatus.ERROR)
-
-
-async def _later_cancelled(client: OracleClient, earlier: str, later: str) -> None:
-    await _stopped(client, earlier, later, FileStatus.UPLOADED)
-
-
-async def _earlier_is_canonical(client: OracleClient, earlier: str, later: str) -> None:
-    """先の文書は、既に別のアップロードの正本になっている。"""
-    await _stopped(client, earlier, later, FileStatus.INGESTING)
-    await client.create_document(
-        file_name="synthetic-dependent.pdf",
-        object_storage_path=f"local://same-text/{uuid4().hex}.pdf",
-        content_type="application/pdf",
-        duplicate_of_document_id=earlier,
-    )
-
-
-@pytest.mark.parametrize("prepare", [_later_failed, _later_cancelled, _earlier_is_canonical])
-async def test_earlier_document_is_still_ingested(prepare: Prepare) -> None:
-    """後の文書が索引まで進まない・先の文書に重複がぶら下がるときは、先の文書を取り込む。"""
-    client = OracleClient()
-    kb = await client.create_knowledge_base(name=f"same-text-{uuid4().hex[:12]}")
-    earlier, later = await _pdf_pair(client, kb.id)
-    text_hash = extracted_text_sha256(f"合成の本文 {uuid4().hex}")
-    assert await client.record_extracted_text_hash(later, text_hash, judge_duplicate=True) is None
-    await prepare(client, earlier, later)
-
-    found = await client.record_extracted_text_hash(earlier, text_hash, judge_duplicate=True)
-
-    assert found is None
-
-
 @pytest.mark.parametrize("phase", [IngestionJobPhase.CHUNK, IngestionJobPhase.INDEX])
+@pytest.mark.parametrize("stopped_by", ["failure", "cancel"])
 async def test_stopped_later_document_does_not_resume_beside_the_indexed_one(
-    phase: IngestionJobPhase, monkeypatch: pytest.MonkeyPatch
+    stopped_by: str, phase: IngestionJobPhase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """索引で失敗した後の文書は、先の文書が索引された後に続きから再実行しても索引しない。"""
+    """後の文書が索引の前に止まったら先の文書を索引し、後の文書を続きから再実行しても増やさない。"""
     client = OracleClient()
     kb = await client.create_knowledge_base(name=f"same-text-{uuid4().hex[:12]}")
     earlier, later = await _pdf_pair(client, kb.id)
 
-    async def fail(*_args: object, **_kwargs: object) -> None:
-        raise RuntimeError("合成の索引の失敗")
+    async def stop(*_args: object, **_kwargs: object) -> None:
+        if stopped_by == "failure":
+            raise RuntimeError("合成の索引の失敗")
+        running = await client.list_document_ingestion_jobs(
+            later, status=IngestionJobStatus.RUNNING
+        )
+        await client.transition_ingestion_job(
+            running[0].id,
+            from_statuses=(IngestionJobStatus.RUNNING,),
+            to_status=IngestionJobStatus.CANCELLED,
+        )
+        raise IngestionCancelledError("合成の取り消し")
 
     with monkeypatch.context() as patch:
-        patch.setattr(route.IngestionPipeline, "index_chunked", fail)
+        patch.setattr(route.IngestionPipeline, "index_chunked", stop)
         await _ingest(client, later)
     recipe = await client.ensure_default_document_recipe(later)
-    assert recipe["status"] == FileStatus.ERROR.value
+    # 取り消しは、分割の前の状態（確認待ち）へ戻る。
+    assert recipe["status"] == ("ERROR" if stopped_by == "failure" else "REVIEW")
     await _ingest(client, earlier)
     assert await _indexed(client, earlier)
 
@@ -242,3 +212,38 @@ async def test_stopped_later_document_does_not_resume_beside_the_indexed_one(
     await route._run_ingestion_job(job.id, lease_owner="worker-resume")
 
     assert await _assert_one_is_indexed(client, (earlier, later)) == earlier
+
+
+async def test_canonical_document_is_not_made_a_duplicate_of_a_later_one() -> None:
+    """先の文書が既に別のアップロードの正本なら、後の文書が処理中でも重複にしない。"""
+    client = OracleClient()
+    kb = await client.create_knowledge_base(name=f"same-text-{uuid4().hex[:12]}")
+    earlier, later = await _pdf_pair(client, kb.id)
+    text_hash = extracted_text_sha256(f"合成の本文 {uuid4().hex}")
+    assert await client.record_extracted_text_hash(later, text_hash, judge_duplicate=True) is None
+    job = await route._enqueue_ingestion_job_for_document(
+        later, force=True, phase=IngestionJobPhase.PREPROCESS
+    )
+    await _update(
+        client,
+        "UPDATE rag_ingestion_jobs SET status = 'RUNNING' WHERE job_id = :job_id",
+        {"job_id": job.id},
+    )
+    dependent = await client.create_document(
+        file_name="synthetic-dependent.pdf",
+        object_storage_path=f"local://same-text/{uuid4().hex}.pdf",
+        content_type="application/pdf",
+        duplicate_of_document_id=earlier,
+    )
+
+    judged = await client.record_extracted_text_hash(earlier, text_hash, judge_duplicate=True)
+    assert judged is None
+    # ぶら下がる重複が無ければ、処理中の後の文書の重複になる。
+    await client.delete_document(dependent.id)
+    judged = await client.record_extracted_text_hash(earlier, text_hash, judge_duplicate=True)
+    assert judged == later
+    await _update(
+        client,
+        "UPDATE rag_ingestion_jobs SET status = 'CANCELLED' WHERE job_id = :job_id",
+        {"job_id": job.id},
+    )

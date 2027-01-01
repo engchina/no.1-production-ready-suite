@@ -5456,7 +5456,7 @@ class OracleClient:
         ``extracted_text_sha256`` が None なら、記録済みの hash で判定だけをやり直す(#7607)。
         ``judge_duplicate`` のときだけ、同じナレッジベースに所属する正本の文書(重複でも旧版でも
         ない)に同じ hash があれば ``duplicate_of_document_id`` を付ける。正本にするのは、先に
-        登録された文書と、後の登録でも先に確認を終えて取り込みが進んでいる文書(#7607)。
+        登録された文書と、後の登録でも先に確認を終えて取り込みが実行中・索引のある文書(#7607)。
         """
 
         def operation(connection: OracleConnectionProtocol) -> str | None:
@@ -12098,9 +12098,10 @@ def _record_extracted_text_hash(
     )
     if not judge_duplicate or locked[0].get("duplicate_of_document_id") is not None:
         return None
-    # 正本は先に登録された文書。後の登録でも、先に確認を終えて取り込みが進んでいる・索引のある
-    # 文書は正本にする(両方を索引しない。#7607)。失敗・取り消しで止まった後の文書は正本にせず、
-    # 既にほかの文書の正本になっている文書は、後の文書の重複にしない(重複の重複を作らない)。
+    # 正本は先に登録された文書。後の登録でも、先に確認を終えて取り込みが実行中・索引のある文書は
+    # 正本にする(両方を索引しない。#7607)。失敗・取り消し・確認待ちで止まった後の文書は正本に
+    # しない(どの工程から再開しても、ここをもう一度通る)。既にほかの文書の正本になっている文書は、
+    # 後の文書の重複にしない(別のナレッジベースの重複から本文に届かなくなる)。
     # ナレッジベースを共にする文書に限り、利用者の見えない範囲の文書を正本にしない。
     rows = _fetch_all(
         connection,
@@ -12127,7 +12128,13 @@ def _record_extracted_text_hash(
                       WHERE canonical_recipe.document_id = canonical.document_id
                         AND canonical_recipe.slot_no = 1
                         AND (
-                            canonical_recipe.status NOT IN ('UPLOADED', 'PREPROCESSED', 'ERROR')
+                            EXISTS (
+                                SELECT 1
+                                FROM rag_ingestion_jobs canonical_job
+                                WHERE canonical_job.document_id = canonical.document_id
+                                  AND canonical_job.recipe_id = canonical_recipe.recipe_id
+                                  AND canonical_job.status = 'RUNNING'
+                            )
                             OR EXISTS (
                                 SELECT 1
                                 FROM rag_chunk_sets canonical_index
