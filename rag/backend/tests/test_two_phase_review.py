@@ -19,6 +19,7 @@ from app.config import get_settings
 from app.main import app
 from app.rag import ingestion as ingestion_module
 from app.rag.audit import record_rag_ingestion_audit
+from app.rag.ingestion_quality import build_ingestion_quality_report
 from tests.support import AsgiTestClient
 
 client = AsgiTestClient(app)
@@ -27,10 +28,9 @@ client = AsgiTestClient(app)
 pytestmark = pytest.mark.usefixtures("oracle_db")
 
 
-def _enable_review_gate(monkeypatch: MonkeyPatch) -> None:
-    """段階レビューを有効にし、抽出後(REVIEW)と Chunk 作成後(CHUNKED)で自動進行を止める。"""
+def _stop_at_each_phase(monkeypatch: MonkeyPatch) -> None:
+    """抽出後(REVIEW)と Chunk 作成後(CHUNKED)の自動進行を止める。"""
     settings = get_settings()
-    monkeypatch.setattr(settings, "rag_review_gate_enabled", True)
     monkeypatch.setattr(settings, "rag_auto_chunk_after_extract_enabled", False)
     monkeypatch.setattr(settings, "rag_auto_index_after_chunk_enabled", False)
 
@@ -137,11 +137,15 @@ def _approve_all(document_id: str) -> None:
     _approve_chunks_to_indexed(document_id)
 
 
-def _index_in_single_job(document_id: str) -> None:
-    """確認待ちのゲートなし: 最初の job 1 本で索引まで進み、後続の job を作らない。"""
+def _index_automatically(document_id: str) -> None:
+    """自動進行が有効(既定): 抽出の job の後に Chunk 作成の job が続き、索引まで進む。"""
     job = _enqueue_ingestion(document_id)
     _run_job(cast(str, job["id"]))
     assert _job(cast(str, job["id"]))["status"] == "SUCCEEDED"
+    [chunk_job] = _queued_jobs(document_id)
+    assert chunk_job["phase"] == "CHUNK"
+    _run_job(cast(str, chunk_job["id"]))
+    assert _job(cast(str, chunk_job["id"]))["status"] == "SUCCEEDED"
     assert _queued_jobs(document_id) == []
     assert _first_recipe(document_id)["status"] == "INDEXED"
     assert _get_document(document_id)["status"] == "INDEXED"
@@ -179,7 +183,7 @@ def _add_to_new_knowledge_base(document_id: str, name: str) -> str:
 
 def test_review_gate_stops_at_review_and_excludes_from_search(monkeypatch: MonkeyPatch) -> None:
     """抽出後は REVIEW で停止し、抽出は保持されるが chunk はなく検索対象外。"""
-    _enable_review_gate(monkeypatch)
+    _stop_at_each_phase(monkeypatch)
     document_id = _upload_sample()
 
     _extract_to_review(document_id)
@@ -207,7 +211,7 @@ def test_chunk_preview_reuses_review_extraction_without_state_change(
     monkeypatch: MonkeyPatch,
 ) -> None:
     """一時分割は抽出を再利用し、chunk 行も REVIEW 状態も変更しない。"""
-    _enable_review_gate(monkeypatch)
+    _stop_at_each_phase(monkeypatch)
     document_id = _upload_sample()
     recipe_id = _first_recipe_id(document_id)
     job_response = client.post(f"/api/documents/{document_id}/recipes/{recipe_id}/ingestion-jobs")
@@ -250,7 +254,7 @@ def test_chunk_preview_small_to_big_builds_parents_without_docling_layout(
 
     以前は構造認識へ縮退していた(#300)。範囲外の値は 422 のまま。
     """
-    _enable_review_gate(monkeypatch)
+    _stop_at_each_phase(monkeypatch)
     document_id = _upload_sample()
     recipe_id = _first_recipe_id(document_id)
     job_response = client.post(f"/api/documents/{document_id}/recipes/{recipe_id}/ingestion-jobs")
@@ -281,7 +285,7 @@ def test_chunk_preview_rejects_recipe_without_review_artifact(
     monkeypatch: MonkeyPatch,
 ) -> None:
     """UPLOADED のレシピは dry-run 対象外。"""
-    _enable_review_gate(monkeypatch)
+    _stop_at_each_phase(monkeypatch)
     document_id = _upload_sample()
     recipe_id = _first_recipe_id(document_id)
 
@@ -297,7 +301,7 @@ def test_approve_chunks_then_second_approve_indexes_and_makes_searchable(
     monkeypatch: MonkeyPatch,
 ) -> None:
     """抽出の承認では CHUNKED で止まり、chunk の承認後に INDEXED・検索可能になる。"""
-    _enable_review_gate(monkeypatch)
+    _stop_at_each_phase(monkeypatch)
     document_id = _upload_sample()
     _extract_to_review(document_id)
 
@@ -316,7 +320,7 @@ def test_approve_chunks_then_second_approve_indexes_and_makes_searchable(
 
 def test_approve_records_chunk_set_and_activates_it(monkeypatch: MonkeyPatch) -> None:
     """索引後はレシピの chunk_set を記録し、レシピの active(検索対象)にする。"""
-    _enable_review_gate(monkeypatch)
+    _stop_at_each_phase(monkeypatch)
     document_id = _upload_sample()
     _extract_to_review(document_id)
 
@@ -342,7 +346,7 @@ def test_approve_records_chunk_set_and_activates_it(monkeypatch: MonkeyPatch) ->
 
 def test_activation_failure_does_not_make_recipe_searchable(monkeypatch: MonkeyPatch) -> None:
     """chunk/vector の保存後でも、active の切り替えに失敗したら INDEXED 成功扱いにしない。"""
-    _enable_review_gate(monkeypatch)
+    _stop_at_each_phase(monkeypatch)
     document_id = _upload_sample()
     _extract_to_review(document_id)
     _approve_to_chunked(document_id)
@@ -369,7 +373,7 @@ def test_activation_failure_does_not_make_recipe_searchable(monkeypatch: MonkeyP
 
 def test_kb_scoped_search_finds_active_chunk_set(monkeypatch: MonkeyPatch) -> None:
     """KB スコープ検索でも、レシピの active な chunk_set はフィルタで除外されない。"""
-    _enable_review_gate(monkeypatch)
+    _stop_at_each_phase(monkeypatch)
     document_id = _upload_sample()
     _extract_to_review(document_id)
     _approve_all(document_id)
@@ -394,7 +398,7 @@ def test_document_in_two_knowledge_bases_shares_single_chunk_set(
     monkeypatch: MonkeyPatch,
 ) -> None:
     """3 層モデル: 2 つの KB に所属しても、文書のレシピの chunk_set は 1 つを共有する。"""
-    _enable_review_gate(monkeypatch)
+    _stop_at_each_phase(monkeypatch)
     document_id = _upload_sample()
     _extract_to_review(document_id)
     kb_b = _add_to_new_knowledge_base(document_id, "共有KB")
@@ -422,7 +426,7 @@ def test_document_in_two_knowledge_bases_shares_single_chunk_set(
 
 def test_chunk_phase_requires_review_status(monkeypatch: MonkeyPatch) -> None:
     """抽出を確認していない(REVIEW でない)文書の CHUNK 工程は 409。"""
-    _enable_review_gate(monkeypatch)
+    _stop_at_each_phase(monkeypatch)
     document_id = _upload_sample()
 
     # まだ UPLOADED。
@@ -430,22 +434,48 @@ def test_chunk_phase_requires_review_status(monkeypatch: MonkeyPatch) -> None:
     assert approve_resp.status_code == 409
 
 
-def test_gate_disabled_keeps_single_pass_indexing(monkeypatch: MonkeyPatch) -> None:
-    """確認待ちのゲートなしでは、1 本の job で INDEXED まで進む。"""
-    monkeypatch.setattr(get_settings(), "rag_review_gate_enabled", False)
+def test_auto_advance_indexes_without_approval() -> None:
+    """自動進行が有効なら、承認なしで INDEXED まで進む。"""
     document_id = _upload_sample()
 
-    _index_in_single_job(document_id)
+    _index_automatically(document_id)
 
     assert len(_document_chunk_sets(document_id)) == 1
     search = _search("経費申請の承認者は？")
     assert any(citation["document_id"] == document_id for citation in search["citations"])
 
 
+def test_unread_excel_header_waits_for_review_with_auto_advance(monkeypatch: MonkeyPatch) -> None:
+    """自動進行が有効でも、表頭を推定できない抽出は確認で止まり、理由をレシピに出す（#7679）。"""
+    original = build_ingestion_quality_report
+
+    def with_unread_header(extraction: Any, **kwargs: Any) -> Any:
+        # Excel の読み取りが抽出に付ける warning の代わり。
+        warnings = [*extraction.warnings, "excel_header_low_confidence:シート A"]
+        return original(extraction.model_copy(update={"warnings": warnings}), **kwargs)
+
+    monkeypatch.setattr(ingestion_module, "build_ingestion_quality_report", with_unread_header)
+    document_id = _upload_sample()
+
+    _extract_to_review(document_id)
+
+    assert _queued_jobs(document_id) == []
+    recipe = _first_recipe(document_id)
+    assert recipe["review_warnings"] == ["excel_header_low_confidence:シート A"]
+    assert [step["status"] for step in recipe["steps"]] == [
+        "SUCCEEDED",
+        "NEEDS_REVIEW",
+        "PENDING",
+        "PENDING",
+    ]
+
+    # 利用者が確認して承認すれば、そのまま索引まで進む。
+    assert _approve(document_id, "CHUNK")["status"] == "SUCCEEDED"
+    assert _first_recipe(document_id)["status"] == "INDEXED"
+
+
 def test_indexing_records_single_success_audit(monkeypatch: MonkeyPatch) -> None:
     """取込は文書につき成功 audit を 1 回だけ記録する(1 文書 1 論理取込に集約)。"""
-    monkeypatch.setattr(get_settings(), "rag_review_gate_enabled", False)
-
     success_audit_docs: list[str] = []
 
     def _spy(**kwargs: Any) -> None:
@@ -458,7 +488,7 @@ def test_indexing_records_single_success_audit(monkeypatch: MonkeyPatch) -> None
     document_id = _upload_sample()
     _add_to_new_knowledge_base(document_id, "監査KB")
 
-    _index_in_single_job(document_id)
+    _index_automatically(document_id)
 
     # 2 KB に所属しても単一 chunk_set。
     assert len(_document_chunk_sets(document_id)) == 1
@@ -466,13 +496,12 @@ def test_indexing_records_single_success_audit(monkeypatch: MonkeyPatch) -> None
     assert success_audit_docs.count(document_id) == 1
 
 
-def test_document_chunk_sets_endpoint_lists_single_variant(monkeypatch: MonkeyPatch) -> None:
+def test_document_chunk_sets_endpoint_lists_single_variant() -> None:
     """/chunk-sets が文書の単一 chunk_set を状態・件数・所属 KB・抽出状態つきで返す。"""
-    monkeypatch.setattr(get_settings(), "rag_review_gate_enabled", False)
     document_id = _upload_sample()
     kb_b = _add_to_new_knowledge_base(document_id, "一覧KB")
 
-    _index_in_single_job(document_id)
+    _index_automatically(document_id)
 
     resp = client.get(f"/api/documents/{document_id}/chunk-sets")
     assert resp.status_code == 200
@@ -494,7 +523,6 @@ def test_document_chunk_sets_endpoint_lists_single_variant(monkeypatch: MonkeyPa
 def test_document_chunk_sets_endpoint_reports_layer_statuses(monkeypatch: MonkeyPatch) -> None:
     """/chunk-sets は global で有効にしたレイヤー(field / navigation)の状態を返す。"""
     settings = get_settings()
-    monkeypatch.setattr(settings, "rag_review_gate_enabled", False)
     # レイヤー軸は KB 上書きではなく global で有効化する(3 層モデル)。
     monkeypatch.setattr(settings, "rag_field_extraction_enabled", True)
     monkeypatch.setattr(settings, "rag_navigation_summary_enabled", True)
@@ -505,7 +533,7 @@ def test_document_chunk_sets_endpoint_reports_layer_statuses(monkeypatch: Monkey
         "部門長の承認後、経理部が確認します。\n"
     )
 
-    _index_in_single_job(document_id)
+    _index_automatically(document_id)
 
     resp = client.get(f"/api/documents/{document_id}/chunk-sets")
     assert resp.status_code == 200

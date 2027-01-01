@@ -1,10 +1,10 @@
+import { lowConfidenceHeaderSheets } from "@production-ready/system-settings/rag-screens/lib/excel-header-review";
 import { describe, expect, it } from "vitest";
 
 import {
   excelWarningLabel,
   extractionWarningView,
   isHeaderLowConfidenceWarning,
-  lowConfidenceHeaderSheets,
 } from "./excel-warnings";
 
 describe("excelWarningLabel", () => {

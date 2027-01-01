@@ -19,7 +19,7 @@ from app.rag.answer_engine import _stored_child
 from app.rag.vision import WARNING_PARTIAL_FAILURE
 from app.schemas.extraction import StructuredExtraction
 from app.schemas.search import RetrievedChunk
-from tests.test_ingestion_pdf_segments import _pdf
+from tests.test_ingestion_pdf_segments import DOCUMENT_ID, _pdf
 from tests.test_vision_pipeline import (
     PromptOracle,
     Runner,
@@ -58,15 +58,14 @@ class ChunkOracle(PromptOracle):
         super().__init__()
         self.saved_chunks: list[Any] = []
 
-    async def save_index(
+    async def save_chunk_preview(
         self,
         document_id: str,
         extraction: StructuredExtraction,
         chunks: list[Any],
-        vectors: list[list[float]],
         chunk_set_id: str | None = None,
     ) -> None:
-        await super().save_index(document_id, extraction, chunks, vectors, chunk_set_id)
+        await super().save_chunk_preview(document_id, extraction, chunks, chunk_set_id)
         self.saved_chunks = list(chunks)
 
 
@@ -85,7 +84,9 @@ async def _ingest_with_one_failed_picture(
     _install(monkeypatch, Runner())
     reader = Reader(failing_id=FAILING_PICTURE_ID)
     oracle = ChunkOracle()
-    await _ingest(_pipeline(cast(Any, reader), oracle, storage or Storage()), _pdf(2))
+    pipeline = _pipeline(cast(Any, reader), oracle, storage or Storage())
+    await _ingest(pipeline, _pdf(2))
+    await pipeline.chunk_reviewed(DOCUMENT_ID)
     return oracle, reader
 
 

@@ -22,7 +22,7 @@ from rag_parser_core.result import ParserRegistryResult
 from rag_parser_core.vision_text import VISION_TEXT_PROJECTION_KEY, VisionTextProjection
 
 from app.schemas.extraction import StructuredExtraction
-from tests.test_ingestion_pdf_segments import _docling_like_extraction, _pdf
+from tests.test_ingestion_pdf_segments import DOCUMENT_ID, _docling_like_extraction, _pdf
 from tests.test_vision_pipeline import (
     PromptOracle,
     Storage,
@@ -129,7 +129,9 @@ async def test_first_ingest_keeps_vision_of_picture_with_visual_text(
     reader = Reader()
     oracle = PromptOracle()
 
-    await _ingest(_pipeline(cast(Any, reader), oracle, Storage()), _pdf(1))
+    pipeline = _pipeline(cast(Any, reader), oracle, Storage())
+    await _ingest(pipeline, _pdf(1))
+    await pipeline.chunk_reviewed(DOCUMENT_ID)
 
     assert reader.calls == 1
     assert oracle.saved_chunk_count > 0

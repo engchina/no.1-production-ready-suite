@@ -1,6 +1,6 @@
 """1文書1〜3レシピの境界・工程状態・検索対象契約。"""
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -782,10 +782,12 @@ class _FakeRecipeJobOracle:
     QUEUED/RUNNING が居れば拒否)を再現し、自動進行の投入タイミングを検証できるようにする。
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, quality_warnings: Sequence[str] = (), personal: bool = False) -> None:
         self.recipe_status = FileStatus.INGESTING
         self.jobs: dict[str, IngestionJob] = {}
         self.config_revision = 1
+        self.quality_warnings = list(quality_warnings)
+        self.personal = personal
 
     async def upsert_chunk_set(self, *, chunk_set_id: str = "", **kwargs: object) -> None:
         _ = chunk_set_id, kwargs
@@ -805,6 +807,7 @@ class _FakeRecipeJobOracle:
             content_type="application/pdf",
             object_storage_path="local://policy.pdf",
             uploaded_at=datetime.now(UTC),
+            personal=self.personal,
         )
 
     async def ensure_default_document_recipe(self, document_id: str) -> dict[str, object]:
@@ -822,6 +825,8 @@ class _FakeRecipeJobOracle:
             "status": self.recipe_status.value,
             "config_revision": self.config_revision,
             "processing_config": {},
+            "document_personal": self.personal,
+            "extraction_quality_warnings": self.quality_warnings,
             "preprocess_artifact": DocumentPreprocessArtifact(
                 derivation_id="prepared-1",
                 profile="passthrough",
@@ -987,6 +992,55 @@ async def test_recipe_extract_job_enqueues_chunk_after_current_job_finishes(
     ]
     assert len(chunk_jobs) == 1
     assert chunk_jobs[0].status == IngestionJobStatus.QUEUED
+
+
+@pytest.mark.parametrize(
+    ("auto_chunk", "personal", "expected_chunk_jobs"),
+    [(True, False, 0), (False, False, 0), (True, True, 1), (False, True, 1)],
+)
+async def test_unread_excel_header_stops_the_recipe_at_review_unless_it_is_personal(
+    monkeypatch: pytest.MonkeyPatch, auto_chunk: bool, personal: bool, expected_chunk_jobs: int
+) -> None:
+    """表頭を推定できない Excel は、自動進行が有効でも抽出の確認で止まる（#7679）。
+
+    投入と工程の表示は同じ判定を使い、止まった直後も「Chunk 作成の順番待ち」と出さない。
+    個人用の資料は確認する画面が無いので進め、理由はレシピの ``review_warnings`` に残す（D-7274）。
+    """
+    fake = _FakeRecipeJobOracle(
+        quality_warnings=["table_structure_review", "excel_header_low_confidence:シート A"],
+        personal=personal,
+    )
+    fake.jobs["job-extract-1"] = _extract_job()
+    await ObjectStorageClient().put("prepared/policy.pdf", b"prepared pdf bytes", "application/pdf")
+    settings = Settings(rag_auto_chunk_after_extract_enabled=auto_chunk)
+    monkeypatch.setattr(documents_route, "OracleClient", lambda: fake)
+    monkeypatch.setattr(documents_route, "IngestionPipeline", _FakeRecipeJobPipeline)
+    monkeypatch.setattr(documents_route, "get_settings", lambda: settings)
+    monkeypatch.setattr(documents_route, "_dispatch_ingestion_job", lambda *a, **k: None)
+
+    await documents_route._run_ingestion_job("job-extract-1", propagate_errors=True)
+
+    chunk_jobs = [job for job in fake.jobs.values() if job.phase == IngestionJobPhase.CHUNK]
+    assert len(chunk_jobs) == expected_chunk_jobs
+    assert fake.recipe_status == FileStatus.REVIEW
+
+    # 抽出の job が終わった直後（Chunk 作成の job を投入するまでの猶予の間）の表示。
+    now = datetime.now(UTC)
+    row = {
+        **await fake.get_document_recipe("doc-1", "recipe-1"),
+        "slot_no": 1,
+        "created_at": now,
+        "updated_at": now,
+    }
+    view = await documents_route._document_recipe_view(
+        cast(Any, fake), row, document_jobs=[fake.jobs["job-extract-1"]], queue_positions={}
+    )
+    assert [step.status for step in view.steps[1:3]] == (
+        [DocumentRecipeStepStatus.SUCCEEDED, DocumentRecipeStepStatus.QUEUED]
+        if personal
+        else [DocumentRecipeStepStatus.NEEDS_REVIEW, DocumentRecipeStepStatus.PENDING]
+    )
+    assert view.review_warnings == ["excel_header_low_confidence:シート A"]
 
 
 async def test_recipe_extract_job_stays_in_review_when_auto_chunk_disabled(
@@ -1335,7 +1389,7 @@ class _CompletingRecipeOracle(_FakeRecipeJobOracle):
 class _RecordingRecipePipeline:
     """呼ばれた工程と ``record_outcome`` を記録する fake pipeline。
 
-    索引まで行う呼び出し(``index_chunked`` / ``ingest``)は、実物と同じく記録していない成功の
+    索引まで行う呼び出し(``index_chunked``)は、実物と同じく記録していない成功の
     内容を ``deferred_success_outcome`` に残す。成功の記録は ``events`` に "success" を積む。
     """
 
@@ -1350,11 +1404,9 @@ class _RecordingRecipePipeline:
 
     async def ingest(self, *args: object, **kwargs: object) -> None:
         _ = args
-        _RecordingRecipePipeline.calls.append(("ingest", kwargs.get("record_outcome")))
         _RecordingRecipePipeline.calls.append(
             ("ingest_source", (kwargs.get("source_sha256"), kwargs.get("source_size")))
         )
-        self._defer_success()
 
     async def chunk_reviewed(self, *args: object, **kwargs: object) -> None:
         _ = args
@@ -1420,13 +1472,8 @@ def _prepare_recipe_run(
     [
         (IngestionJobPhase.INDEX, [("index_chunked", False)]),
         (IngestionJobPhase.CHUNK, [("chunk_reviewed", False), ("index_chunked", False)]),
-        # 確認待ちのゲートなし: 抽出の job が索引まで進む。監査の原本は文書の hash とサイズ。
-        (
-            IngestionJobPhase.EXTRACT,
-            [("ingest", False), ("ingest_source", ("a" * 64, 2048))],
-        ),
     ],
-    ids=["index", "chunk_then_auto_index", "extract_single_pass"],
+    ids=["index", "chunk_then_auto_index"],
 )
 async def test_recipe_job_records_success_outcome_once_after_succeeded(
     monkeypatch: pytest.MonkeyPatch,
@@ -1453,6 +1500,21 @@ async def test_recipe_job_records_success_outcome_once_after_succeeded(
         "success",
     ]
     assert len(fake.activated) == 1
+
+
+async def test_recipe_extract_job_audits_with_the_document_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """抽出の job の監査の原本は、処理後ファイルではなく文書の hash とサイズ。検索には出さない。"""
+    fake = _EventRecipeOracle()
+    await ObjectStorageClient().put("prepared/policy.pdf", b"prepared pdf bytes", "application/pdf")
+    job_id = _prepare_recipe_run(monkeypatch, fake, IngestionJobPhase.EXTRACT)
+
+    await documents_route._run_ingestion_job(job_id, propagate_errors=True)
+
+    assert _RecordingRecipePipeline.calls == [("ingest_source", ("a" * 64, 2048))]
+    assert _RecordingRecipePipeline.events == ["job_succeeded"]
+    assert fake.activated == []
 
 
 async def test_recipe_job_rebuilds_the_section_map_after_it_succeeds(
