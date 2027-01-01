@@ -10,6 +10,11 @@ from dataclasses import dataclass
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from pr_backend_core import configure_logging, create_app
+from pr_backend_core.api.edit_version import (
+    EDIT_CONFLICT_CODE,
+    EDIT_CONFLICT_MESSAGE,
+    EditConflictError,
+)
 from pr_backend_core.api.validation import (
     DEFAULT_VALIDATION_MESSAGE,
     VALIDATION_ERROR_CODE,
@@ -392,6 +397,17 @@ async def request_validation_error_handler(
         code=VALIDATION_ERROR_CODE,
         field_errors=validation_field_problems(errors),
         extra={"error_messages": messages},
+    )
+
+
+@app.exception_handler(EditConflictError)
+async def edit_conflict_handler(request: Request, exc: EditConflictError) -> JSONResponse:
+    """編集を始めた後に、ほかの操作で対象が変わっている（保存しない。D-7584）。"""
+    return api_problem_response(
+        request,
+        status_code=exc.status_code,
+        detail=EDIT_CONFLICT_MESSAGE,
+        code=EDIT_CONFLICT_CODE,
     )
 
 

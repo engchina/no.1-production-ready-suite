@@ -107,7 +107,13 @@ export interface ChatHistoryOffsetPage<T> extends OffsetPage<T> {
 }
 
 
-export interface FeedbackListData extends OffsetPage<HistoryItem> {
+export interface FeedbackListItem extends HistoryItem {
+  /** 管理者レビューの編集の版。保存のときに `If-Match` で送る（#7588）。 */
+  admin_review_etag: string;
+}
+
+
+export interface FeedbackListData extends OffsetPage<FeedbackListItem> {
   /** 絞り込み（評価・業務プロファイル・検索語）の前の全件（「N 件（全 M 件）」。#1891）。 */
   unfiltered_total: number;
 }
@@ -644,7 +650,8 @@ export interface DbAdminChatStatementLastExecution {
   mode: "statement" | "all";
   batch_id: string;
   confirmation_given: boolean;
-  status: "succeeded" | "failed" | "blocked" | "not_run";
+  /** `unconfirmed` は、途中で止まって結果を確認できない実行（#7609）。 */
+  status: "succeeded" | "failed" | "blocked" | "not_run" | "unconfirmed";
   row_count: number | null;
   column_count: number | null;
   has_more: boolean;
@@ -668,6 +675,19 @@ export interface DbAdminChatRunAllSummary {
 }
 
 
+/**
+ * ターンの SQL の実行中の印（#7609）。同じターンの実行は 1 つだけ。`unconfirmed` は、実行の途中で backend が
+ * 止まり、結果を確認できない実行（自動ではやり直さない）。
+ */
+export interface DbAdminChatActiveRun {
+  batch_id: string;
+  mode: "statement" | "all";
+  /** 「すべて実行」は null。 */
+  statement_index: number | null;
+  started_at: string;
+  status: "running" | "unconfirmed";
+}
+
 /** DB 管理チャットの保存したターン（#2319）。 */
 export interface DbAdminChatTurn {
   turn_id: string;
@@ -688,6 +708,7 @@ export interface DbAdminChatTurn {
   /** 文ごとの最後の実行の要約（今の SQL の文のもの。文の番号の順。#2333）。 */
   statement_executions: DbAdminChatStatementLastExecution[];
   last_run_all: DbAdminChatRunAllSummary | null;
+  active_run?: DbAdminChatActiveRun | null;
   sender_user_uuid?: string | null;
   /** 会話の持ち主以外（system_admin）が送ったターンだけに付く送り手の表示名（引けなければ空）。 */
   sender_display_name?: string | null;
@@ -1133,6 +1154,7 @@ export interface AdminFeedbackReviewData {
   rating: FeedbackRating;
   saved: boolean;
   feedback_content: string;
+  etag: string;
   select_ai_feedback?: SelectAiFeedbackAddData | null;
 }
 

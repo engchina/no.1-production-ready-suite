@@ -9,11 +9,13 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Literal
 from uuid import UUID
 
 from pr_backend_core import CursorPage, Page
+from pr_backend_core.api.edit_version import edit_etag
 from pr_backend_core.chat_history_search import ChatHistoryMatch
 from pr_backend_core.chat_history_window import ChatHistoryPage
 from pr_backend_core.chat_progress import ChatProgressEvent
@@ -27,10 +29,12 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     ValidationInfo,
     computed_field,
     field_serializer,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -1329,7 +1333,9 @@ class DbAdminChatStatementLastExecution(BaseModel):
     mode: Literal["statement", "all"] = "statement"
     batch_id: str = ""
     confirmation_given: bool = False
-    status: Literal["succeeded", "failed", "blocked", "not_run"]
+    # `unconfirmed` は、途中で止まって結果を確認できない実行（#7609）。その文を実行し直すか、SQL が
+    # 変わるまで残す。
+    status: Literal["succeeded", "failed", "blocked", "not_run", "unconfirmed"]
     row_count: int | None = None
     column_count: int | None = None
     has_more: bool = False
@@ -1351,6 +1357,31 @@ class DbAdminChatRunAllSummary(BaseModel):
     committed: bool = False
     rolled_back: bool = False
     warnings: list[str] = Field(default_factory=list)
+
+
+class DbAdminChatActiveRun(BaseModel):
+    """ターンの SQL の実行中の印（#7609）。同じターンの実行は 1 つだけ。
+
+    実行する process が `expires_at` を延ばす。落ちて期限を過ぎた印は「結果を確認できません」
+    （`unconfirmed`）で、次の実行が置き換えるまで残る（自動ではやり直さない）。
+    """
+
+    batch_id: str
+    mode: Literal["statement", "all"]
+    # `mode="statement"` の文の番号（1 始まり）。「すべて実行」は None。
+    statement_index: int | None = None
+    started_at: str
+    expires_at: str
+
+    @property
+    def status(self) -> Literal["running", "unconfirmed"]:
+        live = datetime.fromisoformat(self.expires_at) > datetime.now(UTC)
+        return "running" if live else "unconfirmed"
+
+    @model_serializer(mode="wrap")
+    def _with_status(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # 画面の時計では判定しない（応答を作るときのサーバーの時計の状態を渡す）。
+        return {**handler(self), "status": self.status}
 
 
 class DbAdminChatTurn(BaseModel):
@@ -1375,6 +1406,8 @@ class DbAdminChatTurn(BaseModel):
     statement_executions: list[DbAdminChatStatementLastExecution] = Field(default_factory=list)
     correction_attempts: list[DbAdminChatCorrectionAttempt] = Field(default_factory=list)
     last_run_all: DbAdminChatRunAllSummary | None = None
+    # 実行中か、結果を確認できない実行（終わって要約を残したら消える。#7609）。
+    active_run: DbAdminChatActiveRun | None = None
     # 会話の持ち主以外（system_admin）が送ったターンだけに付く送り手（#1928 と同じ）。
     sender_user_uuid: str | None = None
     sender_display_name: str | None = None
@@ -2174,7 +2207,18 @@ class FeedbackClearData(BaseModel):
     cleared: bool = True
 
 
-class FeedbackListData(Page[HistoryItem]):
+def admin_review_etag(item: HistoryItem) -> str:
+    """管理者レビューの編集の版（`If-Match`。#7588）。"""
+    return edit_etag({"rating": item.admin_feedback_rating, "content": item.admin_feedback_content})
+
+
+class FeedbackListItem(HistoryItem):
+    """アプリ内 feedback の 1 行（`admin_review_etag` は管理者レビューの保存で送る版）。"""
+
+    admin_review_etag: str
+
+
+class FeedbackListData(Page[FeedbackListItem]):
     """アプリ内 feedback 一覧の 1 ページ（offset 型。#1891）。
 
     `unfiltered_total` は絞り込み（評価・業務プロファイル・キーワード）を掛けない件数。
@@ -2655,6 +2699,7 @@ class AdminFeedbackReviewData(BaseModel):
     rating: FeedbackRating
     saved: bool
     feedback_content: str = ""
+    etag: str = ""
     select_ai_feedback: SelectAiFeedbackAddData | None = None
 
 

@@ -49,7 +49,7 @@ def delete_graph(jobs: GraphJobs) -> list[Retired]:
         binds,
     )
     if any(row["state"] in ("QUEUED", "RUNNING", "CANCELLING") for row in builds):
-        raise BuildConflict
+        raise BuildConflict("BUSY")
     _execute(jobs.conn, "DELETE FROM rag_kb_graph_heads WHERE knowledge_base_id=:kb", binds)
     # 関係の行は、ノードの外部キーの CASCADE で一緒に消える。
     _execute(jobs.conn, "DELETE FROM rag_kb_graph_nodes WHERE knowledge_base_id=:kb", binds)

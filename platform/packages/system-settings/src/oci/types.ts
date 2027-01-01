@@ -17,6 +17,8 @@ export interface OciSettingsData {
   config_source: "runtime";
   /** config ファイルはあるが読み取れない（形式・文字コード・サイズ・権限）ときの理由。読めたとき・未作成のときは null（#1067）。 */
   config_error?: string | null;
+  /** 編集の版。保存のときに `If-Match` で送る（#7588）。 */
+  etag: string;
 }
 
 export interface OciSettingsUpdate {
@@ -99,9 +101,9 @@ export interface OciPrivateKeyUploadData {
 export interface OciSettingsApi {
   getOciSettings: (options?: { signal?: AbortSignal }) => Promise<OciSettingsData>;
   getUploadStorageSettings: (options?: { signal?: AbortSignal }) => Promise<UploadStorageSettingsData>;
-  updateOciSettings: (body: OciSettingsUpdate) => Promise<OciSettingsData>;
-  updateOciObjectStorageSettings: (
-    body: OciObjectStorageSettingsUpdate,
+  /** `version` は `If-Match` で送る（下の Object Storage も同じ）。 */
+  updateOciSettings: (version: string, body: OciSettingsUpdate) => Promise<OciSettingsData>;
+  updateOciObjectStorageSettings: (version: string, body: OciObjectStorageSettingsUpdate,
   ) => Promise<UploadStorageSettingsData>;
   readOciConfig: (body: OciConfigReadRequest) => Promise<OciConfigReadData>;
   testOciConfig: () => Promise<OciConfigTestResult>;

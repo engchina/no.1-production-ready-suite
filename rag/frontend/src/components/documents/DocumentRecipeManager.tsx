@@ -172,6 +172,8 @@ export function DocumentRecipeManager({
   const versionsReturnFocusRef = useRef<HTMLElement | null>(null);
   const actionsMenuButton = () =>
     actionsRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null;
+  // レシピを切り替えても、処理設定の開閉は保つ（入力はレシピごとに作り直す）。
+  const [configExpanded, setConfigExpanded] = useState(false);
   const configData = useMemo(
     () => (selected ? recipeConfigData(selected) : null),
     [selected]
@@ -525,6 +527,9 @@ export function DocumentRecipeManager({
 
         <div>
           <DocumentProcessingConfigPanel
+            key={selected.recipe_id}
+            expanded={configExpanded}
+            onExpandedChange={setConfigExpanded}
             documentId={documentId}
             recipeId={selected.recipe_id}
             data={configData}
@@ -895,6 +900,7 @@ function processButtonLabel(recipe: DocumentRecipeView): string | null {
 
 function recipeConfigData(recipe: DocumentRecipeView): DocumentProcessingConfigData {
   return {
+    etag: recipe.etag,
     processing_config: recipe.processing_config,
     effective_processing_config: recipe.effective_processing_config,
   };

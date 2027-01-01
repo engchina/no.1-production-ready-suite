@@ -19,6 +19,7 @@ from typing import Any, cast
 import pytest
 from fastapi import FastAPI, HTTPException, Request, Response
 from pr_backend_core.api import CursorParams
+from pr_backend_core.api.edit_version import EditConflictError
 from pr_backend_core.text_match import match_contains_sql
 from test_nl2sql_job_runtime import stub_generation
 
@@ -31,6 +32,7 @@ from app.features.nl2sql.incremental_store import (
 )
 from app.features.nl2sql.models import (
     AdminFeedbackReviewRequest,
+    FeedbackListItem,
     FeedbackRating,
     HistoryItem,
     JobCreateRequest,
@@ -45,6 +47,7 @@ from app.features.nl2sql.models import (
     SchemaRefreshTargetObject,
     SchemaTable,
     SchemaViewDependency,
+    admin_review_etag,
 )
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
 from app.features.nl2sql.service import (
@@ -448,6 +451,78 @@ def test_incremental_user_feedback_and_admin_review_preserve_each_other() -> Non
     assert stored.feedback_comment == "利用者の指摘"
     assert stored.admin_feedback_rating == FeedbackRating.GOOD
     assert stored.admin_feedback_content == "管理者確認済み"
+
+
+@pytest.mark.parametrize("use_repository", [True, False])
+def test_admin_review_is_not_saved_over_another_admins_review(use_repository: bool) -> None:
+    """ほかの管理者が先に保存したレビューを、古い版のまま上書きしない（#7588）。"""
+    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
+    original = _history(1)
+    if use_repository:
+        _seed_history(repository, [original])
+        service = _incremental_service(repository)
+    else:
+        service = Nl2SqlService(store=MemoryNl2SqlStore())
+        service._history = [original]
+
+    def save(content: str, etag: str) -> str:
+        return service.save_admin_feedback_review(
+            AdminFeedbackReviewRequest(
+                history_id=original.id, rating=FeedbackRating.BAD, feedback_content=content
+            ),
+            expected_etag=etag,
+        ).etag
+
+    def listed() -> FeedbackListItem:
+        return service.list_feedback(limit=10, rating="", profile_id="", query="").items[0]
+
+    opened = listed().admin_review_etag
+    saved = save("先のレビュー", opened)
+    with pytest.raises(EditConflictError):
+        save("後のレビュー", opened)
+    assert (listed().admin_feedback_content, listed().admin_review_etag) == ("先のレビュー", saved)
+    save("最新を読んだ後のレビュー", saved)
+    assert listed().admin_feedback_content == "最新を読んだ後のレビュー"
+
+
+def test_admin_review_returns_its_version_when_the_profile_to_register_is_gone() -> None:
+    """Select AI への登録先が無くても、保存したレビューの版を返す（次の保存が競合しない）。"""
+    original = _history(1).model_copy(update={"profile_id": "deleted-profile"})
+    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
+    _seed_history(repository, [original])
+    service = _incremental_service(repository)
+    request = AdminFeedbackReviewRequest(
+        history_id=original.id,
+        rating=FeedbackRating.GOOD,
+        register_select_ai_feedback=True,
+        select_ai_response="SELECT 1 FROM DUAL",
+    )
+    saved = service.save_admin_feedback_review(request, expected_etag=admin_review_etag(original))
+    assert saved.select_ai_feedback is not None
+    assert (saved.saved, saved.select_ai_feedback.executed) == (True, False)
+    again = request.model_copy(update={"register_select_ai_feedback": False})
+    assert service.save_admin_feedback_review(again, expected_etag=saved.etag).saved
+
+
+def test_admin_review_saved_between_read_and_write_is_kept() -> None:
+    """版を比べてから書くまでに別の worker が保存したレビューも、上書きしない（#7588）。"""
+
+    class _RacingRepository(MemoryIncrementalNl2SqlRepository):
+        def patch_document_if_current(self, *args: Any, **kwargs: Any) -> dict[str, Any] | None:
+            self.patch_document("history", original.id, {"admin_feedback_content": "先のレビュー"})
+            return super().patch_document_if_current(*args, **kwargs)
+
+    original = _history(1)
+    repository = _RacingRepository(seed_default=False)
+    _seed_history(repository, [original])
+    service = _incremental_service(repository)
+    with pytest.raises(EditConflictError):
+        service.save_admin_feedback_review(
+            AdminFeedbackReviewRequest(history_id=original.id, rating=FeedbackRating.GOOD),
+            expected_etag=admin_review_etag(original),
+        )
+    stored = repository.get_document("history", original.id) or {}
+    assert stored["admin_feedback_content"] == "先のレビュー"
 
 
 def test_incremental_feedback_review_keeps_created_at_order_and_offset_page() -> None:

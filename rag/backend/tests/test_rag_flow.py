@@ -1421,7 +1421,9 @@ def test_force_ingest_retries_already_indexed_document() -> None:
 
         assert job["status"] == "FAILED"
         assert job["error_message"] == "原本ファイルが見つかりません。"
-        _assert_recipe_failed_without_document_error(detail.id, "原本ファイルが見つかりません。")
+        _assert_recipe_failed_without_document_error(
+            detail.id, "原本ファイルが見つかりません。", document_status=FileStatus.INDEXED
+        )
 
 
 def test_indexed_document_is_idempotent_without_force() -> None:
@@ -1582,10 +1584,12 @@ def test_ingest_fails_job_when_vlm_parser_service_fails(
     assert audit_event["error_type"] == "IngestionUserError"
 
 
-def _assert_recipe_failed_without_document_error(document_id: str, error_message: str) -> None:
+def _assert_recipe_failed_without_document_error(
+    document_id: str, error_message: str, *, document_status: FileStatus = FileStatus.UPLOADED
+) -> None:
     """レシピの job の失敗は、レシピの行だけを ERROR にし、文書の status は変えない(#504)。
 
-    文書単位の投入は工程の前に文書を UPLOADED へ戻すため、失敗後も UPLOADED のまま。
+    投入も文書の status を変えない(#7605)ため、投入の前の ``document_status`` のまま。
     """
     recipe = _default_recipe(document_id, headers=NO_TENANT_HEADERS)
     assert recipe["status"] == "ERROR"
@@ -1593,7 +1597,7 @@ def _assert_recipe_failed_without_document_error(document_id: str, error_message
     assert recipe["error_message"] == error_message
     stored = asyncio.run(OracleClient().get_document(document_id))
     assert stored is not None
-    assert stored.status == FileStatus.UPLOADED
+    assert stored.status == document_status
     assert stored.error_message in {None, ""}
 
 

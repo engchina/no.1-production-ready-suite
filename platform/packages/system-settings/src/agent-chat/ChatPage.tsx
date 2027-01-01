@@ -148,6 +148,7 @@ import { PersonalDocumentsSwitch, SelectedFiles } from "./SearchScopeControls";
 import { runStatusView } from "./status-labels";
 import { isNullableString, isString, useWorkspaceState } from "./workspace-state";
 import { isOwnDecision } from "./approval-decision";
+import { randomUuid } from "../sql-screens/lib/randomUuid";
 
 /**
  * 業務利用者のチャット（#768）。使ってよい業務 Agent を選んで会話する。1 往復が 1 Run で、
@@ -167,6 +168,7 @@ const runIdOf = (run: RunState) => run.id;
 /** 処理の段階の記録が無い Run（同じ参照を渡し、描画ごとに積み直さない）。 */
 // 持ち主以外が送った往復の無い会話（#1928）。
 const NO_SENDER_NAMES: Record<string, string> = {};
+const NO_ATTACHMENTS: { ids: string[]; items: ChatAttachmentItem[] } = { ids: [], items: [] };
 const NO_EXCLUDED_DOCUMENTS: NonNullable<ThreadData["excluded_documents"]> = [];
 /** 会話の 1 回の取得の上限（応答が返らない取得で取り直しを止めない。#1160）。 */
 const THREAD_FETCH_TIMEOUT_MS = 30_000;
@@ -301,10 +303,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   // 送った質問が過去の質問のやり直しなら、その編集（やり直した質問とその後を画面から外す。#7236）。
   const [pendingRetry, setPendingRetry] = useState<ChatQuestionEdit | null>(null);
   // 送った質問に添付したファイル（#2517）。再送信で同じ添付を送り、送った質問の下に出す。
-  const [pendingAttachments, setPendingAttachments] = useState<{ ids: string[]; items: ChatAttachmentItem[] }>({
-    ids: [],
-    items: [],
-  });
+  const [pendingAttachments, setPendingAttachments] = useState(NO_ATTACHMENTS);
   // 資料を選んで送り直した質問の範囲（#6057）。作れなかったときの「再送信」で、同じ範囲を送る。
   const pendingScopeRef = useRef<{ localId: string; scope: RunFileScopeBody } | null>(null);
   // この画面で送った（答えで作った）Run。回答前の確認のカードが送信の続きで出たら、確認事項の文へフォーカスを移す
@@ -539,6 +538,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const send = useMutation({
     mutationFn: ({
       goal,
+      requestId,
       clarificationCancel,
       attachmentIds,
       fileScope,
@@ -556,6 +556,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       /** 過去の質問のやり直しなら、その編集（#7236）。 */
       retryFrom?: ChatQuestionEdit;
       generation: number;
+      /** この送信の ID。「再送信」は同じ ID で送り、届いていた質問を二重に作らない（#7603）。 */
+      requestId: string;
       clarificationCancel?: ClarificationKind;
       attachmentIds?: string[];
       /** 資料を選んで送り直す質問の範囲（#6057）か、選んだファイル（D-7188）。 */
@@ -563,6 +565,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     }) =>
       agentApi.createRun({
         goal,
+        client_request_id: requestId,
         agent_id: selectedAgentId,
         thread_id: threadId ?? undefined,
         ...(threadId && parentRunId ? { parent_run_id: parentRunId } : {}),
@@ -760,10 +763,11 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       }
       replaceRun(updated);
       setPending(createOptimisticChatMessage(run.goal));
+      setPendingAttachments(NO_ATTACHMENTS);
       setPendingRetry(null);
       autoScroll.scrollToLatest();
       cancel.reset();
-      send.mutate({ goal: run.goal, generation, fileScope: selectionScope(selectedFiles), ...branchPoint(null) });
+      send.mutate({ goal: run.goal, generation, requestId: randomUuid(), fileScope: selectionScope(selectedFiles), ...branchPoint(null) });
     },
   });
 
@@ -816,6 +820,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     send.mutate({
       goal,
       generation: viewGenerationRef.current,
+      requestId: randomUuid(),
       attachmentIds: sentAttachments.ids,
       fileScope: selectionScope(selectedFiles),
       ...branchPoint(edit),
@@ -830,12 +835,14 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     const goal = t(`chat.clarificationCancel.${kind}`);
     if (!selectedAgentId || resendBlocked || prerequisitesLoading || threadFailed) return;
     setPending(createOptimisticChatMessage(goal));
+    setPendingAttachments(NO_ATTACHMENTS);
     setPendingRetry(null);
     autoScroll.scrollToLatest();
     cancel.reset();
     send.mutate({
       goal,
       generation: viewGenerationRef.current,
+      requestId: randomUuid(),
       clarificationCancel: kind,
       fileScope: selectionScope(selectedFiles),
       ...branchPoint(null),
@@ -844,7 +851,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
 
   /**
    * 送れなかった質問を、もう一度送る（#907）。資料を選んで送り直した質問は同じ範囲で、ほかの質問は、いま入力欄に
-   * 出ている「選んだファイル」で送る（見られなくなったファイルを外して送り直せる。D-7188）。
+   * 出ている「選んだファイル」で送る（見られなくなったファイルを外して送り直せる。D-7188）。送信の ID は前と同じ。
+   * 質問が届いていて何も変えていなければサーバーが前の Run を返し、変えていれば新しい質問になる（#7603）。
    */
   function resend() {
     if (!pending || !selectedAgentId || resendBlocked) return;
@@ -854,6 +862,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     send.mutate({
       goal: pending.content,
       generation: viewGenerationRef.current,
+      requestId: send.variables?.requestId ?? randomUuid(),
+      clarificationCancel: send.variables?.clarificationCancel,
       ...(scoped
         ? { fileScope: scoped }
         : { attachmentIds: pendingAttachments.ids, fileScope: selectionScope(selectedFiles) }),
@@ -881,6 +891,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     const message = createOptimisticChatMessage(goal);
     pendingScopeRef.current = { localId: message.localId, scope };
     setPending(message);
+    setPendingAttachments(NO_ATTACHMENTS);
     setPendingRetry(null);
     // 編集の途中でも、画面に出している会話の末尾に、編集の前のモデルで足す（D-6053・#7236）。
     const modelId = retry.edit ? modelSelection.modelIdOf(retry.edit.previousModel) : modelSelection.modelId;
@@ -890,7 +901,15 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     setSelectedFiles(scope.method === "only" && source ? selectionOf(source, scope.selected) : NO_FILE_SELECTION);
     autoScroll.scrollToLatest();
     cancel.reset();
-    send.mutate({ goal, modelId, personal, generation: viewGenerationRef.current, fileScope: scope, ...branchPoint(null) });
+    send.mutate({
+      goal,
+      modelId,
+      personal,
+      generation: viewGenerationRef.current,
+      requestId: randomUuid(),
+      fileScope: scope,
+      ...branchPoint(null),
+    });
   }
 
   /** 会話で外している資料を戻す（次に送る質問から検索に使う）。 */

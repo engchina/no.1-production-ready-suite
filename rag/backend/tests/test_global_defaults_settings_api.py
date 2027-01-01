@@ -9,10 +9,12 @@
 """
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
 from dotenv import dotenv_values
+from pr_system_settings.edit_version_coverage import latest_settings_headers
 from pytest import MonkeyPatch
 
 from app import config as app_config
@@ -22,9 +24,9 @@ from app.main import app
 from app.rag import extraction_field_adapter as fields_mod
 from app.rag import parser_adapter_readiness, section_rules
 from app.schemas.document import SectionRulesMode
-from tests.support import AsgiTestClient
+from tests.latest_version_client import LatestVersionClient
 
-client = AsgiTestClient(app)
+client = LatestVersionClient(app)
 
 POST_PARSE_ATTRS = (
     "rag_vision_image_purpose",
@@ -123,23 +125,23 @@ def test_patch_post_parse_keeps_unrelated_env_lines(settings: Settings) -> None:
     assert "RAG_VISION_ENABLED=true" in content
 
 
-def test_patch_parser_selection_with_post_parse_saves_both(settings: Settings) -> None:
-    resp = client.patch(
-        "/api/settings/parser-adapters",
-        json={"adapter_backend": "unstructured", "field_extraction_enabled": True},
-    )
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"adapter_backend": "unstructured", "field_extraction_enabled": True},
+        {"field_extraction_enabled": True, "connections": [{"backend": "dots_ocr"}]},
+    ],
+)
+def test_sections_of_the_parser_screen_are_saved_one_at_a_time(
+    settings: Settings, available_external_parser: None, payload: dict[str, object]
+) -> None:
+    """版は画面の区画ごとに持つので、2 つの区画を一緒に送る保存は断る（#7588）。"""
+    before = settings.model_copy()
+    resp = client.patch("/api/settings/parser-adapters", json=payload)
 
-    assert resp.status_code == 200
-    body = resp.json()["data"]
-    assert body["adapter_backend"] == "unstructured"
-    assert body["field_extraction_enabled"] is True
-    assert settings.rag_field_extraction_enabled is True
-    parser_file = app_config.PARSER_SETTINGS_STORE.path(settings)
-    persisted = json.loads(parser_file.read_text(encoding="utf-8"))
-    assert persisted["adapter_backend"] == "unstructured"
-    # 「解析後の処理」は parser-settings.json に書かない（保存先は backend/.env）。
-    assert "field_extraction_enabled" not in persisted
-    assert dotenv_values(_env_file())["RAG_FIELD_EXTRACTION_ENABLED"] == "true"
+    assert resp.status_code == 422
+    assert settings == before
+    assert not _env_file().exists()
 
 
 def test_patch_parser_selection_only_does_not_write_post_parse_env(settings: Settings) -> None:
@@ -184,6 +186,38 @@ def test_saved_post_parse_defaults_reach_other_processes(settings: Settings) -> 
     assert other.rag_navigation_summary_enabled is True
 
 
+def test_reading_env_settings_makes_other_threads_wait(
+    settings: Settings, monkeypatch: MonkeyPatch
+) -> None:
+    """読み直しの途中に来た別の thread は、反映が終わるまで待つ（古い値で版を比べない。#7588）。"""
+    other = Settings(_env_file=(app_config.PLATFORM_ENV_FILE, app_config.BACKEND_ENV_FILE))
+    other.rag_navigation_summary_enabled = False
+    reload_env_settings_if_changed(other)
+    resp = client.patch("/api/settings/parser-adapters", json={"navigation_summary_enabled": True})
+    assert resp.status_code == 200
+    applying, resume = threading.Event(), threading.Event()
+    load = app_config.load_persisted_model_settings
+
+    def slow_load(current: Settings) -> None:
+        applying.set()
+        resume.wait(5)
+        load(current)
+
+    monkeypatch.setattr(app_config, "load_persisted_model_settings", slow_load)
+    first = threading.Thread(target=reload_env_settings_if_changed, args=(other,))
+    second = threading.Thread(target=reload_env_settings_if_changed, args=(other,))
+    first.start()
+    assert applying.wait(5)
+    second.start()
+    second.join(0.2)
+    waiting = second.is_alive()
+    resume.set()
+    first.join(5)
+    second.join(5)
+    assert waiting
+    assert other.rag_navigation_summary_enabled is True
+
+
 def test_patch_extraction_fields_saves_definitions(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
@@ -192,6 +226,7 @@ def test_patch_extraction_fields_saves_definitions(
 
     resp = client.patch(
         "/api/settings/extraction-fields",
+        headers=latest_settings_headers(client, "/api/settings/extraction-fields"),
         json={
             "fields": [
                 {"name": " 請求書番号 ", "description": "請求書の番号", "value_type": "string"},
@@ -215,13 +250,18 @@ def test_patch_extraction_fields_rejects_duplicates_and_blank_names(
     schema_file = tmp_path / "extraction-fields.json"
     monkeypatch.setenv(fields_mod.FIELD_SCHEMA_FILE_ENV, str(schema_file))
 
+    headers = latest_settings_headers(client, "/api/settings/extraction-fields")
     duplicate = client.patch(
         "/api/settings/extraction-fields",
+        headers=headers,
         json={"fields": [{"name": "Total"}, {"name": "total"}]},
     )
-    blank = client.patch("/api/settings/extraction-fields", json={"fields": [{"name": "  "}]})
+    blank = client.patch(
+        "/api/settings/extraction-fields", json={"fields": [{"name": "  "}]}, headers=headers
+    )
     unknown_type = client.patch(
         "/api/settings/extraction-fields",
+        headers=headers,
         json={"fields": [{"name": "x", "value_type": "array"}]},
     )
 

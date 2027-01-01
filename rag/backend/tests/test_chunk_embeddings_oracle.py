@@ -12,7 +12,6 @@ import pytest
 
 from app.clients.oracle import OracleClient
 from app.rag.chunking import Chunk
-from app.schemas.document import FileStatus
 from app.schemas.extraction import StructuredExtraction
 
 _EMBEDDING = [0.1] * 1536
@@ -106,13 +105,6 @@ async def test_embedding_table_keeps_hybrid_payload_and_maintenance_requests_in_
     )
     assert await _new_events(client, before)
     assert (await _payloads(client, chunk_set_id))[0]["embedding"][0] == pytest.approx(0.2)
-
-    # 再 index の前の初期化: 別表の行を消し、JSON を本文だけに戻す。
-    before = await _event_ids(client)
-    await client.reset_document_index_outputs(document_id, status=FileStatus.CHUNKED)
-    assert await _embedded(client, chunk_set_id) == 0
-    assert all("embedding" not in payload for payload in await _payloads(client, chunk_set_id))
-    assert await _new_events(client, before)
 
     # 埋め込みのある chunk の行の削除は別表の行も消す(cascade)。
     await client.save_index(

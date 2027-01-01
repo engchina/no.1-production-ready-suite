@@ -6,6 +6,7 @@ import {
   FormGrid,
   FormSkeleton,
   FormStatus,
+  SaveErrorBanner,
   RowActionMenu,
   SelectField,
   Switch,
@@ -15,14 +16,16 @@ import {
   type EntityAction,
   type SelectFieldOption,
   ListScrollRegion,
+  useEditableForm,
 } from "@production-ready/ui";
 import { ArrowDown, ArrowUp, History, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-
 
 import { SECTION_RULES_OPTIONS } from "@/components/documents/DocumentProcessingConfigPanel.values";
 import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
+  api,
   ApiError,
   type SectionRule,
   type SectionRulesMode,
@@ -81,9 +84,25 @@ function move<T>(items: readonly T[], from: number, to: number): T[] {
 export function SectionRulesEditor() {
   const query = useSectionRulesSettings();
   const save = useSaveSectionRulesSettings();
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const queryClient = useQueryClient();
+  const edit = useEditableForm<Draft | null>({
+    saved: query.data ? draftFrom(query.data) : null,
+    version: query.data?.etag ?? "",
+  });
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.getSectionRulesSettings();
+    queryClient.setQueryData(["settings", "section-rules"], latest);
+    clearStatus();
+    return { saved: draftFrom(latest), version: latest.etag };
+  });
+
+  function clearStatus() {
+    save.reset();
+    setSubmitted(false);
+    setError("");
+  }
 
   if (query.isPending) {
     return (
@@ -92,7 +111,10 @@ export function SectionRulesEditor() {
       </TimedLoadingState>
     );
   }
-  if (query.isError) {
+  const data = query.data;
+  const current = edit.form;
+  // 裏の取り直しの失敗では、編集中の欄を片付けない。
+  if (!data || !current) {
     return (
       <ApiErrorState
         error={query.error}
@@ -101,11 +123,10 @@ export function SectionRulesEditor() {
       />
     );
   }
-  const data = query.data;
-  const current = draft ?? draftFrom(data);
-  const dirty = draft !== null;
+  const { dirty } = edit;
+  const saving = save.isPending;
   const presetRules = current.mode === "custom" ? [] : (data.presets[current.mode] ?? []);
-  const update = (next: Partial<Draft>) => setDraft({ ...current, ...next });
+  const update = (next: Partial<Draft>) => edit.setForm({ ...current, ...next });
   const updateRule = (index: number, patch: Partial<SectionRule>) =>
     update({ rules: current.rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)) });
   const errors = current.mode === "custom" ? current.rules.map((rule) => ({
@@ -115,15 +136,16 @@ export function SectionRulesEditor() {
   const hasErrors = errors.some((item) => item.name || item.pattern);
 
   const submit = () => {
+    save.reset();
     setSubmitted(true);
     if (hasErrors) {
       setError(t("sectionRules.error.fix"));
       return;
     }
     setError("");
-    save.mutate(current, {
-      onSuccess: () => {
-        setDraft(null);
+    save.mutate({ version: edit.version, ...current }, {
+      onSuccess: (saved) => {
+        edit.markSaved(draftFrom(saved), saved.etag, current);
         setSubmitted(false);
         toast.success(t("sectionRules.toast.saved"));
       },
@@ -137,14 +159,14 @@ export function SectionRulesEditor() {
       id: "up",
       label: t("sectionRules.action.moveUp"),
       icon: ArrowUp,
-      disabled: index === 0,
+      disabled: saving || index === 0,
       onSelect: () => update({ rules: move(current.rules, index, index - 1) }),
     },
     {
       id: "down",
       label: t("sectionRules.action.moveDown"),
       icon: ArrowDown,
-      disabled: index === current.rules.length - 1,
+      disabled: saving || index === current.rules.length - 1,
       onSelect: () => update({ rules: move(current.rules, index, index + 1) }),
     },
     {
@@ -152,6 +174,7 @@ export function SectionRulesEditor() {
       label: t("sectionRules.action.delete"),
       icon: Trash2,
       tone: "danger",
+      disabled: saving,
       onSelect: () => update({ rules: current.rules.filter((_, i) => i !== index) }),
     },
   ];
@@ -171,6 +194,7 @@ export function SectionRulesEditor() {
           options={SECTION_RULES_OPTIONS}
           width="lg"
           wrapOptions
+          disabled={saving}
           onValueChange={(mode) => update({ mode })}
         />
 
@@ -193,6 +217,7 @@ export function SectionRulesEditor() {
               variant="secondary"
               size="sm"
               icon={Plus}
+              disabled={saving}
               onClick={() => update({ mode: "custom", rules: presetRules })}
             >
               {t("sectionRules.action.copyPreset")}
@@ -224,6 +249,7 @@ export function SectionRulesEditor() {
                           width="sm"
                           size="sm"
                           value={rule.name}
+                          disabled={saving}
                           error={rowErrors?.name}
                           onValueChange={(value) => updateRule(index, { name: value })}
                         />
@@ -235,6 +261,7 @@ export function SectionRulesEditor() {
                           width="full"
                           size="sm"
                           value={rule.pattern}
+                          disabled={saving}
                           placeholder="^第[0-9]+章"
                           error={rowErrors?.pattern}
                           onValueChange={(value) => updateRule(index, { pattern: value })}
@@ -246,12 +273,14 @@ export function SectionRulesEditor() {
                         width="xs"
                         size="sm"
                         value={String(rule.level)}
+                        disabled={saving}
                         options={LEVEL_OPTIONS}
                         onValueChange={(value) => updateRule(index, { level: Number(value) })}
                       />
                       <label className="flex items-center gap-action pt-section text-xs text-fg-muted">
                         <Switch
                           checked={rule.enabled}
+                          disabled={saving}
                           aria-label={t("sectionRules.field.enabledAria", { name })}
                           onCheckedChange={(enabled) => updateRule(index, { enabled })}
                         />
@@ -277,6 +306,7 @@ export function SectionRulesEditor() {
               variant="secondary"
               size="sm"
               icon={Plus}
+              disabled={saving}
               onClick={() =>
                 update({ rules: [...current.rules, { name: "", pattern: "", level: 1, enabled: true }] })
               }
@@ -288,6 +318,12 @@ export function SectionRulesEditor() {
         )}
       </FormGrid>
 
+      <SaveErrorBanner
+        message={reloadLatest ? error : null}
+        attemptKey={save.submittedAt}
+        onReloadLatest={reloadLatest}
+        testId="section-rules-save-error"
+      />
       <FormActionBar
         ariaLabel={t("sectionRules.actions.form")}
         primaryActions={[
@@ -305,11 +341,10 @@ export function SectionRulesEditor() {
             id: "discard",
             label: t("sectionRules.action.discard"),
             icon: RotateCcw,
-            disabled: !dirty,
+            disabled: !dirty || saving,
             onClick: () => {
-              setDraft(null);
-              setSubmitted(false);
-              setError("");
+              clearStatus();
+              edit.discard();
             },
           },
         ]}
@@ -320,13 +355,12 @@ export function SectionRulesEditor() {
           disabled: save.isPending || sameDraft(current, defaultDraftFrom(data)),
           // 既定値を下書きに入れるだけで、「保存」で確定する（#5468）。
           onClick: () => {
-            setDraft(defaultDraftFrom(data));
-            setSubmitted(false);
-            setError("");
+            clearStatus();
+            edit.setForm(defaultDraftFrom(data));
           },
         }}
         status={
-          error ? (
+          error && !reloadLatest ? (
             <FormStatus tone="danger" message={error} />
           ) : dirty ? (
             <FormStatus tone="warning" message={t("sectionRules.unsaved")} />

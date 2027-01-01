@@ -67,7 +67,7 @@ async function setupGraph(page: Page, options: { role?: string; archived?: boole
       }));
       return ok({ items, total: items.length });
     }
-    if (path.endsWith("/extraction-fields")) return ok({ fields: [], inherits_default: true });
+    if (path.endsWith("/extraction-fields")) return ok({ etag: "v1", fields: [], inherits_default: true });
     if (path.endsWith("/wiki")) return ok({ counts: {}, documents: { items: [], total: 0 } });
     return ok(kb);
   });
@@ -725,6 +725,37 @@ test("変わったファイルだけを 1 つのボタンで反映し、反映�
   await expect(root.getByRole("cell", { name: "全体", exact: true })).toBeVisible();
   await expect(root.getByRole("button", { name: "取り消す" })).toHaveCount(0);
   await expectNoPageOverflow(page);
+});
+
+// 画面を開いた後に、ほかの人が先に構築を始めた（#7614）。
+for (const kind of ["full", "diff"] as const) {
+  test(`後から押した人には、対象の変更ではなく実行中と伝える（${kind}）`, { tag: "@responsive" }, async ({ page }) => {
+    const { root, scenario, overview, start } = await setupDiff(page, {});
+    await expect(start).toBeEnabled();
+    Object.assign(scenario, { error: 409, reason: "BUSY" });
+    overview.active_build = { build_id: "other", kind, diff: null, state: "RUNNING", config_revision: 3, attempt: 1,
+      created_at: "2026-06-15T00:00:00Z", started_at: null, finished_at: null, error_code: null, actor_display_name: "担当者 B" };
+    await start.click();
+    await expect(root.getByText(kind === "diff" ? "差分を反映しています。構築履歴をご覧ください。" : "構築中です。構築履歴をご覧ください。")).toBeVisible();
+    await expect(root.getByText(kind === "diff" ? "反映中" : "構築中", { exact: true })).toBeVisible();
+    await expect(root.getByText(/実行環境が変わりました/)).toHaveCount(0);
+    await expect(start).toBeDisabled();
+    await expectNoPageOverflow(page);
+    // 先の構築が終われば、読み直しを押さなくても構築できる。
+    Object.assign(scenario, { error: 0, reason: "" });
+    overview.active_build = null;
+    await expect(start).toBeEnabled({ timeout: 10_000 });
+    await expect(root.getByText(/実行環境が変わりました|受付状況を確認できませんでした/)).toHaveCount(0);
+  });
+}
+
+test("ほかの構築で上限に達していたら、断られた後に上限の案内を出す（#7614）", async ({ page }) => {
+  const { root, scenario, start } = await setupDiff(page, {});
+  Object.assign(scenario, { error: 409, reason: "CONCURRENCY_LIMIT" });
+  await start.click();
+  await expect(root.getByText(/同時実行数の上限に達している/)).toBeVisible();
+  await expect(root.getByText(/実行環境が変わりました/)).toHaveCount(0);
+  await expect(start).toBeDisabled();
 });
 
 test("変更が無ければ、差分の反映を押せない理由を示す", async ({ page }) => {

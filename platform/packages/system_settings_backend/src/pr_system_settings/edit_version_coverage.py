@@ -16,19 +16,11 @@ _VERSION_FIELDS = frozenset(
     {"version", "revision", "base_revision", "base_etag", "expected_revision"}
 )
 
-_LATER_SETTINGS = "#7588 の共通の設定の PR で版を求める"
-
 # 3 製品に同じ経路で載る API（製品に無いものは無視する）。
 SHARED_UPDATES_WITHOUT_VERSION: Mapping[str, str] = {
     "PATCH /api/settings/model": "画面は base_revision を必ず送る",
     "PUT /api/settings/trace-recording": "1 つの値だけを変える",
     "PUT /api/account/answer-style/enabled": "1 つの値だけを変える（本人だけのデータ）",
-    "PUT /api/settings/answer-notice": _LATER_SETTINGS,
-    "PATCH /api/settings/database": _LATER_SETTINGS,
-    "PATCH /api/settings/guardrail": _LATER_SETTINGS,
-    "PATCH /api/settings/oci": _LATER_SETTINGS,
-    "PATCH /api/settings/oci/object-storage": _LATER_SETTINGS,
-    "PATCH /api/settings/upload-storage": _LATER_SETTINGS,
 }
 
 
@@ -77,3 +69,19 @@ def assert_updates_require_version(
             "版を求めるようになったか、無くなった API です。一覧から消してください: "
             f"{sorted(stale)}"
         )
+
+
+# 版を別の API の応答で返す設定（1 つの画面に、別々に保存する区画がある）。
+_VERSION_SOURCES = {
+    "/api/settings/oci/object-storage": ("/api/settings/upload-storage", "object_storage_etag"),
+    "/api/settings/database/adb/settings": ("/api/settings/database", "adb_etag"),
+}
+
+
+def latest_settings_headers(
+    client: Any, url: str, headers: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """共通の設定を読み、その版を ``If-Match`` に付ける（画面が読んでから保存するのと同じ）。"""
+    source, key = _VERSION_SOURCES.get(url, (url, "etag"))
+    data = client.get(source, headers=dict(headers or {})).json()["data"]
+    return {**(headers or {}), "If-Match": f'"{data[key]}"'}

@@ -1,6 +1,6 @@
 import { fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Page, type Route, test } from "./fixtures/test";
-import { expandSidebarSections, mockDatabaseReady, mockLocalAuth, openRecipeActionMenu, openSidebarNav } from "./_helpers";
+import { documentKnowledgeBases, expandSidebarSections, mockDatabaseReady, mockLocalAuth, openRecipeActionMenu, openSidebarNav } from "./_helpers";
 
 // 段階レビュー可能なファイル処理(EXTRACT → CHUNK → INDEX)の REVIEW ゲート UI を検証する。
 // 文書状態が REVIEW のとき、DocumentWorkspace に「承認して Chunk 作成」と段階別再処理、
@@ -240,7 +240,7 @@ async function mockReviewWorkspace(page: Page, options: { extractionWarnings?: s
     fulfillDocumentInspection(route, { json: { data: chunkJob(), error_messages: [], warning_messages: [] } })
   );
   await page.route(`**/api/documents/${DOC_ID}/knowledge-bases`, (route) =>
-    fulfillDocumentInspection(route, { json: { data: [{ id: "kb-1", name: "社内規程" }], error_messages: [], warning_messages: [] } })
+    fulfillDocumentInspection(route, { json: { data: documentKnowledgeBases([{ id: "kb-1", name: "社内規程" }]), error_messages: [], warning_messages: [] } })
   );
   await page.route(`**/api/documents/${DOC_ID}/recipes/recipe-1/{extraction-export,extraction-view}**`, (route) =>
     fulfillDocumentInspection(route, {

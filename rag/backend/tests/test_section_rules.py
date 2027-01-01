@@ -10,9 +10,9 @@ from app.api.routes import documents as documents_route
 from app.main import app
 from app.rag.section_rules import SectionRule, preset_rules, sections_from_rules
 from app.schemas.extraction import DocumentElement
-from tests.support import AsgiTestClient
+from tests.latest_version_client import LatestVersionClient
 
-client = AsgiTestClient(app)
+client = LatestVersionClient(app)
 
 
 def _element(order: int, text: str, page: int | None = None, kind: str = "text") -> DocumentElement:

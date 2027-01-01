@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
+from fastapi import HTTPException
 from oracledb import DatabaseError
 
 from app.api.routes import knowledge_graph_builds as api
@@ -19,6 +20,7 @@ from app.clients.graph_candidate_cleanup import CandidateUnconfirmed
 from app.clients.graph_job_store import BuildConflict, GraphJobs
 from app.clients.graph_retention import Retired
 from app.rag import graph_retention
+from app.schemas.graph_jobs import Blocked
 from app.security.permissions import GRAPH_PUBLISH, permission_for_route
 
 
@@ -50,9 +52,32 @@ def test_running_build_blocks_deletion(monkeypatch: pytest.MonkeyPatch, state: s
         "_fetch_all",
         Mock(return_value=[_build("1", "PUBLISHED"), _build("2", state)]),
     )
-    with pytest.raises(BuildConflict):
+    with pytest.raises(BuildConflict) as error:
         graph_delete.delete_graph(_jobs())
+    assert error.value.reason == "BUSY"
     execute.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("reason", "text"),
+    [
+        ("BUSY", "構築中"),
+        ("CONCURRENCY_LIMIT", "同時実行数の上限"),
+        ("INCOMPLETE", "最新の対象と状態"),
+        (None, "最新の対象と状態"),
+    ],
+)
+async def test_refusal_tells_why(
+    monkeypatch: pytest.MonkeyPatch, reason: Blocked | None, text: str
+) -> None:
+    """後から操作した人に、実行中か上限かを伝える（#7614）。"""
+    client = Mock()
+    client.return_value._run_transaction = AsyncMock(side_effect=BuildConflict(reason))
+    monkeypatch.setattr(api, "OracleClient", client)
+    with pytest.raises(HTTPException) as error:
+        await api.delete_knowledge_graph("A")
+    assert error.value.status_code == 409
+    assert text in error.value.detail
 
 
 def test_deletes_generated_data_and_keeps_history(monkeypatch: pytest.MonkeyPatch) -> None:

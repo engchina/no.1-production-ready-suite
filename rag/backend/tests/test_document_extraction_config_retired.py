@@ -2,7 +2,7 @@
 
 抽出の正本はレシピの抽出の版（``rag_document_extractions``）、処理設定の正本はレシピの行
 （``rag_document_recipes.processing_config``）にある。API の型・文書の SELECT・状態の更新・
-再取込の初期化・削除の対象の収集・レシピ1の作成のどれも、文書の行の 2 列を読まず、消さない。
+削除の対象の収集・レシピ1の作成のどれも、文書の行の 2 列を読まず、消さない。
 """
 
 from __future__ import annotations
@@ -77,9 +77,8 @@ async def test_get_document_does_not_select_document_extraction(
         OracleClient._find_document_by_content_hash_with_oracle,
         OracleClient._get_document_with_oracle,
         OracleClient._update_document_status_with_oracle,
-        OracleClient._reset_document_ingestion_outputs_with_oracle,
     ],
-    ids=["select_document", "find_by_hash", "get_document", "update_status", "reset_outputs"],
+    ids=["select_document", "find_by_hash", "get_document", "update_status"],
 )
 def test_document_sql_does_not_name_retired_columns(function: object) -> None:
     """文書の行を読む・更新する SQL に旧列の名前が無い。"""
@@ -108,29 +107,6 @@ async def test_update_status_ingesting_does_not_clear_document_extraction(
 
     updates = [s for s in _document_statements(pool) if s.startswith("UPDATE rag_documents")]
     assert updates, "文書の行の状態は更新する"
-    assert all("extraction" not in s for s in updates)
-
-
-async def test_reset_document_ingestion_outputs_does_not_clear_document_extraction(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """再取込の初期化の UPDATE rag_documents は文書の行の抽出を消さない（読み手が無い）。"""
-    pool = FakeOraclePool()
-    client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
-    document = StoredDocument(
-        id="doc-a",
-        file_name="a.txt",
-        status=FileStatus.INDEXED,
-        uploaded_at=datetime(2026, 1, 1, tzinfo=UTC),
-    )
-    monkeypatch.setattr(oracle_module, "_select_document_state", lambda *_: document)
-    monkeypatch.setattr(oracle_module, "_lock_document_with_served_output", lambda *_: False)
-    monkeypatch.setattr(oracle_module, "_document_detail_in_transaction", lambda *_: object())
-
-    await client.reset_document_ingestion_outputs("doc-a")
-
-    updates = [s for s in _document_statements(pool) if s.startswith("UPDATE rag_documents")]
-    assert updates, "文書の行の状態は戻す"
     assert all("extraction" not in s for s in updates)
 
 

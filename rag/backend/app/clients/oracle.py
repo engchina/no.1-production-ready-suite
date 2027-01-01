@@ -62,7 +62,6 @@ from rag_parser_core.extraction import (
 )
 
 from app.clients.language_pack_release_store import LanguagePackReleaseStore
-from app.clients.native_hybrid_schema import hybrid_payload_sql
 from app.clients.oracle_call_timeout import applied_call_timeout
 from app.clients.oracle_read_stats import (
     current_db_call_stats,
@@ -82,6 +81,7 @@ from app.rag.chunking_small_to_big import FIRST_PAGE_CONTEXT_KEY, engine_search_
 from app.rag.extraction_field_adapter import (
     FieldDefinition,
     FieldSchemaStore,
+    field_schema_etag,
     field_schema_from_json,
 )
 from app.rag.extraction_revisions import extraction_content_changed
@@ -2525,11 +2525,17 @@ class OracleClient:
         self,
         document_id: str,
         knowledge_base_ids: Sequence[str],
+        *,
+        expected_etag: str | None = None,
     ) -> list[KnowledgeBaseRef]:
-        """文書の所属ナレッジベースを指定リストへ置換する。"""
+        """文書の所属ナレッジベースを指定リストへ置換する。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7588)。
+        """
         return await self._replace_document_knowledge_bases_with_oracle(
             document_id,
             knowledge_base_ids,
+            expected_etag=expected_etag,
         )
 
     async def list_document_knowledge_bases(self, document_id: str) -> list[KnowledgeBaseRef]:
@@ -2557,11 +2563,26 @@ class OracleClient:
         self,
         knowledge_base_id: str,
         fields: list[FieldDefinition] | None,
+        *,
+        expected_etag: str | None = None,
     ) -> None:
-        """KB の項目抽出の定義を保存する。None は未設定に戻す(全体の既定に従う。#548)。"""
+        """KB の項目抽出の定義を保存する。None は未設定に戻す(全体の既定に従う。#548)。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7588)。
+        """
         value = None if fields is None else FieldSchemaStore(fields=fields).model_dump()
 
         def operation(connection: OracleConnectionProtocol) -> None:
+            current = _fetch_one(
+                connection,
+                f"""SELECT extraction_fields FROM rag_knowledge_bases
+                WHERE knowledge_base_id=:id
+                AND {_oracle_knowledge_base_access_predicate_sql()} FOR UPDATE""",
+                _with_tenant_bind({"id": knowledge_base_id}),
+            )
+            ensure_edit_version(
+                expected_etag, field_schema_etag(_knowledge_base_extraction_fields(current))
+            )
             _execute(
                 connection,
                 _render_sql(
@@ -2972,13 +2993,22 @@ class OracleClient:
         document_id: str,
         recipe_id: str,
         config: DocumentProcessingConfig,
+        *,
+        expected_etag: str | None = None,
     ) -> dict[str, object]:
-        """既存の正式レシピに活動中 job が無ければ設定を保存し revision を進める。"""
+        """既存の正式レシピに活動中 job が無ければ設定を保存し revision を進める。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7588)。
+        """
 
         def operation(connection: OracleConnectionProtocol) -> dict[str, object]:
             recipe = _select_document_recipe_for_update(connection, document_id, recipe_id)
             if recipe is None:
                 raise KeyError("レシピが見つかりません。")
+            ensure_edit_version(
+                expected_etag,
+                document_recipe_etag(_document_recipe_row(recipe)["processing_config"]),
+            )
             active = _fetch_one(
                 connection,
                 """
@@ -3107,7 +3137,11 @@ class OracleClient:
         preprocess_artifact: DocumentPreprocessArtifact | None = None,
         active_extraction_recipe_id: str | None = None,
     ) -> None:
-        """レシピ単位の工程状態と成果物ポインタを更新する。"""
+        """レシピ単位の工程状態と成果物ポインタを更新する。
+
+        抽出のポインタを移すときは、どこからも参照されなくなった前の抽出を同じ transaction で消す
+        (投入では消さないため、ここで消さないと残り続ける。#7605)。
+        """
         updates = {
             "recipe_id": recipe_id,
             "status": status.value,
@@ -3122,6 +3156,19 @@ class OracleClient:
         }
 
         def operation(connection: OracleConnectionProtocol) -> None:
+            previous = (
+                _fetch_one(
+                    connection,
+                    """
+                    SELECT document_id, active_extraction_recipe_id FROM rag_document_recipes
+                    WHERE recipe_id = :recipe_id
+                    FOR UPDATE
+                    """,
+                    {"recipe_id": recipe_id},
+                )
+                if active_extraction_recipe_id is not None
+                else None
+            )
             _execute(
                 connection,
                 """
@@ -3146,6 +3193,12 @@ class OracleClient:
                 updates,
                 input_sizes=_json_input_sizes("preprocess_artifact"),
             )
+            if previous is not None and previous["active_extraction_recipe_id"]:
+                _delete_unreferenced_extraction(
+                    connection,
+                    document_id=str(previous["document_id"]),
+                    extraction_recipe_id=str(previous["active_extraction_recipe_id"]),
+                )
 
         await self._run_transaction(operation)
 
@@ -3287,18 +3340,6 @@ class OracleClient:
             _with_tenant_bind({"document_id": document_id, "recipe_id": recipe_id}),
         )
 
-    async def document_has_served_output(self, document_id: str) -> bool:
-        """検索に出している版（active かつ索引済みの chunk_set）が文書にあるか（#4115）。"""
-        row = await self._fetch_one(
-            """
-            SELECT 1 AS served FROM rag_chunk_sets
-            WHERE document_id = :document_id AND is_active = 1 AND status = 'INDEXED'
-            FETCH FIRST 1 ROWS ONLY
-            """,
-            {"document_id": document_id},
-        )
-        return row is not None
-
     async def served_extraction_ids(self, document_id: str) -> set[str]:
         """検索に出している版・退役した版・確認待ちの候補が読む抽出の ID。
 
@@ -3316,21 +3357,6 @@ class OracleClient:
             {"document_id": document_id},
         )
         return {str(row["extraction_recipe_id"]) for row in rows}
-
-    async def delete_recipe_segment_checkpoints(self, document_id: str, recipe_id: str) -> None:
-        """再取込で解析をやり直すよう、レシピの区間の checkpoint だけを消す（#4115）。"""
-
-        def operation(connection: OracleConnectionProtocol) -> None:
-            _execute(
-                connection,
-                """
-                DELETE FROM rag_ingestion_segments
-                WHERE document_id = :document_id AND recipe_id = :recipe_id
-                """,
-                {"document_id": document_id, "recipe_id": recipe_id},
-            )
-
-        await self._run_transaction(operation)
 
     async def upsert_chunk_set(
         self,
@@ -4630,49 +4656,44 @@ class OracleClient:
 
     async def list_answer_prompts(self) -> dict[str, dict[str, object]]:
         """編集した回答生成のプロンプトを {key: {content, updated_at}} で返す(未編集は含めない)。"""
-        rows = await self._fetch_all(
-            "SELECT prompt_key, content, updated_at FROM rag_answer_prompts", {}
-        )
-        return {
-            str(row["prompt_key"]): {
-                "content": str(row.get("content") or ""),
-                "updated_at": row.get("updated_at"),
-            }
-            for row in rows
-        }
+        return await self._run_transaction(_answer_prompt_rows)
 
-    async def save_answer_prompt(self, key: str, content: str) -> None:
-        """回答生成のプロンプトを保存する(同じ key は上書き)。"""
+    async def edit_answer_prompts(
+        self, edit: Callable[[dict[str, dict[str, object]]], Mapping[str, str | None]]
+    ) -> dict[str, dict[str, object]]:
+        """今の保存値を ``edit`` へ渡し、返った変更（None は既定へ戻す）を保存して、後の値を返す。
 
-        def operation(connection: OracleConnectionProtocol) -> None:
-            _execute(
-                connection,
-                """
-                MERGE INTO rag_answer_prompts target
-                USING (SELECT :prompt_key AS prompt_key FROM dual) source
-                ON (target.prompt_key = source.prompt_key)
-                WHEN MATCHED THEN UPDATE SET
-                    target.content = :content,
-                    target.updated_at = SYSTIMESTAMP
-                WHEN NOT MATCHED THEN INSERT (prompt_key, content)
-                VALUES (:prompt_key, :content)
-                """,
-                {"prompt_key": key, "content": content},
-            )
+        1 つの保存が別の行も移すので、行でなく表を lock する（行が無いときも直列になる）。
+        版の照合も ``edit`` の中で行い、断るときは例外を投げる(#7588)。
+        """
 
-        await self._run_transaction(operation)
+        def operation(connection: OracleConnectionProtocol) -> dict[str, dict[str, object]]:
+            _execute(connection, "LOCK TABLE rag_answer_prompts IN EXCLUSIVE MODE", {})
+            for key, content in edit(_answer_prompt_rows(connection)).items():
+                if content is None:
+                    _execute(
+                        connection,
+                        "DELETE FROM rag_answer_prompts WHERE prompt_key = :prompt_key",
+                        {"prompt_key": key},
+                    )
+                    continue
+                _execute(
+                    connection,
+                    """
+                    MERGE INTO rag_answer_prompts target
+                    USING (SELECT :prompt_key AS prompt_key FROM dual) source
+                    ON (target.prompt_key = source.prompt_key)
+                    WHEN MATCHED THEN UPDATE SET
+                        target.content = :content,
+                        target.updated_at = SYSTIMESTAMP
+                    WHEN NOT MATCHED THEN INSERT (prompt_key, content)
+                    VALUES (:prompt_key, :content)
+                    """,
+                    {"prompt_key": key, "content": content},
+                )
+            return _answer_prompt_rows(connection)
 
-    async def delete_answer_prompt(self, key: str) -> bool:
-        """保存した回答生成のプロンプトを消して既定値へ戻す。消した場合 True。"""
-
-        def operation(connection: OracleConnectionProtocol) -> int:
-            return _execute_count(
-                connection,
-                "DELETE FROM rag_answer_prompts WHERE prompt_key = :prompt_key",
-                {"prompt_key": key},
-            )
-
-        return await self._run_transaction(operation) > 0
+        return await self._run_transaction(operation)
 
     async def answer_prompt_overrides(self) -> dict[str, str]:
         """回答・解析へ渡すプロンプトの上書き({key: content})。編集できる key だけを渡す。"""
@@ -4974,11 +4995,21 @@ class OracleClient:
     # --- 回答生成設定 / Prompt 版 -----------------------------------------
 
     async def create_ingestion_job(
-        self, job: IngestionJob, *, expected_current_release_id: str | None = None
+        self,
+        job: IngestionJob,
+        *,
+        expected_current_release_id: str | None = None,
+        clear_segment_checkpoints: bool = False,
     ) -> IngestionJob:
-        """取込 job を永続化する。"""
+        """取込 job を永続化する。
+
+        ``clear_segment_checkpoints`` は、解析をやり直す投入で渡す。待機中・実行中の job が無い
+        ことを確かめた同じ transaction で、そのレシピの区間の checkpoint を消す(#7605)。
+        """
         return await self._create_ingestion_job_with_oracle(
-            job, expected_current_release_id=expected_current_release_id
+            job,
+            expected_current_release_id=expected_current_release_id,
+            clear_segment_checkpoints=clear_segment_checkpoints,
         )
 
     async def get_ingestion_job(self, job_id: str) -> IngestionJob | None:
@@ -5829,10 +5860,20 @@ class OracleClient:
         self,
         document_id: str,
         classification: DocumentClassification,
+        *,
+        expected_etag: str | None = None,
     ) -> DocumentDetail:
-        """文書の分類と有効期間を保存する(空なら列を NULL に戻す)。"""
+        """文書の分類と有効期間を保存する(空なら列を NULL に戻す)。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7588)。
+        """
 
         def operation(connection: OracleConnectionProtocol) -> DocumentDetail:
+            if expected_etag is not None:
+                if _select_document_for_update(connection, document_id) is None:
+                    raise KeyError(f"document_id={document_id} は存在しません。")
+                current = _select_document_detail_with_refs(connection, document_id)
+                ensure_edit_version(expected_etag, current.classification_etag)
             _execute(
                 connection,
                 _render_sql(
@@ -6009,48 +6050,6 @@ class OracleClient:
             )
 
         await self._run_transaction(operation)
-
-    async def reset_document_ingestion_outputs(
-        self,
-        document_id: str,
-        *,
-        status: FileStatus = FileStatus.UPLOADED,
-        error_message: str | None = None,
-    ) -> DocumentDetail:
-        """再取込前に旧抽出・索引・checkpoint と派生状態を破棄する。"""
-        return await self._reset_document_ingestion_outputs_with_oracle(
-            document_id=document_id,
-            status=status,
-            error_message=error_message,
-        )
-
-    async def reset_document_chunk_outputs(
-        self,
-        document_id: str,
-        *,
-        status: FileStatus = FileStatus.REVIEW,
-        error_message: str | None = None,
-    ) -> DocumentDetail:
-        """CHUNK 再処理前に chunk 以降だけを破棄する。"""
-        return await self._reset_document_chunk_outputs_with_oracle(
-            document_id=document_id,
-            status=status,
-            error_message=error_message,
-        )
-
-    async def reset_document_index_outputs(
-        self,
-        document_id: str,
-        *,
-        status: FileStatus = FileStatus.CHUNKED,
-        error_message: str | None = None,
-    ) -> DocumentDetail:
-        """INDEX 再処理前に embedding/index/binding だけを破棄する。"""
-        return await self._reset_document_index_outputs_with_oracle(
-            document_id=document_id,
-            status=status,
-            error_message=error_message,
-        )
 
     async def save_index(
         self,
@@ -8971,10 +8970,8 @@ class OracleClient:
         unique_document_ids = _unique_sequence(document_ids)
 
         def operation(connection: OracleConnectionProtocol) -> KnowledgeBaseDetail:
+            _lock_documents(connection, unique_document_ids)
             knowledge_base = _require_active_knowledge_base(connection, knowledge_base_id)
-            for document_id in unique_document_ids:
-                if _select_document_state(connection, document_id) is None:
-                    raise KeyError(f"document_id={document_id} は存在しません。")
             _executemany(
                 connection,
                 """
@@ -9025,10 +9022,9 @@ class OracleClient:
         """Oracle membership table から文書所属を削除する。"""
 
         def operation(connection: OracleConnectionProtocol) -> KnowledgeBaseDetail:
+            _lock_documents(connection, [document_id])
             # アーカイブ済みの KB は所属の追加と同じく解除もしない（#961）。
             knowledge_base = _require_active_knowledge_base(connection, knowledge_base_id)
-            if _select_document_state(connection, document_id) is None:
-                raise KeyError(f"document_id={document_id} は存在しません。")
             # 文書は 1 つ以上の KB に所属させる（knowledge-base-management.md §6.2）。
             # 最後の所属を外すときは DEFAULT へ移し、未所属の文書を作らない
             # （利用者の KB 範囲外の所属も数える）。
@@ -9073,13 +9069,25 @@ class OracleClient:
         self,
         document_id: str,
         knowledge_base_ids: Sequence[str],
+        *,
+        expected_etag: str | None = None,
     ) -> list[KnowledgeBaseRef]:
         """Oracle membership table の文書所属を置換する。"""
         unique_knowledge_base_ids = _unique_sequence(knowledge_base_ids)
 
         def operation(connection: OracleConnectionProtocol) -> list[KnowledgeBaseRef]:
-            if _select_document_state(connection, document_id) is None:
-                raise KeyError(f"document_id={document_id} は存在しません。")
+            _lock_documents(connection, [document_id])
+            ensure_edit_version(
+                expected_etag,
+                document_knowledge_bases_etag(
+                    [
+                        _knowledge_base_ref_from_row(row)
+                        for row in _fetch_all(
+                            connection, *_document_shared_knowledge_bases_query(document_id)
+                        )
+                    ]
+                ),
+            )
             knowledge_bases = [
                 _require_active_knowledge_base(connection, knowledge_base_id)
                 for knowledge_base_id in unique_knowledge_base_ids
@@ -9133,32 +9141,8 @@ class OracleClient:
         document_id: str,
     ) -> list[KnowledgeBaseRef]:
         """Oracle membership table から文書所属を取得する。"""
-        rows = await self._fetch_all(
-            """
-            SELECT
-                kb.knowledge_base_id,
-                kb.name
-            FROM rag_document_knowledge_bases dkb
-            JOIN rag_knowledge_bases kb
-                ON kb.knowledge_base_id = dkb.knowledge_base_id
-            JOIN rag_documents d
-                ON d.document_id = dkb.document_id
-            WHERE dkb.document_id = :document_id
-              AND kb.owner_user_uuid IS NULL
-              AND {document_access_sql}
-              AND {knowledge_base_access_sql}
-            ORDER BY {kb_name_order}
-            """.format(
-                document_access_sql=_oracle_access_predicate_sql(alias="d"),
-                knowledge_base_access_sql=_oracle_knowledge_base_access_predicate_sql(alias="kb"),
-                kb_name_order=name_order_by_sql("kb.name", "kb.knowledge_base_id"),
-            ),
-            _with_tenant_bind({"document_id": document_id}),
-        )
-        return [
-            KnowledgeBaseRef(id=str(row["knowledge_base_id"]), name=str(row["name"]))
-            for row in rows
-        ]
+        sql, binds = _document_shared_knowledge_bases_query(document_id)
+        return [_knowledge_base_ref_from_row(row) for row in await self._fetch_all(sql, binds)]
 
     async def _document_knowledge_base_refs_by_document_id_with_oracle(
         self,
@@ -9231,7 +9215,11 @@ class OracleClient:
         )
 
     async def _create_ingestion_job_with_oracle(
-        self, job: IngestionJob, *, expected_current_release_id: str | None = None
+        self,
+        job: IngestionJob,
+        *,
+        expected_current_release_id: str | None = None,
+        clear_segment_checkpoints: bool = False,
     ) -> IngestionJob:
         """Oracle ingestion job table へ job を作成する。"""
 
@@ -9271,6 +9259,15 @@ class OracleClient:
                 )
                 if active is not None:
                     raise ValueError("このレシピは処理中または待機中です。")
+                if clear_segment_checkpoints:
+                    _execute(
+                        connection,
+                        """
+                        DELETE FROM rag_ingestion_segments
+                        WHERE document_id = :document_id AND recipe_id = :recipe_id
+                        """,
+                        {"document_id": job.document_id, "recipe_id": job.recipe_id},
+                    )
             _execute(
                 connection,
                 INGESTION_JOB_INSERT_SQL,
@@ -9278,7 +9275,8 @@ class OracleClient:
             )
             return job
 
-        return await self._run_transaction(operation)
+        # 文書の削除は区間の後にレシピの行を消すので、区間とレシピの行の順が逆になる(#7605)。
+        return await self._run_transaction(operation, retry_deadlocks=True)
 
     async def pin_ingestion_job_language_pack(self, job_id: str, release_id: str) -> str:
         def operation(connection: OracleConnectionProtocol) -> str:
@@ -11090,309 +11088,6 @@ class OracleClient:
 
         return await self._run_transaction(operation)
 
-    async def _reset_document_ingestion_outputs_with_oracle(
-        self,
-        *,
-        document_id: str,
-        status: FileStatus,
-        error_message: str | None,
-    ) -> DocumentDetail:
-        """同一文書の再取込開始時に、旧実体化結果を transaction 内で初期化する。"""
-
-        def operation(connection: OracleConnectionProtocol) -> DocumentDetail:
-            existing = _select_document_state(connection, document_id)
-            if existing is None:
-                raise KeyError(f"document_id={document_id} は存在しません。")
-
-            if _lock_document_with_served_output(connection, document_id):
-                return _document_detail_in_transaction(connection, document_id)
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                DELETE FROM rag_ingestion_segments
-                WHERE document_id = :document_id
-                  AND EXISTS (
-                      SELECT 1
-                      FROM rag_documents d
-                      WHERE d.document_id = rag_ingestion_segments.document_id
-                        AND {access_predicate}
-                  )
-                """,
-                    access_predicate=_oracle_access_predicate_sql(alias="d"),
-                ),
-                _with_tenant_bind({"document_id": document_id}),
-            )
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                DELETE FROM rag_artifact_layers
-                WHERE document_id = :document_id
-                  AND EXISTS (
-                      SELECT 1
-                      FROM rag_documents d
-                      WHERE d.document_id = rag_artifact_layers.document_id
-                        AND {access_predicate}
-                  )
-                """,
-                    access_predicate=_oracle_access_predicate_sql(alias="d"),
-                ),
-                _with_tenant_bind({"document_id": document_id}),
-            )
-            _execute(
-                connection,
-                "DELETE FROM rag_chunk_set_sections WHERE document_id = :document_id",
-                {"document_id": document_id},
-            )
-            _execute(
-                connection,
-                """
-                DELETE FROM rag_chunks
-                WHERE document_id = :document_id
-                """,
-                {"document_id": document_id},
-            )
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                DELETE FROM rag_chunk_sets
-                WHERE document_id = :document_id
-                  AND EXISTS (
-                      SELECT 1
-                      FROM rag_documents d
-                      WHERE d.document_id = rag_chunk_sets.document_id
-                        AND {access_predicate}
-                  )
-                """,
-                    access_predicate=_oracle_access_predicate_sql(alias="d"),
-                ),
-                _with_tenant_bind({"document_id": document_id}),
-            )
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                DELETE FROM rag_document_extractions
-                WHERE document_id = :document_id
-                  AND EXISTS (
-                      SELECT 1
-                      FROM rag_documents d
-                      WHERE d.document_id = rag_document_extractions.document_id
-                        AND {access_predicate}
-                  )
-                """,
-                    access_predicate=_oracle_access_predicate_sql(alias="d"),
-                ),
-                _with_tenant_bind({"document_id": document_id}),
-            )
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                UPDATE rag_documents
-                SET
-                    status = :status,
-                    error_message = :error_message,
-                    indexed_at = NULL
-                WHERE document_id = :document_id
-                  AND {access_predicate}
-                """,
-                    access_predicate=_oracle_access_predicate_sql(),
-                ),
-                _with_tenant_bind(
-                    {
-                        "document_id": document_id,
-                        "status": status.value,
-                        "error_message": error_message,
-                    }
-                ),
-            )
-            return _document_detail_in_transaction(connection, document_id)
-
-        return await self._run_transaction(operation)
-
-    async def _reset_document_chunk_outputs_with_oracle(
-        self,
-        *,
-        document_id: str,
-        status: FileStatus,
-        error_message: str | None,
-    ) -> DocumentDetail:
-        """同一文書の再 chunk 前に、chunk 以降を transaction 内で初期化する。"""
-
-        def operation(connection: OracleConnectionProtocol) -> DocumentDetail:
-            existing = _select_document_state(connection, document_id)
-            if existing is None:
-                raise KeyError(f"document_id={document_id} は存在しません。")
-
-            if _lock_document_with_served_output(connection, document_id):
-                return _document_detail_in_transaction(connection, document_id)
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                DELETE FROM rag_artifact_layers
-                WHERE document_id = :document_id
-                  AND EXISTS (
-                      SELECT 1 FROM rag_documents d
-                      WHERE d.document_id = rag_artifact_layers.document_id
-                        AND {access_predicate}
-                  )
-                """,
-                    access_predicate=_oracle_access_predicate_sql(alias="d"),
-                ),
-                _with_tenant_bind({"document_id": document_id}),
-            )
-            _execute(
-                connection,
-                "DELETE FROM rag_chunk_set_sections WHERE document_id = :document_id",
-                {"document_id": document_id},
-            )
-            _execute(
-                connection,
-                "DELETE FROM rag_chunks WHERE document_id = :document_id",
-                {"document_id": document_id},
-            )
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                DELETE FROM rag_chunk_sets
-                WHERE document_id = :document_id
-                  AND EXISTS (
-                      SELECT 1 FROM rag_documents d
-                      WHERE d.document_id = rag_chunk_sets.document_id
-                        AND {access_predicate}
-                  )
-                """,
-                    access_predicate=_oracle_access_predicate_sql(alias="d"),
-                ),
-                _with_tenant_bind({"document_id": document_id}),
-            )
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                UPDATE rag_documents
-                SET status = :status,
-                    error_message = :error_message,
-                    indexed_at = NULL
-                WHERE document_id = :document_id
-                  AND {access_predicate}
-                """,
-                    access_predicate=_oracle_access_predicate_sql(),
-                ),
-                _with_tenant_bind(
-                    {
-                        "document_id": document_id,
-                        "status": status.value,
-                        "error_message": error_message,
-                    }
-                ),
-            )
-            return _document_detail_in_transaction(connection, document_id)
-
-        return await self._run_transaction(operation)
-
-    async def _reset_document_index_outputs_with_oracle(
-        self,
-        *,
-        document_id: str,
-        status: FileStatus,
-        error_message: str | None,
-    ) -> DocumentDetail:
-        """同一文書の再 index 前に、embedding/index/binding だけ初期化する。"""
-
-        def operation(connection: OracleConnectionProtocol) -> DocumentDetail:
-            existing = _select_document_state(connection, document_id)
-            if existing is None:
-                raise KeyError(f"document_id={document_id} は存在しません。")
-
-            if _lock_document_with_served_output(connection, document_id):
-                return _document_detail_in_transaction(connection, document_id)
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                DELETE FROM rag_artifact_layers
-                WHERE document_id = :document_id
-                  AND EXISTS (
-                      SELECT 1 FROM rag_documents d
-                      WHERE d.document_id = rag_artifact_layers.document_id
-                        AND {access_predicate}
-                  )
-                """,
-                    access_predicate=_oracle_access_predicate_sql(alias="d"),
-                ),
-                _with_tenant_bind({"document_id": document_id}),
-            )
-            # 埋め込みを消し、原生索引の JSON を本文だけにする(別表の行を直接消すときは、
-            # 呼出し側が JSON を作り直す。#5241)。
-            _execute(
-                connection,
-                """
-                DELETE FROM rag_chunk_embeddings e
-                WHERE e.chunk_id IN (
-                    SELECT c.chunk_id FROM rag_chunks c WHERE c.document_id = :document_id
-                )
-                """,
-                {"document_id": document_id},
-            )
-            text_only_payload = hybrid_payload_sql("c.search_text", "NULL")
-            _execute(
-                connection,
-                f"""
-                UPDATE rag_chunks c SET c.hybrid_payload = {text_only_payload}
-                WHERE c.document_id = :document_id
-                """,
-                {"document_id": document_id},
-            )
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                UPDATE rag_chunk_sets
-                SET status = 'CHUNKED',
-                    vector_count = 0,
-                    updated_at = SYSTIMESTAMP
-                WHERE document_id = :document_id
-                  AND EXISTS (
-                      SELECT 1 FROM rag_documents d
-                      WHERE d.document_id = rag_chunk_sets.document_id
-                        AND {access_predicate}
-                  )
-                """,
-                    access_predicate=_oracle_access_predicate_sql(alias="d"),
-                ),
-                _with_tenant_bind({"document_id": document_id}),
-            )
-            _execute(
-                connection,
-                _render_sql(
-                    """
-                UPDATE rag_documents
-                SET status = :status,
-                    error_message = :error_message,
-                    indexed_at = NULL
-                WHERE document_id = :document_id
-                  AND {access_predicate}
-                """,
-                    access_predicate=_oracle_access_predicate_sql(),
-                ),
-                _with_tenant_bind(
-                    {
-                        "document_id": document_id,
-                        "status": status.value,
-                        "error_message": error_message,
-                    }
-                ),
-            )
-            return _document_detail_in_transaction(connection, document_id)
-
-        return await self._run_transaction(operation)
-
     async def _delete_document_with_oracle(self, document_id: str) -> bool:
         """Oracle document table と関連 chunk/vector/ingestion 行を同一 transaction で削除する。"""
 
@@ -12805,23 +12500,32 @@ def _delete_chunk_set_outputs(
         if chunk_set.get("extraction_recipe_id")
     }
     for stale_extraction in sorted(stale_extractions):
-        _execute(
-            connection,
-            """
-            DELETE FROM rag_document_extractions e
-            WHERE e.document_id = :document_id
-              AND e.extraction_recipe_id = :extraction_recipe_id
-              AND NOT EXISTS (
-                  SELECT 1 FROM rag_chunk_sets cs
-                  WHERE cs.extraction_recipe_id = e.extraction_recipe_id
-              )
-              AND NOT EXISTS (
-                  SELECT 1 FROM rag_document_recipes r
-                  WHERE r.active_extraction_recipe_id = e.extraction_recipe_id
-              )
-            """,
-            {"document_id": document_id, "extraction_recipe_id": stale_extraction},
+        _delete_unreferenced_extraction(
+            connection, document_id=document_id, extraction_recipe_id=stale_extraction
         )
+
+
+def _delete_unreferenced_extraction(
+    connection: OracleConnectionProtocol, *, document_id: str, extraction_recipe_id: str
+) -> None:
+    """どの chunk_set・レシピからも参照されない抽出なら消す。"""
+    _execute(
+        connection,
+        """
+        DELETE FROM rag_document_extractions e
+        WHERE e.document_id = :document_id
+          AND e.extraction_recipe_id = :extraction_recipe_id
+          AND NOT EXISTS (
+              SELECT 1 FROM rag_chunk_sets cs
+              WHERE cs.extraction_recipe_id = e.extraction_recipe_id
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM rag_document_recipes r
+              WHERE r.active_extraction_recipe_id = e.extraction_recipe_id
+          )
+        """,
+        {"document_id": document_id, "extraction_recipe_id": extraction_recipe_id},
+    )
 
 
 def _feedback_personal_binds(
@@ -13391,48 +13095,6 @@ _DOCUMENT_LIST_COLUMNS_SQL = (
 )
 
 
-def _lock_document_with_served_output(
-    connection: OracleConnectionProtocol,
-    document_id: str,
-) -> bool:
-    """文書の行を lock し、検索に出している版があるかを返す。
-
-    切替も文書の行を更新するので、lock の後の判定は進行中の切替の結果を見る（#4166）。
-    """
-    _fetch_one(
-        connection,
-        "SELECT document_id FROM rag_documents WHERE document_id = :document_id FOR UPDATE",
-        {"document_id": document_id},
-    )
-    return (
-        _fetch_one(
-            connection,
-            """
-            SELECT 1 AS served FROM rag_chunk_sets
-            WHERE document_id = :document_id AND is_active = 1 AND status = 'INDEXED'
-            FETCH FIRST 1 ROWS ONLY
-            """,
-            {"document_id": document_id},
-        )
-        is not None
-    )
-
-
-def _document_detail_in_transaction(
-    connection: OracleConnectionProtocol,
-    document_id: str,
-) -> DocumentDetail:
-    """transaction の中で文書の詳細（所属の KB つき）を読み直す。"""
-    document = _select_document(connection, document_id)
-    if document is None:
-        raise KeyError(f"document_id={document_id} は存在しません。")
-    return _to_document_detail(document).model_copy(
-        update={
-            "knowledge_bases": _select_document_knowledge_base_refs(connection, document_id),
-        }
-    )
-
-
 def _select_document_state(
     connection: OracleConnectionProtocol,
     document_id: str,
@@ -13474,6 +13136,17 @@ def _select_document_for_update(
         ),
         _with_tenant_bind({"document_id": document_id}),
     )
+
+
+def _lock_documents(connection: OracleConnectionProtocol, document_ids: Sequence[str]) -> None:
+    """所属を変える前に文書の行を lock する。見えない文書は KeyError。
+
+    置換・追加・外すのどれも、所属の行より先に文書の行を（ID の順に）取る。所属の変更が 1 つずつに
+    なり、版を比べた後に変わらず、互いに待ち合うこともない（#7588）。
+    """
+    for document_id in sorted(document_ids):
+        if _select_document_for_update(connection, document_id) is None:
+            raise KeyError(f"document_id={document_id} は存在しません。")
 
 
 def _merge_document_extraction_artifact(
@@ -14266,6 +13939,36 @@ def _select_document_knowledge_base_refs(
     return [
         KnowledgeBaseRef(id=str(row["knowledge_base_id"]), name=str(row["name"])) for row in rows
     ]
+
+
+def _document_shared_knowledge_bases_query(document_id: str) -> tuple[str, dict[str, object]]:
+    """文書の所属（画面に出す共有のナレッジベース）を読む SQL。版も同じ結果から作る（#7588）。"""
+    return (
+        """
+        SELECT
+            kb.knowledge_base_id,
+            kb.name
+        FROM rag_document_knowledge_bases dkb
+        JOIN rag_knowledge_bases kb
+            ON kb.knowledge_base_id = dkb.knowledge_base_id
+        JOIN rag_documents d
+            ON d.document_id = dkb.document_id
+        WHERE dkb.document_id = :document_id
+          AND kb.owner_user_uuid IS NULL
+          AND {document_access_sql}
+          AND {knowledge_base_access_sql}
+        ORDER BY {kb_name_order}
+        """.format(
+            document_access_sql=_oracle_access_predicate_sql(alias="d"),
+            knowledge_base_access_sql=_oracle_knowledge_base_access_predicate_sql(alias="kb"),
+            kb_name_order=name_order_by_sql("kb.name", "kb.knowledge_base_id"),
+        ),
+        _with_tenant_bind({"document_id": document_id}),
+    )
+
+
+def _knowledge_base_ref_from_row(row: Mapping[str, object]) -> KnowledgeBaseRef:
+    return KnowledgeBaseRef(id=str(row["knowledge_base_id"]), name=str(row["name"]))
 
 
 def _row_to_dict(row: object, description: Sequence[Sequence[Any]] | None) -> dict[str, object]:
@@ -18229,6 +17932,30 @@ def _to_knowledge_base_summary(
         updated_at=knowledge_base.updated_at,
         archived_at=knowledge_base.archived_at,
     )
+
+
+def _answer_prompt_rows(connection: OracleConnectionProtocol) -> dict[str, dict[str, object]]:
+    rows = _fetch_all(
+        connection, "SELECT prompt_key, content, updated_at FROM rag_answer_prompts", {}
+    )
+    return {
+        str(row["prompt_key"]): {
+            "content": str(row.get("content") or ""),
+            "updated_at": row.get("updated_at"),
+        }
+        for row in rows
+    }
+
+
+def document_recipe_etag(processing_config: object) -> str:
+    """レシピの明示設定だけの版。処理の状態では変わらない（`config_revision` は、切り替えの方法
+    だけの変更では進まないので使わない。#7588）。"""
+    return edit_etag({"processing_config": processing_config or {}})
+
+
+def document_knowledge_bases_etag(knowledge_bases: Sequence[KnowledgeBaseRef]) -> str:
+    """文書の所属ナレッジベースの版（名前の変更では変わらない。#7588）。"""
+    return edit_etag({"ids": sorted(knowledge_base.id for knowledge_base in knowledge_bases)})
 
 
 def _knowledge_base_etag(knowledge_base: StoredKnowledgeBase) -> str:

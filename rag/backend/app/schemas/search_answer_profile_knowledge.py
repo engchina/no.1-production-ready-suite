@@ -71,6 +71,7 @@ class RuntimeKnowledgeData(BaseModel):
     """検索・回答プロファイルの用語・同義語(rag_poc runtime knowledge の標準形式)。"""
 
     search_answer_profile_id: str
+    # 各行の `etag` は、その用語の編集の版（更新・削除のとき `If-Match` で送る。#7588）。
     terms: list[dict[str, JsonValue]] = Field(default_factory=list)
 
 

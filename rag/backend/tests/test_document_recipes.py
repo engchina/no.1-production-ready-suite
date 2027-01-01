@@ -570,7 +570,7 @@ async def test_recipe_segment_retry_creates_extract_job_for_same_recipe(
                 ),
             ]
 
-        async def create_ingestion_job(self, job: IngestionJob) -> IngestionJob:
+        async def create_ingestion_job(self, job: IngestionJob, **_: object) -> IngestionJob:
             self.created = job
             return job
 
@@ -847,7 +847,7 @@ class _FakeRecipeJobOracle:
     async def get_ingestion_job(self, job_id: str) -> IngestionJob | None:
         return self.jobs.get(job_id)
 
-    async def create_ingestion_job(self, job: IngestionJob) -> IngestionJob:
+    async def create_ingestion_job(self, job: IngestionJob, **_: object) -> IngestionJob:
         if job.recipe_id is not None and any(
             existing.recipe_id == job.recipe_id
             and existing.status in {IngestionJobStatus.QUEUED, IngestionJobStatus.RUNNING}

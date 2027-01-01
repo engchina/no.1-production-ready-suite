@@ -13,7 +13,7 @@ export function AnswerNoticeSettingsClient() {
     <AnswerNoticeSettingsPage
       api={{
         get: (options) => api.getAnswerNoticeSettings(options),
-        update: (payload) => api.updateAnswerNoticeSettings(payload),
+        update: (version, payload) => api.updateAnswerNoticeSettings(version, payload),
       }}
       messages={{
         settingsDescription: t("settings.answerNotice.description"),

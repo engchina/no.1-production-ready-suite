@@ -17,13 +17,14 @@ import logging
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol
 
-from fastapi import APIRouter, HTTPException, params
+from fastapi import APIRouter, Header, HTTPException, params
+from pr_backend_core.api.edit_version import edit_etag, require_if_match
 from pr_backend_core.schemas import ApiResponse
 from pydantic import BaseModel, ConfigDict
 
-from .env_file import write_env_values
+from .env_file import versioned_env_update, write_env_values
 from .oci import test_oci_config
 from .oci_auth import load_oci_config_without_prompt
 
@@ -393,6 +394,8 @@ class GuardrailSettingsData(BaseModel):
     output_enabled: bool
     oci_configured: bool
     oci_warning_code: GuardrailWarningCode | None = None
+    # 編集の版。保存のときに `If-Match` で送る（D-7584・#7588）。
+    etag: str
 
 
 class GuardrailSettingsUpdate(BaseModel):
@@ -411,13 +414,21 @@ def guardrail_readiness_code(settings: Any) -> GuardrailWarningCode | None:
     return None
 
 
+def _guardrail_values(settings: Any) -> dict[str, bool]:
+    return {
+        "input_enabled": bool(getattr(settings, "guardrails_input_enabled", False)),
+        "output_enabled": bool(getattr(settings, "guardrails_output_enabled", False)),
+    }
+
+
 def guardrail_settings_data(settings: Any) -> GuardrailSettingsData:
     code = guardrail_readiness_code(settings)
+    values = _guardrail_values(settings)
     return GuardrailSettingsData(
-        input_enabled=bool(getattr(settings, "guardrails_input_enabled", False)),
-        output_enabled=bool(getattr(settings, "guardrails_output_enabled", False)),
+        **values,
         oci_configured=code is None,
         oci_warning_code=code,
+        etag=edit_etag(values),
     )
 
 
@@ -441,32 +452,43 @@ def build_guardrail_router(
     )
     def update_guardrail_settings(
         payload: GuardrailSettingsUpdate,
+        if_match: Annotated[str | None, Header(alias="If-Match")] = None,
     ) -> ApiResponse[GuardrailSettingsData]:
-        settings = get_settings()
-        if (payload.input_enabled or payload.output_enabled) and guardrail_readiness_code(settings):
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    "OCI Guardrails を有効にする前に、OCI 認証と compartment を設定してください。"
-                ),
-            )
-        try:
-            write_env_values(
-                env_file(),
-                {
-                    "PLATFORM_GUARDRAILS_INPUT_ENABLED": str(payload.input_enabled).lower(),
-                    "PLATFORM_GUARDRAILS_OUTPUT_ENABLED": str(payload.output_enabled).lower(),
-                },
-                section_comment="# 安全チェック（入力・出力）",
-            )
-        except OSError as exc:
-            raise HTTPException(
-                status_code=500,
-                detail="安全チェックの設定を platform/.env へ保存できませんでした。",
-            ) from exc
-        # 保存に成功してから実行中の設定へ反映する。
-        settings.guardrails_input_enabled = payload.input_enabled
-        settings.guardrails_output_enabled = payload.output_enabled
+        expected = require_if_match(if_match)
+        env_path = env_file()
+        with versioned_env_update(
+            env_path,
+            get_settings=get_settings,
+            version_of=lambda current: edit_etag(_guardrail_values(current)),
+            expected=expected,
+        ) as settings:
+            if (payload.input_enabled or payload.output_enabled) and guardrail_readiness_code(
+                settings
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "OCI Guardrails を有効にする前に、"
+                        "OCI 認証と compartment を設定してください。"
+                    ),
+                )
+            try:
+                write_env_values(
+                    env_path,
+                    {
+                        "PLATFORM_GUARDRAILS_INPUT_ENABLED": str(payload.input_enabled).lower(),
+                        "PLATFORM_GUARDRAILS_OUTPUT_ENABLED": str(payload.output_enabled).lower(),
+                    },
+                    section_comment="# 安全チェック（入力・出力）",
+                )
+            except OSError as exc:
+                raise HTTPException(
+                    status_code=500,
+                    detail="安全チェックの設定を platform/.env へ保存できませんでした。",
+                ) from exc
+            # 保存に成功してから実行中の設定へ反映する。
+            settings.guardrails_input_enabled = payload.input_enabled
+            settings.guardrails_output_enabled = payload.output_enabled
         return ApiResponse(data=guardrail_settings_data(settings))
 
     return router

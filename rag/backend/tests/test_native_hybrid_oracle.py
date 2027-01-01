@@ -880,7 +880,7 @@ async def test_native_cosine_threshold_preserves_independent_text_and_actual_rrf
                 "WHERE document_id=:document_id AND chunk_index=:chunk_index"
             )
             # 埋め込みは別表(#5241)。別表の trigger が原生索引の JSON を作り直す。別表の行を
-            # 直接消すときは、取込の初期化と同じく JSON を本文だけにする。
+            # 直接消すときは、JSON を本文だけにする。
             if vector is None:
                 _execute(
                     connection,

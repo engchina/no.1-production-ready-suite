@@ -16,6 +16,7 @@ from app.rag.graph_dispatch import cleanup, schedule
 from app.rag.graph_retention import reclaim
 from app.schemas.common import ApiResponse, Page
 from app.schemas.graph_jobs import (
+    Blocked,
     BuildConfirmation,
     FullBuild,
     GraphBuild,
@@ -26,6 +27,14 @@ from app.schemas.graph_overview import GraphOverview
 from app.security.user_names import user_display_names
 
 router = APIRouter(prefix="/{knowledge_base_id}/graph")
+
+# 断る理由を伝えられるもの（#7614）。ほかは、対象か状態が変わったとして扱う。
+_CONFLICTS: dict[Blocked | None, str] = {
+    "BUSY": "Graph を構築中か反映中です。終わってからやり直してください。",
+    "CONCURRENCY_LIMIT": (
+        "ほかの構築が動いていて、同時実行数の上限に達しています。終わってからやり直してください。"
+    ),
+}
 
 
 async def _run[T](
@@ -42,7 +51,10 @@ async def _run[T](
         raise HTTPException(404, "ナレッジベースまたは構築履歴が見つかりません。") from exc
     except BuildConflict as exc:
         raise HTTPException(
-            409, "構築を進められません。最新の対象と状態を確認してください。"
+            409,
+            _CONFLICTS.get(
+                exc.reason, "構築を進められません。最新の対象と状態を確認してください。"
+            ),
         ) from exc
     if isinstance(result, GraphBuild):
         await _display_names([result])
