@@ -391,7 +391,8 @@ def test_online_generate_reports_output_limit(claude: FakeMessagesApi) -> None:
 # --------------------------------------------------------------------------- 失敗の分類
 
 
-def test_rate_limit_is_retried_with_the_same_policy(claude: FakeMessagesApi) -> None:
+def test_rate_limit_is_left_to_the_queue(claude: FakeMessagesApi) -> None:
+    """429 は順番待ち（#7639）が受け持ち、ここでは重ねて送り直さない。"""
     claude.responses += [
         _error(429, "rate_limit_error", "rate limited"),
         _error(429, "rate_limit_error", "rate limited"),
@@ -401,11 +402,11 @@ def test_rate_limit_is_retried_with_the_same_policy(claude: FakeMessagesApi) -> 
         _generate(_settings(oci_enterprise_ai_max_retries=1))
 
     error = caught.value
-    assert len(claude.requests) == 2
+    assert len(claude.requests) == 1
     assert error.code == "rate_limit"
     assert error.status_code == 429
     assert error.retryable is True
-    assert error.attempts == 2
+    assert error.attempts == 1
     assert error.upstream_request_id == "req_err"
     assert error.endpoint_host == "api.anthropic.com"
     assert API_KEY not in str(error)

@@ -80,6 +80,7 @@ from openai import (
 from openai.types.shared import Reasoning, ReasoningEffort
 from opentelemetry import trace
 from pr_anthropic_messages import AnthropicMessagesError
+from pr_backend_core.ai_queue import queued_async
 from pr_backend_core.chat_history import (
     CHAT_HISTORY_UNTRUSTED_NOTE,
     ChatHistoryBudget,
@@ -943,6 +944,7 @@ class _OciResponses:
         max_input_tokens: int | None = None,
         online_max_output_tokens: int = DEFAULT_ONLINE_MAX_OUTPUT_TOKENS,
         provider_name: str = "oracle",
+        endpoint: str = "",
     ) -> None:
         self._inner = inner
         self._online_policy = online_policy
@@ -951,8 +953,23 @@ class _OciResponses:
         self._input_capacity = max_input_tokens
         # span の `gen_ai.provider.name`（クォータナリ接続は anthropic。#5580）。
         self._provider_name = provider_name
+        self._endpoint = endpoint
 
     async def create(self, **kwargs: Any) -> Any:
+        """1 回のモデルの呼び出し。流量の制限（429）のときは順番を待って送る（#7639）。
+
+        stream の応答も `_create` が最後まで受けてから返すので、途中まで返した応答は送り直さない。
+        """
+        budget = _ACTIVE_RUN_BUDGET.get() if self._online_policy else None
+        reserved = budget.reserved_tokens if budget is not None else 0
+        return await queued_async(
+            self._endpoint,
+            lambda: self._create(**kwargs),
+            # 断られた呼び出しはモデルが動いていないので、予算に数えない（同じ予約のまま送り直す）。
+            on_retry=(lambda: budget.reopen_refused(reserved)) if budget is not None else None,
+        )
+
+    async def _create(self, **kwargs: Any) -> Any:
         request = _oci_request(kwargs)
         attempt = 0
         overflow_retried = False
@@ -1184,6 +1201,7 @@ class _OciCompatClient:
         max_input_tokens: int | None = None,
         online_max_output_tokens: int = DEFAULT_ONLINE_MAX_OUTPUT_TOKENS,
         provider_name: str = "oracle",
+        endpoint: str = "",
     ) -> None:
         self._inner = inner
         self._online_policy = online_policy
@@ -1191,6 +1209,7 @@ class _OciCompatClient:
         self._max_input_tokens = max_input_tokens
         self._online_max_output_tokens = online_max_output_tokens
         self._provider_name = provider_name
+        self._endpoint = endpoint
 
     @property
     def responses(self) -> _OciResponses:
@@ -1201,6 +1220,7 @@ class _OciCompatClient:
             max_input_tokens=self._max_input_tokens,
             online_max_output_tokens=self._online_max_output_tokens,
             provider_name=self._provider_name,
+            endpoint=self._endpoint,
         )
 
     def __getattr__(self, name: str) -> Any:
@@ -1217,6 +1237,8 @@ class OciResponsesModel(OpenAIResponsesModel):
     online_max_output_tokens: int = DEFAULT_ONLINE_MAX_OUTPUT_TOKENS
     # span の `gen_ai.provider.name`。
     provider_name: str = "oracle"
+    # 順番待ち（#7639）を分ける送信先。
+    endpoint: str = ""
 
     def _get_client(self) -> AsyncOpenAI:
         return cast(
@@ -1228,6 +1250,7 @@ class OciResponsesModel(OpenAIResponsesModel):
                 max_input_tokens=self.input_capacity,
                 online_max_output_tokens=self.online_max_output_tokens,
                 provider_name=self.provider_name,
+                endpoint=self.endpoint,
             ),
         )
 
@@ -1275,6 +1298,7 @@ def _default_model_factory(target: ModelTarget) -> Model:
     model = OciResponsesModel(model=target.model_id, openai_client=client)
     # 上限つきの並行の実行器を通す呼び出し（SDK の再試行 0）は、送り直しを実行器に任せる（#2023）。
     model.online_policy = target.sdk_max_retries != 0
+    model.endpoint = target.endpoint
     model.output_capacity = target.max_output_tokens
     model.input_capacity = target.max_input_tokens
     model.online_max_output_tokens = target.online_max_output_tokens

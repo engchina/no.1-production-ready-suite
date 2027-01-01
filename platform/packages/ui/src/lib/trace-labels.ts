@@ -88,6 +88,7 @@ export const TRACE_DETAILS_JA = {
   "trace.span.initialRead": "根拠を分割して初読する",
   "trace.span.reviewRead": "残りの根拠を補読する",
   "trace.span.rerankRequest": "候補の並べ替えを要求する",
+  "trace.span.rateLimitWait": "順番待ち（AI の API が混み合っています）",
   "trace.span.executeTool": "ツールの実行",
   "trace.span.genAi": "AI の呼び出し",
   "trace.span.mcpRequest": "MCP の呼び出し",
@@ -179,7 +180,7 @@ export type TraceStageName = (stage: string, status: TraceSpanStatus) => string 
 /** 技術の span の名前（root と、`gen_ai.*`・MCP・Select AI・HTTP の呼び出し）。 */
 export interface TraceSpanNames {
   initialRead: string; reviewRead: string;
-  attachments: string; other: string; root: string; chat: string; embeddings: string; rerank: string; rerankRequest: string; executeTool: string; genAi: string;
+  attachments: string; other: string; root: string; chat: string; embeddings: string; rerank: string; rerankRequest: string; rateLimitWait: string; executeTool: string; genAi: string;
   mcpRequest: string; selectAi: string; httpRequest: string;
   attempt: (name: string, count: number) => string;
 }
@@ -257,7 +258,7 @@ export function createTraceDetailsLabels(t: (key: TraceLabelKey) => string, opti
     modelPurposes: Object.fromEntries(Object.entries(MODEL_PURPOSE_LABEL_KEYS).map(([id, key]) => [id, t(key)])),
     spanNames: {
       initialRead: t("trace.span.initialRead"), reviewRead: t("trace.span.reviewRead"),
-      attachments: t("trace.span.attachments"), other: t("trace.span.other"), root: t("trace.span.root"), chat: t("trace.span.chat"), embeddings: t("trace.span.embeddings"), rerank: t("trace.span.rerank"), rerankRequest: t("trace.span.rerankRequest"),
+      attachments: t("trace.span.attachments"), other: t("trace.span.other"), root: t("trace.span.root"), chat: t("trace.span.chat"), embeddings: t("trace.span.embeddings"), rerank: t("trace.span.rerank"), rerankRequest: t("trace.span.rerankRequest"), rateLimitWait: t("trace.span.rateLimitWait"),
       executeTool: t("trace.span.executeTool"), genAi: t("trace.span.genAi"), mcpRequest: t("trace.span.mcpRequest"),
       selectAi: t("trace.span.selectAi"), httpRequest: t("trace.span.httpRequest"),
       attempt: (name, count) => t("trace.span.attempt").replace("{name}", name).replace("{count}", String(count)),

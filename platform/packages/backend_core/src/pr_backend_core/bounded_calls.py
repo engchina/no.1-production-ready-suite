@@ -61,6 +61,15 @@ from pr_backend_core.generation_input import GenerationInputLimitError
 
 logger = logging.getLogger(__name__)
 
+_IN_BOUNDED_CALL: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "pr_in_bounded_call", default=False
+)
+
+
+def in_bounded_call() -> bool:
+    """この部品の実行器の中の呼び出しか（429 の待ちは実行器が受け持つ。``ai_queue`` が見る）。"""
+    return _IN_BOUNDED_CALL.get()
+
 
 class ErrorKind(StrEnum):
     """呼び出しの失敗の種類（再試行と扱いを分ける単位）。"""
@@ -1154,6 +1163,7 @@ class BoundedCaller:
             probe = await self._acquire()
             await self._pass_gate(probe=probe)
             self.calls += 1
+            token = _IN_BOUNDED_CALL.set(True)
             try:
                 awaitable = fn(Attempt(number, final, last_kind, adaptation))
                 timeout = self.policy.attempt_timeout_seconds
@@ -1293,6 +1303,8 @@ class BoundedCaller:
                 else:
                     await self._wait(delay, reason=info.kind.value, kind=info.kind)
                 continue
+            finally:
+                _IN_BOUNDED_CALL.reset(token)
             await self._release(probe=probe)
             self._on_success(probe=probe, label=label)
             return value
@@ -1392,6 +1404,13 @@ class BoundedCaller:
             raise
 
 
+def _bounded_context(context: contextvars.Context) -> contextvars.Context:
+    """呼び出し元の thread の context の写しに、実行器の中の印を付ける。"""
+    copied = context.copy()
+    copied.run(_IN_BOUNDED_CALL.set, True)
+    return copied
+
+
 class SyncBoundedCaller:
     """同期のコード（worker thread）から ``BoundedCaller`` を使う橋（#2004）。
 
@@ -1461,7 +1480,7 @@ class SyncBoundedCaller:
         context = contextvars.copy_context()
 
         async def invoke(attempt: Attempt) -> T:
-            return await asyncio.to_thread(context.copy().run, fn, attempt)
+            return await asyncio.to_thread(_bounded_context(context).run, fn, attempt)
 
         return self._submit(
             self.caller.call(
@@ -1481,7 +1500,7 @@ class SyncBoundedCaller:
         context = contextvars.copy_context()
 
         async def invoke(item: I, attempt: Attempt) -> T:
-            return await asyncio.to_thread(context.copy().run, fn, item, attempt)
+            return await asyncio.to_thread(_bounded_context(context).run, fn, item, attempt)
 
         return self._submit(self.caller.map(items, invoke, labels=labels, adaptive=adaptive))
 

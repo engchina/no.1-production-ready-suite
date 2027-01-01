@@ -264,3 +264,33 @@ def trace_body_enabled() -> Iterator[None]:
 
     with call_content_policy(lambda: True):
         yield
+
+
+def test_rate_limit_waits_for_its_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """流量の制限（429）は順番を待って送り直し、利用者に失敗を返さない（#7639）。"""
+    import httpx
+    from pr_backend_core import ai_queue
+
+    from app.features.nl2sql import enterprise_ai_client as module
+
+    monkeypatch.setattr(ai_queue, "MAX_WAIT_SECONDS", 5.0)
+    monkeypatch.setattr(ai_queue, "TICK_SECONDS", 0.001)
+    monkeypatch.setattr(ai_queue, "BACKOFF_BASE_SECONDS", 0.001)
+    statuses = [429, 429, 200]
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            statuses.pop(0), json={"ok": True}, headers={"retry-after": "0"}
+        )
+    )
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        httpx, "Client", lambda **kwargs: real_client(transport=transport, **kwargs)
+    )
+    settings = Settings(
+        oci_enterprise_ai_endpoint="https://enterprise.example.test",
+        oci_enterprise_ai_api_key="synthetic-test-key",
+    )
+    client = module.OciEnterpriseAiHttpClient(settings)
+    result = client._post_json({}, connection=client.connection(""), path="/responses")
+    assert result["ok"] is True
+    assert statuses == []

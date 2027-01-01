@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 from uuid import uuid4
 
+from pr_backend_core.ai_queue import queued, waits_for_turn
 from pr_backend_core.bounded_calls import ErrorKind, classify_error, parse_retry_after
 from pr_backend_core.generation_input import (
     CompleteInputMeasurement,
@@ -529,7 +530,8 @@ def _parse_with_retry[StructuredOutputT: BaseModel](
                             _wait_before_retry(exc, retry_budget.used)
                             continue
                         raise
-                    if not _is_retryable_error(exc) or not retry_budget.take():
+                    # 流量の制限（429）は順番待ち（`ai_queue`。#7639）が待ち終えた後なので、ここでは重ねて送り直さない。
+                    if waits_for_turn(exc) or not _is_retryable_error(exc) or not retry_budget.take():
                         raise
                     _wait_before_retry(exc, retry_budget.used)
                     update_call_context({"pr.retry.reason": "transport_retry"})
@@ -839,6 +841,20 @@ def _openai_parsed[StructuredOutputT: BaseModel](
     text_format: type[StructuredOutputT],
     provider: LlmProviderSettings,
 ) -> StructuredOutputT:
+    """`_openai_parsed_once` を、流量の制限（429）のときは順番を待って呼ぶ（#7639。回答の期限・取消は待つ間も確かめる）。"""
+    return queued(
+        str(getattr(provider, "base_url", "") or ""),
+        lambda: _openai_parsed_once(input_messages, settings, text_format, provider),
+        check=check_deadline,
+    )
+
+
+def _openai_parsed_once[StructuredOutputT: BaseModel](
+    input_messages: list[dict[str, Any]],
+    settings: Settings,
+    text_format: type[StructuredOutputT],
+    provider: LlmProviderSettings,
+) -> StructuredOutputT:
     """Responses API を呼び、構造化 output model を返します。
 
     オンライン生成は設定した出力予算を単一の要求に使い、登録容量と入力の残りを超えない。
@@ -1019,7 +1035,10 @@ def _openai_parsed[StructuredOutputT: BaseModel](
                     observation,
                     {
                         "pr.call.transport_status": "failed",
-                        **_retry_scheduled(retry_budget.available and (is_invalid_structured_output(exc) or _is_retryable_error(exc))),
+                        **_retry_scheduled(
+                            waits_for_turn(exc)
+                            or (retry_budget.available and (is_invalid_structured_output(exc) or _is_retryable_error(exc)))
+                        ),
                     },
                 )
                 _record_failed_call(
@@ -1032,7 +1051,12 @@ def _openai_parsed[StructuredOutputT: BaseModel](
                     deadline_capped=time_capped,
                     timing=getattr(exc, "timing", None),
                 )
-                if not isinstance(exc, LlmStreamFailed | LlmStreamStalled) or not _is_retryable_error(exc) or not retry_budget.take():
+                if (
+                    not isinstance(exc, LlmStreamFailed | LlmStreamStalled)
+                    or waits_for_turn(exc)
+                    or not _is_retryable_error(exc)
+                    or not retry_budget.take()
+                ):
                     raise
                 if isinstance(exc, LlmStreamStalled):
                     record_llm_stall_resend()

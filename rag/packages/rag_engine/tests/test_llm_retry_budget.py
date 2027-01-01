@@ -15,6 +15,7 @@ from typing import Never
 from unittest import mock
 
 import pytest
+from pr_backend_core import ai_queue
 from pydantic import ValidationInfo, model_validator
 
 from rag_engine.adapters import oci
@@ -214,21 +215,6 @@ class RetryWaitTest(_Base):
         self.assertEqual(sum(self.waits()), 1.5)
         self.assertEqual(client.calls, 3)
 
-    def test_retry_after_is_honoured(self) -> None:
-        client = _ParseClient([_Http429("7"), VALID])
-        self.assertEqual(self.call(client, self.plain_settings).text, "ok")
-        self.assertEqual(sum(self.waits()), 7.5)
-
-    def test_retry_after_is_not_shortened(self) -> None:
-        client = _ParseClient([_Http429("100"), VALID])
-        self.assertEqual(self.call(client, self.plain_settings).text, "ok")
-        self.assertEqual(sum(self.waits()), 100.5)
-
-    def test_short_retry_after_does_not_shorten_the_backoff(self) -> None:
-        client = _ParseClient([_Http429("0"), VALID])
-        self.assertEqual(self.call(client, self.plain_settings).text, "ok")
-        self.assertEqual(sum(self.waits()), 0.5)
-
     def test_stalled_stream_waits_before_the_resend(self) -> None:
         client = _Client(self.clock, [_script(1, 200.0, raise_at=0), _script(1, 200.0)])
         self.assertEqual(self.call(client, self.stream_settings).text, "ok")
@@ -244,18 +230,71 @@ class RetryWaitTest(_Base):
         """待っている間に取り消されたら、残りを待たず、次の送信もしない。"""
         deadline = Deadline(600)
         self.sleep.side_effect = lambda _seconds: deadline.cancel()
-        client = _ParseClient([_Http429("30"), VALID])
+        client = _ParseClient([TimeoutError("a"), VALID])
         with self.assertRaises(DeadlineExceeded):
             self.call(client, self.plain_settings, deadline=deadline)
         self.assertEqual(client.calls, 1)
         self.assertEqual(self.sleep.call_count, 1)
 
     def test_wait_longer_than_the_deadline_is_not_taken(self) -> None:
-        client = _ParseClient([_Http429("30"), VALID])
+        client = _ParseClient([TimeoutError("a"), VALID])
         with self.assertRaises(DeadlineExceeded):
-            self.call(client, self.plain_settings, deadline=Deadline(5))
+            self.call(client, self.plain_settings, deadline=Deadline(0.4))
         self.assertEqual(client.calls, 1)
         self.assertEqual(self.waits(), [])
+
+
+class RateLimitQueueTest(_Base):
+    """流量の制限（429）は、やり直しの枠ではなく順番待ち（`ai_queue`。#7639）で待つ。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        queue = self.queue = ai_queue.AiQueue(clock=self.clock, random=lambda: 1.0)
+        patcher = mock.patch.object(ai_queue, "_queues", {"stub": queue})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        def advance(seconds: float) -> None:
+            self.clock.now += seconds
+
+        self.sleep.side_effect = advance
+
+    def test_waits_without_using_the_retry_budget(self) -> None:
+        """やり直しの枠（0 回）より多く 429 が続いても、待って答える。Retry-After は下限。"""
+        client = _ParseClient([_Http429("7"), _Http429(None), _Http429("0"), VALID])
+        self.assertEqual(self.call(client, replace(self.plain_settings, llm_max_retries=0)).text, "ok")
+        # 7 秒（指示）、4 秒と 8 秒（続いた回数の backoff）。
+        self.assertAlmostEqual(sum(self.waits()), 19, delta=1)
+
+    def test_gives_up_after_the_limit_without_another_round(self) -> None:
+        """待ちの上限まで待っても 429 なら元の失敗にし、やり直しの枠でもう一度待たない。"""
+        client = _ParseClient([_Http429(None)] * 30)
+        with self.assertRaises(_Http429):
+            self.call(client, self.plain_settings)
+        self.assertAlmostEqual(sum(self.waits()), self.queue.max_wait_seconds, delta=1)
+
+    def test_cancel_and_deadline_stop_the_wait(self) -> None:
+        for deadline, slept in ((Deadline(5), 5.25), (Deadline(600), 1.0)):
+            with self.subTest(slept=slept):
+                self.sleep.reset_mock()
+                started = self.clock.now
+
+                def advance(
+                    seconds: float,
+                    deadline: Deadline = deadline,
+                    started: float = started,
+                    cancel: bool = slept == 1.0,
+                ) -> None:
+                    self.clock.now += seconds
+                    if cancel and self.clock.now - started >= 1.0:
+                        deadline.cancel()
+
+                self.sleep.side_effect = advance
+                client = _ParseClient([_Http429("30"), VALID])
+                with self.assertRaises(DeadlineExceeded):
+                    self.call(client, self.plain_settings, deadline=deadline)
+                self.assertEqual(client.calls, 1 if slept == 5.25 else 0)
+                self.assertLessEqual(sum(self.waits()), slept)
 
 
 class SilenceOnlyStallTest(_Base):
@@ -359,7 +398,8 @@ def test_retry_count_is_configurable_and_defaults_to_one(monkeypatch: pytest.Mon
 @pytest.mark.parametrize(
     ("code", "kind", "sends"),
     [
-        ("rate_limit_exceeded", "rate_limited", 2),
+        # 流量の制限は順番待ち（#7639）が待つので、やり直しの枠では送り直さない。
+        ("rate_limit_exceeded", "rate_limited", 1),
         ("server_error", "server_error", 2),
         ("insufficient_quota", "quota_exhausted", 1),
         ("invalid_prompt", "bad_request", 1),

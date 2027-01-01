@@ -6,6 +6,7 @@ OCI へは接続しない（Responses API の client は差し替える）。
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import anyio
@@ -712,3 +713,77 @@ def test_failure_before_response_settles_unknown_usage_once() -> None:
     assert budget.unmeasured_calls == 1
     assert budget.estimated_tokens == 400
     assert budget.failed_usage_records == [{"requests": 1}]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_rate_limited_call_waits_and_does_not_consume_the_run_budget(
+    monkeypatch: pytest.MonkeyPatch, stream: bool
+) -> None:
+    """429 は順番を待って送り直し、断られた呼び出しを Run の予算に数えない（#7639）。
+
+    stream の応答は、始まった後の error の event で 429 が届くことがある（実モデルで確認）。
+    """
+    from pr_backend_core import ai_queue
+
+    from app.features.agent.run_budget import RunBudget, RunBudgetLimits
+
+    monkeypatch.setattr(ai_queue, "MAX_WAIT_SECONDS", 5.0)
+    monkeypatch.setattr(ai_queue, "TICK_SECONDS", 0.001)
+    monkeypatch.setattr(ai_queue, "BACKOFF_BASE_SECONDS", 0.001)
+
+    class RateLimited(Exception):
+        status_code = 429
+
+    class Events:
+        response = None
+
+        def __init__(self, *events: Any) -> None:
+            self.events = iter(events)
+
+        def __aiter__(self) -> Any:
+            return self
+
+        async def __anext__(self) -> Any:
+            event = next(self.events, None)
+            if event is None:
+                raise StopAsyncIteration
+            return event
+
+        async def close(self) -> None:
+            return None
+
+    done = _Response({"status": "completed"})
+    error = SimpleNamespace(type="error", code="upstream_error", message='{"code": "429"}')
+    completed = SimpleNamespace(type="response.completed", response=done)
+    results: list[Any] = (
+        [Events(error), Events(error), Events(completed)]
+        if stream
+        else [RateLimited("429"), RateLimited("429"), done]
+    )
+
+    class Inner:
+        async def create(self, **_kwargs: Any) -> Any:
+            value = results.pop(0)
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+    budget = RunBudget(RunBudgetLimits(model_calls=1))
+    assert budget.reserve_model_call(100) is None
+
+    async def call() -> None:
+        token = builtin_runtime._ACTIVE_RUN_BUDGET.set(budget)
+        try:
+            await builtin_runtime._OciResponses(Inner(), endpoint="https://ai.example").create(
+                model="m", input=[], max_output_tokens=32768, stream=stream
+            )
+        finally:
+            builtin_runtime._ACTIVE_RUN_BUDGET.reset(token)
+
+    anyio.run(call)
+    assert results == []
+    assert budget.model_calls == 1
+    assert budget.unmeasured_calls == 0
+    assert budget.failed_usage_records == []
+    assert budget.estimated_tokens == 0
+    assert budget.reserved_tokens == 100

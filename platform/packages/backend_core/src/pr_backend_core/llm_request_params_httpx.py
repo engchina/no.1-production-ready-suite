@@ -27,6 +27,7 @@ from typing import Any, Protocol, cast
 import httpx
 
 from pr_backend_core.llm_request_params import (
+    RATE_LIMIT_WAITS_IN_QUEUE,
     droppable_parameter,
     has_remembered_parameters,
     note_dropped_parameters,
@@ -43,6 +44,12 @@ __all__ = [
     "asend_dropping_parameters",
     "send_dropping_parameters",
 ]
+
+
+def _leave_rate_limit_to_queue[ResponseT](response: ResponseT) -> ResponseT:
+    if getattr(response, "status_code", None) == 429 and RATE_LIMIT_WAITS_IN_QUEUE.get():
+        cast(Any, response).headers["x-should-retry"] = "false"
+    return response
 
 
 class _Request(Protocol):
@@ -169,7 +176,7 @@ def send_dropping_parameters[RequestT: _Request, SyncResponseT: _SyncResponse](
     request, body = _before_send(request)
     response = send(request)
     if response.status_code != 400 or not _is_json_post(request):
-        return response
+        return _leave_rate_limit_to_queue(response)
     response.read()
     learned = _learn(request, body, response.content)
     if learned is None:
@@ -181,7 +188,7 @@ def send_dropping_parameters[RequestT: _Request, SyncResponseT: _SyncResponse](
         # 送り直しは 1 回まで。別の引数を名指ししていれば覚えて、次の呼び出しから外す。
         second.read()
         _learn(retry, None, second.content)
-    return second
+    return _leave_rate_limit_to_queue(second)
 
 
 async def asend_dropping_parameters[RequestT: _Request, AsyncResponseT: _AsyncResponse](
@@ -194,7 +201,7 @@ async def asend_dropping_parameters[RequestT: _Request, AsyncResponseT: _AsyncRe
     request, body = _before_send(request)
     response = await send(request)
     if response.status_code != 400 or not _is_json_post(request):
-        return response
+        return _leave_rate_limit_to_queue(response)
     await response.aread()
     learned = _learn(request, body, response.content)
     if learned is None:
@@ -205,7 +212,7 @@ async def asend_dropping_parameters[RequestT: _Request, AsyncResponseT: _AsyncRe
     if second.status_code == 400:
         await second.aread()
         _learn(retry, None, second.content)
-    return second
+    return _leave_rate_limit_to_queue(second)
 
 
 class ParameterDroppingClient(httpx.Client):

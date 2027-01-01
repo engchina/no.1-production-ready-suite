@@ -25,6 +25,7 @@ import logging
 from collections.abc import Callable, Collection, Sequence
 from typing import Any
 
+from pr_backend_core.ai_queue import queued_async
 from pr_backend_core.observability.genai import record_genai_usage
 from pr_backend_core.observability.tracing import observed_span
 from pr_system_settings.chat_attachments import (
@@ -74,18 +75,21 @@ async def _read_image(data: bytes, media_type: str, prompt: str) -> str:
 
         from app.features.agent.anthropic_model import call_anthropic_messages
 
-        result = await call_anthropic_messages(
-            AnthropicMessagesRequest(
-                model_id=model_id,
-                user_text=prompt,
-                images=(AnthropicImage.from_bytes(media_type, data),),
-                reasoning_effort=enterprise_ai_reasoning_effort(settings, model_id),
-                max_output_tokens=enterprise_ai_output_token_budget(settings, model_id),
+        result = await queued_async(
+            connection.effective_endpoint,
+            lambda: call_anthropic_messages(
+                AnthropicMessagesRequest(
+                    model_id=model_id,
+                    user_text=prompt,
+                    images=(AnthropicImage.from_bytes(media_type, data),),
+                    reasoning_effort=enterprise_ai_reasoning_effort(settings, model_id),
+                    max_output_tokens=enterprise_ai_output_token_budget(settings, model_id),
+                ),
+                api_key=connection.api_key,
+                endpoint_url=connection.effective_endpoint,
+                timeout_seconds=IMAGE_READ_TIMEOUT_SECONDS,
+                purpose="document.read",
             ),
-            api_key=connection.api_key,
-            endpoint_url=connection.effective_endpoint,
-            timeout_seconds=IMAGE_READ_TIMEOUT_SECONDS,
-            purpose="document.read",
         )
         return result.text
 
@@ -106,42 +110,48 @@ async def _read_image(data: bytes, media_type: str, prompt: str) -> str:
     reasoning = enterprise_ai_reasoning(settings, model_id)
     if reasoning is not None:
         extra["reasoning"] = reasoning
-    with observed_span(
-        "gen_ai.chat",
-        kind="client",
-        attributes={
-            "pr.gen_ai.purpose": "document.read",
-            "gen_ai.operation.name": "chat",
-            "gen_ai.provider.name": "oracle",
-            "gen_ai.request.model": model_id,
-        },
-    ) as span:
-        request: dict[str, Any] = {
-            "model": model_id,
-            "input": [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "input_text", "text": prompt},
-                        {"type": "input_image", "image_url": image_url, "detail": "auto"},
-                    ],
-                }
-            ],
-            "max_output_tokens": enterprise_ai_output_token_budget(settings, model_id),
-            "store": False,
-            **extra,
-        }
-        span.set_call_input(request)
-        try:
-            response = await client.responses.create(**request)
-        except Exception as exc:
-            span.set_call_output({"状態": "呼出失敗", "エラーの種類": type(exc).__name__})
-            raise
-        span.set_call_output(response)
-        usage = getattr(response, "usage", None)
-        if usage is not None:
-            record_genai_usage(span, usage.model_dump() if hasattr(usage, "model_dump") else usage)
-    return str(response.output_text or "")
+
+    async def send() -> str:
+        with observed_span(
+            "gen_ai.chat",
+            kind="client",
+            attributes={
+                "pr.gen_ai.purpose": "document.read",
+                "gen_ai.operation.name": "chat",
+                "gen_ai.provider.name": "oracle",
+                "gen_ai.request.model": model_id,
+            },
+        ) as span:
+            request: dict[str, Any] = {
+                "model": model_id,
+                "input": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "input_text", "text": prompt},
+                            {"type": "input_image", "image_url": image_url, "detail": "auto"},
+                        ],
+                    }
+                ],
+                "max_output_tokens": enterprise_ai_output_token_budget(settings, model_id),
+                "store": False,
+                **extra,
+            }
+            span.set_call_input(request)
+            try:
+                response = await client.responses.create(**request)
+            except Exception as exc:
+                span.set_call_output({"状態": "呼出失敗", "エラーの種類": type(exc).__name__})
+                raise
+            span.set_call_output(response)
+            usage = getattr(response, "usage", None)
+            if usage is not None:
+                record_genai_usage(
+                    span, usage.model_dump() if hasattr(usage, "model_dump") else usage
+                )
+        return str(response.output_text or "")
+
+    return await queued_async(connection.base_url, send)
 
 
 def _security() -> Any:

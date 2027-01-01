@@ -230,6 +230,26 @@ class RunBudget:
         self.settle(usage)
         self.failed_usage_records.append(_usage_record(usage, failed=True))
 
+    @property
+    def reserved_tokens(self) -> int:
+        """今の呼び出しの入力の予約（`reserve_model_call` が数えた見積もり）。"""
+        return self._reserved_tokens
+
+    def reopen_refused(self, reserved_tokens: int) -> None:
+        """流量の制限（429）で断られた呼び出しの精算を取り消し、同じ予約に戻す（#7639）。
+
+        モデルは動いていないので、token と欠測に数えない。
+        """
+        refused = _usage_record(None, failed=True)
+        if refused in self.failed_usage_records:
+            self.failed_usage_records.remove(refused)
+            self.unmeasured_calls -= 1
+            self.estimated_tokens -= reserved_tokens
+            self._reserved_tokens = reserved_tokens
+        else:
+            # usage が返った失敗は実際の消費なので残し、送り直しを新しい呼び出しとして数える。
+            self.reserve_model_call(reserved_tokens)
+
     def reported_usage(
         self, sdk_usage: object = None, *, require_call_match: bool = True
     ) -> dict[str, int] | None:
