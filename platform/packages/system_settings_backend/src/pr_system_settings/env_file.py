@@ -181,40 +181,51 @@ def write_env_values(
     書込みに失敗した場合は OSError をそのまま送出する（呼出側で API エラーへ変換する）。
     """
     with locked_env_file(path) as env_path:
-        lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
-        next_lines: list[str] = []
-        written: set[str] = set()
-        for line in lines:
-            key = env_assignment_key(line)
-            if key is None or key not in values:
-                next_lines.append(line)
-                continue
-            if key in written:
-                continue
+        write_env_values_locked(env_path, values, section_comment=section_comment)
+
+
+def write_env_values_locked(
+    env_path: Path,
+    values: Mapping[str, str | None],
+    *,
+    section_comment: str,
+) -> None:
+    """`write_env_values` と同じ書き込みを、`locked_env_file` の lock を持っている側が行う。
+
+    DB の変更と失敗時の復元を、同じ lock の中で行うときに使う（lock は入れ子にできない）。
+    """
+    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    next_lines: list[str] = []
+    written: set[str] = set()
+    for line in lines:
+        key = env_assignment_key(line)
+        if key is None or key not in values:
+            next_lines.append(line)
+            continue
+        if key in written:
+            continue
+        value = values[key]
+        written.add(key)
+        if value is None:
+            continue
+        next_lines.append(f"{key}={format_env_value(value)}")
+
+    layout = _example_layout(env_path)
+    missing = [
+        key
+        for key, value in values.items()
+        if key not in written
+        and value is not None
+        and not _insert_like_example(next_lines, key, f"{key}={format_env_value(value)}", layout)
+    ]
+    if missing:
+        if next_lines and next_lines[-1].strip():
+            next_lines.append("")
+        next_lines.append(section_comment)
+        for key in missing:
             value = values[key]
-            written.add(key)
-            if value is None:
-                continue
-            next_lines.append(f"{key}={format_env_value(value)}")
+            if value is not None:
+                next_lines.append(f"{key}={format_env_value(value)}")
 
-        layout = _example_layout(env_path)
-        missing = [
-            key
-            for key, value in values.items()
-            if key not in written
-            and value is not None
-            and not _insert_like_example(
-                next_lines, key, f"{key}={format_env_value(value)}", layout
-            )
-        ]
-        if missing:
-            if next_lines and next_lines[-1].strip():
-                next_lines.append("")
-            next_lines.append(section_comment)
-            for key in missing:
-                value = values[key]
-                if value is not None:
-                    next_lines.append(f"{key}={format_env_value(value)}")
-
-        content = "\n".join(next_lines).rstrip() + "\n"
-        replace_env_file(env_path, content)
+    content = "\n".join(next_lines).rstrip() + "\n"
+    replace_env_file(env_path, content)

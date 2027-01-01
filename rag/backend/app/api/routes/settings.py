@@ -3,11 +3,8 @@
 import asyncio
 import json
 import logging
-import re
-import stat
 from collections.abc import Mapping
 from pathlib import Path
-from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -16,6 +13,7 @@ from pr_backend_core.observability.model_purpose import async_call_with_model_pu
 from pr_system_settings.answer_notice import build_answer_notice_router
 from pr_system_settings.auth.errors import ROUTE_FORBIDDEN_CODE, SecurityApiError
 from pr_system_settings.database import build_database_router
+from pr_system_settings.env_file import write_env_values
 from pr_system_settings.guardrails import build_guardrail_router
 from pr_system_settings.model import build_model_router
 from pr_system_settings.model_test_input import (
@@ -64,7 +62,6 @@ from app.clients.oracle_run_history import RunHistoryStore
 from app.config import (
     FILE_TYPE_DEFAULTS_STORE,
     MODEL_SETTINGS_STORE,
-    PARSER_SECRET_ATTRS,
     PARSER_SETTINGS_STORE,
     SMALL_TO_BIG_SETTING_FIELDS,
     Settings,
@@ -267,8 +264,6 @@ router.include_router(
 )
 # 信頼する CA 証明書（3 製品で 1 つの保存。system_admin だけ。#6469）。
 router.include_router(build_trusted_ca_router(current_principal=current_principal))
-ENV_FILE_MODE = 0o600
-ENV_ASSIGNMENT_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 OCI_CONFIG_KEYS: tuple[OciConfigField, ...] = (
     "user",
     "fingerprint",
@@ -405,25 +400,32 @@ async def update_parser_adapter_settings(
     parser_fields = payload.model_fields_set - set(POST_PARSE_SETTING_FIELDS)
     if post_parse_updates:
         # 先に .env を書く。失敗したら解析エンジンの設定も変えない（500）。
-        _persist_post_parse_settings(settings.model_copy(update=post_parse_updates))
+        _persist_post_parse_settings(
+            settings.model_copy(update=post_parse_updates), post_parse_updates
+        )
         for name, value in post_parse_updates.items():
             setattr(settings, name, value)
     if parser_fields:
         # 解析エンジンは RAG 専用の parser-settings.json に保存する（共有の model-settings.json には
         # 書かない。#1701）。API key は JSON に書かず backend/.env に保存する（#106）。
+        changed_secrets = {
+            ENGINE_SPECS[connection.backend].api_key_field
+            for connection in payload.connections
+            if connection.api_key or connection.clear_api_key
+        }
         try:
             with PARSER_SETTINGS_STORE.lock(settings):
                 PARSER_SETTINGS_STORE.reload_if_changed(settings)
                 candidate = _parser_adapter_settings_candidate(settings, payload)
-                PARSER_SETTINGS_STORE.save(candidate)
+                PARSER_SETTINGS_STORE.save(candidate, secrets=changed_secrets)
         except OSError as exc:
             raise HTTPException(
                 status_code=500,
                 detail="文書解析の設定を保存できませんでした。",
             ) from exc
-        # 保存したファイルから読み直し、API key は保存した値にそろえる。
+        # 保存したファイルから読み直し、変えた API key は保存した値にそろえる。
         PARSER_SETTINGS_STORE.load(settings)
-        for name in PARSER_SECRET_ATTRS:
+        for name in changed_secrets:
             setattr(settings, name, getattr(candidate, name))
     return ApiResponse(data=_parser_adapter_settings_data(settings))
 
@@ -446,7 +448,7 @@ async def update_pipeline_settings(
         if value is not None
     }
     if updates:
-        _persist_pipeline_settings(settings.model_copy(update=updates))
+        _persist_pipeline_settings(settings.model_copy(update=updates), updates)
         for name, value in updates.items():
             setattr(settings, name, value)
     return ApiResponse(data=_pipeline_settings_data(settings))
@@ -622,6 +624,7 @@ async def update_answering_settings(
             },
             section_comment="# 回答の検索と生成",
             error_detail="回答の検索と生成の設定を backend/.env へ保存できませんでした。",
+            updates=updates,
         )
         for field, value in updates.items():
             setattr(settings, field, value)
@@ -1159,7 +1162,7 @@ def _post_parse_settings_updates(
     return updates
 
 
-def _persist_post_parse_settings(settings: Settings) -> None:
+def _persist_post_parse_settings(settings: Settings, updates: Mapping[str, object]) -> None:
     """「解析後の処理」の全体の既定を backend/.env へ永続化する（#528）。"""
     _write_env_values(
         BACKEND_ENV_FILE,
@@ -1178,6 +1181,7 @@ def _persist_post_parse_settings(settings: Settings) -> None:
         },
         section_comment="# 文書解析: 解析後の処理",
         error_detail="解析後の処理の設定を backend/.env へ保存できませんでした。",
+        updates=updates,
     )
 
 
@@ -1192,7 +1196,7 @@ def _pipeline_settings_data(settings: Settings) -> PipelineSettingsData:
     )
 
 
-def _persist_pipeline_settings(settings: Settings) -> None:
+def _persist_pipeline_settings(settings: Settings, updates: Mapping[str, object]) -> None:
     """工程の自動進行を backend/.env へ永続化する（#528）。"""
     _write_env_values(
         BACKEND_ENV_FILE,
@@ -1209,6 +1213,7 @@ def _persist_pipeline_settings(settings: Settings) -> None:
         },
         section_comment="# 工程の自動進行",
         error_detail="工程の自動進行の設定を backend/.env へ保存できませんでした。",
+        updates=updates,
     )
 
 
@@ -1555,72 +1560,19 @@ def _write_env_values(
     *,
     section_comment: str,
     error_detail: str,
+    updates: Mapping[str, object] | None = None,
 ) -> None:
-    """既存 .env のコメントや無関係な値を保ったまま指定 key だけ更新する。"""
+    """共通の lock つきの関数で `.env` の指定 key だけを更新する。失敗は 500 にする（#7594）。
+
+    `updates`（送られた項目。Settings の属性名）を渡すと、その項目だけを書く。送られていない項目まで
+    書くと、別の worker が直前に保存した値を、メモリの古い値で戻す。
+    """
+    if updates is not None:
+        values = {name: value for name, value in values.items() if name.lower() in updates}
     try:
-        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-        next_lines: list[str] = []
-        written: set[str] = set()
-        for line in lines:
-            key = _env_assignment_key(line)
-            if key is None or key not in values:
-                next_lines.append(line)
-                continue
-            if key in written:
-                continue
-            value = values[key]
-            if value is None:
-                written.add(key)
-                continue
-            next_lines.append(f"{key}={_format_env_value(value)}")
-            written.add(key)
-
-        missing = [key for key, value in values.items() if key not in written and value is not None]
-        if missing:
-            if next_lines and next_lines[-1].strip():
-                next_lines.append("")
-            next_lines.append(section_comment)
-            for key in missing:
-                value = values[key]
-                if value is not None:
-                    next_lines.append(f"{key}={_format_env_value(value)}")
-
-        content = "\n".join(next_lines).rstrip() + "\n"
-        _replace_env_file(path, content)
+        write_env_values(path, values, section_comment=section_comment)
     except OSError as exc:
         raise HTTPException(status_code=500, detail=error_detail) from exc
-
-
-def _env_assignment_key(line: str) -> str | None:
-    """通常の .env 代入行から key を取り出す。コメント行は対象外。"""
-    if line.lstrip().startswith("#"):
-        return None
-    match = ENV_ASSIGNMENT_RE.match(line)
-    return match.group(1) if match else None
-
-
-def _format_env_value(value: str) -> str:
-    """python-dotenv と shell の両方で読みやすい .env value へ整形する。"""
-    normalized = value.strip()
-    if not normalized:
-        return ""
-    if re.search(r"[\s#\"']", normalized):
-        return '"' + normalized.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    return normalized
-
-
-def _replace_env_file(path: Path, content: str) -> None:
-    """同一ディレクトリ内の一時ファイルから atomic replace する。"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else ENV_FILE_MODE
-    tmp_path = path.with_name(f".{path.name}.tmp-{uuid4().hex}")
-    try:
-        tmp_path.write_text(content, encoding="utf-8")
-        tmp_path.chmod(mode)
-        tmp_path.replace(path)
-        path.chmod(mode)
-    finally:
-        tmp_path.unlink(missing_ok=True)
 
 
 def _secret_value(*, current: str, update: str | None, clear: bool) -> str:

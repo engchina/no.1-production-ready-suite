@@ -943,6 +943,8 @@ def _save_quietly(kind: str, item_id: str, document: dict[str, Any]) -> None:
 class EvaluationSetStore:
     def __init__(self) -> None:
         self._lock = threading.RLock()
+        # 変更は、今の値を読んでから保存し終えるまでを直列にする（#7594）。
+        self._write_lock = threading.RLock()
         self._sets: dict[str, EvaluationSet] = {}
 
     def list(self, agent_id: str | None = None) -> list[EvaluationSet]:
@@ -969,47 +971,49 @@ class EvaluationSetStore:
         return item.model_copy(deep=True)
 
     def update(self, set_id: str, data: EvaluationSetInput) -> EvaluationSet:
-        with self._lock:
-            current = self._sets.get(set_id)
-            if current is None:
-                raise KeyError(set_id)
-            updated = current.model_copy(
-                update={
-                    "name": data.name,
-                    "description": data.description,
-                    "cases": _keep_sources(current.cases, data.cases),
-                    "updated_at": _now(),
-                }
-            )
-        _save("evaluation_set", set_id, updated.model_dump(mode="json"))
-        with self._lock:
-            self._sets[set_id] = updated
-        return updated.model_copy(deep=True)
+        with self._write_lock:
+            with self._lock:
+                current = self._sets.get(set_id)
+                if current is None:
+                    raise KeyError(set_id)
+                updated = current.model_copy(
+                    update={
+                        "name": data.name,
+                        "description": data.description,
+                        "cases": _keep_sources(current.cases, data.cases),
+                        "updated_at": _now(),
+                    }
+                )
+            _save("evaluation_set", set_id, updated.model_dump(mode="json"))
+            with self._lock:
+                self._sets[set_id] = updated
+            return updated.model_copy(deep=True)
 
     def append_case(self, set_id: str, case: EvaluationCase) -> EvaluationSet:
         """ケースを 1 件足す（同じ質問は、表記だけの違いも断る。件数の上限を守る。#810・#7419）。"""
-        with self._lock:
-            current = self._sets.get(set_id)
-            if current is None:
-                raise KeyError(set_id)
-            question = match_key(case.question)
-            if any(match_key(item.question) == question for item in current.cases):
-                raise EvaluationCaseDuplicateError(set_id)
-            if len(current.cases) >= EVALUATION_MAX_CASES:
-                raise EvaluationSetFullError(set_id)
-            case_id = case.id.strip()
-            if not case_id or any(item.id == case_id for item in current.cases):
-                case_id = next_case_id(current.cases)
-            updated = current.model_copy(
-                update={
-                    "cases": [*current.cases, case.model_copy(update={"id": case_id})],
-                    "updated_at": _now(),
-                }
-            )
-        _save("evaluation_set", set_id, updated.model_dump(mode="json"))
-        with self._lock:
-            self._sets[set_id] = updated
-        return updated.model_copy(deep=True)
+        with self._write_lock:
+            with self._lock:
+                current = self._sets.get(set_id)
+                if current is None:
+                    raise KeyError(set_id)
+                question = match_key(case.question)
+                if any(match_key(item.question) == question for item in current.cases):
+                    raise EvaluationCaseDuplicateError(set_id)
+                if len(current.cases) >= EVALUATION_MAX_CASES:
+                    raise EvaluationSetFullError(set_id)
+                case_id = case.id.strip()
+                if not case_id or any(item.id == case_id for item in current.cases):
+                    case_id = next_case_id(current.cases)
+                updated = current.model_copy(
+                    update={
+                        "cases": [*current.cases, case.model_copy(update={"id": case_id})],
+                        "updated_at": _now(),
+                    }
+                )
+            _save("evaluation_set", set_id, updated.model_dump(mode="json"))
+            with self._lock:
+                self._sets[set_id] = updated
+            return updated.model_copy(deep=True)
 
     def sets_with_question(self, agent_id: str, question: str) -> tuple[str, ...]:
         """同じ質問のケースを持つ、業務 Agent の評価セットの ID。"""
@@ -1023,12 +1027,13 @@ class EvaluationSetStore:
             )
 
     def delete(self, set_id: str) -> None:
-        with self._lock:
-            if set_id not in self._sets:
-                raise KeyError(set_id)
-        _delete("evaluation_set", set_id)
-        with self._lock:
-            self._sets.pop(set_id, None)
+        with self._write_lock:
+            with self._lock:
+                if set_id not in self._sets:
+                    raise KeyError(set_id)
+            _delete("evaluation_set", set_id)
+            with self._lock:
+                self._sets.pop(set_id, None)
 
     def restore(self, item: EvaluationSet) -> None:
         with self._lock:

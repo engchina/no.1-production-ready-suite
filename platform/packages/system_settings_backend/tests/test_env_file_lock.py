@@ -4,7 +4,7 @@ import threading
 import time
 from pathlib import Path
 
-from app.env_file import locked_env_file, replace_env_file
+from pr_system_settings.env_file import locked_env_file, replace_env_file
 
 
 def test_locked_env_file_serializes_concurrent_read_modify_replace(tmp_path: Path) -> None:

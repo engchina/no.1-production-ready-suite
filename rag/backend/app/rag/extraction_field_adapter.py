@@ -32,6 +32,7 @@ from typing import Literal
 
 from pr_backend_core.bounded_calls import BoundedCallFailed, ErrorKind
 from pr_backend_core.text_match import match_key
+from pr_system_settings.env_file import replace_env_file
 from pydantic import BaseModel, Field, field_validator
 from rag_parser_core.extraction import (
     EXTRACTED_FIELD_CONTENT_KIND,
@@ -278,9 +279,8 @@ def validate_field_schema(fields: list[FieldDefinition]) -> FieldSchemaStore:
 def save_field_schema(fields: list[FieldDefinition]) -> FieldSchemaStore:
     """field schema 定義(全体の既定)を保存する(name 重複は不可)。"""
     store = validate_field_schema(fields)
-    path = _field_schema_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(store.model_dump_json(indent=2), encoding="utf-8")
+    # 一時ファイルから置き換える。読む側に書きかけの内容（空の定義として扱う）を見せない（#7594）。
+    replace_env_file(_field_schema_path(), store.model_dump_json(indent=2))
     return store
 
 

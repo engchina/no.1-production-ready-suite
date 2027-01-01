@@ -20,7 +20,8 @@ from app.api.routes import settings as settings_routes
 from app.config import Settings, VectorIndexProfile, get_settings, reload_env_settings_if_changed
 from app.main import app
 from app.rag import extraction_field_adapter as fields_mod
-from app.rag import parser_adapter_readiness
+from app.rag import parser_adapter_readiness, section_rules
+from app.schemas.document import SectionRulesMode
 from tests.support import AsgiTestClient
 
 client = AsgiTestClient(app)
@@ -98,8 +99,9 @@ def test_patch_post_parse_only_persists_env_and_keeps_parser_selection(
     assert settings.rag_parser_adapter_backend == "docling"
     saved = dotenv_values(_env_file())
     assert saved["RAG_VISION_ENABLED"] == "true"
-    assert saved["RAG_FIELD_EXTRACTION_ENABLED"] == "false"
     assert saved["RAG_NAVIGATION_SUMMARY_ENABLED"] == "true"
+    # 送っていない項目は書かない（#7594）。
+    assert "RAG_FIELD_EXTRACTION_ENABLED" not in saved
     # 解析エンジンの設定ファイルには触れない。
     assert not parser_settings_file.exists()
 
@@ -157,7 +159,7 @@ def test_patch_post_parse_write_failure_keeps_runtime(
     def fail(*_args: object, **_kwargs: object) -> None:
         raise OSError("read-only")
 
-    monkeypatch.setattr(settings_routes, "_replace_env_file", fail)
+    monkeypatch.setattr(settings_routes, "write_env_values", fail)
 
     resp = client.patch("/api/settings/parser-adapters", json={"vision_enabled": True})
 
@@ -304,7 +306,8 @@ def test_patch_pipeline_persists_env_and_keeps_omitted_gates(settings: Settings)
     assert settings.rag_auto_chunk_after_extract_enabled is False
     assert settings.rag_auto_index_after_chunk_enabled is False
     saved = dotenv_values(_env_file())
-    assert saved["RAG_AUTO_PARSE_AFTER_PREPROCESS_ENABLED"] == "true"
+    # 送っていない項目は書かない（#7594）。
+    assert "RAG_AUTO_PARSE_AFTER_PREPROCESS_ENABLED" not in saved
     assert saved["RAG_AUTO_CHUNK_AFTER_EXTRACT_ENABLED"] == "false"
     assert saved["RAG_AUTO_INDEX_AFTER_CHUNK_ENABLED"] == "false"
     # 保存した .env から作った Settings も同じ値になる（環境変数名は変えていない）。
@@ -328,7 +331,7 @@ def test_patch_pipeline_write_failure_keeps_runtime(
     def fail(*_args: object, **_kwargs: object) -> None:
         raise OSError("read-only")
 
-    monkeypatch.setattr(settings_routes, "_replace_env_file", fail)
+    monkeypatch.setattr(settings_routes, "write_env_values", fail)
 
     resp = client.patch(
         "/api/settings/pipeline", json={"auto_parse_after_preprocess_enabled": False}
@@ -383,3 +386,85 @@ def test_global_image_purpose_rejects_unsupported_values(settings: Settings, val
     response = client.patch("/api/settings/parser-adapters", json={"vision_image_purpose": value})
     assert response.status_code == 422
     assert settings.rag_vision_image_purpose == before
+
+
+@pytest.mark.parametrize(
+    ("path", "payload", "sent", "other"),
+    [
+        (
+            "/api/settings/answering",
+            {"neighbor_child_count": 5},
+            "RAG_NEIGHBOR_CHILD_COUNT",
+            "RAG_RERANK_ENABLED",
+        ),
+        (
+            "/api/settings/parser-adapters",
+            {"vision_enabled": True},
+            "RAG_VISION_ENABLED",
+            "RAG_FIELD_EXTRACTION_ENABLED",
+        ),
+        (
+            "/api/settings/pipeline",
+            {"auto_parse_after_preprocess_enabled": True},
+            "RAG_AUTO_PARSE_AFTER_PREPROCESS_ENABLED",
+            "RAG_AUTO_INDEX_AFTER_CHUNK_ENABLED",
+        ),
+    ],
+    ids=["answering", "post-parse", "pipeline"],
+)
+def test_patch_keeps_items_saved_by_another_worker(
+    settings: Settings,
+    monkeypatch: MonkeyPatch,
+    path: str,
+    payload: dict[str, object],
+    sent: str,
+    other: str,
+) -> None:
+    """別の worker が直前に保存した、送っていない項目を、メモリの古い値で戻さない（#7594）。"""
+    stale = settings.model_copy()
+    setattr(stale, other.lower(), True)
+    monkeypatch.setattr(settings_routes, "get_settings", lambda: stale)
+    _env_file().write_text(f"{other}=false\n", encoding="utf-8")
+
+    assert client.patch(path, json=payload).status_code == 200
+
+    saved = dotenv_values(_env_file())
+    assert saved[other] == "false"
+    assert saved[sent]
+
+
+@pytest.mark.parametrize("target", ["extraction-fields", "section-rules"])
+def test_interrupted_save_keeps_the_previous_definition(
+    monkeypatch: MonkeyPatch, tmp_path: Path, target: str
+) -> None:
+    """保存の途中で失敗しても、前の定義が残る（書きかけは空の定義として読まれる。#7594）。"""
+
+    def save(*, empty: bool) -> None:
+        if target == "extraction-fields":
+            fields = [] if empty else fields_mod.standard_field_definitions()
+            fields_mod.save_field_schema(fields)
+        else:
+            mode: SectionRulesMode = "parser" if empty else "legal"
+            section_rules.save_section_rules(section_rules.SectionRulesStore(mode=mode))
+
+    def load() -> object:
+        if target == "extraction-fields":
+            return fields_mod.load_field_schema().fields
+        return section_rules.load_section_rules().mode
+
+    path = str(tmp_path / "definition.json")
+    monkeypatch.setenv(fields_mod.FIELD_SCHEMA_FILE_ENV, path)
+    monkeypatch.setenv(section_rules.SECTION_RULES_FILE_ENV, path)
+    save(empty=False)
+    before = load()
+
+    def broken(self: Path, *_args: object, **_kwargs: object) -> int:
+        with self.open("w", encoding="utf-8") as file:
+            file.write("{")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_text", broken)
+    with pytest.raises(OSError, match="disk full"):
+        save(empty=True)
+
+    assert load() == before

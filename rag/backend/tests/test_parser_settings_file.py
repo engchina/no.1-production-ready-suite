@@ -134,6 +134,31 @@ def test_rag_parser_save_then_nl2sql_save_then_rag_reads() -> None:
     assert reloaded.rag_parser_xml_tree_json_enabled is True
 
 
+def test_parser_save_keeps_api_key_saved_by_another_worker(
+    available_external_parser: None,
+) -> None:
+    """解析エンジンだけの保存で、別 worker が保存した API key を前の値に戻さない（#7594）。"""
+    settings = get_settings()
+    settings.rag_parser_dots_ocr_api_key = "old-key"  # この worker が読んだ古い値
+    env_file = PARSER_SETTINGS_STORE.env_file(settings)
+    env_file.write_text("RAG_PARSER_DOTS_OCR_API_KEY=new-key\n", encoding="utf-8")
+
+    with PARSER_SETTINGS_STORE.lock(settings):
+        PARSER_SETTINGS_STORE.save(settings)
+    assert env_file.read_text(encoding="utf-8") == "RAG_PARSER_DOTS_OCR_API_KEY=new-key\n"
+
+    saved = client.patch(
+        "/api/settings/parser-adapters",
+        json={
+            "adapter_backend": "xml_tree_json",
+            "xml_tree_json_enabled": True,
+            "connections": [{"backend": "dots_ocr", "api_key": "entered-key"}],
+        },
+    )
+    assert saved.status_code == 200
+    assert "RAG_PARSER_DOTS_OCR_API_KEY=entered-key" in env_file.read_text(encoding="utf-8")
+
+
 def test_parser_section_in_shared_file_is_not_read() -> None:
     """共有の model-settings.json の `parser_adapters` は読まない（読み替え・移行はしない）。"""
     settings = get_settings()

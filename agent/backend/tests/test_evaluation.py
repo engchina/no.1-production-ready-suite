@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -2574,3 +2575,43 @@ def test_guardrail_blocked_clarification_answer_stops_the_case(
     assert result.error and "安全チェック" in result.error
     assert result.clarification_rounds == []
     assert len(model.calls) == 1
+
+
+def test_cases_added_at_the_same_time_are_both_kept(monkeypatch: MonkeyPatch) -> None:
+    """保存の途中で別のケースが足されても、両方が残る（#7594）。"""
+    store = evaluation.EvaluationSetStore()
+    saved: list[list[str]] = []
+    entered, release = threading.Event(), threading.Event()
+
+    def save(_kind: str, _item_id: str, document: dict[str, Any]) -> None:
+        if threading.current_thread().name == "slow":
+            entered.set()
+            release.wait(5)
+        saved.append([case["question"] for case in document["cases"]])
+
+    monkeypatch.setattr(evaluation, "_save", save)
+    created = store.create(
+        evaluation.EvaluationSetInput(
+            agent_id="default",
+            name="評価セット A",
+            cases=[EvaluationCase(question="質問 1", expected="要点")],
+        ),
+        created_by=None,
+    )
+
+    def add(question: str) -> None:
+        store.append_case(created.id, EvaluationCase(question=question, expected="要点"))
+
+    slow = threading.Thread(name="slow", target=add, args=("質問 2",))
+    other = threading.Thread(target=add, args=("質問 3",))
+    slow.start()
+    assert entered.wait(5)
+    other.start()
+    other.join(0.2)  # 直列でないと、もう片方の保存がここで先に終わる。
+    release.set()
+    slow.join(5)
+    other.join(5)
+
+    questions = ["質問 1", "質問 2", "質問 3"]
+    assert [case.question for case in store.get(created.id).cases] == questions
+    assert saved[-1] == questions

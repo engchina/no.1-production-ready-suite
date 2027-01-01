@@ -1257,7 +1257,7 @@ def test_database_wallet_config_persist_failure_rolls_back_existing_wallet(
     old_tnsnames = (wallet_dir / "tnsnames.ora").read_bytes()
     (wallet_dir / "ewallet.pem").unlink()
 
-    def fail_persist(_settings: Settings, _env_file: Path) -> None:
+    def fail_persist(_settings: Settings, _env_file: Path, *_args: object) -> None:
         raise HTTPException(
             status_code=500,
             detail="/secret/backend/.env contains SuperSecret123",
@@ -1445,6 +1445,13 @@ def test_update_database_settings_preserves_client_lib_dir_in_env(
     monkeypatch.setattr(settings, "oracle_password", "old-password")
     monkeypatch.setattr(settings, "oracle_wallet_password", "")
     monkeypatch.setattr(settings, "oracle_deepsec_enabled", False)
+    # 画面に欄の無い項目と、送っていないパスワードは、保存してある値のまま残す（#7594）。
+    env_file.write_text(
+        "PLATFORM_ORACLE_DRIVER_MODE=thick\n"
+        f"PLATFORM_ORACLE_CLIENT_LIB_DIR={client_lib_dir}\n"
+        "PLATFORM_ORACLE_PASSWORD=saved-by-another-worker\n",
+        encoding="utf-8",
+    )
 
     resp = client.patch(
         "/api/settings/database",
@@ -1463,11 +1470,10 @@ def test_update_database_settings_preserves_client_lib_dir_in_env(
     assert data["wallet_dir"] == str(client_lib_dir / "network" / "admin")
     env_text = env_file.read_text(encoding="utf-8")
     assert "PLATFORM_ORACLE_DRIVER_MODE=thick" in env_text
-    assert "PLATFORM_ORACLE_CONNECTION_SECURITY=wallet_mtls" in env_text
     assert f"PLATFORM_ORACLE_CLIENT_LIB_DIR={client_lib_dir}" in env_text
     assert f"PLATFORM_ORACLE_CLIENT_LIB_DIR={client_lib_dir / 'network' / 'admin'}" not in env_text
     assert f"PLATFORM_ORACLE_WALLET_DIR={client_lib_dir / 'network' / 'admin'}" in env_text
-    assert "PLATFORM_ORACLE_PASSWORD=old-password" in env_text
+    assert "PLATFORM_ORACLE_PASSWORD=saved-by-another-worker" in env_text
 
 
 def test_update_database_settings_persists_thin_wallet_dir_separately(
@@ -1491,6 +1497,8 @@ def test_update_database_settings_persists_thin_wallet_dir_separately(
             "user": "ADMIN",
             "dsn": "mydb_high",
             "wallet_dir": str(wallet_dir),
+            "connection_security": "wallet_mtls",
+            "wallet_password": "new-wallet-secret",
         },
     )
 
@@ -1501,11 +1509,9 @@ def test_update_database_settings_persists_thin_wallet_dir_separately(
     assert data["client_lib_dir"] == ""
     assert data["wallet_dir"] == str(wallet_dir)
     env_text = env_file.read_text(encoding="utf-8")
-    assert "PLATFORM_ORACLE_DRIVER_MODE=thin" in env_text
     assert "PLATFORM_ORACLE_CONNECTION_SECURITY=wallet_mtls" in env_text
-    assert "PLATFORM_ORACLE_CLIENT_LIB_DIR=\n" in env_text
     assert f"PLATFORM_ORACLE_WALLET_DIR={wallet_dir}" in env_text
-    assert "PLATFORM_ORACLE_WALLET_PASSWORD=wallet-secret" in env_text
+    assert "PLATFORM_ORACLE_WALLET_PASSWORD=new-wallet-secret" in env_text
 
 
 def test_database_connection_test_rejects_dsn_missing_from_wallet(

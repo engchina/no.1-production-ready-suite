@@ -23,6 +23,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
+from pr_system_settings.env_file import replace_env_file
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from rag_parser_core.extraction import is_derived_content
 from rag_parser_core.language import current_pack
@@ -166,9 +167,8 @@ def load_section_rules() -> SectionRulesStore:
 
 
 def save_section_rules(store: SectionRulesStore) -> SectionRulesStore:
-    path = _section_rules_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(store.model_dump_json(indent=2), encoding="utf-8")
+    # 一時ファイルから置き換える。読む側に書きかけの内容（空の定義として扱う）を見せない（#7594）。
+    replace_env_file(_section_rules_path(), store.model_dump_json(indent=2))
     return store
 
 

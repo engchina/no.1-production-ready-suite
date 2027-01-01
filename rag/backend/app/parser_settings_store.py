@@ -17,7 +17,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -107,16 +107,21 @@ class ParserSettingsStore:
             finally:
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
-    def save(self, settings: Any) -> None:
+    def save(self, settings: Any, *, secrets: Collection[str] = ()) -> None:
         """`.env` の API key → JSON の順に保存する。JSON に失敗したら `.env` を元に戻す。
 
         `.env` を先に書くのは、JSON の mtime を見て再読込する別 worker が新しい key を読めるように
         するため。`lock()` の中で呼ぶ。失敗時は OSError を送出する。
+
+        `.env` へ書くのは、利用者が変えた API key（`secrets`。属性名）だけ。ほかの key をメモリの
+        値で書くと、別 worker が保存した key を前の値に戻す（#7594）。
         """
         env_file = self.env_file(settings)
         current = _dotenv_values(env_file)
         values: dict[str, str | None] = {}
         for attr, env in self._secrets:
+            if attr not in secrets:
+                continue
             value = str(getattr(settings, attr, "") or "").strip() or None
             # 環境変数から来ただけの値は `.env` に書かない（環境変数を変えたら追従させる）。
             if env not in current and value == (os.environ.get(env) or "").strip():

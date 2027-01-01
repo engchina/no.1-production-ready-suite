@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,6 +22,7 @@ from app.features.agent.automations import (
     next_run_after,
     scheduler_tick,
 )
+from app.features.agent.automations import _save as save_automation
 from app.features.agent.control_plane_store import (
     FileItemStore,
     restore_control_plane,
@@ -427,3 +429,41 @@ def test_browser_offset_schedule(name: str, expected: str) -> None:
 
     schedule = AutomationSchedule(time="09:00", timezone=name)
     assert next_run_after(schedule, datetime(2026, 10, 2, tzinfo=UTC)).isoformat() == expected
+
+
+def test_user_edit_survives_a_run_record_saved_at_the_same_time(
+    store: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """スケジューラが実行の記録を保存している間の利用者の変更を、前の値で戻さない（#7594）。"""
+    created = automation_store.create(
+        automations.AutomationInput.model_validate(BODY), owner="u1", now=NOW
+    )
+    entered, release = threading.Event(), threading.Event()
+
+    def slow_save(item: Any) -> None:
+        if threading.current_thread().name == "scheduler":
+            entered.set()
+            release.wait(5)
+        save_automation(item)
+
+    monkeypatch.setattr(automations, "_save", slow_save)
+    edited = automations.AutomationInput.model_validate({**BODY, "goal": "新しい目標"})
+    scheduler = threading.Thread(
+        name="scheduler",
+        target=lambda: automation_store.change(
+            created.id, lambda item: setattr(item, "last_run_id", "run-1")
+        ),
+    )
+    editor = threading.Thread(target=lambda: automation_store.update(created.id, edited, now=NOW))
+    scheduler.start()
+    assert entered.wait(5)
+    editor.start()
+    editor.join(0.2)  # 直列でないと、利用者の保存がここで先に終わる。
+    release.set()
+    scheduler.join(5)
+    editor.join(5)
+
+    item = automation_store.get(created.id)
+    assert (item.goal, item.last_run_id) == ("新しい目標", "run-1")
+    stored = json.loads(store.read_text(encoding="utf-8"))["automation"][created.id]
+    assert (stored["goal"], stored["last_run_id"]) == ("新しい目標", "run-1")

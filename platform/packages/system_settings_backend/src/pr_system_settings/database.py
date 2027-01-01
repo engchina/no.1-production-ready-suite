@@ -21,7 +21,7 @@ import re
 import shutil
 import stat
 import time
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -606,40 +606,51 @@ def database_settings_candidate(
     return base.model_copy(update=updates)
 
 
-_DATABASE_FIELDS = (
-    "oracle_user",
-    "oracle_password",
-    "oracle_dsn",
-    "oracle_connection_security",
-    "oracle_client_lib_dir",
-    "oracle_wallet_dir",
-    "oracle_wallet_password",
-)
+def _updated_database_fields(payload: DatabaseSettingsUpdate) -> tuple[str, ...]:
+    """更新で値が決まる項目。送られていない secret・接続の方式は含めない（#7594）。"""
+    return (
+        "oracle_user",
+        "oracle_dsn",
+        "oracle_wallet_dir",
+        *(("oracle_password",) if payload.password or payload.clear_password else ()),
+        *(
+            ("oracle_wallet_password",)
+            if payload.wallet_password or payload.clear_wallet_password
+            else ()
+        ),
+        *(("oracle_connection_security",) if payload.connection_security else ()),
+    )
 
 
-def _apply_database_settings(target: Any, source: Any) -> None:
-    for name in _DATABASE_FIELDS:
+def _apply_database_settings(target: Any, source: Any, fields: Collection[str]) -> None:
+    for name in fields:
         if _has_field(target, name):
             setattr(target, name, getattr(source, name))
 
 
-def _persist_database_settings(settings: Any, env_file: Path) -> None:
+def _persist_database_settings(settings: Any, env_file: Path, fields: Collection[str]) -> None:
+    """`fields`（Settings の属性名）だけを保存する。
+
+    変えていない項目まで書くと、ほかの製品・worker が保存した接続先を前の値で戻す（#7594）。
+    """
     values: dict[str, str | None] = {
         "PLATFORM_ORACLE_USER": _s(settings, "oracle_user"),
         "PLATFORM_ORACLE_PASSWORD": _s(settings, "oracle_password"),
         "PLATFORM_ORACLE_DSN": _s(settings, "oracle_dsn"),
-        "PLATFORM_ORACLE_CLIENT_LIB_DIR": _s(settings, "oracle_client_lib_dir"),
         "PLATFORM_ORACLE_WALLET_DIR": _s(settings, "oracle_wallet_dir"),
         "PLATFORM_ORACLE_WALLET_PASSWORD": _s(settings, "oracle_wallet_password"),
     }
-    # driver mode / 接続セキュリティを設定項目として持つ製品（NL2SQL）だけ保存する。
-    if _has_field(settings, "oracle_driver_mode"):
-        values["PLATFORM_ORACLE_DRIVER_MODE"] = driver_mode(settings)
+    # 接続セキュリティを設定項目として持つ製品（NL2SQL）だけ保存する。driver mode と
+    # Instant Client の場所は画面に欄が無いので書かない。
     if _has_field(settings, "oracle_connection_security"):
         values["PLATFORM_ORACLE_CONNECTION_SECURITY"] = connection_security(settings)
     _write_env(
         env_file,
-        values,
+        {
+            name: value
+            for name, value in values.items()
+            if name.removeprefix("PLATFORM_").lower() in fields
+        },
         section_comment="# Oracle AI Database",
         error_detail="Oracle AI Database の接続設定を platform/.env へ保存できませんでした。",
     )
@@ -1110,7 +1121,9 @@ def install_downloaded_database_wallet(
 
     def persist_settings(_wallet_dir: Path) -> None:
         try:
-            _persist_database_settings(candidate, env_file)
+            _persist_database_settings(
+                candidate, env_file, ("oracle_wallet_dir", "oracle_wallet_password")
+            )
         except HTTPException as exc:
             if exc.status_code != 500:
                 raise
@@ -1385,8 +1398,9 @@ def build_database_router(
         candidate = database_settings_candidate(
             settings, payload, connection_security_enabled=connection_security_enabled
         )
-        _persist_database_settings(candidate, env_file())
-        _apply_database_settings(settings, candidate)
+        fields = _updated_database_fields(payload)
+        _persist_database_settings(candidate, env_file(), fields)
+        _apply_database_settings(settings, candidate, fields)
         saved(settings)
         return ApiResponse(data=data(settings))
 
