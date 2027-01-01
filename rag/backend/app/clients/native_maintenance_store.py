@@ -11,7 +11,7 @@ from time import monotonic
 from typing import Protocol, cast
 from uuid import uuid4
 
-from pr_backend_core.oracle_session import connection_alive, set_call_timeout
+from pr_backend_core.oracle_session import connection_alive
 
 from app.clients.native_index_maintenance import (
     MaintenanceConnection,
@@ -292,13 +292,12 @@ class NativeMaintenanceStore:
                     remaining = deadline - monotonic()
                     if remaining <= 0:
                         raise TimeoutError("索引整理の実行時間上限を超えました。")
-                    set_call_timeout(connection, max(1, math.ceil(remaining * 1000)))
+                    connection.call_timeout = max(1, math.ceil(remaining * 1000))
 
                 def before_verify() -> None:
                     with phase_lock:
                         within_deadline[0] = False
-                    # 索引の整理が接続の切断で終わった後にも来る。
-                    set_call_timeout(connection, VERIFY_CALL_TIMEOUT_MS)
+                    connection.call_timeout = VERIFY_CALL_TIMEOUT_MS
 
                 # 接続待ちの間に失効した古いworkerは、索引操作を始めない。
                 cursor = connection.cursor()

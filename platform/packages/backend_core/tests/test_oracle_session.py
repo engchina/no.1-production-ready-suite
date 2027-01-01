@@ -93,12 +93,19 @@ def test_local_session_time_zone_rejects_values_that_are_not_offsets(offset: str
     assert connection.executed == []
 
 
-@pytest.mark.parametrize(("healthy", "expected"), [(True, [5000]), (False, [])])
-def test_call_timeout_is_not_set_on_a_dead_connection(healthy: bool, expected: list[int]) -> None:
+@pytest.mark.parametrize(
+    ("is_thin", "healthy", "expected"),
+    [(True, True, [5000]), (True, False, []), (False, False, [5000])],
+)
+def test_call_timeout_is_not_set_on_a_dead_connection(
+    is_thin: bool, healthy: bool, expected: list[int]
+) -> None:
     """切れた接続に設定すると、driver が process ごと落とす（#7649）。"""
     applied: list[int] = []
 
     class Connection:
+        thin = is_thin
+
         def is_healthy(self) -> bool:
             return healthy
 

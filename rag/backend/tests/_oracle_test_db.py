@@ -16,6 +16,8 @@ from contextlib import contextmanager, suppress
 from functools import lru_cache
 from typing import Any
 
+from pr_backend_core.oracle_session import set_call_timeout
+
 from app.clients.oracle import _init_oracle_client, _oracle_connect_kwargs
 from app.config import Settings
 from app.rag.system_schema import SystemSchemaManager
@@ -321,7 +323,7 @@ def settle_test_native_index(connection: Any) -> None:
             connection.call_timeout = OPTIMIZE_CALL_TIMEOUT_MS
             maintain_native_vectors(connection, plan="full")
         finally:
-            connection.call_timeout = previous_timeout
+            set_call_timeout(connection, previous_timeout)
         for event_id in event_ids:
             cursor.execute(
                 "DELETE FROM RAG_NATIVE_INDEX_EVENTS WHERE event_id=:event_id",
