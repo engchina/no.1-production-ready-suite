@@ -1253,9 +1253,11 @@ class AuthService:
         """設定の画面に出す回答の注意書き（表が未作成なら 409 の migration が必要）。"""
         return self._api_key_call(self.answer_notice.load)
 
-    def save_answer_notice(self, record: AnswerNoticeRecord) -> AnswerNoticeRecord:
-        """回答の注意書きを保存する（このプロセスの cache は捨て、次の回答から効く）。"""
-        return self._api_key_call(lambda: self.answer_notice.save(record))
+    def save_answer_notice(
+        self, record: AnswerNoticeRecord, expected_etag: str
+    ) -> AnswerNoticeRecord:
+        """回答の注意書きを、編集の版が合うときだけ保存する（次の回答から効く）。"""
+        return self._api_key_call(lambda: self.answer_notice.save(record, expected_etag))
 
     # ---- API keys（#1805） ----
 

@@ -6,12 +6,12 @@ export async function check({ page, dir, expect, login, shot }) {
   const read = (name) => readFileSync(join(dir, name), "utf8");
   const { docs, profile, kbs, run, permissions } = JSON.parse(read("rag.json"));
   const email = "taro@example.com";
-  const api = async (p, path, data, method = "PUT", status = 200) => {
+  const api = async (p, path, data, method = "PUT", status = 200, version = undefined) => {
     const csrf = (await p.context().cookies()).find((c) => c.name === "pr_csrf");
     const response = await p.request.fetch("/api/" + path, {
       method: data ? method : "GET",
       data,
-      headers: { "X-CSRF-Token": csrf.value },
+      headers: { "X-CSRF-Token": csrf.value, ...(version ? { "If-Match": `"${version}"` } : {}) },
     });
     expect(response.status(), path).toBe(status);
     const body = await response.text();
@@ -84,7 +84,9 @@ export async function check({ page, dir, expect, login, shot }) {
 
   globalThis.console.log("C4");
   const admin = await login("admin");
-  await api(admin, "documents/" + docs.B2 + "/knowledge-bases", { knowledge_base_ids: [kbs[1]] });
+  const membership = "documents/" + docs.B2 + "/knowledge-bases";
+  const { etag } = await api(admin, membership);
+  await api(admin, membership, { knowledge_base_ids: [kbs[1]] }, "PUT", 200, etag);
   await api(admin, "documents/" + docs.B + "/superseded-by", { superseded_by_document_id: docs.B2 });
   const current = await ask("Synthetic");
   expect(ids(current.citations)).toEqual([docs.A, docs.B2].sort());

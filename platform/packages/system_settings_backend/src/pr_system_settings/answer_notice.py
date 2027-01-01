@@ -28,9 +28,15 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Annotated, Any, Protocol
 
-from fastapi import APIRouter, params
+from fastapi import APIRouter, Header, params
+from pr_backend_core.api.edit_version import (
+    EditConflictError,
+    edit_etag,
+    ensure_edit_version,
+    require_if_match,
+)
 from pr_backend_core.schemas import ApiResponse
 from pydantic import BaseModel, Field, field_validator
 
@@ -133,10 +139,19 @@ class AnswerNoticeRecord:
     def effective_text(self) -> str:
         return self.parts.text()
 
+    @property
+    def etag(self) -> str:
+        """編集の版（D-7584・#7588）。"""
+        return edit_etag({"enabled": self.enabled, "text": self.text, "contact": self.contact})
+
 
 class AnswerNoticeStore(Protocol):
     def load(self) -> AnswerNoticeRecord | None: ...
-    def save(self, record: AnswerNoticeRecord) -> AnswerNoticeRecord: ...
+    def save(
+        self, record: AnswerNoticeRecord, expected_etag: str | None = None
+    ) -> AnswerNoticeRecord:
+        """`expected_etag` が今の版（行が無ければ既定の版）と違えば、`EditConflictError`。"""
+        ...
 
 
 class InMemoryAnswerNoticeStore:
@@ -150,13 +165,23 @@ class InMemoryAnswerNoticeStore:
         with self._lock:
             return self._record
 
-    def save(self, record: AnswerNoticeRecord) -> AnswerNoticeRecord:
+    def save(
+        self, record: AnswerNoticeRecord, expected_etag: str | None = None
+    ) -> AnswerNoticeRecord:
         saved = AnswerNoticeRecord(
             enabled=record.enabled, text=record.text, contact=record.contact, updated_at=_now()
         )
         with self._lock:
+            ensure_edit_version(expected_etag, (self._record or AnswerNoticeRecord()).etag)
             self._record = saved
         return saved
+
+
+_SELECT_SQL = (
+    "SELECT ENABLED, NOTICE_TEXT, UPDATED_AT, CONTACT_TEXT FROM PLATFORM_ANSWER_NOTICE "
+    "WHERE SETTING_KEY = :setting_key"
+)
+_SELECT_FOR_UPDATE_SQL = _SELECT_SQL + " FOR UPDATE"
 
 
 class OracleAnswerNoticeStore:
@@ -188,12 +213,14 @@ class OracleAnswerNoticeStore:
 
     def load(self) -> AnswerNoticeRecord | None:
         with self._connection() as conn, conn.cursor() as cursor:
-            cursor.execute(
-                "SELECT ENABLED, NOTICE_TEXT, UPDATED_AT, CONTACT_TEXT FROM PLATFORM_ANSWER_NOTICE "
-                "WHERE SETTING_KEY = :setting_key",
-                {"setting_key": self._setting_key},
-            )
-            row = cursor.fetchone()
+            return self._read(cursor)
+
+    def _read(self, cursor: Any, *, for_update: bool = False) -> AnswerNoticeRecord | None:
+        cursor.execute(
+            _SELECT_FOR_UPDATE_SQL if for_update else _SELECT_SQL,
+            {"setting_key": self._setting_key},
+        )
+        row = cursor.fetchone()
         if row is None:
             return None
         text = _read_text(row[1])
@@ -208,9 +235,25 @@ class OracleAnswerNoticeStore:
             updated_at=updated_at if isinstance(updated_at, datetime) else None,
         )
 
-    def save(self, record: AnswerNoticeRecord) -> AnswerNoticeRecord:
+    def save(
+        self, record: AnswerNoticeRecord, expected_etag: str | None = None
+    ) -> AnswerNoticeRecord:
         now = _now()
+        try:
+            self._save(record, expected_etag, now)
+        except Exception as exc:
+            # 行が無いうちの保存は FOR UPDATE で待てない。同時に最初の行を作った相手に負けた側。
+            if "ORA-00001" in str(exc):
+                raise EditConflictError from exc
+            raise
+        return AnswerNoticeRecord(
+            enabled=record.enabled, text=record.text, contact=record.contact, updated_at=now
+        )
+
+    def _save(self, record: AnswerNoticeRecord, expected_etag: str | None, now: datetime) -> None:
         with self._connection() as conn, conn.cursor() as cursor:
+            current = self._read(cursor, for_update=True) or AnswerNoticeRecord()
+            ensure_edit_version(expected_etag, current.etag)
             cursor.execute(
                 """
                 MERGE INTO PLATFORM_ANSWER_NOTICE target
@@ -232,9 +275,6 @@ class OracleAnswerNoticeStore:
                 },
             )
             conn.commit()
-        return AnswerNoticeRecord(
-            enabled=record.enabled, text=record.text, contact=record.contact, updated_at=now
-        )
 
 
 def _read_text(value: Any) -> str | None:
@@ -265,8 +305,10 @@ class AnswerNoticeProvider:
         """保存した設定（未設定なら既定）。表が無いときは `SecurityMigrationRequired` を送る。"""
         return self.store.load() or AnswerNoticeRecord()
 
-    def save(self, record: AnswerNoticeRecord) -> AnswerNoticeRecord:
-        saved = self.store.save(record)
+    def save(
+        self, record: AnswerNoticeRecord, expected_etag: str | None = None
+    ) -> AnswerNoticeRecord:
+        saved = self.store.save(record, expected_etag)
         self.invalidate()
         return saved
 
@@ -320,6 +362,8 @@ class AnswerNoticeSettingsData(BaseModel):
     max_chars: int
     contact_max_chars: int = ANSWER_NOTICE_CONTACT_MAX_CHARS
     updated_at: datetime | None = None
+    # 編集の版。保存のときに `If-Match` で送る（D-7584・#7588）。
+    etag: str
 
     @classmethod
     def from_record(cls, record: AnswerNoticeRecord) -> AnswerNoticeSettingsData:
@@ -331,6 +375,7 @@ class AnswerNoticeSettingsData(BaseModel):
             effective_text=record.effective_text,
             max_chars=ANSWER_NOTICE_MAX_CHARS,
             updated_at=record.updated_at,
+            etag=record.etag,
         )
 
 
@@ -373,13 +418,14 @@ class AnswerNoticeSettingsUpdate(BaseModel):
 def build_answer_notice_router(
     *,
     load: Callable[[], AnswerNoticeRecord],
-    save: Callable[[AnswerNoticeRecord], AnswerNoticeRecord],
+    save: Callable[[AnswerNoticeRecord, str], AnswerNoticeRecord],
     write_dependencies: Sequence[params.Depends] = (),
 ) -> APIRouter:
     """「回答の注意書き」の設定 API（`/answer-notice`。製品は `/settings` の下に置く）。
 
     `load` / `save` は製品の共通認証のサービス（`AuthService.load_answer_notice` /
-    `save_answer_notice`）を渡す。表が未作成なら、サービスが 409（migration が必要）にする。
+    `save_answer_notice`。2 つ目の引数は編集を始めたときの版）を渡す。
+    表が未作成なら、サービスが 409（migration が必要）にする。
     権限は製品の API の manifest が判定し、`write_dependencies` は保存に足す製品の確認。
     """
     router = APIRouter()
@@ -396,10 +442,13 @@ def build_answer_notice_router(
     )
     def update_answer_notice(
         payload: AnswerNoticeSettingsUpdate,
+        if_match: Annotated[str | None, Header(alias="If-Match")] = None,
     ) -> ApiResponse[AnswerNoticeSettingsData]:
         """回答の注意書きを保存する（本文・窓口が null なら既定に戻す）。次の回答から効く。"""
+        expected = require_if_match(if_match)
         saved = save(
-            AnswerNoticeRecord(enabled=payload.enabled, text=payload.text, contact=payload.contact)
+            AnswerNoticeRecord(enabled=payload.enabled, text=payload.text, contact=payload.contact),
+            expected,
         )
         return ApiResponse(data=AnswerNoticeSettingsData.from_record(saved))
 

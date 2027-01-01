@@ -282,3 +282,60 @@ test("MCP 接続の OAuth の欄は保存の後も残り、資格情報入りの
   await expect(tokenUrl).toHaveValue("https://auth.example.test/token");
   await expect(page.locator("#mcp-server-oauth-client")).toHaveValue("client-a");
 });
+
+for (const [place, url] of [["実行の詳細", "/runs?id=run-review-conflict"], ["フィードバック", "/feedback?feedback=run-review-conflict"]]) test(`管理者の評価（${place}）: 理由の欄を開いている間にほかの管理者が評価していたら、上書きせずに知らせる`, { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+  const review = (comment: string) => ({ rating: "not_helpful", reason: "incorrect", comment, user_uuid: "u-3", updated_at: MOCK_NOW, etag: encodeURIComponent(comment) });
+  const run: Row = {
+    id: "run-review-conflict",
+    goal: "合成の質問",
+    agent_id: "default",
+    runtime_id: "builtin",
+    status: "completed",
+    steps: [],
+    events: [],
+    approvals: [],
+    artifacts: [{ id: "answer-1", name: "回答", kind: "answer", content: { text: "合成の回答です。" }, created_at: MOCK_NOW }],
+    pending_tool_calls: [],
+    metadata: {},
+    created_by_user_uuid: "u-2",
+    admin_review: review("最初の評価"),
+    created_at: MOCK_NOW,
+    updated_at: MOCK_NOW,
+  };
+  mockApi.state.runs.push(run);
+  const saved = () => (run.admin_review as Row).comment;
+  // 他人の回答を評価できる Agent 管理者でも、Run の詳細の API は読めないことがある。
+  if (url.startsWith("/feedback")) {
+    await page.route("**/api/runs/run-review-conflict", (route) => route.fulfill({ status: 404, json: { data: null, error_messages: ["実行が見つかりません。"], warning_messages: [] } }));
+  }
+  await page.goto(url);
+  const controls = page.getByTestId("admin-review-run-review-conflict");
+  const comment = controls.getByLabel("コメント");
+  const save = controls.getByRole("button", { name: "フィードバックを保存" });
+  await controls.getByRole("button", { name: "解決しなかった" }).click();
+  await expect(comment).toHaveValue("最初の評価");
+  await comment.fill("後の人の評価");
+  run.admin_review = review("先の人の評価");
+  await refetch(page);
+  await save.click();
+
+  const banner = page.getByTestId("admin-review-run-review-conflict-save-error");
+  await expect(banner.getByRole("alert")).toContainText("ほかの操作で変更されています。最新の内容を読み込んでください。");
+  await expect(comment).toHaveValue("後の人の評価");
+  expect(saved()).toBe("先の人の評価");
+  await expectNoPageHorizontalOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath("edit-conflict.png") });
+
+  await reloadLatest(page, "admin-review-run-review-conflict-save-error");
+  await expect(comment).toHaveCount(0);
+  // 読み直した後は、続けて保存できる。
+  for (const [before, after] of [["先の人の評価", "読み直した後の評価"], ["読み直した後の評価", "続けて直した評価"]]) {
+    await controls.getByRole("button", { name: "解決しなかった" }).click();
+    await expect(comment).toHaveValue(before);
+    await comment.fill(after);
+    await save.click();
+    await expect.poll(saved).toBe(after);
+    await expect(comment).toHaveCount(0);
+  }
+  await expect(banner).toHaveCount(0);
+});

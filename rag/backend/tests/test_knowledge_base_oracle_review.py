@@ -118,8 +118,8 @@ async def test_remove_last_membership_moves_document_to_default() -> None:
     """最後の所属を外すと DEFAULT へ所属させてから外す（未所属の文書を作らない）。"""
     pool = FakeOraclePool(
         execute_results=[
-            [_knowledge_base_row("kb-1", "社内規程")],
             [_oracle_document_row()],
+            [_knowledge_base_row("kb-1", "社内規程")],
             [{"knowledge_base_id": "kb-1"}],
             [_knowledge_base_row("kb-default", "DEFAULT")],
         ]
@@ -148,8 +148,8 @@ async def test_remove_membership_with_other_memberships_only_deletes() -> None:
     """ほかの KB にも所属していれば、所属の行を消すだけにする。"""
     pool = FakeOraclePool(
         execute_results=[
-            [_knowledge_base_row("kb-1", "社内規程")],
             [_oracle_document_row()],
+            [_knowledge_base_row("kb-1", "社内規程")],
             [{"knowledge_base_id": "kb-1"}, {"knowledge_base_id": "kb-2"}],
         ]
     )
@@ -165,8 +165,8 @@ async def test_remove_default_only_membership_is_rejected() -> None:
     """DEFAULT にだけ所属する文書は外せない（外すと未所属になる）。"""
     pool = FakeOraclePool(
         execute_results=[
-            [_knowledge_base_row("kb-default", "DEFAULT")],
             [_oracle_document_row()],
+            [_knowledge_base_row("kb-default", "DEFAULT")],
             [{"knowledge_base_id": "kb-default"}],
         ]
     )
@@ -191,7 +191,12 @@ def _archived_knowledge_base_row(knowledge_base_id: str, name: str) -> dict[str,
 
 async def test_remove_membership_from_archived_knowledge_base_is_rejected() -> None:
     """アーカイブ済みの KB からは所属を外さない（追加と同じく 409 用の例外。#961）。"""
-    pool = FakeOraclePool(execute_results=[[_archived_knowledge_base_row("kb-old", "旧規程")]])
+    pool = FakeOraclePool(
+        execute_results=[
+            [_oracle_document_row()],
+            [_archived_knowledge_base_row("kb-old", "旧規程")],
+        ]
+    )
     client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
 
     with pytest.raises(ValueError, match="アーカイブ済み"):

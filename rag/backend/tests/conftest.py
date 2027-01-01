@@ -232,6 +232,18 @@ def isolated_local_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(service_control, "run_command", _systemd_unavailable)
 
 
+@pytest.fixture(autouse=True)
+def _restore_shared_settings() -> Iterator[None]:
+    """設定の保存は process で 1 つの設定を書き換える。次のテストへ残さない。"""
+    from app.config import get_settings
+
+    settings = get_settings()
+    before = dict(settings.__dict__)
+    yield
+    settings.__dict__.clear()
+    settings.__dict__.update(before)
+
+
 async def _systemd_unavailable(argv: list[str], timeout: float) -> object:
     from app.services.systemd import CommandUnavailableError
 

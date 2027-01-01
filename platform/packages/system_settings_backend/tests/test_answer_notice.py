@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from pr_backend_core.api.edit_version import EditConflictError
 from test_auth import _service
 
 from pr_system_settings.answer_notice import (
@@ -32,6 +33,7 @@ from pr_system_settings.answer_notice import (
 from pr_system_settings.auth.errors import SecurityApiError, SecurityMigrationRequired
 from pr_system_settings.auth.migrations import PLATFORM_AUTH_DDL
 from pr_system_settings.auth.store import PLATFORM_AUTH_TABLES
+from pr_system_settings.edit_version_coverage import latest_settings_headers
 
 
 def _client() -> tuple[TestClient, Any]:
@@ -77,6 +79,7 @@ def test_put_saves_custom_text_and_next_answer_uses_it() -> None:
     assert service.answer_notice.current_text() == DEFAULT_ANSWER_NOTICE_TEXT
     response = client.put(
         "/api/settings/answer-notice",
+        headers=latest_settings_headers(client, "/api/settings/answer-notice"),
         json={"enabled": True, "text": "  1 行目  \r\n2 行目 https://example.com/help \n\n"},
     )
     assert response.status_code == 200
@@ -96,8 +99,16 @@ def test_put_saves_custom_text_and_next_answer_uses_it() -> None:
 )
 def test_put_resets_to_default_text(text: str | None) -> None:
     client, service = _client()
-    client.put("/api/settings/answer-notice", json={"enabled": True, "text": "独自の文"})
-    response = client.put("/api/settings/answer-notice", json={"enabled": True, "text": text})
+    client.put(
+        "/api/settings/answer-notice",
+        headers=latest_settings_headers(client, "/api/settings/answer-notice"),
+        json={"enabled": True, "text": "独自の文"},
+    )
+    response = client.put(
+        "/api/settings/answer-notice",
+        headers=latest_settings_headers(client, "/api/settings/answer-notice"),
+        json={"enabled": True, "text": text},
+    )
     assert response.status_code == 200
     data = response.json()["data"]
     # 既定の文は DB に書き込まない（既定を後から直せるようにする）。
@@ -110,7 +121,9 @@ def test_put_resets_to_default_text(text: str | None) -> None:
 def test_disabled_notice_is_not_attached() -> None:
     client, service = _client()
     response = client.put(
-        "/api/settings/answer-notice", json={"enabled": False, "text": "独自の文"}
+        "/api/settings/answer-notice",
+        headers=latest_settings_headers(client, "/api/settings/answer-notice"),
+        json={"enabled": False, "text": "独自の文"},
     )
     assert response.status_code == 200
     data = response.json()["data"]
@@ -128,7 +141,11 @@ def test_disabled_notice_is_not_attached() -> None:
 )
 def test_put_rejects_invalid_text(text: str) -> None:
     client, _ = _client()
-    response = client.put("/api/settings/answer-notice", json={"enabled": True, "text": text})
+    response = client.put(
+        "/api/settings/answer-notice",
+        headers=latest_settings_headers(client, "/api/settings/answer-notice"),
+        json={"enabled": True, "text": text},
+    )
     assert response.status_code == 422
 
 
@@ -156,7 +173,9 @@ class _FailingStore:
     def load(self) -> AnswerNoticeRecord | None:
         raise SecurityMigrationRequired(ANSWER_NOTICE_TABLE)
 
-    def save(self, record: AnswerNoticeRecord) -> AnswerNoticeRecord:
+    def save(
+        self, record: AnswerNoticeRecord, expected_etag: str | None = None
+    ) -> AnswerNoticeRecord:
         raise SecurityMigrationRequired(ANSWER_NOTICE_TABLE)
 
 
@@ -172,8 +191,13 @@ def test_settings_api_reports_missing_table_as_migration_required() -> None:
     response = client.get("/api/settings/answer-notice")
     assert response.status_code == 409
     assert response.json()["code"] == "SECURITY_SCHEMA_MIGRATION_REQUIRED"
-    response = client.put("/api/settings/answer-notice", json={"enabled": True, "text": None})
+    response = client.put(
+        "/api/settings/answer-notice",
+        headers={"If-Match": "synthetic"},
+        json={"enabled": True, "text": None},
+    )
     assert response.status_code == 409
+    assert response.json()["code"] == "SECURITY_SCHEMA_MIGRATION_REQUIRED"
 
 
 class _Cursor:
@@ -241,7 +265,9 @@ def test_oracle_store_returns_none_without_row() -> None:
 def test_oracle_store_upserts_the_product_row() -> None:
     store, log = _oracle_store()
     saved = store.save(AnswerNoticeRecord(enabled=True, text=None))
-    sql, binds = log[0]
+    # 読んで比べてから書く（ほかの保存は行の lock で待つ）。
+    assert log[0][0].endswith("FOR UPDATE")
+    sql, binds = log[1]
     assert sql.startswith("MERGE INTO PLATFORM_ANSWER_NOTICE")
     assert binds["setting_key"] == "answer_notice:rag"
     assert binds["enabled"] == 1
@@ -249,6 +275,19 @@ def test_oracle_store_upserts_the_product_row() -> None:
     assert binds["contact_text"] is None
     assert log[-1][0] == "COMMIT"
     assert saved.updated_at is not None
+
+
+def test_oracle_store_refuses_a_stale_version_without_writing() -> None:
+    store, log = _oracle_store(row=(1, "ほかの人の文", None, None))
+    with pytest.raises(EditConflictError):
+        store.save(AnswerNoticeRecord(text="自分の文"), AnswerNoticeRecord().etag)
+    assert [sql for sql, _ in log if not sql.startswith("SELECT")] == []
+
+
+def test_oracle_store_reports_losing_the_first_insert_as_a_conflict() -> None:
+    store, _ = _oracle_store(fail=RuntimeError("ORA-00001: unique constraint violated"))
+    with pytest.raises(EditConflictError):
+        store.save(AnswerNoticeRecord(text="自分の文"), AnswerNoticeRecord().etag)
 
 
 def test_setting_key_is_per_product() -> None:
@@ -280,6 +319,7 @@ def test_put_saves_contact_and_composes_the_contact_line() -> None:
     client, service = _client()
     response = client.put(
         "/api/settings/answer-notice",
+        headers=latest_settings_headers(client, "/api/settings/answer-notice"),
         json={"enabled": True, "text": None, "contact": "  窓口 A\n（https://example.com/help） "},
     )
     assert response.status_code == 200
@@ -299,6 +339,7 @@ def test_put_saves_contact_and_composes_the_contact_line() -> None:
 
     reset = client.put(
         "/api/settings/answer-notice",
+        headers=latest_settings_headers(client, "/api/settings/answer-notice"),
         json={"enabled": True, "text": None, "contact": DEFAULT_ANSWER_NOTICE_CONTACT},
     )
     assert reset.json()["data"]["contact"] is None
@@ -308,6 +349,7 @@ def test_put_rejects_too_long_contact() -> None:
     client, _ = _client()
     response = client.put(
         "/api/settings/answer-notice",
+        headers=latest_settings_headers(client, "/api/settings/answer-notice"),
         json={"enabled": True, "contact": "あ" * (ANSWER_NOTICE_CONTACT_MAX_CHARS + 1)},
     )
     assert response.status_code == 422

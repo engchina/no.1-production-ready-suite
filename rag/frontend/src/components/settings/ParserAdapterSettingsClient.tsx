@@ -11,12 +11,15 @@ import {
   Button,
   FormActionBar,
   FormStatus,
+  SaveErrorBanner,
   TimedLoadingState,
   FormSkeleton,
   RadioOptionGroup,
   RoadmapBadge,
+  useEditableForm,
 } from "@production-ready/ui";
-import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Plug,
   RotateCcw,
@@ -31,6 +34,7 @@ import {
   type DisplayRuntimeStatus,
 } from "@/components/settings/ServicesManagementClient";
 import {
+  api,
   ApiError,
   type ExternalParserBackendName,
   type ExternalParserConnectionData,
@@ -49,6 +53,7 @@ import {
   formatSupportedFormats,
 } from "@/lib/parser-capabilities";
 import {
+  queryKeys,
   useParserAdapterSettings,
   useServiceStatusQueries,
   useUpdateParserAdapterSettings,
@@ -114,20 +119,22 @@ function isExternalBackend(
 export function ParserAdapterSettingsClient() {
   const query = useParserAdapterSettings();
   const save = useUpdateParserAdapterSettings();
-  const [form, setForm] = useState<ParserAdapterForm | null>(null);
-  // 直前に取り込んだ解析エンジンの server 値。server 値が変わったレンダーだけ、未編集ならフォームをそろえる。
-  // 「解析後の処理」の保存でも query.data は変わるため、解析エンジンの部分だけを比べる（#528）。
-  // 保存の開始・終了（isPending）ではフォームを戻さない（失敗しても入力を残す。#976）。
-  const [base, setBase] = useState<string | null>(null);
-  const serverForm = query.data ? formFromSettings(query.data) : null;
-  const serverKey = serverForm ? serializeForm(serverForm) : null;
-  if (serverForm && serverKey !== base) {
-    setBase(serverKey);
-    if (form === null || serializeForm(form) === base) setForm(serverForm);
-  }
+  const queryClient = useQueryClient();
+  // 版は解析エンジンの選択だけのもの。「解析後の処理」と接続は、それぞれの版で保存する（#528・#7588）。
+  const edit = useEditableForm<ParserAdapterForm | null>({
+    saved: query.data ? formFromSettings(query.data) : null,
+    version: query.data?.etag ?? "",
+  });
+  const { form, setForm, dirty } = edit;
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.getParserAdapterSettings();
+    queryClient.setQueryData(queryKeys.parserAdapterSettings, latest);
+    save.reset();
+    return { saved: formFromSettings(latest), version: latest.etag };
+  });
 
   // 未保存の変更があるときは離脱を確認し、保存中は離脱を止める。
-  useLeaveGuard(Boolean(serverKey && form && serializeForm(form) !== serverKey), save.isPending);
+  useLeaveGuard(dirty, save.isPending);
 
   if (query.isPending) {
     return (
@@ -145,7 +152,8 @@ export function ParserAdapterSettingsClient() {
     );
   }
 
-  if (query.isError) {
+  // 裏の取り直しの失敗では、編集中の欄を片付けない。
+  if (query.isError && !query.data) {
     return (
       <PageBody>
         <ApiErrorState
@@ -160,7 +168,6 @@ export function ParserAdapterSettingsClient() {
   const settings = query.data;
   if (!settings || !form) return null;
 
-  const dirty = serializeForm(form) !== serializeForm(formFromSettings(settings));
   const saveError =
     save.error instanceof ApiError ? save.error.message : t("settings.parserAdapters.saveError");
 
@@ -176,16 +183,15 @@ export function ParserAdapterSettingsClient() {
 
   function resetForm() {
     save.reset();
-    setForm(formFromSettings(settings));
+    edit.discard();
   }
 
   function submit() {
     if (!form || !settings || save.isPending) return;
-    save.mutate(parserSettingsUpdate(form, roadmapBackendsFromSettings(settings)), {
+    const body = parserSettingsUpdate(form, roadmapBackendsFromSettings(settings));
+    save.mutate({ version: edit.version, body }, {
       onSuccess: (data) => {
-        const next = formFromSettings(data);
-        setBase(serializeForm(next));
-        setForm(next);
+        edit.markSaved(formFromSettings(data), data.etag, form);
         // 保存の成功は Toast、失敗は操作の行の FormStatus（messaging.md §10.2）。
         toast.success(t("settings.parserAdapters.actions.saved"));
       },
@@ -199,7 +205,15 @@ export function ParserAdapterSettingsClient() {
         form={form}
         settings={settings}
         saving={save.isPending}
-        errorMessage={save.isError ? saveError : null}
+        errorMessage={save.isError && !reloadLatest ? saveError : null}
+        conflict={
+          <SaveErrorBanner
+            message={reloadLatest ? saveError : null}
+            attemptKey={save.submittedAt}
+            onReloadLatest={reloadLatest}
+            testId="parser-adapters-save-error"
+          />
+        }
         onBackendChange={selectBackend}
         onReset={resetForm}
         onSubmit={submit}
@@ -216,6 +230,7 @@ function OverviewCard({
   settings,
   saving,
   errorMessage,
+  conflict,
   onBackendChange,
   onReset,
   onSubmit,
@@ -225,6 +240,8 @@ function OverviewCard({
   settings: ParserAdapterSettingsData;
   saving: boolean;
   errorMessage: string | null;
+  /** 競合の知らせ（操作の行の直上。#7588）。 */
+  conflict: ReactNode;
   onBackendChange: (backend: ParserAdapterBackend) => void;
   onReset: () => void;
   onSubmit: () => void;
@@ -369,6 +386,7 @@ function OverviewCard({
             <FormStatus tone="warning" size="xs" message={t("settings.parserAdapters.legacyBackendNotice")} />
           ) : null}
         </div>
+        {conflict}
         <FormActionBar
           ariaLabel={t("settings.parserAdapters.actions.label")}
           primaryActions={[
@@ -478,17 +496,6 @@ function externalBackendFlagUpdate(
     return { [adapterFlagField(backend)]: true } as Partial<ParserAdapterForm>;
   }
   return {};
-}
-
-function serializeForm(form: ParserAdapterForm) {
-  return JSON.stringify({
-    adapter_backend: form.adapter_backend,
-    docling_enabled: form.docling_enabled,
-    unstructured_enabled: form.unstructured_enabled,
-    dots_ocr_enabled: form.dots_ocr_enabled,
-    structured_records_jsonl_enabled: form.structured_records_jsonl_enabled,
-    xml_tree_json_enabled: form.xml_tree_json_enabled,
-  });
 }
 
 function parserSettingsUpdate(

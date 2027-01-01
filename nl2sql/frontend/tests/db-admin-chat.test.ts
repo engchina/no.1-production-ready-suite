@@ -8,6 +8,7 @@ import {
   dbAdminChatConfirmed,
   dbAdminChatExecutionFromOutcome,
   dbAdminChatGenerateStep,
+  dbAdminChatMergeExecutions,
   dbAdminChatSavedExecutions,
   dbAdminChatStatementKind,
   dbAdminChatTraceProgress,
@@ -322,6 +323,50 @@ test("開き直したターンは、保存した文ごとの最後の実行と�
   assert.deepEqual(empty, { statements: {}, runAll: null });
 });
 
+
+test("実行中・結果を確認できない実行は、その文か「すべて実行」の状態になる（#7609）", () => {
+  const run = { batch_id: "b", mode: "statement" as const, statement_index: 1, started_at: "2026-10-18T00:01:00Z", status: "running" as const };
+  const running = dbAdminChatSavedExecutions(savedTurn({ active_run: run }));
+  assert.equal(running.statements[1]?.status, "running");
+  assert.equal(running.statements[1]?.active, "running");
+  assert.equal(running.statements[2]?.status, "not_run");
+  const lost = dbAdminChatSavedExecutions(
+    savedTurn({ active_run: { ...run, mode: "all", statement_index: null, status: "unconfirmed" } }),
+  );
+  assert.equal(lost.runAll?.status, "failed");
+  assert.equal(lost.runAll?.active, "unconfirmed");
+  assert.equal(lost.statements[1]?.status, "done");
+  // ほかの文を実行した後も、文ごとの最後の実行として残る。
+  const [first, ...rest] = savedTurn().statement_executions;
+  const kept = dbAdminChatSavedExecutions(
+    savedTurn({ statement_executions: [{ ...first!, status: "unconfirmed", result: null }, ...rest] }),
+  );
+  assert.equal(kept.statements[1]?.active, "unconfirmed");
+  assert.equal(kept.statements[1]?.saved, undefined);
+});
+
+test("画面の結果より後に進んだサーバーの実行を出し、同じ実行なら行を持つ画面の結果を保つ（#7609）", () => {
+  const saved = dbAdminChatSavedExecutions(savedTurn());
+  const at = saved.statements[1]!.serverAt!;
+  const local = (serverAt: string | undefined, status: "done" | "failed" | "running" = "done") => ({
+    statements: { 1: { status, startedAtMs: 0, serverAt } },
+    runAll: null,
+  });
+  const pick = (value: ReturnType<typeof local>) => dbAdminChatMergeExecutions(saved, value).statements[1];
+  assert.equal(pick(local(at))?.saved, undefined);
+  assert.ok(pick(local("2026-10-17T00:00:00Z"))?.saved);
+  // 応答を受け取れなかった実行（前の状態を知らない）は、サーバーに残った結果に譲る。
+  assert.ok(pick(local(undefined, "failed"))?.saved);
+  // この画面で待っている実行は、前の要約に戻さない。
+  assert.equal(pick(local(undefined, "running"))?.status, "running");
+  assert.equal(dbAdminChatMergeExecutions(saved, null).runAll, saved.runAll);
+  // 「すべて実行」が手前で止まって実行しなかった文は、前の「結果を確認できません」を残す。
+  const lost = dbAdminChatSavedExecutions(
+    savedTurn({ statement_executions: [{ ...savedTurn().statement_executions[0]!, status: "unconfirmed" }] }),
+  );
+  const notRun = { statements: { 1: { status: "not_run" as const, startedAtMs: 0, serverAt: "2027-01-01T00:00:00Z" } }, runAll: null };
+  assert.equal(dbAdminChatMergeExecutions(lost, notRun).statements[1]?.active, "unconfirmed");
+});
 
 test("DB管理の読取上限をwriter欠落と区別し、0spanも不完全として残す", () => {
   const reader = dbAdminChatTraceProgress("turn-1", {events: [], droppedSpans: 0, readTruncated: true});

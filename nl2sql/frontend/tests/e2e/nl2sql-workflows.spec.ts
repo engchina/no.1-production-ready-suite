@@ -1638,6 +1638,7 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
           feedback_comment: "SQL は期待通りです",
           admin_feedback_rating: appAdminFeedbackRating,
           admin_feedback_content: appAdminFeedbackContent,
+          admin_review_etag: "v1",
           admin_feedback_updated_at: appAdminFeedbackUpdatedAt,
         },
         {
@@ -1653,6 +1654,7 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
           feedback_comment: "条件が違います",
           admin_feedback_rating: null,
           admin_feedback_content: "",
+          admin_review_etag: "v1",
           admin_feedback_updated_at: "",
         },
       ];
@@ -1702,6 +1704,7 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       rating,
       saved: true,
       feedback_content: content,
+      etag: "v2",
       select_ai_feedback: registerSelectAi
         ? {
             runtime: "oracle",
@@ -17455,7 +17458,7 @@ test("feedback refresh preserves drafts and pending review locks competing actio
   await page.screenshot({ path: testInfo.outputPath("feedback-draft-protection.png"), fullPage: true });
   await page.unroute("**/api/nl2sql/feedback/admin-review");
   await page.route("**/api/nl2sql/feedback/admin-review", (route) => fulfillJson(route, {
-    history_id: "hist-001", rating: "good", feedback_content: "未保存のレビューを保持",
+    history_id: "hist-001", rating: "good", feedback_content: "未保存のレビューを保持", etag: "v2",
     select_ai_feedback: null,
   }));
   await page.getByRole("button", { name: "フィードバック保存", exact: true }).click();

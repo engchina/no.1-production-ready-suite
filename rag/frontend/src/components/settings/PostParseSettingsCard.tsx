@@ -8,21 +8,24 @@ import {
   Disclosure,
   FormActionBar,
   FormStatus,
+  SaveErrorBanner,
   StatusBadge,
   SelectField,
   Switch,
   TextField,
+  useEditableForm,
 } from "@production-ready/ui";
 import { ListChecks, RotateCcw, Save, Sparkles } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { canOpenNavRoute } from "@/components/layout/nav-config";
 import { useAuth } from "@/components/security/AuthProvider";
-import { ApiError, type ImagePurpose, type ParserAdapterSettingsData } from "@/lib/api";
+import { api, ApiError, type ImagePurpose, type ParserAdapterSettingsData } from "@/lib/api";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { useExtractionFieldsSettings, useUpdateParserAdapterSettings } from "@/lib/queries";
+import { queryKeys, useExtractionFieldsSettings, useUpdateParserAdapterSettings } from "@/lib/queries";
 import { APP_ROUTES } from "@/lib/routes";
 import { SETTINGS_ANCHORS } from "@/lib/settings-anchors";
 import { toast } from "@/lib/toast";
@@ -125,15 +128,23 @@ function sameForm(left: PostParseForm, right: PostParseForm) {
  */
 export function PostParseSettingsCard({ settings }: { settings: ParserAdapterSettingsData }) {
   const save = useUpdateParserAdapterSettings();
-  const saved = formFromSettings(settings);
-  const [form, setForm] = useState<PostParseForm>(saved);
-  // 保存値が変わったレンダーで、未編集なら編集中の値を保存値へそろえる（ほかの節の保存でも data は変わる）。
-  const [base, setBase] = useState<PostParseForm>(saved);
-  if (!sameForm(base, saved)) {
-    setBase(saved);
-    if (sameForm(base, form)) setForm(saved);
-  }
-  const dirty = !sameForm(form, saved);
+  const queryClient = useQueryClient();
+  // 版はこの節だけのもの。同じ画面のほかの節の保存とは競合しない（D-7584・#7588）。
+  const edit = useEditableForm({
+    saved: formFromSettings(settings),
+    version: settings.post_parse_etag,
+    same: sameForm,
+  });
+  const { form, setForm, dirty } = edit;
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.getParserAdapterSettings();
+    queryClient.setQueryData(queryKeys.parserAdapterSettings, latest);
+    save.reset();
+    setShowConcurrencyError(false);
+    return { saved: formFromSettings(latest), version: latest.post_parse_etag };
+  });
+  const saveError =
+    save.error instanceof ApiError ? save.error.message : t("settings.parserAdapters.postParse.saveError");
   useLeaveGuard(dirty, save.isPending);
   const fieldsQuery = useExtractionFieldsSettings();
   const fieldCount = fieldsQuery.data?.fields.length;
@@ -170,11 +181,9 @@ export function PostParseSettingsCard({ settings }: { settings: ParserAdapterSet
       document_summary_enabled: form.document_summary_enabled,
       vision_concurrency: concurrency,
     };
-    save.mutate(payload, {
+    save.mutate({ version: edit.version, body: payload }, {
       onSuccess: (data) => {
-        const next = formFromSettings(data);
-        setBase(next);
-        setForm(next);
+        edit.markSaved(formFromSettings(data), data.post_parse_etag, form);
         // 保存の成功は Toast、失敗は操作の行の FormStatus（messaging.md §10.2）。
         toast.success(t("settings.parserAdapters.postParse.saved"));
       },
@@ -184,7 +193,7 @@ export function PostParseSettingsCard({ settings }: { settings: ParserAdapterSet
   function reset() {
     save.reset();
     setShowConcurrencyError(false);
-    setForm(saved);
+    edit.discard();
   }
 
   const extras: Record<PostParseField, ReactNode> = {
@@ -347,6 +356,12 @@ export function PostParseSettingsCard({ settings }: { settings: ParserAdapterSet
             <FeaturePromptDisclosure promptKey="wiki_build" />
           </li>
         </ol>
+        <SaveErrorBanner
+          message={reloadLatest ? saveError : null}
+          attemptKey={save.submittedAt}
+          onReloadLatest={reloadLatest}
+          testId="post-parse-save-error"
+        />
         <FormActionBar
           ariaLabel={t("settings.parserAdapters.postParse.actionsLabel")}
           primaryActions={[
@@ -369,15 +384,8 @@ export function PostParseSettingsCard({ settings }: { settings: ParserAdapterSet
             },
           ]}
           status={
-            save.isError ? (
-              <FormStatus
-                tone="danger"
-                message={
-                  save.error instanceof ApiError
-                    ? save.error.message
-                    : t("settings.parserAdapters.postParse.saveError")
-                }
-              />
+            save.isError && !reloadLatest ? (
+              <FormStatus tone="danger" message={saveError} />
             ) : dirty ? (
               <FormStatus tone="warning" message={t("settings.parserAdapters.actions.unsaved")} />
             ) : null

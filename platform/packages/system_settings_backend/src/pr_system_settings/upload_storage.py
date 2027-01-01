@@ -11,14 +11,15 @@ import copy
 import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, params
+from fastapi import APIRouter, Header, HTTPException, params
+from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version, require_if_match
 from pr_backend_core.schemas import ApiResponse
 from pydantic import BaseModel, Field, field_validator
 
 from . import upload_storage_check
-from .env_file import write_env_values
+from .env_file import versioned_env_update, write_env_values
 from .upload_storage_check import (
     ObjectStorageClientFactory,
     UploadStorageCheckResult,
@@ -60,6 +61,10 @@ class UploadStorageSettingsData(BaseModel):
     # 保存のときに確かめた OCI Object Storage の結果（PATCH で OCI を選んだときだけ。#2101）。
     # 一時的な失敗（接続できない・時間切れ）で確かめられなかったときは、保存して失敗の結果を返す。
     storage_check: UploadStorageCheckResult | None = None
+    # 編集の版。保存のときに `If-Match` で送る（D-7584・#7588）。
+    etag: str
+    # OCI の画面で直す 2 項目（リージョン・ネームスペース）だけの版。
+    object_storage_etag: str
 
 
 class UploadStorageSettingsUpdate(BaseModel):
@@ -110,6 +115,33 @@ class UploadStorageSettingsUpdate(BaseModel):
         return value
 
 
+def object_storage_etag(settings: Any) -> str:
+    """Object Storage のリージョン・ネームスペースの編集の版（OCI の画面の保存で比べる）。
+
+    リージョンは保存した値で作る。空のときに見せる OCI 認証のリージョンは含めない
+    （ほかの設定なので）。
+    """
+    return edit_etag(
+        {
+            name: getattr(settings, name, "") or ""
+            for name in ("object_storage_region", "object_storage_namespace")
+        }
+    )
+
+
+def upload_storage_etag(settings: Any) -> str:
+    """アップロードの保存先の編集の版。画面に見せる値（空のときは OCI 認証のリージョン）で作る。"""
+    values = {name: getattr(settings, name, "") or "" for name in UPLOAD_STORAGE_SETTING_FIELDS}
+    values["object_storage_region"] = _shown_region(settings)
+    return edit_etag(values)
+
+
+def _shown_region(settings: Any) -> str:
+    return (
+        getattr(settings, "object_storage_region", "") or getattr(settings, "oci_region", "") or ""
+    )
+
+
 def upload_storage_settings_data(settings: Any) -> UploadStorageSettingsData:
     """runtime の Settings から表示用データを作る。region が空なら OCI 認証の region を使う。"""
     backend: UploadStorageBackend = getattr(settings, "upload_storage_backend", "local")
@@ -118,7 +150,7 @@ def upload_storage_settings_data(settings: Any) -> UploadStorageSettingsData:
     namespace = getattr(settings, "object_storage_namespace", "") or ""
     bucket = getattr(settings, "object_storage_bucket", "") or ""
     local_dir = getattr(settings, "local_storage_dir", "") or ""
-    region = getattr(settings, "object_storage_region", "") or getattr(settings, "oci_region", "")
+    region = _shown_region(settings)
     readiness = (
         "ok"
         if (backend == "local" and local_dir)
@@ -128,32 +160,39 @@ def upload_storage_settings_data(settings: Any) -> UploadStorageSettingsData:
     return UploadStorageSettingsData(
         backend=backend,
         local_storage_dir=local_dir,
-        object_storage_region=region or "",
+        object_storage_region=region,
         object_storage_namespace=namespace,
         object_storage_bucket=bucket,
         readiness=readiness,
         max_upload_bytes=int(getattr(settings, "max_upload_bytes", 104857600)),
         config_source="runtime",
+        etag=upload_storage_etag(settings),
+        object_storage_etag=object_storage_etag(settings),
     )
 
 
 def upload_storage_candidate(base: Any, payload: UploadStorageSettingsUpdate) -> Any:
     """runtime の Settings を変えずに、更新後の Settings の候補を作る。"""
-    updates = {
+    updates: dict[str, Any] = {
         "upload_storage_backend": payload.backend,
         "local_storage_dir": payload.local_storage_dir,
-        "object_storage_region": (
-            payload.object_storage_region
-            if payload.object_storage_region is not None
-            else getattr(base, "object_storage_region", "") or getattr(base, "oci_region", "")
-        ),
-        "object_storage_namespace": (
-            payload.object_storage_namespace
-            if payload.object_storage_namespace is not None
-            else getattr(base, "object_storage_namespace", "")
-        ),
-        "object_storage_bucket": payload.object_storage_bucket,
     }
+    if payload.backend == "oci":
+        # ローカルを選んだ保存は OCI の値を `.env` に書かない。runtime だけを変えると、
+        # ほかの worker と編集の版が食い違う。
+        updates |= {
+            "object_storage_region": (
+                payload.object_storage_region
+                if payload.object_storage_region is not None
+                else getattr(base, "object_storage_region", "") or getattr(base, "oci_region", "")
+            ),
+            "object_storage_namespace": (
+                payload.object_storage_namespace
+                if payload.object_storage_namespace is not None
+                else getattr(base, "object_storage_namespace", "")
+            ),
+            "object_storage_bucket": payload.object_storage_bucket,
+        }
     if hasattr(base, "model_copy"):
         return base.model_copy(update=updates)
     # pydantic 以外の Settings（テスト用の SimpleNamespace など）も扱えるようにする。
@@ -259,8 +298,12 @@ def build_upload_storage_router(
     )
     def update_upload_storage_settings(
         payload: UploadStorageSettingsUpdate,
+        if_match: Annotated[str | None, Header(alias="If-Match")] = None,
     ) -> ApiResponse[UploadStorageSettingsData]:
+        expected = require_if_match(if_match)
         settings = get_settings()
+        # 時間のかかる bucket の確認の前にも比べる（保存の直前に lock の中でもう一度比べる）。
+        ensure_edit_version(expected, upload_storage_etag(settings))
         candidate = upload_storage_candidate(settings, payload)
         validate_upload_storage(candidate)
         check: UploadStorageCheckResult | None = None
@@ -268,8 +311,15 @@ def build_upload_storage_router(
             check = check_upload_storage(candidate, object_storage_client)
             if check.status == "failed" and not check.retryable:
                 raise HTTPException(status_code=422, detail=check_failure_detail(check))
-        persist_upload_storage(candidate, env_file())
-        apply_upload_storage(settings, candidate)
+        env_path = env_file()
+        with versioned_env_update(
+            env_path,
+            get_settings=get_settings,
+            version_of=upload_storage_etag,
+            expected=expected,
+        ) as settings:
+            persist_upload_storage(candidate, env_path)
+            apply_upload_storage(settings, candidate)
         data = upload_storage_settings_data(settings)
         data.storage_check = check
         return ApiResponse(data=data)

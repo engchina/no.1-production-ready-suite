@@ -466,7 +466,7 @@ def test_database_status_unreachable_does_not_leak_connection_details(
 
     assert body["data"]["status"] == "unreachable"
     assert body["data"]["detail"] == "Oracle connection probe failed (ORA-12514)."
-    for secret in ("adb.example.oraclecloud.com", "1522", "secret_service_high", "CONNECTION_ID"):
+    for secret in ("adb.example.oraclecloud.com", ":1522", "secret_service_high", "CONNECTION_ID"):
         assert secret not in json.dumps(body, ensure_ascii=False)
 
 

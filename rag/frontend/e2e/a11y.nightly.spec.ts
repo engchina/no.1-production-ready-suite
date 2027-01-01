@@ -128,6 +128,7 @@ async function mockSettingsAndFeedback(page: Page) {
   await page.route("**/api/settings/chunking", (route) =>
     route.fulfill({
       json: apiEnvelope({
+        etag: "v1",
         strategy: "small_to_big",
         chunk_size: 800,
         overlap: 120,
@@ -180,6 +181,7 @@ async function mockSettingsAndFeedback(page: Page) {
   await page.route("**/api/settings/file-type-defaults", (route) =>
     route.fulfill({
       json: apiEnvelope({
+        etag: "v1",
         rows: [
           fileTypeRow("pdf", [".pdf"], { parser_adapter_backend: "docling", chunking_strategy: "small_to_big" }),
           fileTypeRow("text", [".txt"], {}),
@@ -195,6 +197,7 @@ async function mockSettingsAndFeedback(page: Page) {
       json: apiEnvelope({
         prompts: [
           {
+            etag: "v1",
             key: "generation.role",
             content: "## Step 1: 合成の保存した役割の文",
             default_content: "## Step 1: 合成の役割の文",

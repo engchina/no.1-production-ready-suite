@@ -10,14 +10,18 @@ import {
   CardTitle,
   Skeleton,
   TimedLoadingState,
+  isEditConflict,
 } from "@production-ready/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { CopyPlus, ListChecks } from "lucide-react";
+import { useState } from "react";
 
 import { ExtractionFieldsForm } from "@/components/settings/ExtractionFieldsEditor";
 import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
-import { ApiError, type ExtractionFieldDefinition } from "@/lib/api";
+import { ApiError, api, type ExtractionFieldDefinition } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import {
+  queryKeys,
   useKnowledgeBaseExtractionFields,
   useResetKnowledgeBaseExtractionFields,
   useUpdateKnowledgeBaseExtractionFields,
@@ -39,12 +43,20 @@ export function KnowledgeBaseExtractionFields({
   const query = useKnowledgeBaseExtractionFields(knowledgeBaseId);
   const save = useUpdateKnowledgeBaseExtractionFields(knowledgeBaseId);
   const reset = useResetKnowledgeBaseExtractionFields(knowledgeBaseId);
-  const defineOwn = (fields: ExtractionFieldDefinition[]) => {
-    save.mutate(fields, {
-      onError: (error) =>
+  const queryClient = useQueryClient();
+  const [dirty, setDirty] = useState(false);
+  const defineOwn = (version: string, fields: ExtractionFieldDefinition[]) => {
+    save.mutate({ version, fields }, {
+      onError: (error) => {
         toast.error(
           error instanceof ApiError ? error.message : t("settings.extractionFields.saveError")
-        ),
+        );
+        // 先にほかの人が定義していたら、その定義を出す（消えて困る入力は無い。#7588）。
+        if (isEditConflict(error)) {
+          save.reset();
+          void query.refetch();
+        }
+      },
     });
   };
 
@@ -62,7 +74,8 @@ export function KnowledgeBaseExtractionFields({
         <Skeleton className="h-[var(--button-height-md)] w-full sm:w-40" />
       </TimedLoadingState>
     );
-  } else if (query.isError || !query.data) {
+  } else if (!query.data) {
+    // 裏の取り直しの失敗では、編集中の欄を片付けない。
     body = (
       <ApiErrorState
         error={query.error}
@@ -70,8 +83,9 @@ export function KnowledgeBaseExtractionFields({
         onRetry={() => void query.refetch()}
       />
     );
-  } else if (query.data.inherits_default || !editable) {
-    const { fields, inherits_default: inherits } = query.data;
+  } else if ((query.data.inherits_default && !dirty) || !editable) {
+    // 変更の途中なら、ほかの人が全体の既定に戻しても編集欄を残す（保存すると競合を知らせる。#7588）。
+    const { etag, fields, inherits_default: inherits } = query.data;
     body = (
       <div className="space-y-block">
         <p className="text-sm text-fg-muted">
@@ -101,7 +115,7 @@ export function KnowledgeBaseExtractionFields({
             variant="secondary"
             icon={CopyPlus}
             loading={save.isPending}
-            onClick={() => defineOwn(fields)}
+            onClick={() => defineOwn(etag, fields)}
             className="w-full sm:w-auto"
           >
             {t("knowledgeBases.extractionFields.defineOwn")}
@@ -113,8 +127,15 @@ export function KnowledgeBaseExtractionFields({
     body = (
       <ExtractionFieldsForm
         saved={query.data.fields}
+        version={query.data.etag}
         save={save}
+        loadLatest={async () => {
+          const latest = await api.getKnowledgeBaseExtractionFields(knowledgeBaseId);
+          queryClient.setQueryData(queryKeys.knowledgeBaseExtractionFields(knowledgeBaseId), latest);
+          return latest;
+        }}
         description={t("knowledgeBases.extractionFields.ownDescription")}
+        onDirtyChange={setDirty}
         testId="knowledge-base-extraction-fields-editor"
         restoreDefaults={{
           label: t("knowledgeBases.extractionFields.reset"),

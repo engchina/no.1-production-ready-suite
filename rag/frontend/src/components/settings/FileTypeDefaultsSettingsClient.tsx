@@ -5,30 +5,32 @@ import {
   DataTable,
   FormActionBar,
   FormStatus,
+  SaveErrorBanner,
   PageBody,
   Section,
   SelectField,
   TableSkeleton,
   TimedLoadingState,
   INFORMATION_TABLE_VISIBLE_ROWS,
+  useEditableForm,
 } from "@production-ready/ui";
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { History, RotateCcw, Save } from "lucide-react";
 
 import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
+  api,
   ApiError,
   type ChunkingStrategyName,
   type FileTypeDefaultEntry,
   type FileTypeDefaultRow,
-  type FileTypeDefaultsSettingsData,
   type FileTypeName,
   type ParserAdapterBackend,
   type PreprocessProfileName,
 } from "@/lib/api";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { t, type I18nKey } from "@/lib/i18n";
-import { useFileTypeDefaultsSettings, useUpdateFileTypeDefaultsSettings } from "@/lib/queries";
+import { queryKeys, useFileTypeDefaultsSettings, useUpdateFileTypeDefaultsSettings } from "@/lib/queries";
 import { parserBackendLabel } from "@production-ready/system-settings/rag-screens/lib/source-profile-labels";
 import { toast } from "@/lib/toast";
 
@@ -55,18 +57,19 @@ function chunkingLabel(strategy: ChunkingStrategyName) {
 export function FileTypeDefaultsSettingsClient() {
   const query = useFileTypeDefaultsSettings();
   const save = useUpdateFileTypeDefaultsSettings();
-  const [draft, setDraft] = useState<FileTypeDraft | null>(null);
-  const [base, setBase] = useState<FileTypeDefaultsSettingsData | null>(null);
-  if (query.data && query.data !== base) {
-    setBase(query.data);
-    // server の値が変わったレンダーだけ、未編集なら下書きをそろえる（保存の失敗で選択を戻さない）。
-    if (draft === null || (base !== null && draftsEqual(draft, draftFromSettings(base)))) {
-      setDraft(draftFromSettings(query.data));
-    }
-  }
-
+  const queryClient = useQueryClient();
   const settings = query.data;
-  const dirty = Boolean(settings && draft && !draftsEqual(draft, draftFromSettings(settings)));
+  const edit = useEditableForm<FileTypeDraft | null>({
+    saved: settings ? draftFromSettings(settings) : null,
+    version: settings?.etag ?? "",
+  });
+  const { form: draft, setForm: setDraft, dirty } = edit;
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.getFileTypeDefaultsSettings();
+    queryClient.setQueryData(queryKeys.fileTypeDefaultsSettings, latest);
+    save.reset();
+    return { saved: draftFromSettings(latest), version: latest.etag };
+  });
   useLeaveGuard(dirty, save.isPending);
 
   if (query.isPending) {
@@ -84,7 +87,8 @@ export function FileTypeDefaultsSettingsClient() {
     );
   }
 
-  if (query.isError) {
+  // 裏の取り直しの失敗では、編集中の欄を片付けない。
+  if (query.isError && !settings) {
     return (
       <PageBody>
         <ApiErrorState
@@ -110,10 +114,9 @@ export function FileTypeDefaultsSettingsClient() {
 
   function submit() {
     if (!draft || save.isPending) return;
-    save.mutate(updatePayload(draft, settings?.rows ?? []), {
+    save.mutate({ version: edit.version, body: updatePayload(draft, settings?.rows ?? []) }, {
       onSuccess: (data) => {
-        setBase(data);
-        setDraft(draftFromSettings(data));
+        edit.markSaved(draftFromSettings(data), data.etag, draft);
         toast.success(t("settings.fileTypeDefaults.actions.saved"));
       },
     });
@@ -250,6 +253,12 @@ export function FileTypeDefaultsSettingsClient() {
             ]}
           />
           <p className="text-xs text-fg-muted">{t("settings.fileTypeDefaults.reprocessNote")}</p>
+          <SaveErrorBanner
+            message={reloadLatest ? saveError : null}
+            attemptKey={save.submittedAt}
+            onReloadLatest={reloadLatest}
+            testId="file-type-defaults-save-error"
+          />
           <FormActionBar
             ariaLabel={t("settings.fileTypeDefaults.actions.label")}
             primaryActions={[
@@ -270,7 +279,7 @@ export function FileTypeDefaultsSettingsClient() {
                 disabled: !dirty || save.isPending,
                 onClick: () => {
                   save.reset();
-                  setDraft(draftFromSettings(settings));
+                  edit.discard();
                 },
               },
             ]}
@@ -285,7 +294,7 @@ export function FileTypeDefaultsSettingsClient() {
               },
             }}
             status={
-              save.isError ? (
+              save.isError && !reloadLatest ? (
                 <FormStatus tone="danger" message={saveError} />
               ) : dirty ? (
                 <FormStatus tone="warning" message={t("settings.fileTypeDefaults.actions.unsaved")} />

@@ -298,7 +298,7 @@ async def test_each_document_gets_an_outcome_and_reason() -> None:
 
 
 async def test_documents_with_previous_outputs_use_the_single_enqueue_path() -> None:
-    """失敗の後のやり直しなど出力の初期化が要る文書は、1 件の投入と同じ処理で受け付ける。"""
+    """失敗の後のやり直しなど一度取り込んだ文書は、1 件の投入と同じ処理で受け付ける。"""
     states = [
         _state("error", status=FileStatus.ERROR, has_job_history=True),
         _state("conflict", status=FileStatus.ERROR, has_job_history=True),

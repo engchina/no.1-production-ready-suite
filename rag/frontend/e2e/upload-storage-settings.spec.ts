@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "./fixtures/test";
-import { mockDatabaseReady, mockLocalAuth, openSearchableMultiSelect } from "./_helpers";
+import { documentKnowledgeBases, mockDatabaseReady, mockLocalAuth, openSearchableMultiSelect } from "./_helpers";
 import { mockUploadPolicy } from "./_upload-policy";
 
 interface UploadStorageSettingsData {
@@ -734,7 +734,7 @@ async function mockDocumentDetail(
     async (route) => {
       await route.fulfill({
         json: {
-          data: [{ id: "kb-1", name: "社内規程" }],
+          data: documentKnowledgeBases([{ id: "kb-1", name: "社内規程" }]),
           error_messages: [],
           warning_messages: [],
         },

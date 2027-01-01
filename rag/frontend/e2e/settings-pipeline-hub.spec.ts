@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "./fixtures/test";
 import type { VectorIndexProfileName } from "../src/lib/api";
 import { vectorIndexEnvelope } from "./_vector-index-fixtures";
-import { expectNoPageOverflow, mockAuthUser, mockLocalAuth, openSidebarNav } from "./_helpers";
+import { expectEditConflict, editVersion, expectNoPageOverflow, mockAuthUser, mockLocalAuth, openSidebarNav } from "./_helpers";
 
 const SCREENSHOT_DIR = process.env.RAG_E2E_SCREENSHOT_DIR;
 
@@ -65,6 +65,7 @@ async function mockPipelineSettings(
     await route.fulfill({
       json: {
         data: {
+          etag: editVersion(current),
           ...current,
           vector_index_profile: options.vectorIndexProfile?.() ?? "accurate",
           recipe_defaults: { ...RECIPE_DEFAULTS, ...current },
@@ -450,4 +451,32 @@ test("取込の流れの設定カードリンクが WCAG 2.5.3（label-content-n
     .analyze();
   expect(axe.violations.flatMap((violation) => violation.nodes.map((node) => node.target.join(" ")))).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("pipeline-setting-links.png"), fullPage: true });
+});
+
+test("ほかの人が先に保存していたら、工程の自動進行を上書きせず、最新を読み込む", { tag: "@responsive" }, async ({ page }) => {
+  await page.goto("/settings/pipeline");
+  const items = page.getByTestId("pipeline-recipe-defaults");
+  const indexGate = items.getByRole("switch", { name: "Chunk 後に Embedding / 索引へ進む" });
+  const parseGate = items.getByRole("switch", { name: "ファイル準備後に抽出へ進む" });
+  await indexGate.click();
+  const latest = { auto_parse_after_preprocess_enabled: false, auto_chunk_after_extract_enabled: true, auto_index_after_chunk_enabled: true };
+  await expectEditConflict(page, {
+    url: "**/api/settings/pipeline",
+    latest: {
+      data: { etag: "v2", ...latest, vector_index_profile: "accurate", recipe_defaults: { ...RECIPE_DEFAULTS, ...latest }, config_source: "runtime" },
+      error_messages: [],
+      warning_messages: [],
+    },
+    version: "v2",
+    save: page.getByRole("group", { name: "工程の自動進行の操作" }).getByRole("button", { name: "保存", exact: true }),
+    testId: "settings-pipeline-flow-save-error",
+    kept: async () => {
+      await expect(indexGate).not.toBeChecked();
+      await expect(parseGate).toBeChecked();
+    },
+    reloaded: async () => {
+      await expect(indexGate).toBeChecked();
+      await expect(parseGate).not.toBeChecked();
+    },
+  });
 });

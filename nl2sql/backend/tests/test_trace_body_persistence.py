@@ -194,7 +194,8 @@ def test_admin_turn_write_registers_after_primary_before_commit(
     )
     store = DbAdminChatStore(conn.connect)
     if update:
-        store.update_turn("chat-a", turn)
+        conn.row = ("turn-a", None, turn.model_dump_json())
+        store.update_turn("chat-a", "turn-a", lambda latest: latest)
     else:
         store.append_turn("chat-a", turn)
     assert owners == [BodyOwner("nl2sql", "db_admin_turn", "turn-a")]

@@ -4,15 +4,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pr_backend_core.api import ListSort, OffsetParams, offset_params, paginate, sort_params
-from pr_backend_core.api.edit_version import EditConflictError, require_if_match
+from pr_backend_core.api.edit_version import require_if_match
 from pr_backend_core.observability.audit_target import set_audit_target
 
-from app.api.errors import EditConflictApiError
 from app.clients.oracle import OracleClient
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
 from app.rag.extraction_field_adapter import (
     FieldDefinition,
+    field_schema_etag,
     load_field_schema,
     validate_field_schema,
 )
@@ -195,8 +195,6 @@ async def update_knowledge_base(
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="ナレッジベースが見つかりません。") from exc
-    except EditConflictError as exc:
-        raise EditConflictApiError from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     set_audit_target(target_id=detail.id, name=detail.name)
@@ -213,6 +211,7 @@ def _extraction_fields_data(
     ]
     return ApiResponse(
         data=KnowledgeBaseExtractionFieldsData(
+            etag=field_schema_etag(fields),
             inherits_default=fields is None,
             fields=default
             if fields is None
@@ -245,12 +244,15 @@ async def get_knowledge_base_extraction_fields(
 async def update_knowledge_base_extraction_fields(
     knowledge_base_id: str,
     request: KnowledgeBaseExtractionFieldsUpdate,
+    if_match: Annotated[str | None, Header()] = None,
 ) -> ApiResponse[KnowledgeBaseExtractionFieldsData]:
     """ナレッジベースの項目抽出の定義を保存する。`fields` が null なら全体の既定に戻す(#548)。
 
     name の重複(表記の違いを区別しない)は 422、アーカイブ済みの KB は 409。保存した定義は
     次の取込から効く(既存の文書の抽出値は変えない)。
+    ほかの人が先に変えていたら 409（#7588）。
     """
+    expected_etag = require_if_match(if_match)
     oracle = OracleClient()
     config = await oracle.get_knowledge_base_config(knowledge_base_id)
     if config is None:
@@ -267,7 +269,9 @@ async def update_knowledge_base_extraction_fields(
             ).fields
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    await oracle.update_knowledge_base_extraction_fields(knowledge_base_id, fields)
+    await oracle.update_knowledge_base_extraction_fields(
+        knowledge_base_id, fields, expected_etag=expected_etag
+    )
     return _extraction_fields_data(fields)
 
 

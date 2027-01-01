@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import multiprocessing
+import threading
+import time
 from concurrent.futures import ProcessPoolExecutor
 from copy import deepcopy
 from multiprocessing.connection import Connection
@@ -14,6 +16,7 @@ import pytest
 from dotenv import dotenv_values
 from test_model import PAYLOAD, FakeSettings, make_client, make_store
 
+from pr_system_settings.env_file import locked_env_file
 from pr_system_settings.model import (
     ENTERPRISE_AI_API_KEY_ENV,
     ENTERPRISE_AI_QUATERNARY_API_KEY_ENV,
@@ -123,3 +126,32 @@ def test_atomic_replace_failure_restores_secrets_and_allows_retry(
     assert restored.oci_genai_rerank_model == "retry"
     assert json.loads(path.read_bytes())["other"] == {"enabled": True}
     assert "synthetic-retry" not in path.read_text(encoding="utf-8")
+
+
+def test_model_save_does_not_deadlock_with_a_shared_settings_save(tmp_path: Path) -> None:
+    """共通の設定の保存は `.env` の lock の中でモデル設定を読む。モデル設定の保存も同じ順で取る。"""
+    (tmp_path / "model-settings.json.lock").touch()
+    env_locked = threading.Event()
+    statuses: list[int] = []
+
+    def save_shared() -> None:
+        with locked_env_file(tmp_path / ".env"):
+            env_locked.set()
+            time.sleep(0.3)  # この間に、モデル設定の保存が lock を取りに来る。
+            make_store(tmp_path).load(FakeSettings(), refresh_secret=True)
+
+    def save_model() -> None:
+        settings = FakeSettings()
+        store = make_store(tmp_path)
+        with make_client(settings, store) as client:
+            revision = client.get(URL).json()["data"]["revision"]
+            assert env_locked.wait(5)
+            statuses.append(client.patch(URL, json=_payload("a", revision)).status_code)
+
+    threads = [threading.Thread(target=run, daemon=True) for run in (save_model, save_shared)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert not any(thread.is_alive() for thread in threads)
+    assert statuses == [200]

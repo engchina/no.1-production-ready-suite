@@ -414,9 +414,9 @@ export function FeedbackPage() {
                 selectedId={ratingSelection.selectedId}
                 onSelect={ratingSelection.select}
                 onReviewed={(run) => {
-                  void queryClient.invalidateQueries({ queryKey: ["feedback"] });
                   // 評価ケースの下書きは管理者のコメントを使う（#810）。
                   void queryClient.invalidateQueries({ queryKey: ["evaluation-case-draft", run.id] });
+                  return queryClient.invalidateQueries({ queryKey: ["feedback"] });
                 }}
                 sort={ratingSort.sort}
                 onSortChange={ratingSort.setSort}
@@ -469,7 +469,7 @@ function FeedbackContent({
   onClearFilters: () => void;
   selectedId: string | null;
   onSelect: (runId: string) => void;
-  onReviewed: (run: RunState) => void;
+  onReviewed: (run: RunState) => Promise<unknown>;
   sort: DataTableSort;
   onSortChange: (sort: DataTableSort) => void;
   onPageChange: (page: number) => void;
@@ -765,9 +765,10 @@ function notHelpful(item: FeedbackItem): boolean {
   return item.feedback?.rating === "not_helpful" || item.admin_review?.rating === "not_helpful";
 }
 
-function FeedbackDetail({ item, onReviewed }: { item: FeedbackItem; onReviewed: (run: RunState) => void }) {
+function FeedbackDetail({ item, onReviewed }: { item: FeedbackItem; onReviewed: (run: RunState) => Promise<unknown> }) {
   const capabilities = useCapabilities();
   const canAddCase = useCanEditEvaluationSets();
+  const queryClient = useQueryClient();
   return (
     <div className="space-y-block text-sm" data-testid="feedback-detail">
       <h2 className="text-base font-semibold text-fg">{t("feedback.detail.title")}</h2>
@@ -802,7 +803,13 @@ function FeedbackDetail({ item, onReviewed }: { item: FeedbackItem; onReviewed: 
       />
       {/* 管理者の評価は Agent 管理の権限だけ（本人の評価とは別に残す。#774）。 */}
       {capabilities.admin ? (
-        <AnswerFeedback runId={item.run_id} current={item.admin_review} mode="admin" onSaved={onReviewed} />
+        <AnswerFeedback
+          runId={item.run_id}
+          current={item.admin_review}
+          mode="admin"
+          onSaved={onReviewed}
+          onReloadLatest={() => queryClient.refetchQueries({ queryKey: ["feedback"], type: "active" }, { throwOnError: true })}
+        />
       ) : null}
       {/* 解決しなかった回答を品質評価の評価ケースにする（品質評価の権限。#810）。 */}
       {canAddCase && notHelpful(item) ? (

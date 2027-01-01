@@ -8,10 +8,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pr_backend_core.api import ListSort, OffsetParams, offset_params, paginate, sort_params
-from pr_backend_core.api.edit_version import EditConflictError, require_if_match
+from pr_backend_core.api.edit_version import require_if_match
 from pr_backend_core.observability.audit_target import set_audit_target
 
-from app.api.errors import EditConflictApiError
 from app.clients.oracle import OracleClient, SearchAnswerProfileNameConflictError
 from app.config import get_settings
 from app.db_read_failures import read_or_raise
@@ -142,8 +141,6 @@ async def update_search_answer_profile(
         raise HTTPException(
             status_code=404, detail="検索・回答プロファイルが見つかりません。"
         ) from exc
-    except EditConflictError as exc:
-        raise EditConflictApiError from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     detail = await oracle.get_search_answer_profile(search_answer_profile_id)
