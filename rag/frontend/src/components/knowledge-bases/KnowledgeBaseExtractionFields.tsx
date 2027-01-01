@@ -52,7 +52,10 @@ export function KnowledgeBaseExtractionFields({
           error instanceof ApiError ? error.message : t("settings.extractionFields.saveError")
         );
         // 先にほかの人が定義していたら、その定義を出す（消えて困る入力は無い。#7588）。
-        if (isEditConflict(error)) void query.refetch();
+        if (isEditConflict(error)) {
+          save.reset();
+          void query.refetch();
+        }
       },
     });
   };
@@ -71,7 +74,8 @@ export function KnowledgeBaseExtractionFields({
         <Skeleton className="h-[var(--button-height-md)] w-full sm:w-40" />
       </TimedLoadingState>
     );
-  } else if (query.isError || !query.data) {
+  } else if (!query.data) {
+    // 裏の取り直しの失敗では、編集中の欄を片付けない。
     body = (
       <ApiErrorState
         error={query.error}

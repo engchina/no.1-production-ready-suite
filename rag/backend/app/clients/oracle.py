@@ -9012,10 +9012,8 @@ class OracleClient:
         unique_document_ids = _unique_sequence(document_ids)
 
         def operation(connection: OracleConnectionProtocol) -> KnowledgeBaseDetail:
+            _lock_documents(connection, unique_document_ids)
             knowledge_base = _require_active_knowledge_base(connection, knowledge_base_id)
-            for document_id in unique_document_ids:
-                if _select_document_state(connection, document_id) is None:
-                    raise KeyError(f"document_id={document_id} は存在しません。")
             _executemany(
                 connection,
                 """
@@ -9066,10 +9064,9 @@ class OracleClient:
         """Oracle membership table から文書所属を削除する。"""
 
         def operation(connection: OracleConnectionProtocol) -> KnowledgeBaseDetail:
+            _lock_documents(connection, [document_id])
             # アーカイブ済みの KB は所属の追加と同じく解除もしない（#961）。
             knowledge_base = _require_active_knowledge_base(connection, knowledge_base_id)
-            if _select_document_state(connection, document_id) is None:
-                raise KeyError(f"document_id={document_id} は存在しません。")
             # 文書は 1 つ以上の KB に所属させる（knowledge-base-management.md §6.2）。
             # 最後の所属を外すときは DEFAULT へ移し、未所属の文書を作らない
             # （利用者の KB 範囲外の所属も数える）。
@@ -9121,9 +9118,7 @@ class OracleClient:
         unique_knowledge_base_ids = _unique_sequence(knowledge_base_ids)
 
         def operation(connection: OracleConnectionProtocol) -> list[KnowledgeBaseRef]:
-            # 文書の行の lock で、所属の変更を 1 つずつにする（比べた後に変わらない。#7588）。
-            if _select_document_for_update(connection, document_id) is None:
-                raise KeyError(f"document_id={document_id} は存在しません。")
+            _lock_documents(connection, [document_id])
             ensure_edit_version(
                 expected_etag,
                 document_knowledge_bases_etag(
@@ -13505,6 +13500,17 @@ def _select_document_for_update(
         ),
         _with_tenant_bind({"document_id": document_id}),
     )
+
+
+def _lock_documents(connection: OracleConnectionProtocol, document_ids: Sequence[str]) -> None:
+    """所属を変える前に文書の行を lock する。見えない文書は KeyError。
+
+    置換・追加・外すのどれも、所属の行より先に文書の行を（ID の順に）取る。所属の変更が 1 つずつに
+    なり、版を比べた後に変わらず、互いに待ち合うこともない（#7588）。
+    """
+    for document_id in sorted(document_ids):
+        if _select_document_for_update(connection, document_id) is None:
+            raise KeyError(f"document_id={document_id} は存在しません。")
 
 
 def _merge_document_extraction_artifact(

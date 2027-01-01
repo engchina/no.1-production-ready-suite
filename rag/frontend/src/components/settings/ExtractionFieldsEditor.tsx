@@ -70,7 +70,8 @@ export function ExtractionFieldsEditor() {
       </TimedLoadingState>
     );
   }
-  if (query.isError || !query.data) {
+  // 裏の取り直しの失敗では、編集中の欄を片付けない。
+  if (!query.data) {
     return (
       <ApiErrorState
         error={query.error}
@@ -318,6 +319,7 @@ export function ExtractionFieldsForm({
                     label={t("settings.extractionFields.valueType")}
                     value={row.value_type}
                     options={VALUE_TYPE_OPTIONS}
+                    disabled={saving}
                     onValueChange={(value_type) => edit(row.key, { value_type })}
                   />
                   {/* 入力欄のラベルの高さの分だけ下げ、入力欄と同じ行にそろえる（xl 以上）。 */}

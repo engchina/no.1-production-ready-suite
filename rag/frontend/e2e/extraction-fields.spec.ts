@@ -150,7 +150,16 @@ test("KB の抽出する項目: ほかの人が先に保存していたら知ら
   saveByOther(CONTRACT_FIELDS.slice(0, 2));
   await define.click();
   await expect(names).toHaveCount(2);
+  await expect(section.getByRole("alert")).toHaveCount(0);
   expect(puts).toHaveLength(0);
+
+  // 裏の取り直しに失敗しても、編集欄を片付けない。
+  await names.first().fill("自分の項目");
+  await page.route("**/api/knowledge-bases/kb-1/extraction-fields", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  const failed = page.waitForResponse((response) => response.status() === 503);
+  await refetchInBackground(page);
+  await failed;
+  await expect(names.first()).toHaveValue("自分の項目");
 
   // 編集の途中で、ほかの人が項目を足した。
   await names.first().fill("自分の項目");
@@ -172,6 +181,24 @@ test("KB の抽出する項目: ほかの人が先に保存していたら知ら
   await reloadAfterEditConflict(page, "knowledge-base-extraction-fields-editor-save-error");
   await expect(section).toContainText("全体の既定の項目（1 件）を使っています");
   expect(puts).toHaveLength(0);
+});
+
+test("KB の抽出する項目: 保存中は、どの欄も変えられない", async ({ page }) => {
+  await mockKnowledgeBase(page, { onOwn: (save) => save(CONTRACT_FIELDS.slice(0, 1)) });
+  await page.goto("/knowledge-bases/kb-1");
+  const section = page.getByTestId("knowledge-base-extraction-fields");
+  let finish: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => { finish = resolve; });
+  await page.route("**/api/knowledge-bases/kb-1/extraction-fields", async (route) => {
+    if (route.request().method() === "PUT") await held;
+    await route.fallback();
+  });
+  await section.getByRole("textbox", { name: /項目名/ }).fill("自分の項目");
+  await section.getByRole("button", { name: "項目の定義を保存" }).click();
+  await expect(section.getByRole("combobox", { name: "値の型" })).toBeDisabled();
+  await expect(section.getByRole("textbox", { name: /項目名/ })).toBeDisabled();
+  finish();
+  await expect(section).toContainText("項目の定義を保存しました。");
 });
 
 test("KB の抽出する項目: 読み込み中は経過時間と形の Skeleton を出す", async ({ page }) => {

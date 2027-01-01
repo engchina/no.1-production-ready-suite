@@ -108,3 +108,33 @@ async def test_only_one_of_two_simultaneous_edits_is_saved() -> None:
         with pytest.raises(EditConflictError):
             await save(0, opened)
         assert await read() == latest, name
+
+
+async def test_membership_changes_from_both_screens_do_not_deadlock() -> None:
+    """文書の画面の置換と、ナレッジベースの画面の追加・外すが同時に来ても、待ち合わない。"""
+    oracle = OracleClient()
+    token = uuid4().hex[:8]
+    documents = [
+        (
+            await oracle.create_document(
+                file_name=f"synthetic-{token}-{number}.pdf",
+                object_storage_path=f"local://synthetic-{token}-{number}.pdf",
+                content_type="application/pdf",
+            )
+        ).id
+        for number in range(2)
+    ]
+    first, second = [
+        (await oracle.create_knowledge_base(name=f"synthetic-{token}-{number}")).id
+        for number in range(2)
+    ]
+    for document_id in documents:
+        await oracle.replace_document_knowledge_bases(document_id, [first, second])
+
+    for _ in range(15):
+        await asyncio.gather(
+            oracle.replace_document_knowledge_bases(documents[0], [first, second]),
+            oracle.remove_document_from_knowledge_base(second, documents[0]),
+            oracle.assign_documents_to_knowledge_base(second, documents),
+            oracle.assign_documents_to_knowledge_base(second, documents[::-1]),
+        )
