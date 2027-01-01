@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+from typing import Literal
 from uuid import uuid4
 
 import pytest
@@ -69,6 +70,21 @@ def test_deleting_one_sample_keeps_the_other_tables_in_the_catalog(
         assert result.executed, result.warnings
         return result
 
+    def sync_table(expected_state: Literal["present", "absent"]) -> None:
+        target = service._schema_refresh_target_for_object_name(
+            name, object_type="table", expected_state=expected_state
+        )
+        assert target is not None
+        sync = service._submit_schema_refresh_after_admin_mutation(
+            target_objects=[target], source="test"
+        )
+        refresh(sync.job_id)
+
+    for dataset in (deleted, kept):
+        info = service.sample_data_info(dataset)
+        if info.imported_objects or info.conflicting_objects:
+            # 最後に DROP するので、元からある表を消さない。
+            pytest.fail(f"サンプル（{dataset.value}）の無いスキーマで流してください。")
     name = "T7705_" + uuid4().hex[:12].upper()
     with live_catalog_adapter.connection() as connection, connection.cursor() as cursor:
         cursor.execute(f"CREATE TABLE {name} (ID NUMBER)")
@@ -77,14 +93,7 @@ def test_deleting_one_sample_keeps_the_other_tables_in_the_catalog(
             imported = service.import_sample_data(request(dataset))
             assert imported.executed, imported.warnings
             refresh(imported.schema_refresh_job_id)
-        target = service._schema_refresh_target_for_object_name(
-            name, object_type="table", expected_state="present"
-        )
-        assert target is not None
-        sync = service._submit_schema_refresh_after_admin_mutation(
-            target_objects=[target], source="test"
-        )
-        refresh(sync.job_id)
+        sync_table("present")
         before = {(t.owner, t.table_name): t for t in repository.load_catalog().tables}
         names = {key[1] for key in before}
         assert {name, *SAMPLE_DATASETS[deleted].objects, *SAMPLE_DATASETS[kept].objects} <= names
@@ -99,9 +108,9 @@ def test_deleting_one_sample_keeps_the_other_tables_in_the_catalog(
         refresh(delete(deleted).schema_refresh_job_id)
         assert after == {(t.owner, t.table_name): t for t in repository.load_catalog().tables}
     finally:
-        for dataset in (deleted, kept):
-            cleaned = service.delete_sample_data(request(dataset))
-            if cleaned.schema_refresh_job_id:
-                service._run_schema_refresh_job(cleaned.schema_refresh_job_id)
+        # 表とサンプルを消し、保存した一覧にも残さない。
         with live_catalog_adapter.connection() as connection, connection.cursor() as cursor:
             cursor.execute(f"DROP TABLE {name} PURGE")
+        sync_table("absent")
+        for dataset in (deleted, kept):
+            refresh(service.delete_sample_data(request(dataset)).schema_refresh_job_id)
