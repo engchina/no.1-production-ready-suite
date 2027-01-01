@@ -8,12 +8,19 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from checkpoint_support import CheckpointTable
 from pytest import MonkeyPatch
 from security_support import client, login
 from test_chat_attachments import Setup, setup
 
-from app.features.agent import router
-from app.features.agent.runtime import RunState, runtime_repository
+from app.features.agent import router, runtime_checkpoint_store
+from app.features.agent.runtime import (
+    AgentProfile,
+    AgentRuntimeOracleCheckpointRepository,
+    RunCreateRequest,
+    RunState,
+    runtime_repository,
+)
 
 __all__ = ["setup"]
 
@@ -120,3 +127,55 @@ def test_submission_of_another_user_is_never_returned(setup: Setup, scheduled: l
     other = _send(body, login(setup.bob_login))
     assert other["id"] != first["id"]
     assert scheduled == [first["id"], other["id"]]
+
+
+def test_resend_after_the_conversation_was_deleted_is_a_new_question(
+    setup: Setup, scheduled: list[str]
+) -> None:
+    alice = login(setup.alice_login)
+    body = _body(setup)
+    first = _send(body, alice)
+    deleted = client.delete(f"/api/threads/{first['thread_id']}", headers=alice)
+    assert deleted.status_code == 200, deleted.text
+    again = _send(body, alice)
+    assert again["id"] != first["id"]
+    assert again["thread_id"]
+    assert scheduled == [first["id"], again["id"]]
+
+
+@pytest.mark.parametrize("continued", [False, True])
+@pytest.mark.parametrize("committed", [False, True])
+def test_resend_after_a_failed_save_creates_one_usable_run(
+    monkeypatch: MonkeyPatch, continued: bool, committed: bool
+) -> None:
+    """保存の失敗で断った送信の Run は残さない（`committed` は、書けた後に接続が切れた場合）。"""
+    table = CheckpointTable()
+    repository = AgentRuntimeOracleCheckpointRepository(connect_factory=table.connect)
+    repository.create_agent(AgentProfile(id="a7603", name="A", instructions="答える。"))
+    thread_id: str | None = None
+    kept: list[str] = []
+    if continued:
+        first = repository.create_builtin_run(RunCreateRequest(goal="最初", agent_id="a7603"))
+        thread_id, kept = first.thread_id, [first.id]
+    request = RunCreateRequest(
+        goal="件数は？", agent_id="a7603", thread_id=thread_id, client_request_id=uuid4()
+    )
+    write = runtime_checkpoint_store.write_entities
+    failures = [RuntimeError("ORA-03113: end-of-file on communication channel")]
+
+    def write_entities(*args: Any, **kwargs: Any) -> None:
+        if committed or not failures:
+            write(*args, **kwargs)
+        if failures:
+            raise failures.pop()
+
+    monkeypatch.setattr(runtime_checkpoint_store, "write_entities", write_entities)
+    with pytest.raises(RuntimeError, match="ORA-03113"):
+        repository.create_builtin_run(request)
+
+    repository.check_not_submitted(request, None)  # 受け付けた Run は無い
+    resent = repository.create_builtin_run(request)
+    assert repository.begin_builtin_run(resent.id) is not None
+    repository.flush_writes()
+    assert sorted(run.id for run in table.snapshot().runs) == sorted([*kept, resent.id])
+    assert sorted(run.id for run in repository.list_runs()) == sorted([*kept, resent.id])

@@ -168,6 +168,7 @@ const runIdOf = (run: RunState) => run.id;
 /** 処理の段階の記録が無い Run（同じ参照を渡し、描画ごとに積み直さない）。 */
 // 持ち主以外が送った往復の無い会話（#1928）。
 const NO_SENDER_NAMES: Record<string, string> = {};
+const NO_ATTACHMENTS: { ids: string[]; items: ChatAttachmentItem[] } = { ids: [], items: [] };
 const NO_EXCLUDED_DOCUMENTS: NonNullable<ThreadData["excluded_documents"]> = [];
 /** 会話の 1 回の取得の上限（応答が返らない取得で取り直しを止めない。#1160）。 */
 const THREAD_FETCH_TIMEOUT_MS = 30_000;
@@ -302,10 +303,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   // 送った質問が過去の質問のやり直しなら、その編集（やり直した質問とその後を画面から外す。#7236）。
   const [pendingRetry, setPendingRetry] = useState<ChatQuestionEdit | null>(null);
   // 送った質問に添付したファイル（#2517）。再送信で同じ添付を送り、送った質問の下に出す。
-  const [pendingAttachments, setPendingAttachments] = useState<{ ids: string[]; items: ChatAttachmentItem[] }>({
-    ids: [],
-    items: [],
-  });
+  const [pendingAttachments, setPendingAttachments] = useState(NO_ATTACHMENTS);
   // 資料を選んで送り直した質問の範囲（#6057）。作れなかったときの「再送信」で、同じ範囲を送る。
   const pendingScopeRef = useRef<{ localId: string; scope: RunFileScopeBody } | null>(null);
   // この画面で送った（答えで作った）Run。回答前の確認のカードが送信の続きで出たら、確認事項の文へフォーカスを移す
@@ -765,6 +763,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       }
       replaceRun(updated);
       setPending(createOptimisticChatMessage(run.goal));
+      setPendingAttachments(NO_ATTACHMENTS);
       setPendingRetry(null);
       autoScroll.scrollToLatest();
       cancel.reset();
@@ -836,6 +835,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     const goal = t(`chat.clarificationCancel.${kind}`);
     if (!selectedAgentId || resendBlocked || prerequisitesLoading || threadFailed) return;
     setPending(createOptimisticChatMessage(goal));
+    setPendingAttachments(NO_ATTACHMENTS);
     setPendingRetry(null);
     autoScroll.scrollToLatest();
     cancel.reset();
@@ -891,6 +891,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     const message = createOptimisticChatMessage(goal);
     pendingScopeRef.current = { localId: message.localId, scope };
     setPending(message);
+    setPendingAttachments(NO_ATTACHMENTS);
     setPendingRetry(null);
     // 編集の途中でも、画面に出している会話の末尾に、編集の前のモデルで足す（D-6053・#7236）。
     const modelId = retry.edit ? modelSelection.modelIdOf(retry.edit.previousModel) : modelSelection.modelId;

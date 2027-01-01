@@ -2969,8 +2969,25 @@ class AgentRuntimeRepository:
         if submission is None:
             return
         for run in self._runs.values():
-            if run.metadata.get(_SUBMISSION_KEY) == submission:
+            # 会話を削除した Run（会話の無い Run）は返さない。送り直しは新しい質問にする。
+            if run.thread_id and run.metadata.get(_SUBMISSION_KEY) == submission:
                 raise RunAlreadySubmittedError(run.model_copy(deep=True))
+
+    def _discard_unsaved_run(self, run_id: str) -> None:
+        """保存に失敗して受け付けなかった送信の Run を、メモリと保存先から除く（#7603）。
+
+        残すと、送り直しに、誰も実行を始めない Run を返す。保存先の行も消す（書けたかが分からない
+        失敗と、後の書き込みで書き直される予定のため）。今書けなければ、予定は次の書き込みまで残る。
+        """
+        try:
+            with self._lock:
+                if self._runs.pop(run_id, None) is not None:
+                    self._changed.add((RUN_ENTITY, run_id))
+                    self._persist_locked()
+        except Exception:
+            logger.warning(
+                "agent_runtime_discard_deferred", extra={"run_id": run_id}, exc_info=True
+            )
 
     def create_builtin_run(
         self,
@@ -3000,6 +3017,7 @@ class AgentRuntimeRepository:
         """
         submission = _submission_key(request, created_by_user_uuid)
         request = request.model_copy(update={"goal": checked_input(request.goal)})
+        submitted: list[str] = []  # 送信の ID を付けて作った Run（保存に失敗したら除く）
 
         def create() -> RunState:
             self._check_not_submitted_locked(submission)
@@ -3013,6 +3031,7 @@ class AgentRuntimeRepository:
             )
             if submission is not None:
                 run.metadata[_SUBMISSION_KEY] = submission
+                submitted.append(run.id)
             if attachments and bind_attachments is not None:
                 # 会話 ID を先に確定し、添付の確定までは別プロセスも取得できなくする。
                 run.metadata[_ATTACHMENT_BINDING] = True
@@ -3020,13 +3039,18 @@ class AgentRuntimeRepository:
             self._record_fact_locked(run)
             return run.model_copy(deep=True)
 
-        if request.thread_id is None:
-            # 新しい会話の最初の Run（番号は 1。ほかのプロセスの Run とそろえなくてよい）。
-            with self._lock:
-                created = create()
-        else:
-            # 続ける会話は、会話の中の番号を別のプロセスとそろえて決める（#5150）。
-            created = self._thread_transition(create)
+        try:
+            if request.thread_id is None:
+                # 新しい会話の最初の Run（番号は 1。ほかのプロセスの Run とそろえなくてよい）。
+                with self._lock:
+                    created = create()
+            else:
+                # 続ける会話は、会話の中の番号を別のプロセスとそろえて決める（#5150）。
+                created = self._thread_transition(create)
+        except Exception:
+            for run_id in submitted:
+                self._discard_unsaved_run(run_id)
+            raise
         if not attachments or bind_attachments is None:
             return created
 
