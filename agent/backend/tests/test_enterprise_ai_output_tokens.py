@@ -786,4 +786,83 @@ def test_rate_limited_call_waits_and_does_not_consume_the_run_budget(
     assert budget.unmeasured_calls == 0
     assert budget.failed_usage_records == []
     assert budget.estimated_tokens == 0
-    assert budget.reserved_tokens == 100
+    assert budget._reserved_tokens == 100
+
+
+@pytest.mark.parametrize("anthropic_model", [False, True])
+def test_sdk_does_not_retry_rate_limits_but_still_retries_server_errors(
+    monkeypatch: pytest.MonkeyPatch, anthropic_model: bool
+) -> None:
+    """429 の待ちは順番待ちだけが受け持つ（SDK の実物で確かめる。#7639）。"""
+    import httpx2
+    from anthropic import DefaultAsyncHttpxClient
+    from openai import APIStatusError
+    from pr_anthropic_messages import AnthropicMessagesError
+
+    from app.features.agent import anthropic_model as messages_api
+
+    statuses: list[int] = []
+    wanted = 0
+
+    async def handler(_request: Any) -> Any:
+        statuses.append(wanted)
+        body = {"type": "error", "error": {"type": "x", "message": "x"}}
+        return httpx2.Response(wanted, json=body, headers={"retry-after-ms": "1"})
+
+    def client(**kwargs: Any) -> Any:
+        return builtin_runtime._ParameterDroppingHttpClient(
+            transport=httpx2.MockTransport(handler), **kwargs
+        )
+
+    monkeypatch.setattr(builtin_runtime, "enterprise_ai_http_client", client)
+    monkeypatch.setattr(
+        messages_api,
+        "anthropic_http_client",
+        lambda: DefaultAsyncHttpxClient(transport=httpx2.MockTransport(handler)),
+    )
+    target = builtin_runtime.ModelTarget(
+        model_id="m",
+        endpoint="https://ai.example.com/v1",
+        project_ocid="",
+        api_key="synthetic",
+        uses_anthropic_messages=anthropic_model,
+    )
+
+    async def call() -> None:
+        from agents import ModelSettings
+        from agents.models.interface import ModelTracing
+
+        await builtin_runtime._default_model_factory(target).get_response(
+            None,
+            "質問",
+            ModelSettings(),
+            [],
+            None,
+            [],
+            ModelTracing.DISABLED,
+            previous_response_id=None,
+            conversation_id=None,
+            prompt=None,
+        )
+
+    counts = []
+    for status in (429, 500):
+        wanted = status
+        statuses.clear()
+        with pytest.raises((APIStatusError, AnthropicMessagesError)):
+            anyio.run(call)
+        counts.append(len(statuses))
+    assert counts == [1, 3]
+
+
+def test_reopen_keeps_the_reservation_of_the_refused_send() -> None:
+    """入力を縮めて予約し直した後に断られても、実際に足した見積もりだけを取り消す。"""
+    from app.features.agent.run_budget import RunBudget, RunBudgetLimits
+
+    budget = RunBudget(RunBudgetLimits())
+    budget.reserve_model_call(1000)
+    budget.settle_failed(None)
+    budget.reserve_model_call(400)
+    budget.settle_failed(None)
+    assert budget.reopen_refused() is None
+    assert (budget.estimated_tokens, budget.unmeasured_calls, budget.model_calls) == (1000, 1, 2)

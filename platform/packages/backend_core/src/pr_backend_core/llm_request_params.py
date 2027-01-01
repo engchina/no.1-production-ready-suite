@@ -36,7 +36,6 @@ __all__ = [
     "DROPPABLE_PARAMETERS",
     "DROPPABLE_REASONING_PARAMETERS",
     "DROPPABLE_SAMPLING_PARAMETERS",
-    "RATE_LIMIT_WAITS_IN_QUEUE",
     "RejectedParameter",
     "collect_dropped_parameters",
     "droppable_parameter",
@@ -51,13 +50,6 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
-
-# 429 の待ちを ``ai_queue`` が受け持つ呼び出しか。真の間は、SDK（openai）が 429 をやり直さないように
-# 応答の header で知らせる（5xx・接続の失敗のやり直しは SDK のまま。#7639）。
-# 値は "retry"（429 なら待って送り直す）か "last"（待ちの上限の後の最後の 1 回）。空は対象外。
-RATE_LIMIT_WAITS_IN_QUEUE: ContextVar[Literal["", "retry", "last"]] = ContextVar(
-    "pr_rate_limit_waits", default=""
-)
 
 # サンプリングと生成の調整。推論モデルは推論の量が none 以外のとき、これらを受け付けない
 # （OpenAI の文書）。

@@ -31,6 +31,7 @@ from pr_anthropic_messages import (
     create_anthropic_message,
 )
 from pr_backend_core.ai_queue import queued
+from pr_backend_core.bounded_calls import will_wait_for_turn
 from pr_backend_core.llm_request_params_httpx import send_dropping_parameters
 from pr_backend_core.observability.genai import record_genai_usage
 from pr_backend_core.observability.tracing import observed_span
@@ -759,7 +760,9 @@ class OciEnterpriseAiHttpClient:
                             {"status_code": response.status_code, "body": response.text}
                         )
                         call_span.set_attributes({"error.type": str(response.status_code)})
-                        call_span.set_status("failed")
+                        if response.status_code != 429:
+                            # 429 は下の例外から、失敗か順番待ちかを決める（`observed_span`）。
+                            call_span.set_status("failed")
                     if response.status_code in retryable and attempt < retry_count:
                         attempt_scope.close()
                         last_error = f"HTTP {response.status_code}: {response.text[:300]}"
@@ -858,7 +861,7 @@ class OciEnterpriseAiHttpClient:
                     error_type = str(exc.status_code or exc.kind)
                     call_span.set_call_output({"error_type": error_type})
                     call_span.set_attributes({"error.type": error_type})
-                    call_span.set_status("failed")
+                    call_span.set_status("skipped" if will_wait_for_turn(exc) else "failed")
                     if exc.usage is not None:
                         record_genai_usage(call_span, exc.usage.as_responses_usage())
                     attempt_scope.close()

@@ -119,6 +119,7 @@ class RunBudget:
     clock: Callable[[], float] = field(default_factory=lambda: monotonic)
     _started: float = field(default=0.0, init=False)
     _reserved_tokens: int = field(default=0, init=False)
+    _settled_reservation: int = field(default=0, init=False)
 
     def __post_init__(self) -> None:
         self._started = self.clock()
@@ -223,6 +224,7 @@ class RunBudget:
         else:
             self.unmeasured_calls += 1
             self.estimated_tokens += self._reserved_tokens
+        self._settled_reservation = self._reserved_tokens
         self._reserved_tokens = 0
 
     def settle_failed(self, usage: object) -> None:
@@ -230,25 +232,20 @@ class RunBudget:
         self.settle(usage)
         self.failed_usage_records.append(_usage_record(usage, failed=True))
 
-    @property
-    def reserved_tokens(self) -> int:
-        """今の呼び出しの入力の予約（`reserve_model_call` が数えた見積もり）。"""
-        return self._reserved_tokens
-
-    def reopen_refused(self, reserved_tokens: int) -> None:
+    def reopen_refused(self) -> dict[str, Any] | None:
         """流量の制限（429）で断られた呼び出しの精算を取り消し、同じ予約に戻す（#7639）。
 
-        モデルは動いていないので、token と欠測に数えない。
+        モデルは動いていないので、token と欠測に数えない。usage が返った失敗は実際の消費なので残し、
+        送り直しを新しい呼び出しとして予約する（上限を超えるなら、超えた上限を返す）。
         """
         refused = _usage_record(None, failed=True)
         if refused in self.failed_usage_records:
             self.failed_usage_records.remove(refused)
             self.unmeasured_calls -= 1
-            self.estimated_tokens -= reserved_tokens
-            self._reserved_tokens = reserved_tokens
-        else:
-            # usage が返った失敗は実際の消費なので残し、送り直しを新しい呼び出しとして数える。
-            self.reserve_model_call(reserved_tokens)
+            self.estimated_tokens -= self._settled_reservation
+            self._reserved_tokens = self._settled_reservation
+            return None
+        return self.reserve_model_call(self._settled_reservation)
 
     def reported_usage(
         self, sdk_usage: object = None, *, require_call_match: bool = True

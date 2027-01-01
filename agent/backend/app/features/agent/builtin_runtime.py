@@ -932,6 +932,16 @@ def _output_context_room(request: Mapping[str, Any], capacity: int | None) -> in
     return capacity - prompt_tokens
 
 
+@dataclass
+class _Sending:
+    """1 回のモデルの呼び出しの送信の途中（順番を待つ間も保つ）。"""
+
+    request: dict[str, Any]
+    attempt: int = 0
+    overflow_retried: bool = False
+    sends: int = 0
+
+
 class _OciResponses:
     """単一の要求予算と完了状態を保証する。出力上限では再送しない。"""
 
@@ -961,19 +971,22 @@ class _OciResponses:
         stream の応答も `_create` が最後まで受けてから返すので、途中まで返した応答は送り直さない。
         """
         budget = _ACTIVE_RUN_BUDGET.get() if self._online_policy else None
-        reserved = budget.reserved_tokens if budget is not None else 0
-        return await queued_async(
-            self._endpoint,
-            lambda: self._create(**kwargs),
-            # 断られた呼び出しはモデルが動いていないので、予算に数えない（同じ予約のまま送り直す）。
-            on_retry=(lambda: budget.reopen_refused(reserved)) if budget is not None else None,
-        )
 
-    async def _create(self, **kwargs: Any) -> Any:
-        request = _oci_request(kwargs)
-        attempt = 0
-        overflow_retried = False
-        send_attempt = 0
+        def reopen() -> None:
+            # 断られた呼び出しはモデルが動いていないので、予算に数えない（同じ予約のまま送り直す）。
+            exceeded = budget.reopen_refused() if budget is not None else None
+            if budget is not None and exceeded is not None:
+                window = _ACTIVE_CONTEXT_WINDOW.get()
+                raise _run_budget_stop(window.run_id if window else "", budget, exceeded)
+
+        sending = _Sending(_oci_request(kwargs))
+        return await queued_async(self._endpoint, lambda: self._create(sending), on_retry=reopen)
+
+    async def _create(self, sending: _Sending) -> Any:
+        # 順番を待った後は、縮めた入力と済んだやり直しの回数を引き継いで送る。
+        request = sending.request
+        attempt = sending.attempt
+        overflow_retried = sending.overflow_retried
         capacity = self._output_capacity or int(
             request.get("max_output_tokens") or DEFAULT_ENTERPRISE_AI_MAX_OUTPUT_TOKENS
         )
@@ -1013,10 +1026,12 @@ class _OciResponses:
 
         while True:
             request = constrain(request)
+            sending.request, sending.attempt = request, attempt
+            sending.overflow_retried = overflow_retried
             try:
-                send_attempt += 1
+                sending.sends += 1
                 try:
-                    response = await self._send(request, send_attempt)
+                    response = await self._send(request, sending.sends)
                 except BadRequestError:
                     raise
                 except BaseException as exc:

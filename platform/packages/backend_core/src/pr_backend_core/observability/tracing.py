@@ -34,10 +34,9 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
 from ..answer_style import has_answer_style
-from ..bounded_calls import ErrorKind, classify_error
+from ..bounded_calls import will_wait_for_turn
 from ..chat_progress import ChatProgressParamValue, ChatProgressStepDetails
 from ..config.tracing import TracingSettings
-from ..llm_request_params import RATE_LIMIT_WAITS_IN_QUEUE
 from .call_policy import call_content_policy, capture_call_content
 from .model_purpose import model_purpose_attributes
 from .request_context import validated_traceparent
@@ -737,12 +736,8 @@ def observed_span(
             cancellation_check and cancellation_check()
         )
         # 流量の制限で断られ、順番を待って送り直す呼び出しは、失敗として見せない（#7639）。
-        requeued = (
-            RATE_LIMIT_WAITS_IN_QUEUE.get() == "retry"
-            and isinstance(exc, Exception)
-            and classify_error(exc).kind is ErrorKind.RATE_LIMITED
-        )
-        observed.set_status("cancelled" if cancelled else "skipped" if requeued else "failed")
+        waits = will_wait_for_turn(exc)
+        observed.set_status("cancelled" if cancelled else "skipped" if waits else "failed")
         observed.finish()
         raise
     finally:

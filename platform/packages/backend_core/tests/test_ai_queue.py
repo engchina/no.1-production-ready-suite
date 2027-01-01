@@ -11,8 +11,13 @@ import pytest
 
 from pr_backend_core import ai_queue as module
 from pr_backend_core.ai_queue import AiQueue, queued, queued_async, waits_for_turn
-from pr_backend_core.bounded_calls import BoundedCaller, BoundedCallFailed, SyncBoundedCaller
-from pr_backend_core.llm_request_params import RATE_LIMIT_WAITS_IN_QUEUE
+from pr_backend_core.bounded_calls import (
+    QUEUE_WAIT_LEFT,
+    BoundedCaller,
+    BoundedCallFailed,
+    SyncBoundedCaller,
+)
+from pr_backend_core.observability.model_usage import ModelUsageCollector
 from pr_backend_core.observability.tracing import observed_span, operation_trace
 
 
@@ -61,7 +66,7 @@ def test_rate_limited_call_waits_then_succeeds(queue: tuple[AiQueue, Clock]) -> 
     results: list[object] = [RateLimited("20"), RateLimited(), "ok"]
 
     def send() -> object:
-        assert RATE_LIMIT_WAITS_IN_QUEUE.get()  # SDK に 429 をやり直させない印
+        assert QUEUE_WAIT_LEFT.get() is not None  # SDK に 429 をやり直させない印
         value = results.pop(0)
         if isinstance(value, Exception):
             raise value
@@ -71,7 +76,7 @@ def test_rate_limited_call_waits_then_succeeds(queue: tuple[AiQueue, Clock]) -> 
     # Retry-After の 20 秒と、次の backoff（2 回目なので 4 秒）を待つ。
     assert 24 <= clock.now - 1000 < 26
     assert made.limit == 2  # 1 に下げた後、成功で 1 つ戻す
-    assert not RATE_LIMIT_WAITS_IN_QUEUE.get()
+    assert QUEUE_WAIT_LEFT.get() is None
 
 
 def test_wait_has_an_upper_limit_and_keeps_the_original_error(
@@ -106,6 +111,15 @@ def test_refused_calls_are_recorded_as_waiting_not_as_failures(
         ("gen_ai.chat", "skipped"),
         ("gen_ai.rate_limit_wait", "done"),
     ]
+
+    # 待ちの上限の後の 1 回も、残りの待ちより長い Retry-After も、送り直さないので失敗。
+    def far() -> None:
+        with observed_span("gen_ai.chat"):
+            raise RateLimited("3600")
+
+    with operation_trace("run", operation_id="run-3") as summary, pytest.raises(RateLimited):
+        queued("https://host/v1", far)
+    assert [s.status for s in summary.spans if s.operation_name == "gen_ai.chat"] == ["failed"]
 
     queue[0].max_wait_seconds = 0
     with operation_trace("run", operation_id="run-2") as summary, pytest.raises(RateLimited):
@@ -198,9 +212,38 @@ def test_limit_is_lifted_after_a_quiet_period(queue: tuple[AiQueue, Clock]) -> N
     turn.wait()
     assert turn.failed(RateLimited())
     assert made.limit == 1
-    clock.now += module.RECOVERY_SECONDS
+    clock.now += module.BACKOFF_BASE_SECONDS + module.RECOVERY_SECONDS
     made.turn().wait()
     assert made.limit is None
+
+
+def test_long_wait_does_not_lift_the_limit_before_it_ends(queue: tuple[AiQueue, Clock]) -> None:
+    """回復の時計は、待ちが明けてから進む（長い Retry-After の後に全員で一斉に送らない）。"""
+    made, clock = queue
+    turn = made.turn()
+    turn.wait()
+    assert turn.failed(RateLimited("150"))
+    clock.now += 151
+    made.turn().wait()
+    assert made.limit == 1
+
+
+def test_refused_calls_are_not_counted_as_usage(queue: tuple[AiQueue, Clock]) -> None:
+    """断られて送り直した呼び出しは、利用量の回数と欠測に数えない。"""
+    usage = ModelUsageCollector()
+    results: list[int] = [429, 200]
+
+    def send() -> None:
+        with observed_span("gen_ai.chat", attributes={"gen_ai.request.model": "m"}) as span:
+            if results.pop(0) == 429:
+                raise RateLimited
+            span.set_attributes({"gen_ai.usage.input_tokens": 3, "gen_ai.usage.output_tokens": 2})
+
+    with operation_trace("run", operation_id="run-1", listener=usage.observe):
+        queued("https://host/v1", send)
+    found = usage.summary()
+    assert found is not None
+    assert (found.requests, found.total_tokens, found.measurement) == (1, 5, "complete")
 
 
 def test_cancelled_wait_leaves_the_queue(queue: tuple[AiQueue, Clock]) -> None:

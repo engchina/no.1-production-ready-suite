@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 
 import pytest
 
-from app.features.nl2sql.enterprise_ai_client import _build_payload
+from app.features.nl2sql.enterprise_ai_client import EnterpriseAiError, _build_payload
 from app.settings import Settings
 
 
@@ -270,6 +271,7 @@ def test_rate_limit_waits_for_its_turn(monkeypatch: pytest.MonkeyPatch) -> None:
     """流量の制限（429）は順番を待って送り直し、利用者に失敗を返さない（#7639）。"""
     import httpx
     from pr_backend_core import ai_queue
+    from pr_backend_core.observability.tracing import operation_trace
 
     from app.features.nl2sql import enterprise_ai_client as module
 
@@ -291,6 +293,22 @@ def test_rate_limit_waits_for_its_turn(monkeypatch: pytest.MonkeyPatch) -> None:
         oci_enterprise_ai_api_key="synthetic-test-key",
     )
     client = module.OciEnterpriseAiHttpClient(settings)
-    result = client._post_json({}, connection=client.connection(""), path="/responses")
+    with operation_trace("run", operation_id="run-1") as summary:
+        result = client._post_json({}, connection=client.connection(""), path="/responses")
     assert result["ok"] is True
     assert statuses == []
+    calls = [span.status for span in summary.spans if span.operation_name == "gen_ai.chat"]
+    assert calls == ["skipped", "skipped", "done"]
+
+    # 待っている間に処理の時間の上限が来たら、送り直さずに時間の上限の失敗で終える。
+    statuses += [429, 200]
+    monkeypatch.setattr(ai_queue, "BACKOFF_BASE_SECONDS", 2.0)
+    with pytest.raises(EnterpriseAiError) as caught:
+        client._post_json(
+            {},
+            connection=client.connection(""),
+            path="/responses",
+            deadline=time.monotonic() + 0.05,
+        )
+    assert caught.value.code == "deadline_exceeded"
+    assert statuses == [200]

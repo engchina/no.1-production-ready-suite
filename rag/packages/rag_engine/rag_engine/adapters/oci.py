@@ -22,7 +22,7 @@ from typing import Any, Protocol, cast
 from uuid import uuid4
 
 from pr_backend_core.ai_queue import queued, waits_for_turn
-from pr_backend_core.bounded_calls import ErrorKind, classify_error, parse_retry_after
+from pr_backend_core.bounded_calls import ErrorKind, classify_error, parse_retry_after, will_wait_for_turn
 from pr_backend_core.generation_input import (
     CompleteInputMeasurement,
     UnmeasuredGenerationInputError,
@@ -1037,7 +1037,7 @@ def _openai_parsed_once[StructuredOutputT: BaseModel](
                     {
                         "pr.call.transport_status": "failed",
                         **_retry_scheduled(
-                            waits_for_turn(exc)
+                            will_wait_for_turn(exc)
                             or (retry_budget.available and (is_invalid_structured_output(exc) or _is_retryable_error(exc)))
                         ),
                     },

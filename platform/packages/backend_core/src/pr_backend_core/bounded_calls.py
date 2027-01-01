@@ -71,6 +71,26 @@ def in_bounded_call() -> bool:
     return _IN_BOUNDED_CALL.get()
 
 
+# ``ai_queue`` が 429 の待ちを受け持つ送信の間の、残りの待ち（秒）。None は対象外、負は待ちの上限の
+# 後の最後の 1 回。対象の間は SDK に 429 をやり直させない（5xx・接続のやり直しは SDK のまま）。
+QUEUE_WAIT_LEFT: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "pr_queue_wait_left", default=None
+)
+
+
+def will_wait_for_turn(exc: BaseException) -> bool:
+    """いまの送信のこの失敗を、``ai_queue`` が順番を待って送り直すか（#7639）。
+
+    送信の中（``send``）で使う。真なら、その呼び出しの span は失敗ではなく ``skipped`` にする。
+    """
+    left = QUEUE_WAIT_LEFT.get()
+    if left is None or not isinstance(exc, Exception):
+        return False
+    info = classify_error(exc)
+    # サーバーの示す待ちが残りの待ちより長ければ、待っても間に合わないので送り直さない。
+    return info.kind is ErrorKind.RATE_LIMITED and (info.retry_after or 0.0) <= left
+
+
 class ErrorKind(StrEnum):
     """呼び出しの失敗の種類（再試行と扱いを分ける単位）。"""
 

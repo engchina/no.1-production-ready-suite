@@ -39,8 +39,14 @@ import time
 from collections.abc import Awaitable, Callable, Iterator
 from urllib.parse import urlsplit
 
-from .bounded_calls import ClassifiedError, ErrorKind, classify_error, in_bounded_call
-from .llm_request_params import RATE_LIMIT_WAITS_IN_QUEUE
+from .bounded_calls import (
+    QUEUE_WAIT_LEFT,
+    ClassifiedError,
+    ErrorKind,
+    classify_error,
+    in_bounded_call,
+    will_wait_for_turn,
+)
 from .mcp import report_tool_progress
 from .observability.tracing import observed_span
 
@@ -95,7 +101,10 @@ class AiQueue:
     def _try_enter(self, ticket: int, *, force: bool) -> bool:
         with self._lock:
             now = self.clock()
-            if self._limit is not None and now - self._limited_at >= RECOVERY_SECONDS:
+            if (
+                self._limit is not None
+                and now - max(self._limited_at, self._pause_until) >= RECOVERY_SECONDS
+            ):
                 self._limit, self._streak = None, 0
             self._waiting.add(ticket)
             blocked = (
@@ -158,12 +167,17 @@ class AiTurn:
         self._queue = queue
         self._ticket = ticket
         self._waited = 0.0
-        self.last = False
+        self._last = False
         self._held = False
 
+    @property
+    def wait_left(self) -> float:
+        """残りの待ち（秒）。上限の後の最後の 1 回は負（``QUEUE_WAIT_LEFT``）。"""
+        return -1.0 if self._last else self._queue.max_wait_seconds - self._waited
+
     def _enter(self) -> bool:
-        self.last = self._waited >= self._queue.max_wait_seconds
-        self._held = self._queue._try_enter(self._ticket, force=self.last)
+        self._last = self._waited >= self._queue.max_wait_seconds
+        self._held = self._queue._try_enter(self._ticket, force=self._last)
         return self._held
 
     @contextlib.contextmanager
@@ -216,9 +230,11 @@ class AiTurn:
             self._queue._release()
             return False
         self._queue._limited(info)
-        # サーバーの示す待ちが残りの待ちより長ければ、待っても間に合わないのですぐ終える。
-        left = self._queue.max_wait_seconds - self._waited
-        return not self.last and (info.retry_after or 0.0) <= left
+        token = QUEUE_WAIT_LEFT.set(self.wait_left)
+        try:
+            return will_wait_for_turn(exc)
+        finally:
+            QUEUE_WAIT_LEFT.reset(token)
 
 
 _queues: dict[str, AiQueue] = {}
@@ -247,11 +263,11 @@ def queued[T](
     while True:
         turn.wait(check=check)
         try:
-            token = RATE_LIMIT_WAITS_IN_QUEUE.set("last" if turn.last else "retry")
+            token = QUEUE_WAIT_LEFT.set(turn.wait_left)
             try:
                 result = send()
             finally:
-                RATE_LIMIT_WAITS_IN_QUEUE.reset(token)
+                QUEUE_WAIT_LEFT.reset(token)
         except BaseException as exc:
             if turn.failed(exc):
                 continue
@@ -273,11 +289,11 @@ async def queued_async[T](
     while True:
         await turn.wait_async()
         try:
-            token = RATE_LIMIT_WAITS_IN_QUEUE.set("last" if turn.last else "retry")
+            token = QUEUE_WAIT_LEFT.set(turn.wait_left)
             try:
                 result = await send()
             finally:
-                RATE_LIMIT_WAITS_IN_QUEUE.reset(token)
+                QUEUE_WAIT_LEFT.reset(token)
         except BaseException as exc:
             if turn.failed(exc):
                 if on_retry is not None:
