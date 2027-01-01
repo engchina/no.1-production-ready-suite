@@ -12015,13 +12015,16 @@ def _serialize_duplicate_check(connection: OracleConnectionProtocol, sha256: str
 def _document_id_by_content_hash(
     connection: OracleConnectionProtocol, content_sha256: str
 ) -> str | None:
-    """利用者の見える範囲で、同じ content hash の登録済みの文書の ID を返す(正本を優先)。"""
+    """利用者の見える範囲で、同じ content hash の登録済みの文書の正本の ID を返す。
+
+    重複の文書しか無ければ、その正本を返す(検索は正本を 1 段しか辿らない。#7607)。
+    """
     where_sql, binds = _oracle_document_where()
     row = _fetch_one(
         connection,
         _render_sql(
             """
-        SELECT document_id
+        SELECT NVL(duplicate_of_document_id, document_id) AS canonical_id
         FROM rag_documents
         WHERE {where_sql}
           AND content_sha256 = :content_sha256
@@ -12034,7 +12037,7 @@ def _document_id_by_content_hash(
         ),
         {**binds, "content_sha256": content_sha256},
     )
-    return None if row is None else str(row["document_id"])
+    return None if row is None else str(row["canonical_id"])
 
 
 def _record_extracted_text_hash(
@@ -12071,7 +12074,7 @@ def _record_extracted_text_hash(
         connection,
         _render_sql(
             """
-        SELECT document_id, duplicate_of_document_id
+        SELECT document_id, duplicate_of_document_id, content_sha256
         FROM rag_documents
         WHERE document_id = :document_id
           AND {tenant_sql}
@@ -12100,8 +12103,7 @@ def _record_extracted_text_hash(
         return None
     # 正本は先に登録された文書。後の登録でも、先に確認を終えて取り込みが実行中・索引のある文書は
     # 正本にする(両方を索引しない。#7607)。失敗・取り消し・確認待ちで止まった後の文書は正本に
-    # しない(どの工程から再開しても、ここをもう一度通る)。既にほかの文書の正本になっている文書は、
-    # 後の文書の重複にしない(別のナレッジベースの重複から本文に届かなくなる)。
+    # しない(どの工程から再開しても、ここをもう一度通る)。
     # ナレッジベースを共にする文書に限り、利用者の見えない範囲の文書を正本にしない。
     rows = _fetch_all(
         connection,
@@ -12144,11 +12146,6 @@ def _record_extracted_text_hash(
                             )
                         )
                   )
-                  AND NOT EXISTS (
-                      SELECT 1
-                      FROM rag_documents dependent
-                      WHERE dependent.duplicate_of_document_id = target.document_id
-                  )
               )
           )
           AND {canonical_tenant_sql}
@@ -12170,14 +12167,18 @@ def _record_extracted_text_hash(
     if not rows:
         return None
     canonical_id = str(rows[0]["document_id"])
+    if content_sha256 := _optional_str(locked[0].get("content_sha256")):
+        # この文書を正本として登録している途中のアップロードを待ち、下の付け替えから漏らさない。
+        _serialize_duplicate_check(connection, content_sha256)
+    # この文書を指す重複も同じ正本へ付け替える。検索は正本を 1 段しか辿らないので、重複の重複を
+    # 残すと、別のナレッジベースの重複から本文に届かなくなる(#7607)。
     _execute(
         connection,
         _render_sql(
             """
         UPDATE rag_documents
         SET duplicate_of_document_id = :duplicate_of_document_id
-        WHERE document_id = :document_id
-          AND duplicate_of_document_id IS NULL
+        WHERE (document_id = :document_id OR duplicate_of_document_id = :document_id)
           AND {tenant_sql}
         """,
             tenant_sql=tenant_sql,

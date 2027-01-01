@@ -357,7 +357,7 @@ async def test_record_without_judgement_only_writes_the_hash() -> None:
 
     statements = [" ".join(call.statement.split()) for call in _after_lock(pool)]
     assert len(statements) == 2
-    assert statements[0].startswith("SELECT document_id, duplicate_of_document_id")
+    assert statements[0].startswith("SELECT document_id, duplicate_of_document_id, content_sha256")
     assert statements[0].endswith("FOR UPDATE")
     assert statements[1].startswith(
         "UPDATE rag_documents SET extracted_text_sha256 = :extracted_text_sha256"
@@ -387,7 +387,7 @@ async def test_record_with_judgement_points_to_earlier_canonical_in_shared_kb() 
     assert statements[3].startswith(
         "UPDATE rag_documents SET duplicate_of_document_id = :duplicate_of_document_id"
     )
-    assert "duplicate_of_document_id IS NULL" in statements[3]
+    assert "OR duplicate_of_document_id = :document_id" in statements[3]
     assert _after_lock(pool)[3].parameters["duplicate_of_document_id"] == "doc-source"
 
 

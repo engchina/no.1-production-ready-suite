@@ -214,36 +214,48 @@ async def test_stopped_later_document_does_not_resume_beside_the_indexed_one(
     assert await _assert_one_is_indexed(client, (earlier, later)) == earlier
 
 
-async def test_canonical_document_is_not_made_a_duplicate_of_a_later_one() -> None:
-    """先の文書が既に別のアップロードの正本なら、後の文書が処理中でも重複にしない。"""
+@pytest.mark.parametrize("target", ["earlier", "later"])
+async def test_duplicates_follow_when_their_canonical_becomes_a_duplicate(target: str) -> None:
+    """正本が別の文書の重複になったら、ぶら下がる重複も付け替える（検索は 1 段しか辿らない）。"""
     client = OracleClient()
-    kb = await client.create_knowledge_base(name=f"same-text-{uuid4().hex[:12]}")
-    earlier, later = await _pdf_pair(client, kb.id)
-    text_hash = extracted_text_sha256(f"合成の本文 {uuid4().hex}")
-    assert await client.record_extracted_text_hash(later, text_hash, judge_duplicate=True) is None
-    job = await route._enqueue_ingestion_job_for_document(
-        later, force=True, phase=IngestionJobPhase.PREPROCESS
-    )
-    await _update(
-        client,
-        "UPDATE rag_ingestion_jobs SET status = 'RUNNING' WHERE job_id = :job_id",
-        {"job_id": job.id},
-    )
-    dependent = await client.create_document(
-        file_name="synthetic-dependent.pdf",
-        object_storage_path=f"local://same-text/{uuid4().hex}.pdf",
-        content_type="application/pdf",
-        duplicate_of_document_id=earlier,
-    )
+    suffix = uuid4().hex[:12]
+    kb = await client.create_knowledge_base(name=f"same-text-{suffix}")
+    other_kb = await client.create_knowledge_base(name=f"same-text-other-{suffix}")
+    pair = await _pdf_pair(client, kb.id)
+    demoted, canonical = pair if target == "earlier" else pair[::-1]
+    detail = await client.get_document(demoted)
+    assert detail is not None
 
-    judged = await client.record_extracted_text_hash(earlier, text_hash, judge_duplicate=True)
-    assert judged is None
-    # ぶら下がる重複が無ければ、処理中の後の文書の重複になる。
-    await client.delete_document(dependent.id)
-    judged = await client.record_extracted_text_hash(earlier, text_hash, judge_duplicate=True)
-    assert judged == later
-    await _update(
-        client,
-        "UPDATE rag_ingestion_jobs SET status = 'CANCELLED' WHERE job_id = :job_id",
-        {"job_id": job.id},
+    async def upload_again() -> str | None:
+        document = await client.create_document(
+            file_name="synthetic-again.pdf",
+            object_storage_path=f"local://same-text/{uuid4().hex}.pdf",
+            content_type="application/pdf",
+            content_sha256=detail.content_sha256,
+            knowledge_base_ids=[other_kb.id],
+            detect_duplicate=True,
+        )
+        again.append(document.id)
+        return document.duplicate_of_document_id
+
+    again: list[str] = []
+    assert await upload_again() == demoted
+    text_hash = extracted_text_sha256(f"合成の本文 {uuid4().hex}")
+    assert (
+        await client.record_extracted_text_hash(canonical, text_hash, judge_duplicate=True) is None
     )
+    job = await route._enqueue_ingestion_job_for_document(
+        canonical, force=True, phase=IngestionJobPhase.PREPROCESS
+    )
+    set_status = "UPDATE rag_ingestion_jobs SET status = :status WHERE job_id = :job_id"
+    await _update(client, set_status, {"status": "RUNNING", "job_id": job.id})
+
+    judged = await client.record_extracted_text_hash(demoted, text_hash, judge_duplicate=True)
+    await _update(client, set_status, {"status": "CANCELLED", "job_id": job.id})
+
+    assert judged == canonical
+    followed = await client.get_document(again[0])
+    assert followed is not None
+    assert followed.duplicate_of_document_id == canonical
+    # その後に同じファイルを登録しても、重複ではなく正本を指す。
+    assert await upload_again() == canonical
