@@ -72,6 +72,20 @@ function ConditionEditor({
   const suffix = id.replace("security-deepsec-scope-filter-", "");
   const patch = (change: Partial<DataEntitlementScopeFilter>) =>
     onChange({ ...filter, ...change });
+  const chooseColumn = (columnName: string) => {
+    const column = columns.find((c) => c.column_name === columnName);
+    onChange({
+      column_name: columnName,
+      operator: "EQ",
+      value_type: columnValueType(column?.data_type ?? "") ?? "TEXT",
+      value_source: "LITERAL",
+      value: "",
+      value_to: "",
+      values: [],
+    });
+  };
+  const currentColumn = columns.find((c) => c.column_name === filter.column_name);
+  const typeChanged = Boolean(currentColumn && columnValueType(currentColumn.data_type) !== filter.value_type);
   const operators = scopeOperators[filter.value_type] ?? [];
   const valueSource = filter.value_source ?? "LITERAL";
   const hasValueSource =
@@ -107,18 +121,9 @@ function ConditionEditor({
                 label: `${c.column_name} · ${c.data_type}`,
               })),
           ]}
-          onValueChange={(columnName) => {
-            const column = columns.find((c) => c.column_name === columnName);
-            onChange({
-              column_name: columnName,
-              operator: "EQ",
-              value_type: columnValueType(column?.data_type ?? "") ?? "TEXT",
-              value_source: "LITERAL",
-              value: "",
-              value_to: "",
-              values: [],
-            });
-          }}
+          onValueChange={chooseColumn}
+          // 列の型が変わった条件は、同じ列の選び直しで今の型に合わせる。
+          onReselect={typeChanged ? chooseColumn : undefined}
         />
         <SelectField
           id={`deepsec-scope-filter-operator-${suffix}`}

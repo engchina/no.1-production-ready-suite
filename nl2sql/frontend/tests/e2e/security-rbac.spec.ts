@@ -7141,6 +7141,24 @@ test("関連の定義が変わった後に同じ関連を選び直すと今の�
   await expect.poll(() => versions).toEqual(["2"]);
 });
 
+test("列の型が変わった後に同じ列を選び直すと今の型の条件にし、変わっていなければ値を残す（#7706）", async ({ page }) => {
+  await mockRefreshableRelatedMetadata(page);
+  let dataType = "VARCHAR2";
+  await page.route("**/api/security/deepsec/target-objects/HR/DEPARTMENTS?*", route => fulfill(route, { owner: "HR", name: "DEPARTMENTS", object_type: "TABLE", comment: "", columns: [["CODE", "VARCHAR2"], ["LOCATION", dataType]].map(([column_name, data_type]) => ({ column_name, data_type, nullable: false, logical_name: "", comment: "" })) }));
+  const related = await openReviewedRelatedCondition(page);
+  const column = related.getByRole("button", { name: /^列 / });
+  await chooseSelectFieldOption(column, "LOCATION");
+  await expect(related.getByLabel("値", { exact: true })).toHaveValue("東京");
+
+  await expect.poll(() => selectFieldOptionLabels(related.getByLabel("演算子"))).toContain("含む");
+  dataType = "NUMBER";
+  await page.getByRole("button", { name: "最新情報を取得", exact: true }).click();
+  await expect.poll(() => selectFieldOptionLabels(column)).toContain("LOCATION · NUMBER");
+  await chooseSelectFieldOption(column, "LOCATION");
+  await expect(related.getByLabel("値", { exact: true })).toHaveValue("");
+  await expect.poll(() => selectFieldOptionLabels(related.getByLabel("演算子"))).not.toContain("含む");
+});
+
 test("DeepSec 再取得修正: 関連情報の待機と失敗を成功扱いせず再試行できる", async ({ page }) => {
   const state = await mockRefreshableRelatedMetadata(page);
   const related = await openReviewedRelatedCondition(page);
