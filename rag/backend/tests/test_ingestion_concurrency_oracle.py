@@ -494,6 +494,35 @@ async def test_old_run_does_not_undo_the_finished_job(
     assert after == before
 
 
+async def test_old_run_does_not_reopen_a_job_failed_by_recovery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """試行を使い切って回復が失敗にした後、旧い実行は「処理中」を書き戻さない。"""
+    monkeypatch.setattr(get_settings(), "ingestion_job_max_attempts", 1)
+    client = OracleClient()
+    document_id = await _document(client)
+    writing, write = asyncio.Event(), asyncio.Event()
+    original = OracleClient.update_document_recipe_status
+
+    async def update(self: OracleClient, **kwargs: Any) -> Any:
+        if not writing.is_set():
+            writing.set()
+            await write.wait()
+        return await original(self, **kwargs)
+
+    monkeypatch.setattr(OracleClient, "update_document_recipe_status", update)
+    job = await _enqueue(document_id)
+    old = asyncio.create_task(route._run_ingestion_job(job.id, lease_owner="worker-old"))
+    await asyncio.wait_for(writing.wait(), WAIT_SECONDS)
+    before = await _recipe_status(client, document_id)
+    await _lose_lease(client, job.id)
+    write.set()
+    await old
+    failed = await client.get_ingestion_job(job.id)
+    assert failed is not None and failed.status == IngestionJobStatus.FAILED
+    assert await _recipe_status(client, document_id) == before
+
+
 @pytest.mark.parametrize("position", ["start", "restore"])
 async def test_old_run_checks_the_job_when_it_writes(
     monkeypatch: pytest.MonkeyPatch, position: str

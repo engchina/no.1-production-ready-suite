@@ -3128,7 +3128,9 @@ class OracleClient:
         }
 
         def operation(connection: OracleConnectionProtocol) -> bool:
-            if job_fence is not None and not _job_run_may_write(connection, job_fence):
+            if job_fence is not None and not _job_run_may_write(
+                connection, job_fence, after_failure=status == FileStatus.ERROR
+            ):
                 return False
             previous = (
                 _fetch_one(
@@ -10209,8 +10211,6 @@ class OracleClient:
                         "lease_owner": lease_owner,
                     }
                 ),
-                # 型を指定しないと秒で切り捨てる。実行の前後をこの時刻で比べる(#7606)。
-                input_sizes={"started_at": importlib.import_module("oracledb").DB_TYPE_TIMESTAMP},
             )
             return job.model_copy(
                 update={
@@ -12292,17 +12292,21 @@ def _raise_if_job_fence_lost(
         raise RecipeActivationFencedError()
 
 
-def _job_run_may_write(connection: OracleConnectionProtocol, fence: IngestionJobFence) -> bool:
+def _job_run_may_write(
+    connection: OracleConnectionProtocol, fence: IngestionJobFence, *, after_failure: bool = True
+) -> bool:
     """この実行が、job のレシピの区間と状態を書いてよいか（#7606）。
 
     取り消し・lease の喪失の後も、実行は次の確認の位置まで動き続ける。その間に始まった新しい実行の
     記録を上書きしないよう、レシピの行を lock してから次の 2 つを確かめる。
 
     - job の試行と lease が自分のもの。lease の持ち主は job の終わりと取り消しの後も残り、stale の
-      回復では消えるので、終えた後・取り消された後の後始末は書ける。
+      回復が待機中へ戻すと消えるので、終えた後・取り消された後の後始末は書ける。試行を使い切った
+      回復が失敗にしたときは持ち主が残るので、``after_failure=False`` なら失敗した job も除く。
     - 後から始まった同じレシピの job が無い（再キューで待機中に戻ったものも含む）。まだ始まって
       いない job は数えない（始まる前に取り消されると、状態を戻す実行がいなくなるため。始まれば
-      自分の状態を書き直す）。
+      自分の状態を書き直す）。前後は ``heartbeat_at`` で比べる。claim で付き、終わると進まず、DB の
+      時計で書くので、worker の時計のずれに左右されない（#359）。lease の無い実行には付かない。
 
     新しい実行の書き込みも同じ行を lock するので、ここで見えなかった実行の書き込みは必ず後になる。
     """
@@ -12324,18 +12328,19 @@ def _job_run_may_write(connection: OracleConnectionProtocol, fence: IngestionJob
             """
         SELECT job_id FROM rag_ingestion_jobs job
         WHERE job_id = :job_id
-          AND status <> 'QUEUED'
+          AND status NOT IN ({released_sql})
           AND {fence_sql}
           AND NOT EXISTS (
               SELECT 1 FROM rag_ingestion_jobs later
               WHERE later.recipe_id = job.recipe_id
                 AND later.job_id <> job.job_id
                 AND (
-                    later.started_at > job.started_at
+                    later.heartbeat_at > job.heartbeat_at
                     OR (later.status = 'QUEUED' AND later.attempt_count > 0)
                 )
           )
         """,
+            released_sql="'QUEUED'" if after_failure else "'QUEUED', 'FAILED'",
             fence_sql=fence_sql,
         ),
         {"job_id": fence.job_id, **fence_binds},
