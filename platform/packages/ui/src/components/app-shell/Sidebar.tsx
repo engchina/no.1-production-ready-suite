@@ -11,6 +11,7 @@ import { FloatingActionMenu } from "../ui/floating-menu";
 import { Tooltip } from "../ui/tooltip";
 import { useNavDrawer, useSidebarCollapsed } from "./nav-drawer";
 import { nextMenuIndex } from "./PageHeader";
+import { revealInNav } from "./sidebar-reveal";
 
 export interface SidebarProps {
   /** ナビ構成（解決済みラベル）。 */
@@ -77,9 +78,9 @@ export function Sidebar({
     currentPath === href || currentPath.startsWith(href + "/");
 
   // 現在地を含むセクション（無ければ undefined）。
-  const activeSectionKey = sections.find((section) =>
-    section.items.some((item) => isActive(item.href))
-  )?.key;
+  const activeSection = sections.find((section) => section.items.some((item) => isActive(item.href)));
+  const activeSectionKey = activeSection?.key;
+  const activeHref = activeSection?.items.find((item) => isActive(item.href))?.href;
 
   // 別セクションの画面へ移ったら、そのセクションを自動展開して現在地を露出させる。読み込んだ直後（製品の切り替え・
   // 再読み込み）は、利用者が閉じたセクションを開かない（#7517。保存値が無いセクションは開く）。
@@ -91,6 +92,30 @@ export function Sidebar({
     lastSectionKey.current = activeSectionKey;
     if (moved || activeSectionUnsaved) onSetSectionCollapsed(activeSectionKey, false);
   }, [activeSectionKey, activeSectionUnsaved, onSetSectionCollapsed]);
+
+  // 現在地と、利用者が開いたセクションを、ナビの見える範囲へ送る（#7590）。画面を開いた・移った・ドロワーを開いた・
+  // 折りたたみを切り替えた・セクションを開閉したときだけ動かし、利用者がスクロールした後に戻さない。
+  const navRef = useRef<HTMLElement>(null);
+  const openedSectionKey = useRef<string | null>(null);
+  const drawerClosed = inDrawer && !nav?.open;
+  const activeSectionExpanded =
+    activeSection && !(collapsedSections[activeSection.key] ?? activeSection.defaultCollapsed ?? false);
+  useLayoutEffect(() => {
+    const el = navRef.current;
+    // 利用者が開いたセクションは、次の effect がセクションごと見せる。
+    if (!el || drawerClosed || openedSectionKey.current) return;
+    const current = el.querySelector<HTMLElement>('[aria-current="page"]');
+    // 閉じたセクションの中にあるときは、開かずに（#7517）印の付いた見出しを見せる。
+    const closedRegion = current?.closest("[data-nav-region][inert]");
+    const target = closedRegion ? (closedRegion.previousElementSibling as HTMLElement | null) : current;
+    return target ? revealInNav(el, target) : undefined;
+  }, [activeHref, activeSectionExpanded, collapsed, drawerClosed]);
+  useLayoutEffect(() => {
+    const key = openedSectionKey.current;
+    openedSectionKey.current = null;
+    const heading = key && navRef.current?.querySelector<HTMLElement>(`[aria-controls="nav-section-${sectionId(key)}"]`);
+    return heading && navRef.current ? revealInNav(navRef.current, heading, true) : undefined;
+  }, [collapsedSections]);
 
   return (
     <aside
@@ -162,7 +187,8 @@ export function Sidebar({
           <SidebarProductMenu title={title} products={products} collapsed label={labels.switchProduct} />
         </div>
       ) : null}
-      <nav className={cn("flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] py-frame", collapsed ? "space-y-action px-action" : "space-y-block px-frame", inDrawer && "overscroll-contain")}>
+      {/* overflow-anchor: セクションが開閉する間にブラウザが位置を自動で直すと、現在地へ送る計算とぶつかる（#7590）。 */}
+      <nav ref={navRef} className={cn("flex-1 overflow-y-auto overflow-x-hidden [overflow-anchor:none] [scrollbar-gutter:stable] py-frame", collapsed ? "space-y-action px-action" : "space-y-block px-frame", inDrawer && "overscroll-contain")}>
         {sections.map((section) => {
           const containsActive = section.items.some((item) => isActive(item.href));
           // セクション開閉は展開幅サイドバーでのみ作用（icon-only 幅は常に全表示）。
@@ -187,7 +213,10 @@ export function Sidebar({
                         ? labels.sectionToggleCollapse(section.title)
                         : labels.sectionToggleExpand(section.title)
                   }
-                  onClick={() => onSetSectionCollapsed(section.key, sectionExpanded)}
+                  onClick={() => {
+                    openedSectionKey.current = sectionExpanded ? null : section.key;
+                    onSetSectionCollapsed(section.key, sectionExpanded);
+                  }}
                 >
                   <span className="flex min-w-0 items-center gap-action">
                     <span className="truncate">{section.title}</span>
@@ -213,6 +242,7 @@ export function Sidebar({
               )}
               <div
                 id={regionId}
+                data-nav-region=""
                 className={cn(
                   "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
                   sectionExpanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"

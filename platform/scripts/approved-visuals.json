@@ -36,8 +36,6 @@
       "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/dialog-dark-mobile-375-linux.png": "f4fde7b19a8e2d9cb9c1480df1556cb45d7aad2eda763b2f9a4da82673f0db5e",
       "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/dialog-light-desktop-linux.png": "513b3fa91e0141f4f8e59afee093eb2c87747f12f97da3435c0b68414d7af6b0",
       "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/dialog-light-mobile-375-linux.png": "4f0ade982b61a0007af154b0607eebc7bf002a50d4bc950d9a81da11ae6d68cc",
-      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/form-dark-desktop-linux.png": "866aa0a05f9d76be7ee508aac4edabdcfbbd648d11e38cfa65560a217b31981f",
-      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/form-light-desktop-linux.png": "028383491d7e55b4c25e6af8b1c1e9ea3199afec36ebcc258c9deb409f91d279",
       "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/list-dark-desktop-linux.png": "cf5052bbadbfa1634314bf7d7dc83edacfac2072d2636925d4aa9c7a7e010b85",
       "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/list-dark-mobile-375-linux.png": "3aee8a12a67717301378d40f9fbf491416be5caaabf4d6c85ab3019a754bc331",
       "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/list-light-desktop-linux.png": "a2e6314f664eaa1df080b3d324c654e394d2aa76122c0ed2ac56b1272d7ec059",
@@ -94,6 +92,15 @@
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-dark-mobile-linux.png": "a8b12af445fa7364439b5b3cf6e6e5749498a4d5e853bbdae1be19424dbd716c",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-desktop-linux.png": "bd85fe526426120772a0509ec4b9df2be224976b5351c2c1c3c60df70f04b3bb",
       "rag/frontend/e2e/knowledge-base-graph.spec.ts-snapshots/wiki-light-mobile-linux.png": "69d3f84fc298dd2f9d376d0f49e8046ad2e32dd07be38ce298a0040d35b740bf"
+    }
+  },
+  {
+    "issue": 7590,
+    "date": "2027-01-01",
+    "scope": "ナビが現在地まで自動でスクロールする（Agent の外観と証明書。明暗。desktop）",
+    "files": {
+      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/form-dark-desktop-linux.png": "fa0935d1b03690f4e74156b5c31dd3298852561ae0176dd47721a0aa9a1e567d",
+      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/form-light-desktop-linux.png": "6d2c256c8509786f0f6174a67c6127641f3cbe75b40f9f5c27aa19346c834bac"
     }
   }
 ]
