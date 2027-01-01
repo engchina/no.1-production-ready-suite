@@ -326,3 +326,57 @@ async def test_upload_in_progress_follows_when_its_canonical_becomes_a_duplicate
         stored = await client.get_document(document_id)
         assert stored is not None
         assert stored.duplicate_of_document_id == first
+
+
+@pytest.mark.parametrize("changed_by", ["judgement", "delete"])
+async def test_upload_waits_for_the_change_of_its_canonical(changed_by: str) -> None:
+    """選んだ正本が重複になる・削除される途中なら、終わるのを待って今の正本を選び直す。"""
+    client = OracleClient()
+    kb = await client.create_knowledge_base(name=f"same-text-{uuid4().hex[:12]}")
+    first, changing = await _pdf_pair(client, kb.id)
+    detail = await client.get_document(changing)
+    assert detail is not None
+    sha256 = detail.content_sha256
+
+    async def upload_again() -> tuple[str, str | None]:
+        document = await client.create_document(
+            file_name="synthetic-again.pdf",
+            object_storage_path=f"local://same-text/{uuid4().hex}.pdf",
+            content_type="application/pdf",
+            content_sha256=sha256,
+            knowledge_base_ids=[kb.id],
+            detect_duplicate=True,
+        )
+        return document.id, document.duplicate_of_document_id
+
+    remaining, pointed = await upload_again()
+    assert pointed == changing
+    text_hash = extracted_text_sha256(f"合成の本文 {uuid4().hex}")
+    await client.record_extracted_text_hash(first, text_hash, judge_duplicate=True)
+    changed, commit = threading.Event(), threading.Event()
+
+    def change(connection: Any) -> None:
+        if changed_by == "delete":
+            assert oracle_module.delete_document_rows(connection, changing)
+        else:
+            judged = oracle_module._record_extracted_text_hash(
+                connection,
+                document_id=changing,
+                extracted_text_sha256=text_hash,
+                judge_duplicate=True,
+            )
+            assert judged == first
+        changed.set()
+        assert commit.wait(30)
+
+    changing_task = asyncio.create_task(client._run_transaction(change))
+    assert await asyncio.to_thread(changed.wait, 30)
+    upload = asyncio.create_task(upload_again())
+    done, _ = await asyncio.wait({upload}, timeout=1)
+    commit.set()
+    await changing_task
+    _, canonical = await upload
+
+    assert not done
+    # 削除のときは、残った同じファイルの文書が正本になる。
+    assert canonical == (remaining if changed_by == "delete" else first)
