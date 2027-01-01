@@ -17,6 +17,8 @@ import {
   Switch,
   TextField,
   toast,
+  SaveErrorBanner,
+  useEditableForm,
 } from "@production-ready/ui";
 import { agentApi, type SandboxData, type SandboxSettings, type SandboxStatus } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -43,6 +45,10 @@ function sandboxBadge({ enabled, status }: SandboxData) {
     : ({ variant: "success", label: t("sandbox.badge.ready") } as const);
 }
 
+function sandboxFormOf(data: SandboxData): SandboxSettings {
+  return { enabled: data.enabled, project_ocid: data.project_ocid ?? "", region: data.region ?? "" };
+}
+
 /**
  * Sandbox（#5128。D-5128）。既定はオフで、オンの間だけ状態と設定の欄を出す（RAG の検索方法と同じ作り。
  * オフにしても入力した値は消さない）。変えられるのは管理者だけで、ほかの利用者には状態だけを出す。
@@ -51,29 +57,22 @@ function sandboxBadge({ enabled, status }: SandboxData) {
 export function SandboxCard({ data }: { data: SandboxData }) {
   const { admin } = useCapabilities();
   const queryClient = useQueryClient();
-  // 編集中の差分だけを持つ（状態を取り直しても、保存していない入力を消さない）。
-  const [draft, setDraft] = useState<Partial<SandboxSettings>>({});
+  // 状態を取り直しても、保存していない入力を消さない。
+  const edit = useEditableForm<SandboxSettings>({ saved: sandboxFormOf(data), version: data.etag ?? "" });
+  const { form, setForm, dirty } = edit;
   const [checked, setChecked] = useState(false);
-  const saved: SandboxSettings = {
-    enabled: data.enabled,
-    project_ocid: data.project_ocid ?? "",
-    region: data.region ?? "",
-  };
-  const form = { ...saved, ...draft };
-  const dirty = (Object.keys(saved) as (keyof SandboxSettings)[]).some((key) => form[key] !== saved[key]);
   const projectError =
     form.enabled && !form.project_ocid.trim().startsWith(PROJECT_OCID_PREFIX) ? t("sandbox.projectOcidError") : undefined;
   const regionError = form.enabled && !form.region ? t("sandbox.regionError") : undefined;
   const save = useMutation({
-    mutationFn: agentApi.putSandbox,
-    onSuccess: (next) => {
+    mutationFn: (submitted: SandboxSettings) =>
+      agentApi.putSandbox(edit.version, { ...submitted, project_ocid: submitted.project_ocid.trim() }),
+    onSuccess: (next, submitted) => {
       queryClient.setQueryData(SANDBOX_QUERY_KEY, next);
-      setDraft({});
+      edit.markSaved(sandboxFormOf(next), next.etag ?? "", submitted);
       setChecked(false);
       toast.success(t("sandbox.saved"));
     },
-    onError: (error) =>
-      toast.error(t("sandbox.saveFailed"), { description: apiErrorMessage(error, t("common.error.retryLater")) }),
   });
 
   function submit() {
@@ -82,7 +81,7 @@ export function SandboxCard({ data }: { data: SandboxData }) {
       focusField(projectError ? "sandbox-project" : "sandbox-region");
       return;
     }
-    save.mutate({ ...form, project_ocid: form.project_ocid.trim() });
+    save.mutate(form);
   }
 
   return (
@@ -114,7 +113,7 @@ export function SandboxCard({ data }: { data: SandboxData }) {
                 aria-labelledby="sandbox-enable"
                 aria-describedby="sandbox-enable-helper"
                 disabled={save.isPending}
-                onCheckedChange={(enabled) => setDraft({ ...draft, enabled })}
+                onCheckedChange={(enabled) => setForm({ ...form, enabled })}
               />
             </div>
           ) : null}
@@ -127,7 +126,7 @@ export function SandboxCard({ data }: { data: SandboxData }) {
                 helper={t("sandbox.projectOcidHelper")}
                 value={form.project_ocid}
                 error={checked ? projectError : undefined}
-                onValueChange={(project_ocid) => setDraft({ ...draft, project_ocid })}
+                onValueChange={(project_ocid) => setForm({ ...form, project_ocid })}
                 disabled={save.isPending}
                 autoComplete="off"
                 width="full"
@@ -141,13 +140,25 @@ export function SandboxCard({ data }: { data: SandboxData }) {
                 value={form.region}
                 options={data.regions.map((region) => ({ value: region, label: region }))}
                 error={checked ? regionError : undefined}
-                onValueChange={(region) => setDraft({ ...draft, region })}
+                onValueChange={(region) => setForm({ ...form, region })}
                 disabled={save.isPending}
                 width="sm"
                 required
               />
             </FormGrid>
           ) : null}
+          <SaveErrorBanner
+            message={save.error ? apiErrorMessage(save.error, t("common.error.save")) : null}
+            attemptKey={save.submittedAt}
+            testId="sandbox-save-error"
+            onReloadLatest={edit.reloadOnConflict(save.error, async () => {
+              const latest = await agentApi.getSandbox();
+              queryClient.setQueryData(SANDBOX_QUERY_KEY, latest);
+              save.reset();
+              setChecked(false);
+              return { saved: sandboxFormOf(latest), version: latest.etag ?? "" };
+            })}
+          />
           {admin ? (
             <FormActionBar
               ariaLabel={t("sandbox.actions")}

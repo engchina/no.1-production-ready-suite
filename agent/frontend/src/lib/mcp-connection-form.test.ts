@@ -28,6 +28,7 @@ const PRESET: McpConnectionPreset = {
 
 function connection(overrides: Partial<McpConnectionSettings>): McpConnectionSettings {
   return {
+    etag: "etag-a",
     server_id: "agent-a",
     label: "合成の Agent A",
     protocol: "a2a",
@@ -177,7 +178,7 @@ describe("mcpConnectionPayload", () => {
     const payload = mcpConnectionPayload(form, NEW);
     expect(payload).toEqual({
       timeout_seconds: 120,
-      label: null,
+      label: "",
       protocol: "a2a",
       auth_mode: "oci_signature",
       trust_tool_annotations: false,

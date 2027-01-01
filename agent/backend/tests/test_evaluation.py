@@ -18,6 +18,7 @@ from typing import Any
 import anyio
 import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
+from edit_version_support import latest_version
 from openai import APIError
 from pytest import MonkeyPatch
 from security_support import ProductionAuth, client, enable_production_auth, login
@@ -361,10 +362,16 @@ def test_evaluation_sets_api(agent: None, no_background: list[str], tmp_path: Pa
     assert [(item["id"], item["case_count"]) for item in listed["sets"]] == [(set_id, 2)]
 
     updated = client.put(
-        f"/api/evaluation-sets/{set_id}", json={**SET_BODY, "name": "経理の評価（改）"}
+        f"/api/evaluation-sets/{set_id}",
+        headers=latest_version(client, f"/api/evaluation-sets/{set_id}"),
+        json={**SET_BODY, "name": "経理の評価（改）"},
     )
     assert updated.json()["data"]["name"] == "経理の評価（改）"
-    moved = client.put(f"/api/evaluation-sets/{set_id}", json={**SET_BODY, "agent_id": "default"})
+    moved = client.put(
+        f"/api/evaluation-sets/{set_id}",
+        headers=latest_version(client, f"/api/evaluation-sets/{set_id}"),
+        json={**SET_BODY, "agent_id": "default"},
+    )
     assert moved.status_code == 422
 
     started = client.post("/api/evaluations", json={"set_id": set_id})
@@ -663,7 +670,11 @@ def test_cases_without_id_get_an_unused_id_after_a_case_is_removed(agent: None) 
 
     # 1 件目を削除し、id を省いたケースを末尾に足す（位置の番号は 3 で、残った case-3 と重なる）。
     cases = [*created["cases"][1:], {"question": "質問 4", "expected": "要点"}]
-    updated = client.put(f"/api/evaluation-sets/{created['id']}", json={**body, "cases": cases})
+    updated = client.put(
+        f"/api/evaluation-sets/{created['id']}",
+        headers=latest_version(client, f"/api/evaluation-sets/{created['id']}"),
+        json={**body, "cases": cases},
+    )
     assert updated.status_code == 200, updated.text
     assert [case["id"] for case in updated.json()["data"]["cases"]] == [
         "case-2",
@@ -936,6 +947,7 @@ def test_case_draft_and_append_from_a_run(agent: None, tmp_path: Path) -> None:
     # 評価セットを保存し直しても（画面・Excel が出どころを送らなくても）出どころを保つ。
     resaved = client.put(
         f"/api/evaluation-sets/{set_id}",
+        headers=latest_version(client, f"/api/evaluation-sets/{set_id}"),
         json={**SET_BODY, "cases": [*SET_BODY["cases"], {**case, "id": "case-3"}]},
     )
     without_source = [
@@ -943,7 +955,9 @@ def test_case_draft_and_append_from_a_run(agent: None, tmp_path: Path) -> None:
         for item in resaved.json()["data"]["cases"]
     ]
     resaved = client.put(
-        f"/api/evaluation-sets/{set_id}", json={**SET_BODY, "cases": without_source}
+        f"/api/evaluation-sets/{set_id}",
+        headers=latest_version(client, f"/api/evaluation-sets/{set_id}"),
+        json={**SET_BODY, "cases": without_source},
     )
     assert resaved.json()["data"]["cases"][-1]["source_run_id"] == run_id
 

@@ -52,6 +52,12 @@ export { isRepeatedActivationKey, runStopClickAction, type RunStopAction } from 
 export { notifyRefreshSuccess } from "./lib/refresh-feedback";
 export { useActionPending, type ActionPending } from "./lib/action-pending";
 export {
+  isEditConflict,
+  useEditableForm,
+  type EditableForm,
+  type EditableFormOptions,
+} from "./lib/editable-form";
+export {
   createOptimisticChatMessage,
   withOptimisticChatStatus,
   type OptimisticChatMessage,

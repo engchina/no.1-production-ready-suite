@@ -29,7 +29,8 @@ from datetime import UTC, datetime, time, timedelta
 from enum import StrEnum
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
 from app.features.agent import builtin_runtime
 from app.features.agent.guardrails import GuardrailBlockedError
@@ -164,6 +165,11 @@ class Automation(AutomationInput):
     updated_at: datetime = Field(default_factory=_now)
 
 
+def automation_etag(item: AutomationInput) -> str:
+    """編集画面で変えられる項目だけの版（#7588）。Run の記録では変わらない。"""
+    return edit_etag(item.model_dump(mode="json", include=set(AutomationInput.model_fields)))
+
+
 class AutomationView(Automation):
     """画面・API に返す自動実行（#1812）。
 
@@ -172,6 +178,10 @@ class AutomationView(Automation):
 
     # 前回の Run（`last_run_id`）の今の状態（完了・失敗・承認待ちなど）。Run の記録が無ければ None。
     last_run_status: RunStatus | None = None
+
+    @computed_field
+    def etag(self) -> str:
+        return automation_etag(self)
 
 
 def with_last_run_status(items: list[Automation]) -> list[AutomationView]:
@@ -280,12 +290,21 @@ class AutomationStore:
             self._items[item.id] = item
         return item.model_copy(deep=True)
 
-    def update(self, automation_id: str, data: AutomationInput, *, now: datetime) -> Automation:
+    def update(
+        self,
+        automation_id: str,
+        data: AutomationInput,
+        *,
+        now: datetime,
+        expected_etag: str | None = None,
+    ) -> Automation:
+        """自動実行を編集する。`expected_etag` が今の版と違えば `EditConflictError`（#7588）。"""
         with self._write_lock:
             with self._lock:
                 current = self._items.get(automation_id)
                 if current is None:
                     raise KeyError(automation_id)
+                ensure_edit_version(expected_etag, automation_etag(current))
                 updated = current.model_copy(update={**data.model_dump(), "updated_at": now})
                 # model_copy は検証しないため、schedule を model に戻す。
                 updated.schedule = data.schedule

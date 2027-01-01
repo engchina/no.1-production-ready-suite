@@ -15,7 +15,9 @@ from typing import Any
 
 import httpx
 import pytest
+from edit_version_support import latest_version
 from pytest import MonkeyPatch
+from security_support import client
 
 from app.features.agent import control_plane_store
 from app.features.agent.config import runtime_config_store
@@ -27,7 +29,6 @@ from app.features.agent.control_plane_store import (
     set_control_plane_store,
 )
 from app.features.agent.skills import skill_registry
-from app.main import app
 from app.secret_box import SecretBoxError, open_secret, seal_secret
 from app.settings import get_settings
 
@@ -35,15 +36,8 @@ SECRET = "control-plane-test-secret-0123456789abcdef"  # nosec B105 - テスト�
 
 
 def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> httpx.Response:
-    import anyio
-
-    async def call() -> httpx.Response:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
-        ) as client:
-            return await client.request(method, path, json=payload)
-
-    return anyio.run(call)
+    headers = latest_version(client, path) if method == "PATCH" else None
+    return client.request(method, path, json=payload, headers=headers)
 
 
 @pytest.fixture

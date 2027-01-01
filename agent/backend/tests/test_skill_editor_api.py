@@ -6,7 +6,7 @@ import contextlib
 from collections.abc import Iterator
 
 import pytest
-from edit_version_support import edit_headers
+from edit_version_support import edit_headers, latest_version
 from fastapi.testclient import TestClient
 
 from app.features.agent.runtime import runtime_repository
@@ -95,19 +95,31 @@ def test_skill_api_errors_are_japanese() -> None:
     assert duplicate.status_code == 409
     assert _messages(duplicate) == ["同じ ID のスキルがあります。"]
 
-    blank_name = client.patch(f"/api/skills/{SKILL_ID}", json={"name": "  "})
+    blank_name = client.patch(
+        f"/api/skills/{SKILL_ID}",
+        headers=latest_version(client, f"/api/skills/{SKILL_ID}"),
+        json={"name": "  "},
+    )
     assert blank_name.status_code == 422
     assert _messages(blank_name) == ["スキルの名前を入力してください。"]
 
     for response in (
         client.get("/api/skills/missing_926"),
-        client.patch("/api/skills/missing_926", json={"name": "x"}),
+        client.patch(
+            "/api/skills/missing_926",
+            headers=latest_version(client, "/api/skills/missing_926"),
+            json={"name": "x"},
+        ),
         client.request("DELETE", "/api/skills/missing_926"),
     ):
         assert response.status_code == 404
         assert _messages(response) == ["スキルが見つかりません。"]
 
-    builtin_patch = client.patch("/api/skills/rag-chat", json={"name": "x"})
+    builtin_patch = client.patch(
+        "/api/skills/rag-chat",
+        headers=latest_version(client, "/api/skills/rag-chat"),
+        json={"name": "x"},
+    )
     assert builtin_patch.status_code == 400
     assert _messages(builtin_patch) == [
         "組み込み・ファイル・環境変数のスキルは画面から変更できません。"

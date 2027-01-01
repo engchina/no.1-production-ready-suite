@@ -1,0 +1,70 @@
+"""更新の API が編集の版を照合するかの検査（3 製品のテストが使う。D-7584・#7588）。
+
+版を求めない更新の API を足すと、製品の ``tests/test_edit_version_coverage.py`` が失敗する。
+複数の項目をまとめて保存するなら ``require_if_match`` で版を求め、要らないなら理由を一覧に書く。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+# 本文で版を送る API の項目（どれも必須のときだけ、照合していると見なす）。
+_VERSION_FIELDS = frozenset(
+    {"version", "revision", "base_revision", "base_etag", "expected_revision"}
+)
+
+_LATER_SETTINGS = "#7588 の共通の設定の PR で版を求める"
+
+# 3 製品に同じ経路で載る API（製品に無いものは無視する）。
+SHARED_UPDATES_WITHOUT_VERSION: Mapping[str, str] = {
+    "PATCH /api/settings/model": "画面は base_revision を必ず送る",
+    "PUT /api/settings/trace-recording": "1 つの値だけを変える",
+    "PUT /api/account/answer-style/enabled": "1 つの値だけを変える（本人だけのデータ）",
+    "PUT /api/settings/answer-notice": _LATER_SETTINGS,
+    "PATCH /api/settings/database": _LATER_SETTINGS,
+    "PATCH /api/settings/guardrail": _LATER_SETTINGS,
+    "PATCH /api/settings/oci": _LATER_SETTINGS,
+    "PATCH /api/settings/oci/object-storage": _LATER_SETTINGS,
+    "PATCH /api/settings/upload-storage": _LATER_SETTINGS,
+}
+
+
+def _requires_version(operation: Mapping[str, Any], schemas: Mapping[str, Any]) -> bool:
+    parameters = operation.get("parameters", [])
+    if any(p["in"] == "header" and p["name"].lower() == "if-match" for p in parameters):
+        return True
+    for content in operation.get("requestBody", {}).get("content", {}).values():
+        schema = content.get("schema", {})
+        if "$ref" in schema:
+            schema = schemas[schema["$ref"].rsplit("/", 1)[1]]
+        if _VERSION_FIELDS & set(schema.get("required", [])):
+            return True
+    return False
+
+
+def updates_without_version(openapi: Mapping[str, Any]) -> set[str]:
+    """OpenAPI の PUT / PATCH のうち、編集の版を必須にしていないもの（``"PATCH /api/..."``）。"""
+    schemas = openapi.get("components", {}).get("schemas", {})
+    return {
+        f"{method.upper()} {path}"
+        for path, item in openapi["paths"].items()
+        for method in ("put", "patch")
+        if method in item and not _requires_version(item[method], schemas)
+    }
+
+
+def assert_updates_require_version(
+    openapi: Mapping[str, Any], product_updates: Mapping[str, str]
+) -> None:
+    """理由の無い「版を求めない更新」と、もう要らない理由が無いことを確かめる。"""
+    found = updates_without_version(openapi)
+    missing = found - set(product_updates) - set(SHARED_UPDATES_WITHOUT_VERSION)
+    assert not missing, (
+        "編集の版（If-Match）を求めない更新の API です。`require_if_match` で版を求めるか、"
+        f"要らない理由を一覧に書いてください（D-7584）: {sorted(missing)}"
+    )
+    stale = set(product_updates) - found
+    assert not stale, (
+        f"版を求めるようになったか、無くなった API です。一覧から消してください: {sorted(stale)}"
+    )

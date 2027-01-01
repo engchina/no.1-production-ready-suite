@@ -21,6 +21,7 @@ import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from edit_version_support import latest_version
 from pytest import MonkeyPatch
 from security_support import client
 
@@ -929,7 +930,9 @@ def test_aidp_skill_is_not_ready_until_the_endpoint_is_set(
     assert stub.card_requests == []
 
     saved = client.patch(
-        f"/api/settings/mcp-connections/{AIDP_CONNECTION_ID}", json={"base_url": AIDP_ENDPOINT}
+        f"/api/settings/mcp-connections/{AIDP_CONNECTION_ID}",
+        headers=latest_version(client, f"/api/settings/mcp-connections/{AIDP_CONNECTION_ID}"),
+        json={"base_url": AIDP_ENDPOINT},
     )
     assert saved.status_code == 200, saved.text
     assert saved.json()["data"]["configured"] is True
@@ -973,7 +976,11 @@ def test_aidp_skill_is_not_ready_until_the_endpoint_is_set(
 def test_aidp_connection_accepts_only_the_gateway_endpoint(
     aidp: McpConnectionConfig, patch: dict[str, Any], message: str
 ) -> None:
-    response = client.patch(f"/api/settings/mcp-connections/{AIDP_CONNECTION_ID}", json=patch)
+    response = client.patch(
+        f"/api/settings/mcp-connections/{AIDP_CONNECTION_ID}",
+        headers=latest_version(client, f"/api/settings/mcp-connections/{AIDP_CONNECTION_ID}"),
+        json=patch,
+    )
 
     assert response.status_code == 400, response.text
     assert message in response.json()["error_messages"][0]
@@ -1094,7 +1101,9 @@ def test_patch_rejects_a_combination_that_the_saved_connection_cannot_use(
     )
 
     response = client.patch(
-        "/api/settings/mcp-connections/combo5932-patch", json={"protocol": "mcp"}
+        "/api/settings/mcp-connections/combo5932-patch",
+        headers=latest_version(client, "/api/settings/mcp-connections/combo5932-patch"),
+        json={"protocol": "mcp"},
     )
 
     assert response.status_code == 400, response.text

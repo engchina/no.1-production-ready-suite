@@ -922,7 +922,6 @@ const agentJa = {
   "sandbox.regionError": "リージョンを選択してください。",
   "sandbox.actions": "Sandbox の操作",
   "sandbox.saved": "Sandbox の設定を保存しました。",
-  "sandbox.saveFailed": "Sandbox の設定を保存できませんでした。",
   "storage.card.title": "保存先",
   "storage.card.persistent": "保存しています",
   "storage.card.notPersistent": "再起動で消えます",
@@ -1038,7 +1037,6 @@ const agentJa = {
 
 
   "settings.saveActions": "{section} の保存",
-  "settings.saveFailed": "保存できませんでした。{reason}",
   "settings.unsavedChanges": "未保存の変更があります。",
   "settings.productMcp.authStatus": "サービス間認証の状態",
   "settings.productMcp.secret": "署名鍵（PLATFORM_SERVICE_TOKEN_SECRET）",

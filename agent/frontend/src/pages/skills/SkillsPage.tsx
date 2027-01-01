@@ -35,6 +35,7 @@ import {
   apiErrorMessage,
   compareNames,
   dataLoadView,
+  useEditableForm,
 } from "@production-ready/ui";
 import { downloadBlob } from "@production-ready/system-settings/agent-chat";
 import { agentApi, type AgentSkill } from "@/lib/api";
@@ -51,7 +52,7 @@ import { useEditorRoute } from "@/lib/editor-route";
 import { focusFirstInvalidField, parseJsonField } from "@/lib/field-validation";
 import { t } from "@/lib/i18n";
 import { useCapabilities } from "@/lib/permissions";
-import { sameDraft, useEditorLeaveGuard } from "@/lib/leave-guard";
+import { useEditorLeaveGuard } from "@/lib/leave-guard";
 import { JsonPanel } from "@/pages/shared/page-helpers";
 import { skillSourceLabel, skillSourceVariant } from "@/pages/skills/skill-labels";
 import { NonPersistentStorageNotice } from "@/components/system/StorageNotice";
@@ -315,8 +316,9 @@ function SkillEditor({
   onBack: () => void;
   onSaved: (skillId: string) => Promise<void>;
 }) {
-  const [form, setForm] = useState<SkillFormState>(() => skillFormOf(skill));
-  const [formBaseline, setFormBaseline] = useState<SkillFormState>(() => skillFormOf(skill));
+  const edit = useEditableForm<SkillFormState>({ saved: skillFormOf(skill), version: skill?.etag ?? "" });
+  const { form, setForm } = edit;
+  const queryClient = useQueryClient();
   const [fieldErrors, setFieldErrors] = useState<SkillFieldErrors>({});
   const editingId = skill?.id ?? null;
   const editable = !readOnly && (!skill || skill.source === "runtime");
@@ -336,18 +338,18 @@ function SkillEditor({
         mcp_requirements: JSON.parse(current.mcpRequirementsJson) as { server_id: string; tool_names: string[] }[],
       };
       if (editingId) {
-        return agentApi.updateSkill(editingId, payload);
+        return agentApi.updateSkill(editingId, edit.version, payload);
       }
       return agentApi.createSkill({ id: current.id.trim(), ...payload });
     },
     onSuccess: async (saved, current) => {
       toast.success(editingId ? t("skills.updated") : t("skills.created"));
-      setFormBaseline(current);
+      edit.markSaved(editingId ? skillFormOf(saved) : current, saved.etag, current);
       await onSaved(saved.id);
     },
   });
 
-  const formDirty = editable && !sameDraft(form, formBaseline);
+  const formDirty = editable && edit.dirty;
   const { confirmClose } = useEditorLeaveGuard(formDirty, saveMutation.isPending);
 
   async function back() {
@@ -529,6 +531,13 @@ function SkillEditor({
               message={saveMutation.error ? apiErrorMessage(saveMutation.error, t("common.error.operation")) : null}
               attemptKey={saveMutation.submittedAt}
               testId="skill-save-error"
+              onReloadLatest={edit.reloadOnConflict(saveMutation.error, async () => {
+                const latest = await agentApi.getSkill(skill?.id ?? "");
+                void queryClient.invalidateQueries({ queryKey: ["skills"] });
+                saveMutation.reset();
+                setFieldErrors({});
+                return { saved: skillFormOf(latest), version: latest.etag };
+              })}
             />
             {/* 確定はフォームの末尾の左（作成・保存 → 変更を破棄）。最後のカードの下に置き、画面の下端に貼り付けない（#1786 / #2715）。 */}
             {editable ? (
@@ -551,7 +560,7 @@ function SkillEditor({
                   icon: RotateCcw,
                   disabled: !formDirty || saveMutation.isPending,
                   onClick: () => {
-                    setForm(formBaseline);
+                    edit.discard();
                     setFieldErrors({});
                   },
                 },

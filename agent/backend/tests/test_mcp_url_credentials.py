@@ -15,6 +15,7 @@ from contextlib import suppress
 
 import httpx
 import pytest
+from edit_version_support import latest_version
 from pytest import MonkeyPatch
 from security_support import client
 
@@ -149,6 +150,7 @@ def test_patch_rejects_credentials_and_keeps_saved_url(created_ids: list[str]) -
 
     response = client.patch(
         "/api/settings/mcp-connections/patch1056",
+        headers=latest_version(client, "/api/settings/mcp-connections/patch1056"),
         json={"base_url": "https://erp.example.test/mcp?token=pw-1056"},
     )
 
@@ -205,7 +207,9 @@ def test_list_masks_saved_credentials(legacy_connection: str) -> None:
 
 def test_save_without_url_keeps_saved_url_and_masks_response(legacy_connection: str) -> None:
     response = client.patch(
-        f"/api/settings/mcp-connections/{legacy_connection}", json={"timeout_seconds": 20}
+        f"/api/settings/mcp-connections/{legacy_connection}",
+        headers=latest_version(client, f"/api/settings/mcp-connections/{legacy_connection}"),
+        json={"timeout_seconds": 20},
     )
 
     assert response.status_code == 200, response.text
@@ -217,6 +221,7 @@ def test_save_without_url_keeps_saved_url_and_masks_response(legacy_connection: 
 def test_masked_url_cannot_overwrite_saved_url(legacy_connection: str) -> None:
     response = client.patch(
         f"/api/settings/mcp-connections/{legacy_connection}",
+        headers=latest_version(client, f"/api/settings/mcp-connections/{legacy_connection}"),
         json={"base_url": MASKED_LEGACY_URL},
     )
 

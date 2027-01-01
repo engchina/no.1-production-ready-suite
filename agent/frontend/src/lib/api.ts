@@ -311,6 +311,8 @@ export interface EvaluationSetInput {
 }
 
 export interface EvaluationSet extends EvaluationSetInput {
+  /** 編集の版。保存のときに `If-Match` で送る（#7588）。 */
+  etag: string;
   id: string;
   cases: (Required<EvaluationCase> & EvaluationCaseLabels)[];
   created_by_user_uuid: string | null;
@@ -615,6 +617,8 @@ export interface AutomationInput {
 }
 
 export interface Automation extends AutomationInput {
+  /** 編集の版。保存のときに `If-Match` で送る（#7588）。 */
+  etag: string;
   id: string;
   run_as_user_uuid: string;
   created_by_user_uuid: string;
@@ -761,6 +765,8 @@ export type McpConnectionProtocol = "mcp" | "a2a";
  * 設定済みかだけを返す。
  */
 export interface McpConnectionSettings {
+  /** 編集の版。保存のときに `If-Match` で送る（#7588）。 */
+  etag: string;
   server_id: string;
   label?: string | null;
   /** プロトコル（#5932）。値の無い応答は MCP。 */
@@ -860,6 +866,8 @@ export interface ExternalMcpToolsData {
 }
 
 export interface AgentSkill {
+  /** 編集の版。保存のときに `If-Match` で送る（#7588）。 */
+  etag: string;
   id: string;
   name: string;
   description: string;
@@ -921,6 +929,8 @@ export interface TracePolicySettings {
 }
 
 export interface ToolPolicySettings {
+  /** 編集の版。保存のときに `If-Match` で送る（#7588）。 */
+  etag: string;
   default_mode: "approval" | "deny";
   allow: string[];
   ask: string[];
@@ -1186,7 +1196,8 @@ export interface SandboxSettings {
 
 export interface SandboxData {
   enabled: boolean;
-  /** 管理者以外には返らない（null）。 */
+  /** 管理者以外には返らない（null）。`etag` は編集の版で、保存のときに `If-Match` で送る（#7588）。 */
+  etag: string | null;
   project_ocid: string | null;
   region: string | null;
   regions: string[];
@@ -1276,6 +1287,9 @@ function setSortQuery(query: URLSearchParams, sort: DataTableSort | undefined) {
   query.set("order", sort.direction);
 }
 
+/** 編集を始めたときの版（楽観ロック）を `If-Match` で送る。 */
+const ifMatch = (version: string | number): HeadersInit => ({ "If-Match": `"${version}"` });
+
 export const agentApi = {
   ...chatApi,
   // 組み込み Runtime の状態（SDK の版・既定のモデル・選べるモデル。#754）。
@@ -1283,8 +1297,12 @@ export const agentApi = {
   getRuntimeStorage: () => request<RuntimeStorageStatus>("/api/runtime/storage"),
   /** Sandbox の設定と状態（#5128。設定の値は管理者にだけ返る）。 */
   getSandbox: () => request<SandboxData>("/api/runtime/sandbox"),
-  putSandbox: (payload: SandboxSettings) =>
-    request<SandboxData>("/api/runtime/sandbox", { method: "PUT", body: JSON.stringify(payload) }),
+  putSandbox: (version: string, payload: SandboxSettings) =>
+    request<SandboxData>("/api/runtime/sandbox", {
+      method: "PUT",
+      headers: ifMatch(version),
+      body: JSON.stringify(payload),
+    }),
   /** 承認の一覧（サーバー側のページングと絞り込み。#1897）。 */
   listApprovals: (filters: ApprovalListFilters) => request<ApprovalsPage>(`/api/approvals${listQuery(filters)}`),
   getApproval: (approvalId: string) => request<ApprovalDetail>(`/api/approvals/${encodeURIComponent(approvalId)}`),
@@ -1308,7 +1326,7 @@ export const agentApi = {
   publishAgent: (agentId: string, version: string, note = "") =>
     request<AgentProfile>(`/api/agents/${encodeURIComponent(agentId)}/publish`, {
       method: "POST",
-      headers: { "If-Match": `"${version}"` },
+      headers: ifMatch(version),
       body: JSON.stringify({ note }),
     }),
   /** 公開中の版に固定したスキルと今のスキルの差（#1867）。 */
@@ -1370,9 +1388,10 @@ export const agentApi = {
     request<AutomationDetail>(`/api/automations/${encodeURIComponent(automationId)}`),
   createAutomation: (payload: AutomationInput) =>
     request<Automation>("/api/automations", { method: "POST", body: JSON.stringify(payload) }),
-  updateAutomation: (automationId: string, payload: AutomationInput) =>
+  updateAutomation: (automationId: string, version: string, payload: AutomationInput) =>
     request<Automation>(`/api/automations/${encodeURIComponent(automationId)}`, {
       method: "PUT",
+      headers: ifMatch(version),
       body: JSON.stringify(payload),
     }),
   deleteAutomation: (automationId: string) =>
@@ -1389,9 +1408,10 @@ export const agentApi = {
   getEvaluationSet: (setId: string) => request<EvaluationSet>(`/api/evaluation-sets/${encodeURIComponent(setId)}`),
   createEvaluationSet: (payload: EvaluationSetInput) =>
     request<EvaluationSet>("/api/evaluation-sets", { method: "POST", body: JSON.stringify(payload) }),
-  updateEvaluationSet: (setId: string, payload: EvaluationSetInput) =>
+  updateEvaluationSet: (setId: string, version: string, payload: EvaluationSetInput) =>
     request<EvaluationSet>(`/api/evaluation-sets/${encodeURIComponent(setId)}`, {
       method: "PUT",
+      headers: ifMatch(version),
       body: JSON.stringify(payload),
     }),
   deleteEvaluationSet: (setId: string) =>
@@ -1467,7 +1487,7 @@ export const agentApi = {
   patchAgent: (agentId: string, version: string, payload: AgentProfilePatchPayload) =>
     request<AgentProfile>(`/api/agents/${agentId}`, {
       method: "PATCH",
-      headers: { "If-Match": `"${version}"` },
+      headers: ifMatch(version),
       body: JSON.stringify(payload),
     }),
   /** 有効 / 無効の切り替え。下書きの編集と重ならないので、版を付けない。 */
@@ -1498,9 +1518,10 @@ export const agentApi = {
       ...data,
       tools: sortByName(data.tools, (tool) => tool.name, (tool) => tool.server_id),
     })),
-  patchToolPolicySettings: (payload: Partial<ToolPolicySettings>) =>
+  patchToolPolicySettings: (version: string, payload: Omit<ToolPolicySettings, "etag">) =>
     request<ToolPolicySettings>("/api/settings/tool-policy", {
       method: "PATCH",
+      headers: ifMatch(version),
       body: JSON.stringify(payload),
     }),
   listMcpConnections: () =>
@@ -1510,10 +1531,10 @@ export const agentApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  updateMcpConnection: (serverId: string, payload: McpConnectionWritePayload) =>
+  updateMcpConnection: (serverId: string, version: string, payload: McpConnectionWritePayload) =>
     request<McpConnectionSettings>(
       `/api/settings/mcp-connections/${encodeURIComponent(serverId)}`,
-      { method: "PATCH", body: JSON.stringify(payload) },
+      { method: "PATCH", headers: ifMatch(version), body: JSON.stringify(payload) },
     ),
   deleteMcpConnection: (serverId: string) =>
     request<McpConnectionsData>(
@@ -1537,9 +1558,10 @@ export const agentApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  updateSkill: (skillId: string, payload: AgentSkillWritePayload) =>
+  updateSkill: (skillId: string, version: string, payload: AgentSkillWritePayload) =>
     request<AgentSkill>(`/api/skills/${encodeURIComponent(skillId)}`, {
       method: "PATCH",
+      headers: ifMatch(version),
       body: JSON.stringify(payload),
     }),
   /** Agent Skills の形（`<name>/SKILL.md` ＋ `references/`）の zip（#1874）。 */

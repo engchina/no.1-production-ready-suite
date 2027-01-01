@@ -50,6 +50,7 @@ import {
   dataLoadView,
   sortByName,
   sortTableRows,
+  useEditableForm,
 } from "@production-ready/ui";
 import {
   SettingsTestResultPanel,
@@ -92,7 +93,7 @@ import {
 import { mcpUrlCredentialProblem } from "@/lib/mcp-url";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useCapabilities } from "@/lib/permissions";
-import { sameDraft, useEditorLeaveGuard } from "@/lib/leave-guard";
+import { useEditorLeaveGuard } from "@/lib/leave-guard";
 import { formatDate } from "@/pages/shared/page-helpers";
 import { NonPersistentStorageNotice } from "@/components/system/StorageNotice";
 
@@ -759,8 +760,12 @@ function McpConnectionEditor({
   onSaved: (serverId: string) => Promise<void>;
 }) {
   const confirm = useConfirm();
-  const [form, setForm] = useState<McpConnectionFormState>(() => mcpFormOf(connection));
-  const [formBaseline, setFormBaseline] = useState<McpConnectionFormState>(() => mcpFormOf(connection));
+  const queryClient = useQueryClient();
+  const edit = useEditableForm<McpConnectionFormState>({
+    saved: mcpFormOf(connection),
+    version: connection?.etag ?? "",
+  });
+  const { form, setForm, baseline: formBaseline, dirty: formDirty } = edit;
   const [serverIdError, setServerIdError] = useState<string | null>(null);
   const [baseUrlError, setBaseUrlError] = useState<string | null>(null);
   const [agentCardUrlError, setAgentCardUrlError] = useState<string | null>(null);
@@ -787,23 +792,20 @@ function McpConnectionEditor({
     mutationFn: (current: McpConnectionFormState) => {
       const payload = mcpConnectionPayload(current, payloadContext);
       if (editingId) {
-        return agentApi.updateMcpConnection(editingId, payload);
+        return agentApi.updateMcpConnection(editingId, edit.version, payload);
       }
       return agentApi.createMcpConnection({ server_id: current.serverId.trim(), ...payload });
     },
     onSuccess: async (saved, current) => {
       toast.success(editingId ? t("settings.mcpConnections.updated") : t("settings.mcpConnections.created"));
-      // 秘密の欄は保存後に空へ戻す（値は保持も表示もしない）。
-      const next = { ...current, apiKey: "", sessionId: "", oauthClientSecret: "" };
-      setForm(next);
-      setFormBaseline(next);
+      // 秘密の欄は保存後に空へ戻る（応答に値が無い。保持も表示もしない）。
+      edit.markSaved(mcpFormOf(saved), saved.etag, current);
       setSavedCount((count) => count + 1);
       await onSaved(saved.server_id ?? current.serverId.trim());
     },
   });
 
   // 開いた時点の内容から変わっていれば未保存（秘密の欄も含む。値は保存しない）。#87
-  const formDirty = !sameDraft(form, formBaseline);
   const { confirmClose } = useEditorLeaveGuard(formDirty, saveMutation.isPending);
 
   async function back() {
@@ -1234,6 +1236,19 @@ function McpConnectionEditor({
             message={saveMutation.error ? apiErrorMessage(saveMutation.error, t("common.error.save")) : null}
             attemptKey={saveMutation.submittedAt}
             testId="mcp-server-save-error"
+            onReloadLatest={edit.reloadOnConflict(saveMutation.error, async () => {
+              const data = await agentApi.listMcpConnections();
+              queryClient.setQueryData(["mcp-connections"], data);
+              const latest = data.connections.find((item) => item.server_id === editingId);
+              if (!latest) throw new Error("connection not found");
+              saveMutation.reset();
+              setServerIdError(null);
+              setBaseUrlError(null);
+              setAgentCardUrlError(null);
+              setTimeoutError(null);
+              setSavedCount((count) => count + 1);
+              return { saved: mcpFormOf(latest), version: latest.etag };
+            })}
           />
           {!readOnly ? (
             // 確定はフォームの末尾の左（作成・保存 → 変更を破棄）。最後のカードの下に置き、画面の下端に貼り付けない（#1786 / #2715）。
@@ -1256,7 +1271,7 @@ function McpConnectionEditor({
                   icon: RotateCcw,
                   disabled: !formDirty || saveMutation.isPending,
                   onClick: () => {
-                    setForm(formBaseline);
+                    edit.discard();
                     setServerIdError(null);
                     setBaseUrlError(null);
                     setAgentCardUrlError(null);

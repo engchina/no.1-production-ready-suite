@@ -19,6 +19,7 @@ from typing import Any, Literal
 
 import httpx
 import pytest
+from edit_version_support import latest_version
 from mcp_support import (
     DEFAULT_OUTPUTS,
     SERVICE_TOKEN_SECRET,
@@ -1026,19 +1027,26 @@ def test_deployed_builtin_connection_url_is_locked(
     assert by_id["nl2sql"]["base_url_locked"] is True
 
     changed = client.patch(
-        "/api/settings/mcp-connections/rag", json={"base_url": "http://other.example.test/api/mcp"}
+        "/api/settings/mcp-connections/rag",
+        headers=latest_version(client, "/api/settings/mcp-connections/rag"),
+        json={"base_url": "http://other.example.test/api/mcp"},
     )
     assert changed.status_code == 400
     message = changed.json()["error_messages"][0]
     assert "AGENT_EXTERNAL_RAG_MCP_URL" in message
     assert "変えられません" in message
-    cleared = client.patch("/api/settings/mcp-connections/nl2sql", json={"base_url": ""})
+    cleared = client.patch(
+        "/api/settings/mcp-connections/nl2sql",
+        headers=latest_version(client, "/api/settings/mcp-connections/nl2sql"),
+        json={"base_url": ""},
+    )
     assert cleared.status_code == 400
     assert "AGENT_EXTERNAL_NL2SQL_MCP_URL" in cleared.json()["error_messages"][0]
 
     # 今と同じ URL と、timeout など運用の値は変えられる。
     same = client.patch(
         "/api/settings/mcp-connections/rag",
+        headers=latest_version(client, "/api/settings/mcp-connections/rag"),
         json={"base_url": DEPLOYED_RAG_URL, "timeout_seconds": 42},
     )
     assert same.status_code == 200, same.text
@@ -1051,11 +1059,16 @@ def test_deployed_builtin_connection_url_is_locked(
 def test_builtin_connection_label_cannot_be_changed(
     deployed_connections: dict[str, McpConnectionConfig],
 ) -> None:
-    renamed = client.patch("/api/settings/mcp-connections/nl2sql", json={"label": "売上 DB"})
+    renamed = client.patch(
+        "/api/settings/mcp-connections/nl2sql",
+        headers=latest_version(client, "/api/settings/mcp-connections/nl2sql"),
+        json={"label": "売上 DB"},
+    )
     assert renamed.status_code == 400
     assert "名前" in renamed.json()["error_messages"][0]
     same = client.patch(
         "/api/settings/mcp-connections/nl2sql",
+        headers=latest_version(client, "/api/settings/mcp-connections/nl2sql"),
         json={"label": PRODUCT_MCP_CONNECTION_LABELS["nl2sql"]},
     )
     assert same.status_code == 200, same.text
@@ -1097,7 +1110,9 @@ def test_builtin_connection_url_is_editable_without_deployment_url(
     monkeypatch.setattr(runtime_config_store, "_mcp_servers", connections)
 
     patched = client.patch(
-        "/api/settings/mcp-connections/rag", json={"base_url": "http://localhost:8000/api/mcp"}
+        "/api/settings/mcp-connections/rag",
+        headers=latest_version(client, "/api/settings/mcp-connections/rag"),
+        json={"base_url": "http://localhost:8000/api/mcp"},
     )
     assert patched.status_code == 200, patched.text
     assert patched.json()["data"]["base_url_locked"] is False
@@ -1130,13 +1145,20 @@ def test_saved_connections_never_lock_the_url() -> None:
 def test_builtin_connection_auth_mode_cannot_be_changed() -> None:
     before = runtime_config_store.get_mcp("rag")
 
-    changed = client.patch("/api/settings/mcp-connections/rag", json={"auth_mode": "none"})
+    changed = client.patch(
+        "/api/settings/mcp-connections/rag",
+        headers=latest_version(client, "/api/settings/mcp-connections/rag"),
+        json={"auth_mode": "none"},
+    )
     audience = client.patch(
-        "/api/settings/mcp-connections/rag", json={"service_audience": "other-product"}
+        "/api/settings/mcp-connections/rag",
+        headers=latest_version(client, "/api/settings/mcp-connections/rag"),
+        json={"service_audience": "other-product"},
     )
     # 今と同じ値は受け付ける（画面は組み込みの接続に認証方式を送らない）。
     same = client.patch(
         "/api/settings/mcp-connections/rag",
+        headers=latest_version(client, "/api/settings/mcp-connections/rag"),
         json={"auth_mode": "service_token", "service_audience": "rag", "timeout_seconds": 9},
     )
 

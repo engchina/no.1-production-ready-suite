@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from edit_version_support import latest_version
 from pytest import MonkeyPatch
 from security_support import ProductionAuth, client, enable_production_auth, login
 
@@ -408,7 +409,9 @@ def test_unpublished_agents_cannot_be_automated(store: Path) -> None:
         assert "公開していない業務 Agent" in refused.text
         automation = client.post("/api/automations", json=BODY).json()["data"]
         moved = client.put(
-            f"/api/automations/{automation['id']}", json={**BODY, "agent_id": draft_id}
+            f"/api/automations/{automation['id']}",
+            headers=latest_version(client, f"/api/automations/{automation['id']}"),
+            json={**BODY, "agent_id": draft_id},
         )
         assert moved.status_code == 422
     finally:

@@ -1,6 +1,6 @@
 ---
 title: "Backend standard（RAG を正本）"
-version: 3.1.0
+version: 3.2.0
 status: approved
 owner: platform
 created: 2026-06-20
@@ -414,6 +414,7 @@ API・worker・RAG の独立微サービス・browser の共通 schema、JST 時
 - **今の値を読んでから書き終えるまでを、保存先の 1 つの lock の中で行い、変えた項目だけを書く。** lock の外で読んだ値や、送られていない項目を書くと、同時に保存したほかの人・worker・製品の変更を前の値で戻す。
 - `.env` は `pr_system_settings.env_file.write_env_values` で書く（製品ごとの写しを作らない。DB の変更と失敗時の復元も同じ lock に入れるときは `write_env_values_locked`）。1 つのファイルの全体を置き換える設定は `replace_env_file` で書き、書きかけの内容を読ませない。
 - 1 つの DB の行に別々の項目を持つときは、行を `FOR UPDATE` で読み、同じ transaction で書く（NL2SQL は `update_document`）。process の中の lock だけでは、別の worker と重なる。
+- **複数の項目をまとめて保存する API（PUT / PATCH）は、編集を始めたときの版を必須にする**（[D-7584](../../docs/decisions/D-7584-refuse-stale-edits.md)。#7588）: 応答に `etag` を載せ、`require_if_match` で受け、同じ lock の中で `ensure_edit_version` → 保存 → メモリへの反映の順に行う。版が無い更新の API は `tests/test_edit_version_coverage.py` が失敗させる。
 
 ## テストの並列実行（pytest-xdist、#344）
 

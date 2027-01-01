@@ -44,6 +44,7 @@ import {
   displayTimeZone,
   INFORMATION_TABLE_VISIBLE_ROWS,
   dataLoadView,
+  useEditableForm,
 } from "@production-ready/ui";
 
 import { DataLoadFailure, DataLoadStaleNotice } from "@/components/DataLoadStates";
@@ -71,7 +72,7 @@ import {
 import { useEditorRoute } from "@/lib/editor-route";
 import { focusFirstInvalidField } from "@/lib/field-validation";
 import { t, type I18nKey } from "@/lib/i18n";
-import { sameDraft, useEditorLeaveGuard } from "@/lib/leave-guard";
+import { useEditorLeaveGuard } from "@/lib/leave-guard";
 import { useCapabilities } from "@/lib/permissions";
 import { canOpenRoute } from "@/lib/route-permissions";
 import { APP_ROUTES } from "@/lib/routes";
@@ -527,17 +528,16 @@ function AutomationEditor({
   onDeleted: (id: string) => void;
 }) {
   const queryClient = useQueryClient();
-  const [baseline, setBaseline] = useState<AutomationDraft>(() => draftOf(automation, agents));
-  const [draft, setDraft] = useState<AutomationDraft>(baseline);
+  const edit = useEditableForm<AutomationDraft>({
+    saved: draftOf(automation, agents),
+    version: automation?.etag ?? "",
+  });
+  const { setForm: setDraft, dirty } = edit;
   // 新規で業務 Agent の一覧が後から届いたら（`?id=new` を直接開いたとき）、まだ選んでいない下書きを先頭の候補で埋める。
-  // 基準も同じにして、未保存の変更として扱わない（#927）。
-  if (!automation && !baseline.agentId && agents.length) {
-    const firstAgentId = oldestCreated(agents)?.id ?? "";
-    setBaseline((current) => ({ ...current, agentId: firstAgentId }));
-    setDraft((current) => (current.agentId ? current : { ...current, agentId: firstAgentId }));
-  }
+  // 入力には足さず、未保存の変更として扱わない（#927）。
+  const draft =
+    automation || edit.form.agentId ? edit.form : { ...edit.form, agentId: oldestCreated(agents)?.id ?? "" };
   const [submitted, setSubmitted] = useState(false);
-  const dirty = !sameDraft(draft, baseline);
   const runNow = useRunNow();
   const capabilities = useCapabilities();
   const { hasPermission } = useAuth();
@@ -553,12 +553,13 @@ function AutomationEditor({
   const confirmDelete = useDeleteAutomation(onDeleted);
 
   const save = useMutation({
-    mutationFn: (payload: AutomationInput) =>
-      automation ? agentApi.updateAutomation(automation.id, payload) : agentApi.createAutomation(payload),
-    onSuccess: async (saved) => {
-      const next = draftOf(saved, agents);
-      setBaseline(next);
-      setDraft(next);
+    mutationFn: (current: AutomationDraft) =>
+      automation
+        ? agentApi.updateAutomation(automation.id, edit.version, toPayload(current))
+        : agentApi.createAutomation(toPayload(current)),
+    onSuccess: async (saved, current) => {
+      // 新規は、先頭の候補で埋めた下書き（`draft`）を送っている。
+      edit.markSaved(draftOf(saved, agents), saved.etag, automation ? current : edit.form);
       setSubmitted(false);
       toast.success(automation ? t("automation.saved") : t("automation.created"));
       await queryClient.invalidateQueries({ queryKey: ["automations"] });
@@ -638,7 +639,7 @@ function AutomationEditor({
     ) {
       return;
     }
-    save.mutate(toPayload(draft));
+    save.mutate(draft);
   }
 
   const objectActions: EntityAction[] =
@@ -862,7 +863,19 @@ function AutomationEditor({
             </div>
           </fieldset>
           {/* 保存の失敗は確定の行の直上の 1 か所だけ（messaging.md §3.3.1。#585 / #1786）。 */}
-          <SaveErrorBanner message={save.error ? apiErrorMessage(save.error, t("common.error.save")) : null} attemptKey={save.submittedAt} testId="automation-save-error" />
+          <SaveErrorBanner
+            message={save.error ? apiErrorMessage(save.error, t("common.error.save")) : null}
+            attemptKey={save.submittedAt}
+            testId="automation-save-error"
+            onReloadLatest={edit.reloadOnConflict(save.error, async () => {
+              const id = automation?.id ?? "";
+              const latest = await agentApi.getAutomation(id);
+              queryClient.setQueryData(["automation", id], latest);
+              save.reset();
+              setSubmitted(false);
+              return { saved: draftOf(latest.automation, agents), version: latest.automation.etag };
+            })}
+          />
           {!readOnly ? (
             // 確定はフォームの末尾の左（作成・保存 → 変更を破棄）。最後のカードの下に置き、画面の下端に貼り付けない（#1786 / #2715）。
             <FormActionBar
@@ -884,7 +897,7 @@ function AutomationEditor({
                   icon: RotateCcw,
                   disabled: !dirty || save.isPending,
                   onClick: () => {
-                    setDraft(baseline);
+                    edit.discard();
                     setSubmitted(false);
                   },
                 },
