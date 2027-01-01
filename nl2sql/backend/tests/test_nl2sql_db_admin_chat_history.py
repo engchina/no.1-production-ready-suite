@@ -787,7 +787,7 @@ def test_selected_model_generates_analyzes_and_is_kept_on_the_turn(
     store = service._db_admin_chat_store
     failed = follow.turn.model_copy(deep=True)
     failed.plan.statements[0].blocked_reason = "列が存在しません: X"
-    store.update_turn(sent.conversation.id, failed)
+    store.update_turn(sent.conversation.id, failed.turn_id, lambda _: failed)
     chosen_ai.responses.append(
         {"cause": "原因", "fix": "直し方", "conclusion": "結論", "corrected_sql": ""}
     )

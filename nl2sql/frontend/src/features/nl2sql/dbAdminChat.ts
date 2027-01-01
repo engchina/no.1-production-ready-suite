@@ -38,7 +38,7 @@ import type {
 export const DB_ADMIN_CHAT_TURN_LIMIT = 50;
 
 /** 1 文の実行の状態。 */
-export interface DbAdminChatExecution {
+export interface DbAdminChatExecution extends ServerComparable {
   /** `not_run` は「すべて実行」が前の文の失敗で止めたため実行しなかった文。 */
   status: "running" | "done" | "failed" | "not_run";
   startedAtMs: number;
@@ -50,8 +50,16 @@ export interface DbAdminChatExecution {
   requestError?: unknown;
 }
 
+/** 実行の状態のうち、サーバーの状態と比べるための項目（#7609）。 */
+interface ServerComparable {
+  /** サーバーの時計の時刻（結果は終わった時刻、実行中は始めた時刻、要求の失敗はその前に知っていた状態の時刻）。 */
+  serverAt?: string;
+  /** サーバーが知らせた実行の状態（この画面で待っている実行ではない）。 */
+  active?: "running" | "unconfirmed";
+}
+
 /** ターンの「すべて実行」の状態。 */
-export interface DbAdminChatRunAll {
+export interface DbAdminChatRunAll extends ServerComparable {
   status: "running" | "done" | "failed";
   startedAtMs: number;
   finishedAtMs?: number;
@@ -89,24 +97,59 @@ export function dbAdminChatSavedStatementExecution(
   return {
     status: saved.status === "succeeded" ? "done" : saved.status === "not_run" ? "not_run" : "failed",
     ...savedTimes(saved.executed_at, saved.result?.timing?.elapsed_ms ?? 0),
+    serverAt: saved.executed_at,
     result: saved.result,
     saved,
   };
 }
 
-/** 保存したターンの文ごとの最後の実行と「すべて実行」の要約を、画面の実行の状態にする。 */
+/** 保存したターンの文ごとの最後の実行・「すべて実行」の要約・実行中の印を、画面の実行の状態にする。 */
 export function dbAdminChatSavedExecutions(turn: DbAdminChatTurn): DbAdminChatTurnExecutions {
   const statements: Record<number, DbAdminChatExecution> = {};
   for (const saved of turn.statement_executions ?? []) {
     statements[saved.index] = dbAdminChatSavedStatementExecution(saved);
   }
   const last = turn.last_run_all;
-  return {
-    statements,
-    runAll: last
-      ? { status: last.succeeded ? "done" : "failed", ...savedTimes(last.executed_at, 0), saved: last }
-      : null,
-  };
+  let runAll: DbAdminChatRunAll | null = last
+    ? {
+        status: last.succeeded ? "done" : "failed",
+        ...savedTimes(last.executed_at, 0),
+        serverAt: last.executed_at,
+        saved: last,
+      }
+    : null;
+  const run = turn.active_run;
+  if (run) {
+    const state = {
+      status: run.status === "running" ? ("running" as const) : ("failed" as const),
+      startedAtMs: operationTimestampMs(run.started_at) ?? Date.now(),
+      serverAt: run.started_at,
+      active: run.status,
+    };
+    if (run.statement_index === null) runAll = state;
+    else statements[run.statement_index] = state;
+  }
+  return { statements, runAll };
+}
+
+/** この画面の実行の状態と、サーバーの状態のうち新しい方（同じなら行を持つこの画面の結果）。 */
+function newerState<T extends ServerComparable & { status: string }>(local: T, saved: T | null | undefined): T {
+  return saved && local.status !== "running" && (saved.serverAt ?? "") > (local.serverAt ?? "") ? saved : local;
+}
+
+/**
+ * この画面で受け取った結果に、サーバーの状態を重ねる（#7609）。ほかの画面の実行や、応答を受け取れなかった実行が
+ * 後から進んだら、そちらを出す。
+ */
+export function dbAdminChatMergeExecutions(
+  saved: DbAdminChatTurnExecutions,
+  local: DbAdminChatTurnExecutions | null | undefined,
+): DbAdminChatTurnExecutions {
+  const statements = { ...saved.statements };
+  for (const [index, execution] of Object.entries(local?.statements ?? {})) {
+    statements[Number(index)] = newerState(execution, saved.statements[Number(index)]);
+  }
+  return { statements, runAll: local?.runAll ? newerState(local.runAll, saved.runAll) : saved.runAll };
 }
 
 /** 実行の応答の 1 文の結果を、画面の実行の状態にする。 */
@@ -116,7 +159,9 @@ export function dbAdminChatExecutionFromOutcome(
   startedAtMs: number,
   finishedAtMs: number,
 ): DbAdminChatExecution {
-  if (outcome.status === "not_run") return { status: "not_run", startedAtMs, finishedAtMs, result: null };
+  if (outcome.status === "not_run") {
+    return { status: "not_run", startedAtMs, finishedAtMs, serverAt: data.timing.finished_at ?? undefined, result: null };
+  }
   if (outcome.status === "confirmation_required") {
     // 画面は確認語が合うまで押せないので、ここに来るのは確認語の規則が変わったときだけ。
     return {
@@ -131,6 +176,7 @@ export function dbAdminChatExecutionFromOutcome(
     status: outcome.status === "succeeded" ? "done" : "failed",
     startedAtMs,
     finishedAtMs,
+    serverAt: data.timing.finished_at ?? undefined,
     result: outcome.result,
   };
 }

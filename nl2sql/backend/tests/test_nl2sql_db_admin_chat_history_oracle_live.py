@@ -6,6 +6,8 @@
 ターンを保存して読み戻し、finally で一時の表を消す。LLM は決定論のスタブ（SQL の実行は実 Oracle）。
 資格情報は出力しない。
 
+同じターンの実行が重なっても SQL が 1 回だけ動くことも、行の lock を使って確かめる（#7609）。
+
 後半は DB 管理チャットの列の検査（#2352）: アプリの接続（管理の接続。
 `OracleNl2SqlAdapter.admin_sql_describer`）で、データ辞書のビューと動的性能ビューの列を解析だけで
 調べ、存在しない列を `ORA-00904` で見つけることを確かめる（表は作らず、データも読まない）。
@@ -17,8 +19,11 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import threading
+import time
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -36,7 +41,7 @@ from app.features.nl2sql.models import (
     SchemaCatalog,
 )
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
-from app.features.nl2sql.service import Nl2SqlService
+from app.features.nl2sql.service import DbAdminChatConflictError, Nl2SqlService
 from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.features.settings.system_schema import split_migration_sql
 from app.security.request_actor import actor_scope
@@ -162,12 +167,14 @@ def test_store_round_trips_conversations_and_turns_on_oracle(
     assert turns[0].plan.sql == long_sql
     assert [turn.sender_user_uuid for turn in turns] == [None, "a"]
 
-    store.update_turn("c-1", turns[1].model_copy(update={"revision": 1, "corrected": True}))
+    store.update_turn(
+        "c-1", "t-2", lambda turn: turn.model_copy(update={"revision": 1, "corrected": True})
+    )
     updated = store.get_turn("c-1", "t-2")
     assert updated is not None and updated.revision == 1 and updated.corrected is True
     assert updated.sender_user_uuid == "a"
     with pytest.raises(LookupError):
-        store.update_turn("c-1", _turn("missing", "x", "SELECT 3 FROM DUAL"))
+        store.update_turn("c-1", "missing", lambda turn: turn)
 
     mine, total = store.list_conversations(owner_user_uuid="u-1", offset=0, limit=1)
     # 最後の更新の順。続けて質問した会話が先頭になる（#7510）。
@@ -274,6 +281,96 @@ def test_sent_turn_and_execution_summary_are_saved_on_oracle(
         for item in turn.statement_executions
     )
     assert turn.last_run_all is not None and turn.last_run_all.batch_id == executed.batch_id
+
+
+# ---- 同時の実行（#7609）----
+
+
+def test_concurrent_runs_execute_the_sql_once_on_oracle(
+    chat_store: tuple[OracleNl2SqlAdapter, DbAdminChatStore],
+) -> None:
+    """別々の process（store と service を分ける）が同じ UPDATE を同時に始めても、1 回だけ動く。"""
+
+    adapter, store = chat_store
+    table = "T7609_" + uuid.uuid4().hex[:8].upper()
+    with adapter.connection() as conn, conn.cursor() as cursor:
+        cursor.execute(f"CREATE TABLE {table} (QTY NUMBER)")
+        cursor.execute(f"INSERT INTO {table} VALUES (0)")  # nosec B608
+        conn.commit()
+    store.create_conversation("c-run", owner_user_uuid="t7609-actor", title="同時の実行")
+    turn = _turn("t-run", "1 を足す", "")
+    turn.plan = _LiveService(adapter, store)._db_admin_chat_plan(
+        f"UPDATE {table} SET QTY = QTY + 1"  # nosec B608
+    )
+    store.append_turn("c-run", turn)
+    services = [_LiveService(adapter, DbAdminChatStore(store.connection)) for _ in range(4)]
+    start = threading.Barrier(len(services))
+
+    def run(service: _LiveService) -> str:
+        with actor_scope("t7609-actor", is_system_admin=True):
+            start.wait(30)
+            try:
+                data = service.execute_db_admin_chat_turn(
+                    DbAdminChatTurnExecuteRequest(
+                        conversation_id="c-run",
+                        turn_id="t-run",
+                        statement_index=1,
+                        confirmation=turn.plan.statements[0].confirmation_target,
+                    ),
+                    actor="t7609-actor",
+                    all_users=True,
+                )
+            except DbAdminChatConflictError:
+                return "refused"
+            return "committed" if data.committed else "failed"
+
+    try:
+        # 1 つ目の UPDATE を行の lock で待たせ、全部の要求が重なってから進める。
+        with adapter.connection() as conn, conn.cursor() as cursor:
+            cursor.execute(f"SELECT QTY FROM {table} FOR UPDATE")  # nosec B608
+            with ThreadPoolExecutor(len(services)) as pool:
+                futures = [pool.submit(run, service) for service in services]
+                try:
+                    for _ in range(600):
+                        if sum(future.done() for future in futures) == len(services) - 1:
+                            break
+                        time.sleep(0.1)
+                    saved = store.get_turn("c-run", "t-run")
+                    assert saved is not None and saved.active_run is not None
+                    assert saved.active_run.status == "running"
+                finally:
+                    conn.rollback()
+                results = sorted(future.result(60) for future in futures)
+            assert results == ["committed", "refused", "refused", "refused"]
+            cursor.execute(f"SELECT QTY FROM {table}")  # nosec B608
+            assert cursor.fetchone() == (1,)
+        saved = store.get_turn("c-run", "t-run")
+        assert saved is not None and saved.active_run is None
+        assert [item.status for item in saved.statement_executions] == ["succeeded"]
+    finally:
+        with adapter.connection() as conn, conn.cursor() as cursor:
+            cursor.execute(f"DROP TABLE {table} PURGE")  # nosec B608
+
+
+def test_concurrent_turn_updates_keep_both_changes_on_oracle(
+    chat_store: tuple[OracleNl2SqlAdapter, DbAdminChatStore],
+) -> None:
+    _adapter, store = chat_store
+    store.create_conversation("c-upd", owner_user_uuid="u-1", title="同時の保存")
+    store.append_turn("c-upd", _turn("t-upd", "質問", "SELECT 1 FROM DUAL"))
+
+    def save(name: str) -> None:
+        def change(turn: DbAdminChatTurn) -> DbAdminChatTurn:
+            # 先に読んだ側が書き終えるまで、もう片方は行の lock を待つ。
+            time.sleep(0.5)
+            return turn.model_copy(update={"warnings": [*turn.warnings, name]})
+
+        store.update_turn("c-upd", "t-upd", change)
+
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(save, ("a", "b")))
+    saved = store.get_turn("c-upd", "t-upd")
+    assert saved is not None and sorted(saved.warnings) == ["a", "b"]
 
 
 # ---- 列の検査（#2352）----

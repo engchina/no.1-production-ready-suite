@@ -145,6 +145,8 @@ interface StoredTurn extends Json {
   corrected: boolean;
   statement_executions: Json[];
   last_run_all: Json | null;
+  /** 実行中・結果を確認できない実行の印（#7609）。 */
+  active_run?: Json | null;
 }
 
 interface StoredConversation {
@@ -336,6 +338,13 @@ async function setup(
     mock.executeBodies.push(request);
     const conversation = find(String(request.conversation_id))!;
     const turn = conversation.turns.find((item) => item.turn_id === request.turn_id)!;
+    if (turn.active_run?.status === "running") {
+      return route.fulfill({
+        status: 409,
+        json: { detail: "この回答の SQL は実行中です。完了後にもう一度実行してください。" },
+      });
+    }
+    turn.active_run = null;
     const statements = turn.plan.statements;
     const results =
       request.mode === "all"
@@ -1139,6 +1148,70 @@ test("複数の文の会話を開き直すと、文ごとの前回の実行の�
   await expect(blocks.nth(2).getByTestId("db-admin-chat-result")).toBeVisible();
   expect(mock.executeBodies.at(-1)).toMatchObject({ turn_id: "turn-m1", mode: "statement", statement_index: 3 });
   await expectNoHorizontalOverflow(page);
+});
+
+/** 別の画面で始めた実行の印（#7609）。 */
+function activeRun(status: "running" | "unconfirmed", statementIndex: number | null): Json {
+  return {
+    batch_id: "batch-other",
+    mode: statementIndex === null ? "all" : "statement",
+    statement_index: statementIndex,
+    started_at: "2026-10-18T00:01:00Z",
+    status,
+  };
+}
+
+test("別の画面で実行中のターンは「実行中です」を出して押せず、終わると結果の要約に変わる（#7609）", { tag: "@responsive" }, async ({ page }) => {
+  const turn = storedTurn("run-1", "在庫の 0 の行を消す", generated(plan("DELETE FROM APP.ITEM_STOCK WHERE QTY = 0")));
+  turn.active_run = activeRun("running", 1);
+  const mock = await setup(page, { conversations: [savedConversation("run-1", "実行中の会話", [turn])] });
+  await page.goto("/db-admin-chat");
+  await openFromHistory(page, "実行中の会話");
+  const running = page.getByTestId("db-admin-chat-execution-running");
+  await expect(running).toContainText("実行中です");
+  await expect(page.getByTestId("db-admin-chat-execute")).toBeDisabled();
+  await expectNoHorizontalOverflow(page);
+  // 終わったら、読み込み直さなくても要約が出る。
+  turn.active_run = null;
+  turn.statement_executions = [
+    { ...savedExecution(1, "succeeded", mutationResult("DELETE FROM APP.ITEM_STOCK WHERE QTY = 0")), executed_at: "2026-10-18T00:02:00Z" },
+  ];
+  await expect(running).toBeHidden({ timeout: 10_000 });
+  await expect(page.getByTestId("db-admin-chat-execute")).toHaveText("もう一度実行");
+  expect(mock.executeBodies).toHaveLength(0);
+});
+
+test("ほかの画面の実行と重なったら断られた理由を通知し、実行中の文を示す（#7609）", { tag: "@responsive" }, async ({ page }) => {
+  const turn = storedTurn("run-2", "件数と最大", generated(plan(["SELECT COUNT(*) FROM APP.ITEM_STOCK", "SELECT MAX(QTY) FROM APP.ITEM_STOCK"])));
+  await setup(page, { conversations: [savedConversation("run-2", "重なる会話", [turn])] });
+  await page.goto("/db-admin-chat");
+  await openFromHistory(page, "重なる会話");
+  const statements = page.getByTestId("db-admin-chat-statement");
+  await expect(statements).toHaveCount(2);
+  // この画面が読んだ後に、別の画面で文 1 の実行が始まった。
+  turn.active_run = activeRun("running", 1);
+  await statements.nth(1).getByTestId("db-admin-chat-execute").click();
+  await expect(page.getByText("この回答の SQL は実行中です。完了後にもう一度実行してください。")).toBeVisible();
+  await expect(statements.nth(0).getByTestId("db-admin-chat-execution-running")).toContainText("実行中です");
+  await expect(statements.nth(1).getByTestId("db-admin-chat-execution")).toHaveCount(0);
+});
+
+test("結果を確認できない実行は自動でやり直さず、利用者がもう一度実行できる（#7609）", { tag: "@responsive" }, async ({ page }) => {
+  const turn = storedTurn("run-3", "件数と最大", generated(plan(["SELECT COUNT(*) FROM APP.ITEM_STOCK", "SELECT MAX(QTY) FROM APP.ITEM_STOCK"])));
+  turn.active_run = activeRun("unconfirmed", 1);
+  const all = storedTurn("run-4", "もう一度", generated(plan(["SELECT 1 FROM DUAL", "SELECT 2 FROM DUAL"])));
+  all.active_run = activeRun("unconfirmed", null);
+  const mock = await setup(page, { conversations: [savedConversation("run-3", "止まった会話", [turn, all])] });
+  await page.goto("/db-admin-chat");
+  await openFromHistory(page, "止まった会話");
+  const notices = page.getByTestId("db-admin-chat-run-unconfirmed");
+  await expect(notices).toHaveCount(2);
+  await expect(notices.first()).toContainText("結果を確認できません");
+  await expectNoHorizontalOverflow(page);
+  expect(mock.executeBodies).toHaveLength(0);
+  await page.getByTestId("db-admin-chat-statement").first().getByRole("button", { name: "もう一度実行" }).click();
+  await expect(page.getByTestId("db-admin-chat-statement").first().getByTestId("db-admin-chat-result")).toBeVisible();
+  await expect(notices).toHaveCount(1);
 });
 
 test("回答の注意書きを SQL の後に出す", { tag: "@responsive" }, async ({ page }) => {

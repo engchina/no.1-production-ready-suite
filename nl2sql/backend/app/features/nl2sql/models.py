@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Literal
 from uuid import UUID
@@ -27,10 +28,12 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     ValidationInfo,
     computed_field,
     field_serializer,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -1353,6 +1356,31 @@ class DbAdminChatRunAllSummary(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class DbAdminChatActiveRun(BaseModel):
+    """ターンの SQL の実行中の印（#7609）。同じターンの実行は 1 つだけ。
+
+    実行する process が `expires_at` を延ばす。落ちて期限を過ぎた印は「結果を確認できません」
+    （`unconfirmed`）で、次の実行が置き換えるまで残る（自動ではやり直さない）。
+    """
+
+    batch_id: str
+    mode: Literal["statement", "all"]
+    # `mode="statement"` の文の番号（1 始まり）。「すべて実行」は None。
+    statement_index: int | None = None
+    started_at: str
+    expires_at: str
+
+    @property
+    def status(self) -> Literal["running", "unconfirmed"]:
+        live = datetime.fromisoformat(self.expires_at) > datetime.now(UTC)
+        return "running" if live else "unconfirmed"
+
+    @model_serializer(mode="wrap")
+    def _with_status(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # 画面の時計では判定しない（応答を作るときのサーバーの時計の状態を渡す）。
+        return {**handler(self), "status": self.status}
+
+
 class DbAdminChatTurn(BaseModel):
     """DB 管理チャットの保存したターン（#2319）。画面が開き直したときの再表示に要るものを持つ。"""
 
@@ -1375,6 +1403,8 @@ class DbAdminChatTurn(BaseModel):
     statement_executions: list[DbAdminChatStatementLastExecution] = Field(default_factory=list)
     correction_attempts: list[DbAdminChatCorrectionAttempt] = Field(default_factory=list)
     last_run_all: DbAdminChatRunAllSummary | None = None
+    # 実行中か、結果を確認できない実行（終わって要約を残したら消える。#7609）。
+    active_run: DbAdminChatActiveRun | None = None
     # 会話の持ち主以外（system_admin）が送ったターンだけに付く送り手（#1928 と同じ）。
     sender_user_uuid: str | None = None
     sender_display_name: str | None = None
