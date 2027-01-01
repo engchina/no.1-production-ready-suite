@@ -4,7 +4,7 @@
 取り消しても thread と接続は残り、呼び先（RAG の検索など）は取消を知らずに検索・LLM の呼び出しを
 続ける。そこで実行中の 1 回のツールの呼び出しごとに打ち切りの印（`CallAbort`）を作り、
 
-- 実行の文脈（`ContextVar`。`asyncio.to_thread` が thread に引き継ぐ）に置いて、MCP の送信
+- 実行の文脈（`ContextVar`。`tool_threads` が thread に引き継ぐ）に置いて、MCP の送信
   （`tools._post_mcp_message`）が送る前に確かめる（打ち切った後は送らない・再試行しない）。
 - 送信中の接続の socket を登録し、打ち切るときに `shutdown` する（読みを待っている thread が
   すぐに戻り、呼び先は切断を検知する）。打ち切るのは状態を変えない手順と読み取り専用のツール

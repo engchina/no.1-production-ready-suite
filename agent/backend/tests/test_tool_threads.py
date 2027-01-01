@@ -18,7 +18,7 @@ from test_builtin_runtime import LOOKUP, _Calls, _create_run, _script
 
 from app.features.agent import builtin_runtime, tool_threads
 from app.features.agent.runtime import AgentProfile, RunCreateRequest, RunStatus, runtime_repository
-from app.features.agent.tools import tool_registry
+from app.features.agent.tools import ToolCall, tool_registry
 
 calls = scripted.calls
 PLAIN_AGENT_ID = "test7604-plain"
@@ -93,6 +93,23 @@ async def test_waiting_tools_do_not_block_other_runs(
         RunStatus.COMPLETED
     }
     assert sorted(started) == sorted(tool_runs)
+
+
+async def test_cleanup_calls_use_the_tool_threads(monkeypatch: MonkeyPatch, calls: _Calls) -> None:
+    """取消の後始末（NL2SQL のジョブの取消など。打ち切らない呼び出し）も専用の thread で動く。"""
+    del calls
+    threads: list[str] = []
+
+    def lookup(_arguments: dict[str, Any], _context: Any) -> dict[str, Any]:
+        threads.append(threading.current_thread().name)
+        return {"rows": 3}
+
+    monkeypatch.setitem(tool_registry._handlers, LOOKUP, lookup)
+    recorder = builtin_runtime._ToolRecorder(_create_run())
+    call = ToolCall(name=LOOKUP, arguments={"query": "売上"}, trace_id="c1")
+    await recorder.call(call, cleanup=True)
+    [name] = threads
+    assert name.startswith("agent-tool")
 
 
 async def test_tool_thread_inherits_the_context() -> None:
