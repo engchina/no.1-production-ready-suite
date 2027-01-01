@@ -6836,11 +6836,30 @@ class OracleClient:
             return None
         return int(cast(int, row["num_neighbors"])), int(cast(int, row["ef_construction"]))
 
-    async def create_evaluation_job(self, job: Mapping[str, object]) -> None:
-        """品質評価の job を RUNNING で作る（#390）。heartbeat の時刻は DB の時計にする。"""
+    async def create_evaluation_job(
+        self, job: Mapping[str, object], *, max_running: int | None = None
+    ) -> bool:
+        """品質評価の job を RUNNING で作る（#390）。heartbeat の時刻は DB の時計にする。
 
-        await self._run_transaction(
-            lambda connection: _execute(
+        実行中の job が `max_running` 件あれば、作らずに False を返す。
+        """
+
+        def operation(connection: OracleConnectionProtocol) -> bool:
+            if max_running is not None:
+                # 数えてから行を足すまでを 1 件ずつにする（同時に始めると上限を超える。#7608）。
+                # 実行中の評価の heartbeat・進捗の更新も待つが、INSERT の commit までの間だけ。
+                _execute(
+                    connection, "LOCK TABLE rag_evaluation_jobs IN SHARE ROW EXCLUSIVE MODE", {}
+                )
+                row = _fetch_one(
+                    connection,
+                    "SELECT COUNT(*) AS running_count FROM rag_evaluation_jobs "
+                    "WHERE status = 'RUNNING'",
+                    {},
+                )
+                if row is not None and int(cast(int, row["running_count"])) >= max_running:
+                    return False
+            _execute(
                 connection,
                 """
                 INSERT INTO rag_evaluation_jobs (
@@ -6901,7 +6920,9 @@ class OracleClient:
                     "user_uuid": job.get("user_uuid"),
                 },
             )
-        )
+            return True
+
+        return await self._run_transaction(operation)
 
     async def get_evaluation_job(
         self, job_id: str, *, viewer: EvaluationJobVisibility
@@ -7248,13 +7269,6 @@ class OracleClient:
             )
 
         return await self._run_transaction(operation)
-
-    async def count_running_evaluation_jobs(self) -> int:
-        """実行中（RUNNING）の品質評価の job の数を返す（同時に動かす数の上限の判定）。"""
-        row = await self._fetch_one(
-            "SELECT COUNT(*) AS running_count FROM rag_evaluation_jobs WHERE status = 'RUNNING'"
-        )
-        return int(cast(int, row.get("running_count") or 0)) if row else 0
 
     async def purge_evaluation_jobs(self, *, retention_days: int) -> int:
         """保持期間を過ぎた、終わった品質評価の job を消す（0 以下は無期限で消さない）。"""
