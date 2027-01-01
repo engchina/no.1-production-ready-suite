@@ -131,6 +131,7 @@ def _settings() -> SimpleNamespace:
     return SimpleNamespace(
         nl2sql_ontology_worker_mode="external",
         nl2sql_profile_sync_job_timeout_seconds=300.0,
+        nl2sql_ontology_worker_claim_timeout_seconds=3900.0,
     )
 
 
@@ -530,10 +531,15 @@ def test_select_ai_credential_preflight_happens_before_profile_drop(
     assert all("CREATE_PROFILE" not in sql for sql in statements)
 
 
-@pytest.mark.parametrize("status", ["queued", "running"])
+@pytest.mark.parametrize(
+    ("status", "code", "message"),
+    [
+        ("queued", "PROFILE_SYNC_NOT_STARTED", "まだ反映していません"),
+        ("running", "PROFILE_SYNC_TIMEOUT", "状態を確認"),
+    ],
+)
 def test_profile_sync_old_job_expires_on_read_without_oracle_replay(
-    monkeypatch: pytest.MonkeyPatch,
-    status: str,
+    monkeypatch: pytest.MonkeyPatch, status: str, code: str, message: str
 ) -> None:
     from app.features.nl2sql.models import ProfileSyncJobData
 
@@ -559,8 +565,8 @@ def test_profile_sync_old_job_expires_on_read_without_oracle_replay(
     assert sync.peek(job.job_id).status.value == status  # type: ignore[union-attr]
     expired = sync.get(job.job_id)
     assert expired and expired.status == ProfileSyncJobStatus.FAILED
-    assert expired.error_code == "PROFILE_SYNC_TIMEOUT"
-    assert "状態を確認" in expired.error_message_ja
+    assert expired.error_code == code
+    assert message in expired.error_message_ja
     assert sync.run_persisted(job.job_id).status == ProfileSyncJobStatus.FAILED
     assert service.oracle_calls == 0
 
@@ -678,6 +684,7 @@ def _oracle_settings() -> SimpleNamespace:
     return SimpleNamespace(
         nl2sql_ontology_worker_mode="external",
         nl2sql_profile_sync_job_timeout_seconds=300.0,
+        nl2sql_ontology_worker_claim_timeout_seconds=3900.0,
         nl2sql_runtime_mode="oracle",
         nl2sql_select_ai_credential_name="nl2sql_oci_cred",
     )
@@ -763,6 +770,7 @@ def test_profile_sync_readiness_skips_credential_check_when_not_referenced(
         return SimpleNamespace(
             nl2sql_ontology_worker_mode="external",
             nl2sql_profile_sync_job_timeout_seconds=300.0,
+            nl2sql_ontology_worker_claim_timeout_seconds=3900.0,
             nl2sql_runtime_mode=runtime_mode,
             nl2sql_select_ai_credential_name=credential_name,
         )
