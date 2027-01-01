@@ -755,7 +755,7 @@ function SearchAnswerProfileEditor({
   const editConflict = saveMutation.error instanceof ApiError && saveMutation.error.errorCode === EDIT_CONFLICT_CODE;
   const reloadLatest = async () => {
     await onReload?.();
-    editor.discard();
+    editor.acceptLatest();
     update.reset();
   };
   // アーカイブ済みは保存できないので、入力できないようにする（入力しても保存できない欄を出さない。#555）。

@@ -75,7 +75,9 @@ export function SaveErrorBanner({
   className,
   onReloadLatest,
 }: SaveErrorBannerProps) {
-  const [reloadFailed, setReloadFailed] = useState(false);
+  // 読み直しに失敗した保存の試み。次に保存したら、その試みの理由を出す。
+  const [failedReload, setFailedReload] = useState<{ attemptKey: typeof attemptKey } | null>(null);
+  const reloadFailed = failedReload !== null && failedReload.attemptKey === attemptKey;
   const ref = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -94,7 +96,12 @@ export function SaveErrorBanner({
         severity="danger"
         title={title}
         action={
-          onReloadLatest ? <ReloadLatestButton onReload={onReloadLatest} onFailed={setReloadFailed} /> : undefined
+          onReloadLatest ? (
+            <ReloadLatestButton
+              onReload={onReloadLatest}
+              onFailed={(failed) => setFailedReload(failed ? { attemptKey } : null)}
+            />
+          ) : undefined
         }
       >
         {onReloadLatest && reloadFailed ? "最新の内容を読み込めませんでした。もう一度お試しください。" : message}

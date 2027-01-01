@@ -62,13 +62,15 @@ describe("SaveErrorBanner（#585）", () => {
       calls += 1;
       throw new Error("offline");
     };
-    act(() =>
-      root.render(
-        <ConfirmProvider>
-          <SaveErrorBanner message="変更されています。" onReloadLatest={reload} testId="banner" />
-        </ConfirmProvider>
-      )
-    );
+    const render = (attemptKey: number) =>
+      act(() =>
+        root.render(
+          <ConfirmProvider>
+            <SaveErrorBanner message="変更されています。" attemptKey={attemptKey} onReloadLatest={reload} />
+          </ConfirmProvider>
+        )
+      );
+    render(1);
     const click = async (label: string) => {
       const button = [...document.querySelectorAll("button")].find((item) => item.textContent?.includes(label));
       await act(async () => button?.click());
@@ -78,5 +80,9 @@ describe("SaveErrorBanner（#585）", () => {
     await click("破棄して読み込む");
     expect(calls).toBe(1);
     expect(host.textContent).toContain("最新の内容を読み込めませんでした。");
+    // 次の保存も競合したら、前の読み直しの失敗ではなく、今の理由を出す。
+    render(2);
+    expect(host.textContent).toContain("変更されています。");
+    expect(host.textContent).not.toContain("読み込めませんでした");
   });
 });

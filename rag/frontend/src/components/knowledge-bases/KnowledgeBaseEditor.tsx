@@ -126,7 +126,7 @@ export function KnowledgeBaseEditor({
   const editConflict = mutation.error instanceof ApiError && mutation.error.errorCode === EDIT_CONFLICT_CODE;
   const reloadLatest = async () => {
     await onReload?.();
-    editor.discard();
+    editor.acceptLatest();
     update.reset();
   };
   const nameError =

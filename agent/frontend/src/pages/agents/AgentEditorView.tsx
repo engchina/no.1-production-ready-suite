@@ -321,6 +321,8 @@ export function AgentEditorView({
       toast.success(t("agent.saved"));
       // 保存に成功した内容と版を基準にする（一覧の再取得を待たずに dirty を解く）。
       setVersion(updated.etag);
+      // 保存で上書きした前の一覧の内容を、取り直しが届くまでフォームへ戻さない。
+      setSeenKey(savedKey);
       setBaseline({
         name: payload.name ?? "",
         description: payload.description ?? "",
@@ -515,8 +517,9 @@ export function AgentEditorView({
   const saveAttemptKey = Math.max(createAgent.submittedAt, patchAgent.submittedAt);
   const reloadLatest = async () => {
     await queryClient.refetchQueries({ queryKey: ["agents"], exact: true }, { throwOnError: true });
-    // 入力を捨てると、読み直した内容をフォームが取り込む。
+    // 入力を捨て、読み直した内容を、前に取り込んだものと同じでもフォームに取り込む。
     discardChanges();
+    setSeenKey("");
     patchAgent.reset();
   };
   const onReloadLatest =

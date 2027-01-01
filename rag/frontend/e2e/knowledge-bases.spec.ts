@@ -1142,6 +1142,56 @@ test("ナレッジベースをほかの人が先に保存していたら、上�
   expect(sent).toEqual(['"v1"', '"v2"', '"v2+"']);
 });
 
+test("ほかの人がナレッジベースを元の内容に戻していても、最新を読み込んで保存できる", async ({ page }) => {
+  const state = createKnowledgeBaseState();
+  await mockKnowledgeBaseApi(page, state);
+  const original = {
+    ...state.knowledgeBases.find((item) => item.id === "kb-1")!,
+    retrieval_config: {},
+    adapter_config: emptyAdapterConfig(),
+    description: "元の説明",
+    etag: "v1",
+  };
+  let stored = original;
+  let readable = true;
+  await page.route("**/api/knowledge-bases/kb-1", async (route) => {
+    const request = route.request();
+    if (request.method() === "GET" && !readable) return route.abort();
+    if (request.method() === "PATCH") {
+      if (request.headers()["if-match"] !== `"${stored.etag}"`) {
+        return route.fulfill({
+          status: 409,
+          json: { data: null, error_messages: ["競合"], warning_messages: [], error_code: "EDIT_CONFLICT" },
+        });
+      }
+      stored = { ...stored, ...request.postDataJSON(), etag: `${stored.etag}+` };
+    }
+    return route.fulfill({ json: { data: stored, error_messages: [], warning_messages: [] } });
+  });
+  await page.goto("/knowledge-bases/kb-1");
+  const description = page.getByRole("textbox", { name: "説明", exact: true });
+  const save = page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true });
+  await expect(description).toHaveValue("元の説明");
+  // 自分の保存の後の取り直しだけが失敗する。
+  readable = false;
+  await description.fill("自分の説明");
+  await save.click();
+  await expect.poll(() => stored.description).toBe("自分の説明");
+  await expect(save).toBeEnabled();
+  stored = original;
+  await description.fill("続きの説明");
+  await save.click();
+  const banner = page.getByTestId("knowledge-base-save-error");
+  await expect(banner).toBeVisible();
+  readable = true;
+  await banner.getByRole("button", { name: "最新の内容を読み込む" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "破棄して読み込む" }).click();
+  await expect(description).toHaveValue("元の説明");
+  await description.fill("読み直した後の説明");
+  await save.click();
+  await expect.poll(() => stored.description).toBe("読み直した後の説明");
+});
+
 test("ナレッジベースが無いときは、空の状態から作成の画面へ進める", async ({ page }) => {
   await mockKnowledgeBaseApi(page, { knowledgeBases: [], documents: [] });
   await page.goto("/knowledge-bases");

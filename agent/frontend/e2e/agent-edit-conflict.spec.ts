@@ -84,3 +84,64 @@ test("見ていない変更は公開せず、最新を読み直す", async ({ pa
   await publish();
   await expect.poll(() => agent.published_version).toBe(1);
 });
+
+test("続けて保存しても、一覧の取り直しが届くまでの間に 1 つ前の内容へ戻らない", async ({ page, mockApi }) => {
+  const agent = seedAgent(mockApi);
+  await page.goto("/agents?id=agent-7584");
+  const instructions = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(instructions).toHaveValue("最初の指示");
+  const actions = page.getByTestId("agent-form-actions");
+  const save = actions.getByRole("button", { name: "保存", exact: true });
+  const discard = actions.getByRole("button", { name: "変更を破棄" });
+  // 一覧の取り直しを 1 回ずつ待たせる。
+  const waiting: (() => void)[] = [];
+  await page.route("**/api/agents", async (route) => {
+    await new Promise<void>((resolve) => waiting.push(resolve));
+    await route.fallback();
+  });
+  await instructions.fill("2 つ目の指示");
+  await save.click();
+  await expect.poll(() => waiting.length).toBe(1);
+  // 次の入力を始めた後に、1 回目の保存の後の一覧が届く。
+  await instructions.fill("3 つ目の指示");
+  const refetched = page.waitForResponse((response) => response.url().endsWith("/api/agents"));
+  waiting[0]();
+  await (await refetched).finished();
+  await expect(discard).toBeEnabled();
+  await save.click();
+  await expect.poll(() => waiting.length).toBe(2);
+  await expect(discard).toBeDisabled();
+  await expect(instructions).toHaveValue("3 つ目の指示");
+  await instructions.fill("4 つ目の指示");
+  await save.click();
+  await expect.poll(() => agent.instructions).toBe("4 つ目の指示");
+  await expect(page.getByTestId("agent-save-error")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("ほかの人が元の内容に戻していても、最新を読み込んで保存できる", async ({ page, mockApi }) => {
+  const agent = seedAgent(mockApi);
+  await page.goto("/agents?id=agent-7584");
+  const instructions = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(instructions).toHaveValue("最初の指示");
+  const save = page.getByTestId("agent-form-actions").getByRole("button", { name: "保存", exact: true });
+  const original = structuredClone(agent);
+  // 自分の保存の後の取り直しだけが失敗し、画面は保存の前の一覧のまま残る。
+  await page.route("**/api/agents", (route) => route.abort());
+  await instructions.fill("自分の指示");
+  await save.click();
+  await expect.poll(() => agent.instructions).toBe("自分の指示");
+  await page.waitForTimeout(300);
+  await page.unroute("**/api/agents");
+  for (const key of Object.keys(agent)) delete agent[key];
+  Object.assign(agent, original);
+  await instructions.fill("続きの指示");
+  await save.click();
+  const banner = page.getByTestId("agent-save-error");
+  await banner.getByRole("button", { name: "最新の内容を読み込む" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "破棄して読み込む" }).click();
+  await expect(instructions).toHaveValue("最初の指示");
+  await instructions.fill("読み直した後の指示");
+  await save.click();
+  await expect.poll(() => agent.instructions).toBe("読み直した後の指示");
+});

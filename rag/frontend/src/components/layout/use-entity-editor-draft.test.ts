@@ -80,4 +80,11 @@ describe("followInitial", () => {
     const state = followInitial(typing, value("old", "B"), "v2");
     expect([state.version, state.conflicted]).toEqual(["v2", false]);
   });
+
+  it("前後の空白だけが最新と違う下書きは、競合にせず版を進める", () => {
+    const trimmed = (draft: Draft) => JSON.stringify({ ...draft, description: draft.description.trim() });
+    const edited = { ...open(value("old")), draft: value("old", "B ") };
+    const state = followInitial(edited, value("old", "B"), "v2", trimmed);
+    expect([state.version, state.conflicted]).toEqual(["v2", false]);
+  });
 });

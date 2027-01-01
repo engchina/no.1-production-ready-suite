@@ -50,6 +50,8 @@ export interface EntityEditorDraft<T> {
   version: string;
   /** 変更を元に戻す（基準の値へ戻し、下書きを消す）。 */
   discard: () => void;
+  /** 変更を捨て、サーバーの最新の値と版を、前に取り込んだ値と同じでも取り込む（競合の後の読み直し）。 */
+  acceptLatest: () => void;
   /** 保存に成功した値と、応答の版を新しい基準にする（下書きも消える）。 */
   markSaved: (saved: T, version?: string) => void;
   /** 画面内の移動（一覧へ戻る など）の前に呼ぶ。dirty でなければ確認せずに true。 */
@@ -142,16 +144,24 @@ interface DraftState<T> {
 }
 
 /** サーバーの値が変わっていたら、利用者が変えた項目を残して取り込む。同じなら `state` をそのまま返す。 */
-export function followInitial<T>(state: DraftState<T>, initial: T, latestVersion = ""): DraftState<T> {
+export function followInitial<T>(
+  state: DraftState<T>,
+  initial: T,
+  latestVersion = "",
+  signature: (value: T) => string = (value) => JSON.stringify(value)
+): DraftState<T> {
   const source = JSON.stringify(initial);
   if (source === state.source && latestVersion === state.sourceVersion) return state;
+  const draft = rebaseDraft(state.baseline, state.draft, initial);
   const conflicted =
-    state.conflicted ||
-    // 保存した版をサーバーが整えて返しただけなら、ほかの人の変更ではない。
-    (latestVersion !== state.version && changesOverlap(state.baseline, state.draft, initial));
+    // 前後の空白などの違いだけで最新と同じなら、断る理由が無い。
+    signature(draft) !== signature(initial) &&
+    (state.conflicted ||
+      // 保存した版をサーバーが整えて返しただけなら、ほかの人の変更ではない。
+      (latestVersion !== state.version && changesOverlap(state.baseline, state.draft, initial)));
   return {
     baseline: initial,
-    draft: rebaseDraft(state.baseline, state.draft, initial),
+    draft,
     source,
     version: conflicted ? state.version : latestVersion,
     conflicted,
@@ -184,16 +194,18 @@ export function useEntityEditorDraft<T>({
     const base = readEditorDraft(field, baselineScope(scope), isDraft);
     if (base === null) return { ...opened, draft: restored };
     const started = readEditorDraft(field, versionScope(scope), isStoredVersion) ?? {
-      version: initialVersion,
+      // 版を残していない下書きは、今の版から始めたとは扱わない（同じ項目が変わっていれば断る）。
+      version: "unknown",
       conflicted: false,
     };
     return followInitial(
       { ...started, baseline: base, draft: restored, source: JSON.stringify(base), sourceVersion: started.version },
       initial,
-      initialVersion
+      initialVersion,
+      signature
     );
   });
-  const state = saving ? stored : followInitial(stored, initial, initialVersion);
+  const state = saving ? stored : followInitial(stored, initial, initialVersion, signature);
   if (state !== stored) setStored(state);
   const { baseline, draft, version, conflicted } = state;
   const latest = useRef({ initial, version: initialVersion });
@@ -243,6 +255,8 @@ export function useEntityEditorDraft<T>({
         version: current.conflicted ? current.sourceVersion : current.version,
         conflicted: false,
       })),
+    acceptLatest: () =>
+      setStored((current) => ({ ...current, draft: current.baseline, source: "", conflicted: false })),
     markSaved: (saved, savedVersion = "") => {
       // 保存の途中に届いた値は保存で上書きした前の値なので、取り込まない。
       const source = JSON.stringify(latest.current.initial);
