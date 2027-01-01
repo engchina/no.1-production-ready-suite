@@ -9,6 +9,7 @@
 """
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -181,6 +182,38 @@ def test_saved_post_parse_defaults_reach_other_processes(settings: Settings) -> 
     assert _env_file() == app_config.BACKEND_ENV_FILE
 
     reload_env_settings_if_changed(other)
+    assert other.rag_navigation_summary_enabled is True
+
+
+def test_reading_env_settings_makes_other_threads_wait(
+    settings: Settings, monkeypatch: MonkeyPatch
+) -> None:
+    """読み直しの途中に来た別の thread は、反映が終わるまで待つ（古い値で版を比べない。#7588）。"""
+    other = Settings(_env_file=(app_config.PLATFORM_ENV_FILE, app_config.BACKEND_ENV_FILE))
+    other.rag_navigation_summary_enabled = False
+    reload_env_settings_if_changed(other)
+    resp = client.patch("/api/settings/parser-adapters", json={"navigation_summary_enabled": True})
+    assert resp.status_code == 200
+    applying, resume = threading.Event(), threading.Event()
+    load = app_config.load_persisted_model_settings
+
+    def slow_load(current: Settings) -> None:
+        applying.set()
+        resume.wait(5)
+        load(current)
+
+    monkeypatch.setattr(app_config, "load_persisted_model_settings", slow_load)
+    first = threading.Thread(target=reload_env_settings_if_changed, args=(other,))
+    second = threading.Thread(target=reload_env_settings_if_changed, args=(other,))
+    first.start()
+    assert applying.wait(5)
+    second.start()
+    second.join(0.2)
+    waiting = second.is_alive()
+    resume.set()
+    first.join(5)
+    second.join(5)
+    assert waiting
     assert other.rag_navigation_summary_enabled is True
 
 

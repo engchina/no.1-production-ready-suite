@@ -156,11 +156,14 @@ def test_failed_save_can_be_retried_with_the_same_version(
     assert client.request(method, url, json=first, headers=opened).status_code == 200
 
 
-def test_oci_config_write_failure_keeps_the_version(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+def test_oci_config_write_failure_restores_the_env_file(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`.env` を書いた後に OCI config を書けなくても、同じ入力のまま保存し直せる。"""
+    """OCI config に書けなければ `.env` のリージョンも戻し、同じ入力のまま保存し直せる。"""
     url = "/api/settings/oci"
+    env_file = tmp_path / ".env"
+    before = "# 合成\nPLATFORM_OCI_REGION=ap-osaka-1\nOTHER=1\n"
+    env_file.write_text(before, encoding="utf-8")
     opened = latest_settings_headers(client, url)
 
     def fail(path: Path) -> None:
@@ -169,7 +172,9 @@ def test_oci_config_write_failure_keeps_the_version(
     with monkeypatch.context() as patch:
         patch.setattr(oci, "_ensure_private_directory", fail)
         assert client.patch(url, json=OCI, headers=opened).status_code == 500
+    assert env_file.read_text(encoding="utf-8") == before
     assert client.patch(url, json=OCI, headers=opened).status_code == 200
+    assert "PLATFORM_OCI_REGION=ap-tokyo-1" in env_file.read_text(encoding="utf-8")
 
 
 def test_saving_one_section_does_not_conflict_with_the_other(client: TestClient) -> None:

@@ -31,7 +31,7 @@ from pr_backend_core.api.edit_version import edit_etag, require_if_match
 from pr_backend_core.schemas import ApiResponse
 from pydantic import BaseModel, Field, field_validator
 
-from .env_file import versioned_env_update, write_env_values
+from .env_file import replace_env_file, versioned_env_update, write_env_values
 from .oci_auth import (
     OCI_PRIVATE_KEY_PASSPHRASE_REQUIRED_ERROR,
     load_oci_config_without_prompt,
@@ -1064,11 +1064,16 @@ def build_oci_router(
             version_of=lambda current: _oci_settings_data(current).etag,
             expected=expected,
         ) as settings:
-            # 版は OCI config の値から作る。`.env` を先に書き、途中で失敗しても版を変えない
-            # （同じ入力のまま保存し直せる）。
+            # 2 つのファイルに書く。OCI config に書けなければ `.env` も元に戻し、リージョンだけが
+            # 変わった状態を残さない（同じ入力のまま保存し直せる）。
             write_config = _prepare_oci_config(settings, payload)
+            before = env_path.read_text(encoding="utf-8") if env_path.exists() else ""
             _persist_oci_settings(settings, payload, env_path)
-            write_config()
+            try:
+                write_config()
+            except Exception:
+                replace_env_file(env_path, before)
+                raise
             settings.oci_region = payload.region
         return ApiResponse(data=_oci_settings_data(settings))
 
