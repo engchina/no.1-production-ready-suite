@@ -14,7 +14,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, suppress
 from datetime import UTC, datetime
 from importlib import import_module
 from typing import Any, Protocol, cast
@@ -1031,6 +1031,13 @@ class IncrementalNl2SqlRepository(Protocol):
         status: str = "",
     ) -> dict[str, Any] | None: ...
 
+    def update_document(
+        self,
+        collection: str,
+        entity_id: str,
+        mutate: Callable[[dict[str, Any]], Mapping[str, Any]],
+    ) -> dict[str, Any]: ...
+
     def get_document(self, collection: str, entity_id: str) -> dict[str, Any] | None: ...
 
     def get_documents(
@@ -1703,6 +1710,18 @@ class MemoryIncrementalNl2SqlRepository:
             }
             self._tokens[STATE_NAMESPACE] += 1
             return copy.deepcopy(payload)
+
+    def update_document(
+        self,
+        collection: str,
+        entity_id: str,
+        mutate: Callable[[dict[str, Any]], Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        with self._lock:
+            self.put_document(
+                collection, entity_id, mutate(self.get_document(collection, entity_id) or {})
+            )
+            return self.get_document(collection, entity_id) or {}
 
     def get_document(self, collection: str, entity_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -3072,6 +3091,48 @@ class OracleIncrementalNl2SqlRepository:
                 self._bump_token_and_commit(connection, cursor, STATE_NAMESPACE)
                 confirm_saved_body(collection, current_payload)
                 return current_payload
+            except Exception:
+                connection.rollback()
+                raise
+
+    def update_document(
+        self,
+        collection: str,
+        entity_id: str,
+        mutate: Callable[[dict[str, Any]], Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """行を lock して最新の内容を読み、`mutate` の結果を保存する（無ければ空から作る。#7594）。
+
+        1 つの文書に別々の項目を持つとき、読んでから書くまでに別の worker が保存した項目を、
+        前の内容で戻さないために使う。
+        """
+        with self._connection_factory() as connection, connection.cursor() as cursor:
+            keys = {"collection": collection, "entity_id": entity_id}
+            try:
+                # 行が無いと lock できない。先に空の行を作る（同時に作った側は、相手の確定を待って
+                # 一意制約の違反になるので、そのまま相手の行を lock する）。
+                with suppress(import_module("oracledb").IntegrityError):
+                    cursor.execute(
+                        "INSERT INTO NL2SQL_STATE_DOCUMENTS "
+                        "(COLLECTION, ENTITY_ID, VERSION_NO, ETAG, PAYLOAD_JSON) "
+                        "SELECT :collection, :entity_id, 1, '-', '{}' FROM DUAL WHERE NOT EXISTS "
+                        "(SELECT 1 FROM NL2SQL_STATE_DOCUMENTS "
+                        "WHERE COLLECTION = :collection AND ENTITY_ID = :entity_id)",
+                        keys,
+                    )
+                cursor.execute(
+                    "SELECT PAYLOAD_JSON, PROFILE_ID, STATUS FROM NL2SQL_STATE_DOCUMENTS "
+                    "WHERE COLLECTION = :collection AND ENTITY_ID = :entity_id FOR UPDATE",
+                    keys,
+                )
+                row = cursor.fetchone()
+                updated = dict(mutate(json.loads(_read_lob(row[0]))))
+                _write_state_document(
+                    cursor, collection, entity_id, updated, str(row[1] or ""), str(row[2] or "")
+                )
+                self._bump_token_and_commit(connection, cursor, STATE_NAMESPACE)
+                confirm_saved_body(collection, updated)
+                return updated
             except Exception:
                 connection.rollback()
                 raise

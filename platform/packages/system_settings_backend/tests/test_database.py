@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from pr_system_settings import database as shared_db
 from pr_system_settings.database import build_database_router
+from pr_system_settings.env_file import write_env_values
 from pr_system_settings.oci_database import AutonomousDatabaseInfo
 
 PEM = "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n"
@@ -91,7 +92,12 @@ def test_patch_persists_then_applies_and_keeps_secret_out_of_response(tmp_path: 
     h = Harness(tmp_path)
     resp = h.client.patch(
         "/api/settings/database",
-        json={"user": "app", "dsn": "ragdb_high", "password": "db-secret"},
+        json={
+            "user": "app",
+            "dsn": "ragdb_high",
+            "password": "db-secret",
+            "connection_security": "wallet_mtls",
+        },
     )
     assert resp.status_code == 200
     data = resp.json()["data"]
@@ -100,7 +106,6 @@ def test_patch_persists_then_applies_and_keeps_secret_out_of_response(tmp_path: 
     env = dotenv_values(h.env_file)
     assert env["PLATFORM_ORACLE_USER"] == "app"
     assert env["PLATFORM_ORACLE_PASSWORD"] == "db-secret"
-    assert env["PLATFORM_ORACLE_DRIVER_MODE"] == "thin"
     assert env["PLATFORM_ORACLE_CONNECTION_SECURITY"] == "wallet_mtls"
     assert h.settings.oracle_password == "db-secret"
     assert h.saved == ["app"]
@@ -462,3 +467,43 @@ def test_adb_failure_log_has_oci_diagnostics(
     assert _log_extra(record, "oci_status") == 404
     assert _log_extra(record, "oci_code") == "NotAuthorizedOrNotFound"
     assert _log_extra(record, "opc_request_id") == "req-123"
+
+
+def test_wallet_download_keeps_the_connection_saved_while_waiting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Wallet の取得を待つ間にほかの製品の画面が保存した接続先を、前の値で戻さない（#7594）。"""
+    h = Harness(tmp_path)
+
+    class WalletClient(FakeOciDatabaseClient):
+        async def download_autonomous_database_wallet(self, *args: Any) -> bytes:
+            write_env_values(h.env_file, {"PLATFORM_ORACLE_DSN": "new_tp"}, section_comment="#")
+            return wallet_zip()
+
+    monkeypatch.setattr(shared_db, "OciDatabaseClient", WalletClient)
+    monkeypatch.setattr(shared_db, "prepare_database_wallet_download", _no_wallet_precheck)
+    h.settings.oracle_adb_ocid = "ocid1.autonomousdatabase.oc1..x"
+    h.settings.oracle_password = "db-secret-Pass1"
+    h.settings.oracle_dsn = "old_tp"
+    write_env_values(h.env_file, {"PLATFORM_ORACLE_DSN": "old_tp"}, section_comment="#")
+
+    resp = h.client.post("/api/settings/database/wallet/download")
+
+    assert resp.status_code == 200
+    saved = dotenv_values(h.env_file)
+    assert saved["PLATFORM_ORACLE_DSN"] == "new_tp"
+    assert saved["PLATFORM_ORACLE_WALLET_PASSWORD"]
+
+
+def test_patch_does_not_write_back_a_password_that_was_not_sent(tmp_path: Path) -> None:
+    """送っていないパスワードは、ほかの worker が保存した値のまま残す（#7594）。"""
+    h = Harness(tmp_path)
+    h.settings.oracle_password = "old-Pass1"
+    write_env_values(h.env_file, {"PLATFORM_ORACLE_PASSWORD": "new-Pass1"}, section_comment="#")
+
+    resp = h.client.patch("/api/settings/database", json={"user": "app", "dsn": "x_tp"})
+
+    assert resp.status_code == 200
+    saved = dotenv_values(h.env_file)
+    assert saved["PLATFORM_ORACLE_PASSWORD"] == "new-Pass1"
+    assert saved["PLATFORM_ORACLE_DSN"] == "x_tp"

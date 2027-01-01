@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from dotenv import dotenv_values
+from pr_system_settings.env_file import format_env_value
 from rag_parser_core.chunk_separators import DEFAULT_CHUNK_SEPARATORS
 from rag_parser_core.extraction import DocumentElement, StructuredExtraction
 from rag_parser_core.structured_records import JSONL_RECORD_BOUNDARY
@@ -14,8 +15,6 @@ from rag_pipeline_core.chunking import (
     normalize_chunk_separators,
     normalize_fixed_delimiters,
 )
-
-from app.api.routes.settings import _format_env_value
 
 
 def _chunks(text: str, delimiters: list[str], chunk_size: int = 20) -> list[str]:
@@ -97,7 +96,7 @@ def test_saved_delimiters_round_trip_through_env_file(tmp_path: Path) -> None:
     path = tmp_path / ".env"
     saved = [JSONL_RECORD_BOUNDARY, "\\n\\n", ". "]
     encoded = json.dumps(saved, ensure_ascii=False)
-    path.write_text(f"RAG_CHUNK_DELIMITER={_format_env_value(encoded)}\n", encoding="utf-8")
+    path.write_text(f"RAG_CHUNK_DELIMITER={format_env_value(encoded)}\n", encoding="utf-8")
     assert normalize_fixed_delimiters(dotenv_values(path)["RAG_CHUNK_DELIMITER"]) == saved
 
 

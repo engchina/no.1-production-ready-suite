@@ -2509,10 +2509,10 @@ def test_update_database_settings_mutates_runtime_without_echoing_secret(
     assert "# 既存設定" in persisted
     assert persisted.count("PLATFORM_ORACLE_USER=") == 1
     assert "PLATFORM_ORACLE_USER=rag_app" in persisted
-    assert "PLATFORM_ORACLE_PASSWORD=old-secret" in persisted
     assert "PLATFORM_ORACLE_DSN=adb.example.com/rag" in persisted
-    assert "PLATFORM_ORACLE_CLIENT_LIB_DIR=/opt/oracle/instantclient_23_26" in persisted
-    assert "PLATFORM_ORACLE_WALLET_PASSWORD=" in persisted
+    # 送っていない秘密と、画面に欄の無い項目は書かない（#7594）。
+    assert "PLATFORM_ORACLE_PASSWORD=" not in persisted
+    assert "PLATFORM_ORACLE_CLIENT_LIB_DIR=" not in persisted
 
 
 def test_update_database_settings_does_not_mutate_runtime_when_env_write_fails(

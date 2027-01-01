@@ -6,9 +6,7 @@ OCI 認証、アップロード保存先、モデル、データベース設定�
 """
 
 import logging
-import re
 import time
-from collections.abc import Mapping
 from functools import cached_property
 from pathlib import Path
 from typing import Any
@@ -18,6 +16,7 @@ from pr_backend_core import ApiResponse
 from pr_backend_core.observability.model_purpose import async_call_with_model_purpose
 from pr_system_settings.answer_notice import build_answer_notice_router
 from pr_system_settings.database import build_database_router
+from pr_system_settings.env_file import write_env_values
 from pr_system_settings.guardrails import build_guardrail_router
 from pr_system_settings.model import build_model_router
 from pr_system_settings.model_test_input import (
@@ -63,7 +62,6 @@ from app.clients.oracle import (
     test_oracle_connection,
 )
 from app.clients.oracle_diagnostics import oracle_connection_diagnostics
-from app.env_file import locked_env_file, replace_env_file
 from app.features.nl2sql.models import SELECT_AI_DEFAULT_MODEL
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
 from app.features.nl2sql.service import nl2sql_service
@@ -166,7 +164,6 @@ router.include_router(
 router.include_router(build_trusted_ca_router(current_principal=current_principal))
 logger = logging.getLogger(__name__)
 run_in_threadpool = run_sync_io
-ENV_ASSIGNMENT_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 OCI_DIRECTORY_MODE = 0o700
 # 確認・作成の処理は RAG の Graph Credential と共通（pr_system_settings.oracle_credential。#7005）。
 SELECT_AI_CREDENTIAL = OracleCredentialSpec(
@@ -371,12 +368,17 @@ async def _run_model_settings_test(
 
 
 def _persist_select_ai_credential_settings(settings: Settings) -> None:
-    _write_env_values(
-        app_settings.BACKEND_ENV_FILE,
-        {"NL2SQL_SELECT_AI_CREDENTIAL_NAME": SELECT_AI_CREDENTIAL.name},
-        section_comment="# Select AI Credential",
-        error_detail="Select AI Credential 設定を backend/.env へ保存できませんでした。",
-    )
+    try:
+        write_env_values(
+            app_settings.BACKEND_ENV_FILE,
+            {"NL2SQL_SELECT_AI_CREDENTIAL_NAME": SELECT_AI_CREDENTIAL.name},
+            section_comment="# Select AI Credential",
+        )
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Select AI Credential 設定を backend/.env へ保存できませんでした。",
+        ) from exc
     settings.nl2sql_select_ai_credential_name = SELECT_AI_CREDENTIAL.name
 
 
@@ -393,69 +395,6 @@ def _select_ai_credential_error_response(
 
 def _expand(path: str) -> Path:
     return Path(path).expanduser()
-
-
-def _write_env_values(
-    path: Path,
-    values: Mapping[str, str | None],
-    *,
-    section_comment: str,
-    error_detail: str,
-) -> None:
-    """既存 .env のコメントや無関係な値を保ったまま指定 key だけ更新する。"""
-    try:
-        with locked_env_file(path) as env_path:
-            lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
-            next_lines: list[str] = []
-            written: set[str] = set()
-            for line in lines:
-                key = _env_assignment_key(line)
-                if key is None or key not in values:
-                    next_lines.append(line)
-                    continue
-                if key in written:
-                    continue
-                value = values[key]
-                if value is None:
-                    written.add(key)
-                    continue
-                next_lines.append(f"{key}={_format_env_value(value)}")
-                written.add(key)
-
-            missing = [
-                key for key, value in values.items() if key not in written and value is not None
-            ]
-            if missing:
-                if next_lines and next_lines[-1].strip():
-                    next_lines.append("")
-                next_lines.append(section_comment)
-                for key in missing:
-                    value = values[key]
-                    if value is not None:
-                        next_lines.append(f"{key}={_format_env_value(value)}")
-
-            content = "\n".join(next_lines).rstrip() + "\n"
-            replace_env_file(env_path, content)
-    except OSError as exc:
-        raise HTTPException(status_code=500, detail=error_detail) from exc
-
-
-def _env_assignment_key(line: str) -> str | None:
-    """通常の .env 代入行から key を取り出す。コメント行は対象外。"""
-    if line.lstrip().startswith("#"):
-        return None
-    match = ENV_ASSIGNMENT_RE.match(line)
-    return match.group(1) if match else None
-
-
-def _format_env_value(value: str) -> str:
-    """python-dotenv と shell の両方で読みやすい .env value へ整形する。"""
-    normalized = value.strip()
-    if not normalized:
-        return ""
-    if re.search(r"[\s#\"']", normalized):
-        return '"' + normalized.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    return normalized
 
 
 def _secret_value(*, current: str, update: str | None, clear: bool) -> str:

@@ -16,6 +16,7 @@ from typing import Any
 from pr_backend_core.api import InvalidCursorError, decode_cursor, encode_cursor
 from pr_backend_core.oracle_name_order import names_keyset_after_sql, names_order_by_sql
 from pr_backend_core.text_match import match_contains_sql, match_key
+from pr_system_settings.env_file import locked_env_file, replace_env_file
 
 from app.clients.oracle_runtime import (
     OraclePoolManager,
@@ -23,7 +24,6 @@ from app.clients.oracle_runtime import (
     get_oracle_pool_manager,
 )
 from app.clients.oracle_statement_executor import oracle_statement_executor
-from app.env_file import locked_env_file, replace_env_file
 from app.features.nl2sql.object_identity import (
     canonical_object_part,
     format_object_part,

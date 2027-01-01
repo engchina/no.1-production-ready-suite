@@ -8379,23 +8379,55 @@ class Nl2SqlService:
                     self._incremental_hashes.pop(key, None)
                 return material.model_copy(deep=True)
 
-    def _persist_legacy_learning_material(
-        self,
-        material: LegacyLearningMaterialData,
-    ) -> None:
-        payload = {"value": material.model_dump(mode="json")}
-        self._persist_entities(
-            [
-                (
-                    "singletons",
-                    _LEGACY_LEARNING_MATERIAL_SINGLETON,
-                    payload,
+    def _update_legacy_learning_material(self, **changes: Any) -> LegacyLearningMaterialData:
+        """全体の用語集か全体のルールの片方だけを置き換える。
+
+        2 つは 1 つの文書に入る。保存先の最新の内容に当て、別の worker が同時に取り込んだ
+        もう片方を前の内容で戻さない（#7594）。
+        """
+        changes = {**changes, "warnings": []}
+
+        def apply(document: dict[str, Any]) -> dict[str, Any]:
+            current = LegacyLearningMaterialData.model_validate(document.get("value") or {})
+            return {"value": current.model_copy(update=changes).model_dump(mode="json")}
+
+        with self._legacy_learning_material_io_lock:
+            previous = self._load_legacy_learning_material(force_reload=True)
+            repository = self._incremental_repository
+            if repository is None:
+                updated = previous.model_copy(update=changes)
+                with self._lock:
+                    self._legacy_learning_material = updated
+                try:
+                    self._persist_state()
+                except Exception:
+                    with self._lock:
+                        self._legacy_learning_material = previous
+                    raise
+                return updated
+            key = ("singletons", _LEGACY_LEARNING_MATERIAL_SINGLETON)
+            try:
+                document = repository.update_document(*key, apply)
+            except Exception as exc:
+                self._raise_incremental_repository_failure(
+                    operation="document_save",
+                    exc=exc,
+                    operation_error_code="incremental_document_save_failed",
                 )
-            ]
-        )
-        with self._lock:
-            self._legacy_learning_material_loaded = True
-            self._legacy_learning_material_checked_at = time.monotonic()
+            updated = LegacyLearningMaterialData.model_validate(document["value"])
+            with self._lock:
+                self._legacy_learning_material = updated
+                self._legacy_learning_material_loaded = True
+                self._legacy_learning_material_checked_at = time.monotonic()
+                self._incremental_hashes[key] = hashlib.sha256(
+                    json.dumps(
+                        {"value": updated.model_dump(mode="json")},
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        default=str,
+                    ).encode()
+                ).hexdigest()
+            return updated
 
     def get_legacy_learning_material(self) -> LegacyLearningMaterialData:
         return self._load_legacy_learning_material(force_reload=True)
@@ -8406,20 +8438,8 @@ class Nl2SqlService:
         glossary = self._parse_legacy_terms_file(filename, content, warnings)
         if not glossary and warnings:
             raise ValueError(" ".join(warnings))
-        with self._legacy_learning_material_io_lock:
-            previous = self._load_legacy_learning_material(force_reload=True)
-            updated = previous.model_copy(update={"glossary": glossary, "warnings": []})
-            with self._lock:
-                self._legacy_learning_material = updated
-            try:
-                self._persist_legacy_learning_material(updated)
-            except Exception:
-                with self._lock:
-                    self._legacy_learning_material = previous
-                    self._legacy_learning_material_loaded = True
-                    self._legacy_learning_material_checked_at = time.monotonic()
-                raise
-            return updated.model_copy(update={"warnings": warnings}, deep=True)
+        updated = self._update_legacy_learning_material(glossary=glossary)
+        return updated.model_copy(update={"warnings": warnings}, deep=True)
 
     def import_legacy_rules(self, *, filename: str, content: bytes) -> LegacyLearningMaterialData:
         _require_xlsx_template_upload(filename)
@@ -8427,20 +8447,8 @@ class Nl2SqlService:
         rules = self._parse_legacy_rules_file(filename, content, warnings)
         if not rules and warnings:
             raise ValueError(" ".join(warnings))
-        with self._legacy_learning_material_io_lock:
-            previous = self._load_legacy_learning_material(force_reload=True)
-            updated = previous.model_copy(update={"rules": rules, "warnings": []})
-            with self._lock:
-                self._legacy_learning_material = updated
-            try:
-                self._persist_legacy_learning_material(updated)
-            except Exception:
-                with self._lock:
-                    self._legacy_learning_material = previous
-                    self._legacy_learning_material_loaded = True
-                    self._legacy_learning_material_checked_at = time.monotonic()
-                raise
-            return updated.model_copy(update={"warnings": warnings}, deep=True)
+        updated = self._update_legacy_learning_material(rules=rules)
+        return updated.model_copy(update={"warnings": warnings}, deep=True)
 
     def export_legacy_terms_xlsx(self) -> tuple[str, bytes]:
         material = self.get_legacy_learning_material()

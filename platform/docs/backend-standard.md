@@ -1,10 +1,10 @@
 ---
 title: "Backend standard（RAG を正本）"
-version: 3.0.1
+version: 3.1.0
 status: approved
 owner: platform
 created: 2026-06-20
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Backend standard（RAG を正本）
@@ -408,6 +408,12 @@ API・worker・RAG の独立微サービス・browser の共通 schema、JST 時
 | データベース（Agent） | 起動時に DB が未設定で、後から設定した | **再起動が要る**（`AGENT_RUNTIME_REPOSITORY_BACKEND=auto` の判定と、メモリに読んだ保存データは起動時のまま） |
 | ADB 管理 | ADB の OCID・region | 次の要求から |
 | （画面から変えない） | 認証ポリシー（`PLATFORM_AUTH_*`）・`PLATFORM_SERVICE_TOKEN_SECRET`・`PLATFORM_PUBLIC_BASE_URL` など | `.env` を書き換えれば次の要求から。ただしログインの試行の回数の鍵（`PLATFORM_SERVICE_TOKEN_SECRET` から作る）は起動時のまま（変えたら 3 製品を再起動する） |
+
+### 同時の保存（#7594）
+
+- **今の値を読んでから書き終えるまでを、保存先の 1 つの lock の中で行い、変えた項目だけを書く。** lock の外で読んだ値や、送られていない項目を書くと、同時に保存したほかの人・worker・製品の変更を前の値で戻す。
+- `.env` は `pr_system_settings.env_file.write_env_values` だけで書く（製品ごとの写しを作らない）。1 つのファイルの全体を置き換える設定は `replace_env_file` で書き、書きかけの内容を読ませない。
+- 1 つの DB の行に別々の項目を持つときは、行を `FOR UPDATE` で読み、同じ transaction で書く（NL2SQL は `update_document`）。process の中の lock だけでは、別の worker と重なる。
 
 ## テストの並列実行（pytest-xdist、#344）
 

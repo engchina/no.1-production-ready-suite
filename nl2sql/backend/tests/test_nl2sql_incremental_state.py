@@ -8,7 +8,7 @@ import json
 import sys
 import threading
 import time
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -308,6 +308,35 @@ def test_incremental_legacy_learning_material_is_restored_lazily_after_restart()
     material = restarted.get_legacy_learning_material()
     assert material.glossary == {"売上": "INVOICES.TOTAL_AMOUNT"}
     assert material.rules == ["SELECT のみ"]
+
+
+def test_terms_and_rules_imported_at_the_same_time_are_both_kept() -> None:
+    """別の worker が、読んでから保存するまでの間に取り込んだもう片方を戻さない（#7594）。"""
+
+    class RacingRepository(MemoryIncrementalNl2SqlRepository):
+        other: Callable[[], object] | None = None
+
+        def update_document(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            if (other := self.other) is not None:
+                self.other = None
+                other()
+            return super().update_document(*args, **kwargs)
+
+    repository = RacingRepository(seed_default=False)
+    first, second = _incremental_service(repository), _incremental_service(repository)
+    repository.other = lambda: first.import_legacy_terms(
+        filename="terms.xlsx",
+        content=_single_sheet_workbook_bytes("terms", [["TERM", "DEFINITION"], ["用語A", "列A"]]),
+    )
+
+    second.import_legacy_rules(
+        filename="rules.xlsx",
+        content=_single_sheet_workbook_bytes("rules", [["RULE"], ["規則A"]]),
+    )
+
+    for service in (second, _incremental_service(repository)):
+        material = service.get_legacy_learning_material()
+        assert (material.glossary, material.rules) == ({"用語A": "列A"}, ["規則A"])
 
 
 def test_incremental_profile_learning_material_missing_profile_maps_to_key_error() -> None:

@@ -254,6 +254,10 @@ def _delete(automation_id: str) -> None:
 class AutomationStore:
     def __init__(self) -> None:
         self._lock = threading.RLock()
+        # 変更は、今の値を読んでから保存し終えるまでを直列にする。スケジューラは別のスレッドで
+        # 実行の記録を保存するので、重なると利用者の変更を前の値で戻す（#7594）。保存先の I/O の間も
+        # 一覧を読めるよう、`_lock` とは分ける。
+        self._write_lock = threading.RLock()
         self._items: dict[str, Automation] = {}
 
     def list(self) -> list[Automation]:
@@ -277,30 +281,32 @@ class AutomationStore:
         return item.model_copy(deep=True)
 
     def update(self, automation_id: str, data: AutomationInput, *, now: datetime) -> Automation:
-        with self._lock:
-            current = self._items.get(automation_id)
-            if current is None:
-                raise KeyError(automation_id)
-            updated = current.model_copy(update={**data.model_dump(), "updated_at": now})
-            # model_copy は検証しないため、schedule を model に戻す。
-            updated.schedule = data.schedule
-            updated.next_run_at = _next(updated, now)
-        _save(updated)
-        with self._lock:
-            self._items[automation_id] = updated
-        return updated.model_copy(deep=True)
+        with self._write_lock:
+            with self._lock:
+                current = self._items.get(automation_id)
+                if current is None:
+                    raise KeyError(automation_id)
+                updated = current.model_copy(update={**data.model_dump(), "updated_at": now})
+                # model_copy は検証しないため、schedule を model に戻す。
+                updated.schedule = data.schedule
+                updated.next_run_at = _next(updated, now)
+            _save(updated)
+            with self._lock:
+                self._items[automation_id] = updated
+            return updated.model_copy(deep=True)
 
     def change(self, automation_id: str, mutate: Callable[[Automation], None]) -> Automation:
-        with self._lock:
-            item = self._items.get(automation_id)
-            if item is None:
-                raise KeyError(automation_id)
-            changed = item.model_copy(deep=True)
-            mutate(changed)
-        _save(changed)
-        with self._lock:
-            self._items[automation_id] = changed
-        return changed.model_copy(deep=True)
+        with self._write_lock:
+            with self._lock:
+                item = self._items.get(automation_id)
+                if item is None:
+                    raise KeyError(automation_id)
+                changed = item.model_copy(deep=True)
+                mutate(changed)
+            _save(changed)
+            with self._lock:
+                self._items[automation_id] = changed
+            return changed.model_copy(deep=True)
 
     def change_quietly(self, automation_id: str, mutate: Callable[[Automation], None]) -> None:
         """実行の記録（保存に失敗しても実行は止めない）。"""
@@ -312,12 +318,13 @@ class AutomationStore:
             logger.warning("agent_automation_not_saved", extra={"automation_id": automation_id})
 
     def delete(self, automation_id: str) -> None:
-        with self._lock:
-            if automation_id not in self._items:
-                raise KeyError(automation_id)
-        _delete(automation_id)
-        with self._lock:
-            self._items.pop(automation_id, None)
+        with self._write_lock:
+            with self._lock:
+                if automation_id not in self._items:
+                    raise KeyError(automation_id)
+            _delete(automation_id)
+            with self._lock:
+                self._items.pop(automation_id, None)
 
     def restore(self, item: Automation, *, now: datetime | None = None) -> None:
         """保存した定義を戻す。停止中に過ぎた回は実行せず、次回へ送る。"""
