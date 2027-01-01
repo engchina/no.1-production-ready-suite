@@ -217,6 +217,46 @@ def test_binding_failure_never_schedules_or_blocks_next_run(
     assert client.post("/api/runs", json=question, headers=alice).status_code == 200
 
 
+def test_resend_after_a_lost_response_returns_the_same_run_with_attachments(setup: Setup) -> None:
+    """1 回目で会話に結び付いた添付があっても、送り直しは前の Run を返す（#7603）。"""
+    alice = login(setup.alice_login)
+    item = _upload(alice).json()["data"]
+    body = {
+        "goal": "添付の金額の合計は？",
+        "agent_id": setup.agent_id,
+        "attachment_ids": [item["attachment_id"]],
+        "client_request_id": str(uuid4()),
+    }
+    first, again = (client.post("/api/runs", json=body, headers=alice) for _ in range(2))
+    assert (first.status_code, again.status_code) == (200, 200), again.text
+    assert again.json()["data"]["id"] == first.json()["data"]["id"]
+
+
+def test_resend_after_a_rejected_attachment_is_a_new_run(
+    setup: Setup, monkeypatch: MonkeyPatch
+) -> None:
+    """添付を結び付けられずに断った送信の Run（取消済み）は、送り直しに返さない（#7603）。"""
+    alice = login(setup.alice_login)
+    item = _upload(alice).json()["data"]
+    body = {
+        "goal": "添付の金額の合計は？",
+        "agent_id": setup.agent_id,
+        "attachment_ids": [item["attachment_id"]],
+        "client_request_id": str(uuid4()),
+    }
+    with monkeypatch.context() as patch:
+
+        def broken(*_args: Any, **_kwargs: Any) -> None:
+            raise ValueError("保存先の失敗")
+
+        patch.setattr(setup.service, "bind_references", broken)
+        assert client.post("/api/runs", json=body, headers=alice).status_code == 409
+
+    resent = client.post("/api/runs", json=body, headers=alice)
+    assert resent.status_code == 200, resent.text
+    assert resent.json()["data"]["status"] == RunStatus.QUEUED
+
+
 @pytest.mark.parametrize("interrupted", [False, True], ids=["bound", "interrupted"])
 def test_dispatch_waits_for_attachment_binding(
     setup: Setup, tmp_path: Path, runtime_clock: RuntimeClock, interrupted: bool
