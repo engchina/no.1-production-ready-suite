@@ -25,12 +25,13 @@ from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, File, HTTPException, UploadFile, params
+from fastapi import APIRouter, File, Header, HTTPException, UploadFile, params
 from fastapi.concurrency import run_in_threadpool
+from pr_backend_core.api.edit_version import edit_etag, require_if_match
 from pr_backend_core.schemas import ApiResponse
 from pydantic import BaseModel, Field, field_validator
 
-from .env_file import write_env_values
+from .env_file import replace_env_file, versioned_env_update, write_env_values
 from .oci_auth import (
     OCI_PRIVATE_KEY_PASSPHRASE_REQUIRED_ERROR,
     load_oci_config_without_prompt,
@@ -45,7 +46,11 @@ from .oci_connectivity import (
     check_config_format,
     check_private_key,
 )
-from .upload_storage import UploadStorageSettingsData, upload_storage_settings_data
+from .upload_storage import (
+    UploadStorageSettingsData,
+    object_storage_etag,
+    upload_storage_settings_data,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +190,8 @@ class OciSettingsData(BaseModel):
     # config ファイルはあるが読み取れない（形式・文字コード・サイズ・権限）ときの理由。
     # 画面は欄を空のまま「未設定」と見せず、この理由を警告に出す（#1067）。
     config_error: str | None = None
+    # 編集の版。保存のときに `If-Match` で送る（D-7584・#7588）。
+    etag: str
 
 
 class OciObjectStorageSettingsUpdate(BaseModel):
@@ -300,6 +307,16 @@ class OciPrivateKeyUploadData(BaseModel):
 
 
 # --------------------------------------------------------------------------- helpers
+def _oci_settings_etag(parsed: OciConfigReadData | None) -> str:
+    """画面で直す 4 項目（OCI config の値）の編集の版。"""
+    return edit_etag(
+        {
+            name: getattr(parsed, name) if parsed is not None else ""
+            for name in ("user", "fingerprint", "tenancy", "region")
+        }
+    )
+
+
 def _oci_settings_data(settings: Any) -> OciSettingsData:
     config_file = _oci_config_file(settings)
     profile = _oci_profile(settings)
@@ -317,6 +334,7 @@ def _oci_settings_data(settings: Any) -> OciSettingsData:
         config_file_exists=_expand(config_file).exists(),
         config_source="runtime",
         config_error=config_error,
+        etag=_oci_settings_etag(parsed),
     )
 
 
@@ -451,8 +469,8 @@ def _validate_private_key_pem(data: bytes) -> None:
         )
 
 
-def _write_oci_config(settings: Any, payload: OciSettingsUpdate) -> Path:
-    """OCI SDK config を安全な権限で作成または更新する。"""
+def _prepare_oci_config(settings: Any, payload: OciSettingsUpdate) -> Callable[[], None]:
+    """OCI SDK config の新しい内容を作り、安全な権限で書き込む関数を返す。"""
     target = Path(_oci_config_file(settings)).expanduser()
     profile = _safe_oci_profile_name(_oci_profile(settings))
     parser = _load_oci_config_for_write(target)
@@ -469,8 +487,7 @@ def _write_oci_config(settings: Any, payload: OciSettingsUpdate) -> Path:
         profile,
         {key: value for key, value in values.items() if value.strip()},
     )
-    _atomic_write_oci_config(target, parser)
-    return target
+    return lambda: _atomic_write_oci_config(target, parser)
 
 
 def _safe_oci_profile_name(profile: str) -> str:
@@ -951,9 +968,10 @@ def _read_object_storage_namespace(
 # --------------------------------------------------------------------------- persistence
 
 
-def _persist_oci_settings(settings: Any, payload: OciSettingsUpdate, env_file: Path) -> None:
-    """OCI 共通設定を platform/.env へ永続化する。"""
+def _persist_oci_settings(settings: Any, payload: OciSettingsUpdate, env_file: Path) -> str:
+    """OCI 共通設定を platform/.env へ永続化し、書く前の内容（元に戻すときに使う）を返す。"""
     try:
+        before = env_file.read_text(encoding="utf-8") if env_file.exists() else ""
         write_env_values(
             env_file,
             {
@@ -967,6 +985,7 @@ def _persist_oci_settings(settings: Any, payload: OciSettingsUpdate, env_file: P
         raise HTTPException(
             status_code=500, detail="OCI 認証設定を platform/.env へ保存できませんでした。"
         ) from exc
+    return before
 
 
 def _persist_oci_object_storage_settings(settings: Any, env_file: Path) -> None:
@@ -1035,11 +1054,28 @@ def build_oci_router(
         return ApiResponse(data=_oci_settings_data(get_settings()))
 
     @router.patch("/oci", response_model=ApiResponse[OciSettingsData], dependencies=write)
-    def update_oci_settings(payload: OciSettingsUpdate) -> ApiResponse[OciSettingsData]:
-        settings = get_settings()
-        _write_oci_config(settings, payload)
-        _persist_oci_settings(settings, payload, env_file())
-        settings.oci_region = payload.region
+    def update_oci_settings(
+        payload: OciSettingsUpdate,
+        if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+    ) -> ApiResponse[OciSettingsData]:
+        expected = require_if_match(if_match)
+        env_path = env_file()
+        with versioned_env_update(
+            env_path,
+            get_settings=get_settings,
+            version_of=lambda current: _oci_settings_data(current).etag,
+            expected=expected,
+        ) as settings:
+            # 2 つのファイルに書く。OCI config に書けなければ `.env` も元に戻し、リージョンだけが
+            # 変わった状態を残さない（同じ入力のまま保存し直せる）。
+            write_config = _prepare_oci_config(settings, payload)
+            before = _persist_oci_settings(settings, payload, env_path)
+            try:
+                write_config()
+            except Exception:
+                replace_env_file(env_path, before)
+                raise
+            settings.oci_region = payload.region
         return ApiResponse(data=_oci_settings_data(settings))
 
     @router.patch(
@@ -1049,13 +1085,21 @@ def build_oci_router(
     )
     def update_oci_object_storage_settings(
         payload: OciObjectStorageSettingsUpdate,
+        if_match: Annotated[str | None, Header(alias="If-Match")] = None,
     ) -> ApiResponse[UploadStorageSettingsData]:
-        settings = get_settings()
-        # 保存に成功してから runtime へ反映する（NL2SQL #376）。
-        candidate = _object_storage_candidate(settings, payload)
-        _persist_oci_object_storage_settings(candidate, env_file())
-        settings.object_storage_region = candidate.object_storage_region
-        settings.object_storage_namespace = candidate.object_storage_namespace
+        expected = require_if_match(if_match)
+        env_path = env_file()
+        with versioned_env_update(
+            env_path,
+            get_settings=get_settings,
+            version_of=object_storage_etag,
+            expected=expected,
+        ) as settings:
+            # 保存に成功してから runtime へ反映する（NL2SQL #376）。
+            candidate = _object_storage_candidate(settings, payload)
+            _persist_oci_object_storage_settings(candidate, env_path)
+            settings.object_storage_region = candidate.object_storage_region
+            settings.object_storage_namespace = candidate.object_storage_namespace
         return ApiResponse(data=upload_storage_settings_data(settings))
 
     @router.post(

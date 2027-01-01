@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from pr_system_settings import database as shared_db
 from pr_system_settings.database import build_database_router
+from pr_system_settings.edit_version_coverage import latest_settings_headers
 from pr_system_settings.env_file import write_env_values
 from pr_system_settings.oci_database import AutonomousDatabaseInfo
 
@@ -92,6 +93,7 @@ def test_patch_persists_then_applies_and_keeps_secret_out_of_response(tmp_path: 
     h = Harness(tmp_path)
     resp = h.client.patch(
         "/api/settings/database",
+        headers=latest_settings_headers(h.client, "/api/settings/database"),
         json={
             "user": "app",
             "dsn": "ragdb_high",
@@ -111,10 +113,15 @@ def test_patch_persists_then_applies_and_keeps_secret_out_of_response(tmp_path: 
     assert h.saved == ["app"]
 
     # 空欄は保持、clear は削除。
-    h.client.patch("/api/settings/database", json={"user": "app", "dsn": "ragdb_high"})
+    h.client.patch(
+        "/api/settings/database",
+        headers=latest_settings_headers(h.client, "/api/settings/database"),
+        json={"user": "app", "dsn": "ragdb_high"},
+    )
     assert h.settings.oracle_password == "db-secret"
     h.client.patch(
         "/api/settings/database",
+        headers=latest_settings_headers(h.client, "/api/settings/database"),
         json={"user": "app", "dsn": "ragdb_high", "clear_password": True},
     )
     assert h.settings.oracle_password == ""
@@ -123,7 +130,11 @@ def test_patch_persists_then_applies_and_keeps_secret_out_of_response(tmp_path: 
 def test_patch_failure_keeps_runtime(tmp_path: Path) -> None:
     h = Harness(tmp_path)
     h.env_file = tmp_path  # directory なので書き込みに失敗する
-    resp = h.client.patch("/api/settings/database", json={"user": "app", "dsn": "x"})
+    resp = h.client.patch(
+        "/api/settings/database",
+        headers=latest_settings_headers(h.client, "/api/settings/database"),
+        json={"user": "app", "dsn": "x"},
+    )
     assert resp.status_code == 500
     assert h.settings.oracle_user == ""
     assert h.saved == []
@@ -157,6 +168,7 @@ def test_patch_rejects_other_wallet_dir_so_wallet_install_cannot_replace_it(
 
     resp = h.client.patch(
         "/api/settings/database",
+        headers=latest_settings_headers(h.client, "/api/settings/database"),
         json={"user": "app", "dsn": "ragdb_high", "wallet_dir": str(other)},
     )
     assert resp.status_code == 422
@@ -176,6 +188,7 @@ def test_patch_rejects_other_wallet_dir_so_wallet_install_cannot_replace_it(
     for wallet_dir in (str(tmp_path / "wallet"), str(tmp_path / "x" / ".." / "wallet"), ""):
         resp = h.client.patch(
             "/api/settings/database",
+            headers=latest_settings_headers(h.client, "/api/settings/database"),
             json={"user": "app", "dsn": "ragdb_high", "wallet_dir": wallet_dir},
         )
         assert resp.status_code == 200
@@ -186,6 +199,7 @@ def test_connection_security_is_ignored_unless_enabled(tmp_path: Path) -> None:
     disabled = Harness(tmp_path / "a")
     disabled.client.patch(
         "/api/settings/database",
+        headers=latest_settings_headers(disabled.client, "/api/settings/database"),
         json={"user": "u", "dsn": "d", "connection_security": "walletless_tls"},
     )
     assert disabled.settings.oracle_connection_security == "wallet_mtls"
@@ -193,6 +207,7 @@ def test_connection_security_is_ignored_unless_enabled(tmp_path: Path) -> None:
     enabled = Harness(tmp_path / "b", connection_security_enabled=True)
     enabled.client.patch(
         "/api/settings/database",
+        headers=latest_settings_headers(enabled.client, "/api/settings/database"),
         json={"user": "u", "dsn": "d", "connection_security": "walletless_tls"},
     )
     assert enabled.settings.oracle_connection_security == "walletless_tls"
@@ -341,6 +356,7 @@ def test_adb_settings_start_stop_and_hidden_errors(
 
     saved = h.client.post(
         "/api/settings/database/adb/settings",
+        headers=latest_settings_headers(h.client, "/api/settings/database/adb/settings"),
         json={"adb_ocid": "ocid1.autonomousdatabase.oc1..x", "region": "ap-osaka-1"},
     ).json()["data"]
     assert saved["lifecycle_state"] == "STOPPED"
@@ -501,7 +517,11 @@ def test_patch_does_not_write_back_a_password_that_was_not_sent(tmp_path: Path) 
     h.settings.oracle_password = "old-Pass1"
     write_env_values(h.env_file, {"PLATFORM_ORACLE_PASSWORD": "new-Pass1"}, section_comment="#")
 
-    resp = h.client.patch("/api/settings/database", json={"user": "app", "dsn": "x_tp"})
+    resp = h.client.patch(
+        "/api/settings/database",
+        headers=latest_settings_headers(h.client, "/api/settings/database"),
+        json={"user": "app", "dsn": "x_tp"},
+    )
 
     assert resp.status_code == 200
     saved = dotenv_values(h.env_file)

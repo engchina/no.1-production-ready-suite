@@ -1,5 +1,6 @@
 """共通 `.env` と環境変数名の規則（#211）。"""
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -314,3 +315,45 @@ def test_env_field_reloader_bases_on_env_values_not_values_applied_after_load(
     assert reloader.reload_if_changed(settings) == ["oracle_dsn"]
     assert settings.oracle_dsn == "second-dsn"  # type: ignore[attr-defined]
     assert settings.upload_storage_backend == "oci"  # type: ignore[attr-defined]
+
+
+def test_env_field_reloader_makes_other_threads_wait_for_the_new_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """読み直しの途中に来た別の thread は、反映が終わるまで待つ（古い値で版を比べない。#7588）。"""
+    monkeypatch.delenv("PLATFORM_UPLOAD_STORAGE_BACKEND", raising=False)
+    env_file = tmp_path / "platform.env"
+    env_file.write_text("PLATFORM_UPLOAD_STORAGE_BACKEND=local\n", encoding="utf-8")
+    settings_cls = _reloader_settings_class()
+    settings = settings_cls(_env_file=(env_file,))
+    reading, resume = threading.Event(), threading.Event()
+
+    reloader = EnvFieldReloader(
+        settings_cls, env_files=lambda: (env_file,), fields=("upload_storage_backend",)
+    )
+    reloader.mark_loaded(settings)
+
+    def slow_settings(_env_file: tuple[Path, ...]) -> BaseServiceSettings:
+        if threading.current_thread().name == "first":
+            reading.set()
+            resume.wait(5)
+        return settings_cls(_env_file=_env_file)
+
+    monkeypatch.setattr(reloader, "_settings_cls", slow_settings)
+    env_file.write_text("PLATFORM_UPLOAD_STORAGE_BACKEND=oci\n", encoding="utf-8")
+    seen: list[str] = []
+
+    def second_reader() -> None:
+        reloader.reload_if_changed(settings)
+        seen.append(settings.model_dump()["upload_storage_backend"])
+
+    first = threading.Thread(target=reloader.reload_if_changed, args=(settings,), name="first")
+    second = threading.Thread(target=second_reader)
+    first.start()
+    assert reading.wait(5)
+    second.start()
+    second.join(0.2)
+    resume.set()
+    first.join(5)
+    second.join(5)
+    assert seen == ["oci"]

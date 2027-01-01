@@ -4,11 +4,13 @@ import {
   FormActionBar,
   FormGrid,
   FormStatus,
+  SaveErrorBanner,
   ProcessingIndicator,
   SecretField,
   SideSheet,
   StatusBadge,
   TextField,
+  useEditableForm,
   type FieldWidth,
 } from "@production-ready/ui";
 import {
@@ -17,9 +19,11 @@ import {
   type SettingsTestResultTone,
 } from "@production-ready/system-settings";
 import { Plug, RotateCcw, Save } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
+  api,
   ApiError,
   type ExternalParserBackendName,
   type ExternalParserConnectionData,
@@ -29,14 +33,14 @@ import {
 import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { useExternalParserStatus, useUpdateParserAdapterSettings } from "@/lib/queries";
+import { queryKeys, useExternalParserStatus, useUpdateParserAdapterSettings } from "@/lib/queries";
 import { toast } from "@/lib/toast";
 
 import { FeaturePromptDisclosure } from "./AnswerPromptEditor";
 import {
   connectionFormFromSettings,
-  connectionFormIsDirty,
   connectionUpdatePayload,
+  sameConnectionForm,
   validateConnectionForm,
   type ConnectionFieldErrors,
   type ExternalParserConnectionForm,
@@ -80,9 +84,14 @@ export function ExternalConnectionSheet({
     await statusQuery.refetch();
     setElapsedMs(Date.now() - startedAt);
   }
-  const [form, setForm] = useState<ExternalParserConnectionForm>(() =>
-    connectionFormFromSettings(backend, connection)
-  );
+  const queryClient = useQueryClient();
+  // 版はこの接続だけのもの（解析エンジンの選択・解析後の処理の保存とは競合しない。#7588）。
+  const edit = useEditableForm({
+    saved: connectionFormFromSettings(backend, connection),
+    version: connection?.etag ?? "",
+    same: sameConnectionForm,
+  });
+  const { form, setForm, dirty: connectionDirty } = edit;
   const [errors, setErrors] = useState<ConnectionFieldErrors>({});
   const [promptDirty, setPromptDirty] = useState(false);
   // 閉じるたびに増やし、読み取りプロンプトの編集中の内容を捨てる。パネルは閉じる動きの間も描くので、本体ごとは作り直さない。
@@ -91,16 +100,14 @@ export function ExternalConnectionSheet({
   const [opened, setOpened] = useState(open);
   if (open && !opened) setOpened(true);
 
-  // 保存値が変わったレンダーだけ、未編集なら欄をそろえる（編集中の内容は背景の再取得で上書きしない）。
-  const serverForm = connectionFormFromSettings(backend, connection);
-  const serverKey = JSON.stringify(serverForm);
-  const [base, setBase] = useState(serverKey);
-  if (serverKey !== base) {
-    setBase(serverKey);
-    if (JSON.stringify(form) === base) setForm(serverForm);
-  }
-
-  const connectionDirty = connectionFormIsDirty(backend, form, connection);
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.getParserAdapterSettings();
+    const current = latest.connections.find((candidate) => candidate.backend === backend);
+    queryClient.setQueryData(queryKeys.parserAdapterSettings, latest);
+    save.reset();
+    setErrors({});
+    return { saved: connectionFormFromSettings(backend, current), version: current?.etag ?? "" };
+  });
   const confirmDiscard = useLeaveGuard(connectionDirty || promptDirty, save.isPending, {
     discardDescription: t("settings.parserAdapters.connection.discardDescription"),
     discardConfirm: t("settings.parserAdapters.connection.discardConfirm"),
@@ -119,7 +126,7 @@ export function ExternalConnectionSheet({
   function discardConnection() {
     save.reset();
     setErrors({});
-    setForm(serverForm);
+    edit.discard();
   }
 
   async function requestClose() {
@@ -139,15 +146,11 @@ export function ExternalConnectionSheet({
       return;
     }
     save.mutate(
-      { connections: [connectionUpdatePayload(backend, form)] },
+      { version: edit.version, body: { connections: [connectionUpdatePayload(backend, form)] } },
       {
         onSuccess: (data) => {
-          const next = connectionFormFromSettings(
-            backend,
-            (data.connections ?? []).find((candidate) => candidate.backend === backend)
-          );
-          setBase(JSON.stringify(next));
-          setForm(next);
+          const saved = data.connections.find((candidate) => candidate.backend === backend);
+          edit.markSaved(connectionFormFromSettings(backend, saved), saved?.etag ?? "", form);
           // 保存の成功は Toast、失敗は操作の行の FormStatus（messaging.md §10.2）。
           toast.success(t("settings.parserAdapters.actions.saved"));
         },
@@ -232,6 +235,12 @@ export function ExternalConnectionSheet({
             />
           </FormGrid>
 
+          <SaveErrorBanner
+            message={reloadLatest ? saveError : null}
+            attemptKey={save.submittedAt}
+            onReloadLatest={reloadLatest}
+            testId={`external-parser-${backend}-save-error`}
+          />
           <FormActionBar
             ariaLabel={t("settings.parserAdapters.connection.actionsLabel", { backend: backendLabel })}
             primaryActions={[
@@ -263,7 +272,7 @@ export function ExternalConnectionSheet({
               },
             ]}
             status={
-              save.isError ? (
+              save.isError && !reloadLatest ? (
                 <FormStatus tone="danger" message={saveError} />
               ) : connectionDirty ? (
                 <FormStatus tone="warning" message={t("settings.parserAdapters.actions.unsaved")} />

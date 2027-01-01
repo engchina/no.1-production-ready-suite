@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./fixtures/test";
 import { FLOW_STAGES } from "./_prompt-stage-fixtures";
-import { apiEnvelope, expectNoPageOverflow, mockAuthUser, mockLocalAuth, openSidebarNav } from "./_helpers";
+import { expectEditConflict, editVersion, apiEnvelope, expectNoPageOverflow, mockAuthUser, mockLocalAuth, openSidebarNav } from "./_helpers";
 import { findObscuredFocus, readDocumentTitle } from "../../../platform/packages/ui/e2e/focus-checks";
 import { findLoadingStandardViolations } from "../../../platform/packages/ui/e2e/loading-checks";
 
@@ -128,6 +128,7 @@ test("検索方法の権限が無い利用者は、削除した画面の URL か
 
 
 const ANSWERING_SETTINGS = {
+  etag: "v1",
   hybrid_search_backend: "oracle_hybrid_index",
   rrf_method_ratio: [1, 1],
   runtime_terms_search_enabled: false,
@@ -152,7 +153,7 @@ async function mockAnsweringSettings(page: Page, saved: unknown[] = [], initial:
     if (route.request().method() === "PATCH") {
       const body = route.request().postDataJSON() as Record<string, unknown>;
       saved.push(body);
-      current = { ...current, ...body };
+      current = { ...current, ...body, etag: editVersion({ ...current, ...body, etag: undefined }) };
       await route.fulfill({
         json: { data: current, error_messages: [], warning_messages: [] },
       });
@@ -941,4 +942,21 @@ test("用語・同義語の使用の保存の失敗は、操作の行に保存�
   // 入力は残す。
   await expect(toggle).toBeChecked();
   await expectNoPageOverflow(page);
+});
+
+test("ほかの人が先に保存していたら、回答の設定を上書きせず、最新を読み込む", { tag: "@responsive" }, async ({ page }) => {
+  await mockRetrievalCards(page);
+  await page.goto("/settings/retrieval");
+  const neighbor = page.getByRole("combobox", { name: "根拠の前後から加える数", exact: true });
+  await neighbor.click();
+  await page.getByRole("option", { name: "5", exact: true }).click();
+  await expectEditConflict(page, {
+    url: "**/api/settings/answering",
+    latest: apiEnvelope({ ...ANSWERING_SETTINGS, neighbor_child_count: 1, etag: "v2" }),
+    version: "v2",
+    save: page.getByRole("button", { name: "回答の設定を保存", exact: true }),
+    testId: "answering-settings-save-error",
+    kept: () => expect(neighbor).toContainText("5"),
+    reloaded: () => expect(neighbor).toContainText("1"),
+  });
 });

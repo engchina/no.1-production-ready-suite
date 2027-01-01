@@ -98,6 +98,7 @@ async function mockApi(page: Page) {
     const retrievalCards: Record<string, unknown> = {
       "/api/settings/answer-prompts": { prompts: [], stages: [] },
       "/api/settings/answering": {
+        etag: "v1",
         neighbor_child_count: 3,
         answer_timeout_seconds: 600,
         rerank_enabled: true,

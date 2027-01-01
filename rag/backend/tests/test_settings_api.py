@@ -20,6 +20,7 @@ from pr_backend_core.observability.model_purpose import model_purpose_attributes
 from pr_system_settings import database as shared_database
 from pr_system_settings import guardrails as platform_guardrails
 from pr_system_settings import oci_connectivity
+from pr_system_settings.edit_version_coverage import latest_settings_headers
 from pr_system_settings.model import ModelSettingsTestRequest
 from pr_system_settings.model_test_input import MODEL_TEST_IMAGE_BYTES
 from pytest import MonkeyPatch
@@ -47,9 +48,9 @@ from app.schemas.settings import (
     EnterpriseAiModelSettings,
 )
 from app.security.permissions import permission_for_route
-from tests.support import AsgiTestClient
+from tests.latest_version_client import LatestVersionClient
 
-client = AsgiTestClient(app)
+client = LatestVersionClient(app)
 LLM_TEMPLATE = '{"input":"${user_message}"}'
 VLM_TEMPLATE = '{"input":"${data_base64}"}'
 
@@ -425,7 +426,6 @@ def test_update_external_parser_connection_retains_and_clears_secret(
     retained = client.patch(
         "/api/settings/parser-adapters",
         json={
-            "adapter_backend": "dots_ocr",
             "connections": [
                 {
                     "backend": "dots_ocr",
@@ -447,6 +447,7 @@ def test_update_external_parser_connection_retains_and_clears_secret(
         "model": "dots-model",
         "api_key_configured": True,
         "configured": True,
+        "etag": connection["etag"],
     }
     assert "top-secret" not in retained.text
     assert settings.rag_parser_dots_ocr_api_key == "top-secret"
@@ -461,7 +462,6 @@ def test_update_external_parser_connection_retains_and_clears_secret(
     cleared = client.patch(
         "/api/settings/parser-adapters",
         json={
-            "adapter_backend": "dots_ocr",
             "connections": [{"backend": "dots_ocr", "clear_api_key": True}],
         },
     )
@@ -495,8 +495,6 @@ def test_parser_settings_file_reloads_in_worker_and_model_save_does_not_touch_it
     response = client.patch(
         "/api/settings/parser-adapters",
         json={
-            "adapter_backend": "dots_ocr",
-            "dots_ocr_enabled": True,
             "connections": [
                 {
                     "backend": "dots_ocr",
@@ -509,6 +507,11 @@ def test_parser_settings_file_reloads_in_worker_and_model_save_does_not_touch_it
     )
 
     assert response.status_code == 200
+    selected = client.patch(
+        "/api/settings/parser-adapters",
+        json={"adapter_backend": "dots_ocr", "dots_ocr_enabled": True},
+    )
+    assert selected.status_code == 200
     assert not model_file.exists()
     assert stat.S_IMODE(parser_file.stat().st_mode) == 0o600
     lock_file = parser_file.with_name(f"{parser_file.name}.lock")
@@ -1033,6 +1036,7 @@ def test_guardrail_settings_exposes_independent_switches(monkeypatch: MonkeyPatc
         "output_enabled",
         "oci_configured",
         "oci_warning_code",
+        "etag",
     }
 
 
@@ -1047,7 +1051,11 @@ def test_guardrail_switches_persist_env(
     monkeypatch.setattr(platform_guardrails, "guardrail_readiness_code", lambda _: None)
     env_file = _platform_env_file(monkeypatch, tmp_path)
     body = {"input_enabled": input_enabled, "output_enabled": output_enabled}
-    response = client.patch("/api/settings/guardrail", json=body)
+    response = client.patch(
+        "/api/settings/guardrail",
+        headers=latest_settings_headers(client, "/api/settings/guardrail"),
+        json=body,
+    )
     assert response.status_code == 200
     for side, enabled in (("input", input_enabled), ("output", output_enabled)):
         assert response.json()["data"][f"{side}_enabled"] is enabled
@@ -1067,7 +1075,14 @@ def test_guardrail_on_rejects_missing_oci_configuration(
     monkeypatch.setattr(settings, "guardrails_output_enabled", False)
     monkeypatch.setattr(settings, "oci_compartment_id", "")
     body = {"input_enabled": False, "output_enabled": False, f"{side}_enabled": True}
-    assert client.patch("/api/settings/guardrail", json=body).status_code == 422
+    assert (
+        client.patch(
+            "/api/settings/guardrail",
+            headers=latest_settings_headers(client, "/api/settings/guardrail"),
+            json=body,
+        ).status_code
+        == 422
+    )
     assert not settings.guardrails_input_enabled and not settings.guardrails_output_enabled
 
 
@@ -1083,7 +1098,9 @@ def test_guardrail_off_does_not_require_oci_configuration(
     )
     _platform_env_file(monkeypatch, tmp_path)
     response = client.patch(
-        "/api/settings/guardrail", json={"input_enabled": False, "output_enabled": False}
+        "/api/settings/guardrail",
+        headers=latest_settings_headers(client, "/api/settings/guardrail"),
+        json={"input_enabled": False, "output_enabled": False},
     )
     assert response.status_code == 200
     assert (
@@ -1094,7 +1111,9 @@ def test_guardrail_off_does_not_require_oci_configuration(
 
 def test_guardrail_rejects_removed_policy_and_backend() -> None:
     response = client.patch(
-        "/api/settings/guardrail", json={"enabled": False, "policy": "strict", "backend": "local"}
+        "/api/settings/guardrail",
+        headers=latest_settings_headers(client, "/api/settings/guardrail"),
+        json={"enabled": False, "policy": "strict", "backend": "local"},
     )
     assert response.status_code == 422
 
@@ -1847,6 +1866,7 @@ def test_get_oci_settings_returns_runtime_and_config_values(
         "config_file_exists": True,
         "config_source": "runtime",
         "config_error": None,
+        "etag": body["etag"],
     }
 
 
@@ -1895,6 +1915,7 @@ def test_update_oci_settings_creates_config_dir_and_file_with_private_permission
 
     resp = client.patch(
         "/api/settings/oci",
+        headers=latest_settings_headers(client, "/api/settings/oci"),
         json={
             "user": "ocid1.user.oc1..new",
             "fingerprint": "12:34:56:78:90:ab:cd:ef",
@@ -1941,6 +1962,7 @@ def test_update_oci_settings_does_not_write_empty_config_defaults(
 
     resp = client.patch(
         "/api/settings/oci",
+        headers=latest_settings_headers(client, "/api/settings/oci"),
         json={
             "user": "",
             "fingerprint": "",
@@ -1991,6 +2013,7 @@ def test_update_oci_settings_preserves_existing_non_default_profile(
 
     resp = client.patch(
         "/api/settings/oci",
+        headers=latest_settings_headers(client, "/api/settings/oci"),
         json={
             "user": "ocid1.user.oc1..new",
             "fingerprint": "12:34:56:78:90:ab:cd:ef",
@@ -2020,6 +2043,7 @@ def test_update_oci_settings_does_not_mutate_runtime_when_env_write_fails(
 
     resp = client.patch(
         "/api/settings/oci",
+        headers=latest_settings_headers(client, "/api/settings/oci"),
         json={
             "user": "ocid1.user.oc1..new",
             "fingerprint": "12:34:56:78:90:ab:cd:ef",
@@ -2055,6 +2079,7 @@ def test_update_oci_object_storage_settings_persists_env_and_mutates_runtime(
 
     resp = client.patch(
         "/api/settings/oci/object-storage",
+        headers=latest_settings_headers(client, "/api/settings/oci/object-storage"),
         json={
             "object_storage_region": "us-chicago-1",
             "object_storage_namespace": "mytenancynamespace",
@@ -2084,6 +2109,7 @@ def test_update_oci_object_storage_settings_does_not_mutate_runtime_when_env_wri
 
     resp = client.patch(
         "/api/settings/oci/object-storage",
+        headers=latest_settings_headers(client, "/api/settings/oci/object-storage"),
         json={
             "object_storage_region": "us-chicago-1",
             "object_storage_namespace": "mytenancynamespace",
@@ -2098,6 +2124,7 @@ def test_update_oci_object_storage_settings_does_not_mutate_runtime_when_env_wri
 def test_update_oci_object_storage_settings_rejects_invalid_values() -> None:
     resp = client.patch(
         "/api/settings/oci/object-storage",
+        headers=latest_settings_headers(client, "/api/settings/oci/object-storage"),
         json={
             "object_storage_region": "US_CHICAGO_1",
             "object_storage_namespace": "invalid namespace",
@@ -2119,6 +2146,7 @@ def test_test_oci_config_reports_missing_private_key_after_save(
     _settings_env_file(monkeypatch, tmp_path)
     client.patch(
         "/api/settings/oci",
+        headers=latest_settings_headers(client, "/api/settings/oci"),
         json={
             "user": "ocid1.user.oc1..new",
             "fingerprint": "12:34:56:78:90:ab:cd:ef:12:34:56:78:90:ab:cd:ef",
@@ -2159,6 +2187,7 @@ def test_test_oci_config_succeeds_with_private_key_and_permissions(
     fingerprint = ":".join(digest[index : index + 2] for index in range(0, 32, 2))
     client.patch(
         "/api/settings/oci",
+        headers=latest_settings_headers(client, "/api/settings/oci"),
         json={
             "user": "ocid1.user.oc1..new",
             "fingerprint": fingerprint,
@@ -2206,6 +2235,7 @@ def test_test_oci_config_reports_encrypted_private_key_without_pass_phrase(
     _settings_env_file(monkeypatch, tmp_path)
     client.patch(
         "/api/settings/oci",
+        headers=latest_settings_headers(client, "/api/settings/oci"),
         json={
             "user": "ocid1.user.oc1..new",
             "fingerprint": "12:34:56:78:90:ab:cd:ef:12:34:56:78:90:ab:cd:ef",
@@ -2477,6 +2507,7 @@ def test_update_database_settings_mutates_runtime_without_echoing_secret(
     # 別の Wallet の保存先は受け取らない（Wallet の設置がその場所を置き換えるため）。
     rejected = client.patch(
         "/api/settings/database",
+        headers=latest_settings_headers(client, "/api/settings/database"),
         json={
             "user": "rag_app",
             "dsn": "adb.example.com/rag",
@@ -2489,6 +2520,7 @@ def test_update_database_settings_mutates_runtime_without_echoing_secret(
     # 画面は今の保存先（resolved_oracle_wallet_dir）を送る。
     resp = client.patch(
         "/api/settings/database",
+        headers=latest_settings_headers(client, "/api/settings/database"),
         json={
             "user": "rag_app",
             "dsn": "adb.example.com/rag",
@@ -2530,6 +2562,7 @@ def test_update_database_settings_does_not_mutate_runtime_when_env_write_fails(
 
     resp = client.patch(
         "/api/settings/database",
+        headers=latest_settings_headers(client, "/api/settings/database"),
         json={
             "user": "rag_app",
             "dsn": "adb.example.com/rag",
@@ -2572,6 +2605,7 @@ def test_update_database_settings_clears_saved_secrets(
 
     resp = client.patch(
         "/api/settings/database",
+        headers=latest_settings_headers(client, "/api/settings/database"),
         json={
             "user": "rag_app",
             "dsn": "ragdb_high",
@@ -3122,6 +3156,7 @@ def test_update_adb_settings_persists_ocid_and_region(
 
     resp = client.post(
         "/api/settings/database/adb/settings",
+        headers=latest_settings_headers(client, "/api/settings/database/adb/settings"),
         json={
             "adb_ocid": "ocid1.autonomousdatabase.oc1..saved",
             "region": "ap-tokyo-1",
@@ -3255,6 +3290,7 @@ def test_update_upload_storage_settings_persists_env_and_mutates_runtime(
 
     resp = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={
             "backend": "oci",
             "local_storage_dir": "/u01/data/production-ready-rag",
@@ -3291,6 +3327,7 @@ def test_update_upload_storage_settings_can_apply_namespace_from_oci_settings_dr
 
     resp = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={
             "backend": "oci",
             "local_storage_dir": "/u01/data/production-ready-rag",
@@ -3321,6 +3358,7 @@ def test_update_upload_storage_settings_does_not_mutate_runtime_when_env_write_f
 
     resp = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={
             "backend": "oci",
             "local_storage_dir": "/u01/data/production-ready-rag",
@@ -3349,6 +3387,7 @@ def test_update_upload_storage_settings_rejects_missing_selected_backend_fields(
 
     resp = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={
             "backend": "oci",
             "local_storage_dir": "/u01/data/production-ready-rag",
@@ -3375,6 +3414,7 @@ def test_update_upload_storage_settings_rejects_missing_global_namespace(
 
     resp = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={
             "backend": "oci",
             "local_storage_dir": "/u01/data/production-ready-rag",
@@ -3766,6 +3806,7 @@ def test_update_upload_storage_rejects_missing_bucket_without_saving(
 
     resp = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={
             "backend": "oci",
             "local_storage_dir": "/u01/data/check",
@@ -4022,7 +4063,7 @@ def test_retrieval_counts_save_reload_and_preserve_other_settings(
     assert saved.rag_retrieval_query_limit == value
     after = client.get("/api/settings/answering").json()["data"]
     assert after["retrieval_query_limit"] == value
-    for name in before.keys() - {"retrieval_query_limit"}:
+    for name in before.keys() - {"etag", "retrieval_query_limit"}:
         assert after[name] == before[name]
 
 
@@ -4043,7 +4084,7 @@ def test_candidates_per_document_save_reload_and_preserve_other_settings(
     assert saved.rag_retrieval_max_candidates_per_document == value
     after = client.get("/api/settings/answering").json()["data"]
     assert after["retrieval_max_candidates_per_document"] == value
-    for name in before.keys() - {"retrieval_max_candidates_per_document"}:
+    for name in before.keys() - {"etag", "retrieval_max_candidates_per_document"}:
         assert after[name] == before[name]
 
 

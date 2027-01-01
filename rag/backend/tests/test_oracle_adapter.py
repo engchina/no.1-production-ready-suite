@@ -2096,8 +2096,8 @@ async def test_oracle_client_assigns_documents_to_knowledge_base() -> None:
     """membership 追加は active knowledge base と document を確認して MERGE する。"""
     pool = FakeOraclePool(
         execute_results=[
-            [_oracle_knowledge_base_row()],
             [_oracle_document_row()],
+            [_oracle_knowledge_base_row()],
         ]
     )
     client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
@@ -2116,6 +2116,7 @@ async def test_oracle_client_rejects_assignment_to_archived_knowledge_base() -> 
     """アーカイブ済み knowledge base へ文書は追加できない。"""
     pool = FakeOraclePool(
         execute_results=[
+            [_oracle_document_row()],
             [_oracle_knowledge_base_row(status="ARCHIVED")],
         ]
     )

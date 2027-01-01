@@ -510,10 +510,10 @@ export const api = {
     settingsRequest<SchemaOwnersData>("/api/schema/owners", {
       signal: options.signal,
     }),
-  updateDatabaseSettings: (body: DatabaseSettingsUpdate) =>
+  updateDatabaseSettings: (version: string, body: DatabaseSettingsUpdate) =>
     settingsRequest<DatabaseSettingsData>("/api/settings/database", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
   uploadDatabaseWallet: (file: File) => {
@@ -547,10 +547,14 @@ export const api = {
     settingsRequest<AdbInfoData>("/api/settings/database/adb", {
       signal: options.signal,
     }),
-  updateAdbSettings: (body: AdbSettingsUpdate) =>
+  updateAdbSettings: (version: string, body: AdbSettingsUpdate) =>
     settingsRequest<AdbInfoData>(
       "/api/settings/database/adb/settings",
-      jsonBody(body),
+      {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
+      body: JSON.stringify(body),
+    },
     ),
   startAdb: () =>
     settingsRequest<AdbInfoData>("/api/settings/database/adb/start", {
@@ -569,10 +573,10 @@ export const api = {
   // 回答の注意書き（設定は製品ごと。#2405・#2449）
   getGuardrailSettings: (options: ApiRequestOptions = {}) =>
     settingsRequest<GuardrailSettingsData>("/api/settings/guardrail", { signal: options.signal }),
-  updateGuardrailSettings: (body: GuardrailSettingsUpdate) =>
+  updateGuardrailSettings: (version: string, body: GuardrailSettingsUpdate) =>
     settingsRequest<GuardrailSettingsData>("/api/settings/guardrail", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
   getTraceRecordingSettings: (options: ApiRequestOptions = {}) =>
@@ -585,10 +589,10 @@ export const api = {
     }),
   getAnswerNoticeSettings: (options: ApiRequestOptions = {}) =>
     settingsRequest<AnswerNoticeSettingsData>("/api/settings/answer-notice", { signal: options.signal }),
-  updateAnswerNoticeSettings: (body: AnswerNoticeSettingsUpdate) =>
+  updateAnswerNoticeSettings: (version: string, body: AnswerNoticeSettingsUpdate) =>
     settingsRequest<AnswerNoticeSettingsData>("/api/settings/answer-notice", {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
 
@@ -596,10 +600,10 @@ export const api = {
     settingsRequest<UploadStorageSettingsData>("/api/settings/upload-storage", {
       signal: options.signal,
     }),
-  updateUploadStorageSettings: (body: UploadStorageSettingsUpdate) =>
+  updateUploadStorageSettings: (version: string, body: UploadStorageSettingsUpdate) =>
     settingsRequest<UploadStorageSettingsData>("/api/settings/upload-storage", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
   // 入力中の値で OCI Object Storage の bucket と権限を確かめる（保存しない。#2101）。
@@ -614,18 +618,18 @@ export const api = {
     settingsRequest<OciSettingsData>("/api/settings/oci", {
       signal: options.signal,
     }),
-  updateOciSettings: (body: OciSettingsUpdate) =>
+  updateOciSettings: (version: string, body: OciSettingsUpdate) =>
     settingsRequest<OciSettingsData>("/api/settings/oci", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
-  updateOciObjectStorageSettings: (body: OciObjectStorageSettingsUpdate) =>
+  updateOciObjectStorageSettings: (version: string, body: OciObjectStorageSettingsUpdate) =>
     settingsRequest<UploadStorageSettingsData>(
       "/api/settings/oci/object-storage",
       {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
         body: JSON.stringify(body),
       },
     ),

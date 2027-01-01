@@ -270,6 +270,7 @@ def test_feedback_routes_enforce_profile_access(
                 feedback_content="承認",
             ),
             request,
+            if_match='"any"',
         ),
         lambda: nl2sql_router.delete_feedback_entries(
             FeedbackEntriesDeleteRequest(history_ids=["history-b"]),

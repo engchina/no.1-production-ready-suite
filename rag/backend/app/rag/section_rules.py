@@ -23,7 +23,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
-from pr_system_settings.env_file import replace_env_file
+from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version
+from pr_system_settings.env_file import locked_env_file, replace_env_file
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from rag_parser_core.extraction import is_derived_content
 from rag_parser_core.language import current_pack
@@ -81,6 +82,8 @@ class SectionRule(BaseModel):
 class SectionRulesSettingsData(BaseModel):
     """章節の抽出規則の全体の既定と、プリセットの中身(画面の表示用)。"""
 
+    # 編集の版（保存のとき `If-Match` で送る。#7588）。
+    etag: str
     mode: SectionRulesMode
     rules: list[SectionRule]
     presets: dict[str, list[SectionRule]]
@@ -166,9 +169,19 @@ def load_section_rules() -> SectionRulesStore:
         return SectionRulesStore()
 
 
-def save_section_rules(store: SectionRulesStore) -> SectionRulesStore:
-    # 一時ファイルから置き換える。読む側に書きかけの内容（空の定義として扱う）を見せない（#7594）。
-    replace_env_file(_section_rules_path(), store.model_dump_json(indent=2))
+def section_rules_etag(store: SectionRulesStore) -> str:
+    """編集の版（方式と独自の規則の中身。#7588）。"""
+    return edit_etag(store.model_dump(mode="json", include={"mode", "rules"}))
+
+
+def save_section_rules(
+    store: SectionRulesStore, *, expected_etag: str | None = None
+) -> SectionRulesStore:
+    """全体の既定を保存する。`expected_etag` が今の版と違えば `EditConflictError`（#7588）。"""
+    with locked_env_file(_section_rules_path()) as path:
+        ensure_edit_version(expected_etag, section_rules_etag(load_section_rules()))
+        # 一時ファイルから置き換え、読む側に書きかけの内容（空の定義）を見せない（#7594）。
+        replace_env_file(path, store.model_dump_json(indent=2))
     return store
 
 
@@ -303,6 +316,7 @@ def section_rules_settings(store: SectionRulesStore | None = None) -> SectionRul
     current = store or load_section_rules()
     default = SectionRulesStore()
     return SectionRulesSettingsData(
+        etag=section_rules_etag(current),
         mode=current.mode,
         rules=current.rules,
         presets=preset_rules(),

@@ -239,8 +239,9 @@ def test_replay_does_not_schedule(monkeypatch: pytest.MonkeyPatch, policy: gate.
     assert blocked.call_args.kwargs == {"build_id": "new"}  # 受付中の自分は数えない。
     jobs.created_build_id = "new"
     blocked.return_value = "DOCUMENT_LIMIT"
-    with pytest.raises(BuildConflict):
+    with pytest.raises(BuildConflict) as error:
         gate.prepare(jobs, request)
+    assert error.value.reason == "DOCUMENT_LIMIT"
     write.assert_called_once()
 
 

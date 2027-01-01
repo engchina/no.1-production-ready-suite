@@ -54,6 +54,7 @@ import {
   DataTable,
   INFORMATION_TABLE_ROW_CLASS,
   INFORMATION_TABLE_VISIBLE_ROWS,
+  isEditConflict,
   lastPageOffset,
   ListCount,
   ListToolbar,
@@ -69,6 +70,7 @@ import {
   TextField,
   CombinedBanner,
   ServerPagedDataTable,
+  SaveErrorBanner,
 } from "@production-ready/ui";
 
 import { LIST_DETAIL_STORAGE_PREFIX } from "@/lib/ui-store";
@@ -107,7 +109,7 @@ import type {
   FeedbackClearData,
   FeedbackRating,
   FeedbackListData,
-  HistoryItem,
+  FeedbackListItem,
   ProfileSummary,
   ProfileSummaryPage,
   SelectAiDbProfile,
@@ -168,7 +170,7 @@ function profileOptionLabel(profile: SelectAiDbProfile) {
   return profile.owner ? `${profile.name} (${profile.owner})` : profile.name;
 }
 
-function defaultSelectAiResponse(item: HistoryItem) {
+function defaultSelectAiResponse(item: FeedbackListItem) {
   return item.executable_sql || item.generated_sql;
 }
 
@@ -197,7 +199,7 @@ export function FeedbackManagementPage() {
   const [feedback, setFeedback] = useState<SelectAiFeedbackEntriesData | null>(null);
   const [similarityThreshold, setSimilarityThreshold] = useState(0.9);
   const [matchLimit, setMatchLimit] = useState(3);
-  const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [history, setHistory] = useState<FeedbackListItem[]>([]);
   const [appProfiles, setAppProfiles] = useState<ProfileSummary[]>([]);
   // フィードバック履歴で選んだ履歴は URL の `?feedback=` が唯一の情報源（共有 ListDetailLayout。#2283）。
   // 先頭の行を自動で選ばない。keep-alive の間はほかの画面の URL を読まない（useWorkspaceUrlSelection）。
@@ -247,6 +249,9 @@ export function FeedbackManagementPage() {
   // Select AI feedback のページ番号と表示件数（サーバー側の offset 型。作業状態に残す。#1891）。
   const entriesPaging = useWorkspacePaging("selectAiFeedbackEntriesPaging", SELECT_AI_FEEDBACK_PAGE_SIZE);
   const [savedReview, setSavedReview] = useState("");
+  // 編集を始めたときの版と、ほかの人の保存で断られた知らせ（#7588）。
+  const [reviewVersion, setReviewVersion] = useState("");
+  const [reviewConflict, setReviewConflict] = useState<{ message: string; at: number } | null>(null);
   const reviewDirtyRef = useRef(false);
   // 初回の読込は mount 時の effect で始まるため、最初から読込中にしておく。
   const [loading, setLoading] = useState("load");
@@ -704,6 +709,7 @@ export function FeedbackManagementPage() {
     }
     setLoading("app-feedback");
     setActionResult(null);
+    setReviewConflict(null);
     try {
       const data = await apiPost<AdminFeedbackReviewData>("/api/nl2sql/feedback/admin-review", {
         history_id: selectedAppFeedback.id,
@@ -714,8 +720,9 @@ export function FeedbackManagementPage() {
         // 登録先は対象の履歴の業務プロファイルの Select AI profile（空なら backend が履歴から決める）。
         // 「Select AI feedback」タブの profile の選択は、このタブに表示も選択欄も無いので使わない（#968）。
         select_ai_profile_name: "",
-      });
+      }, { headers: { "If-Match": `"${reviewVersion}"` } });
       reviewDirtyRef.current = false;
+      setReviewVersion(data.etag);
       setSavedReview(reviewSignature);
       await refreshAppFeedback(currentAppFeedbackPosition(), "current");
       if (data.select_ai_feedback) {
@@ -734,10 +741,25 @@ export function FeedbackManagementPage() {
         toast.success(t("feedbackManagement.appFeedback.adminSaved"));
       }
     } catch (err) {
-      showActionError("appFeedback", err, t("feedbackManagement.error.appFeedback"));
+      if (isEditConflict(err)) {
+        setReviewConflict({ message: apiErrorMessage(err, t("feedbackManagement.error.appFeedback")), at: Date.now() });
+      } else {
+        showActionError("appFeedback", err, t("feedbackManagement.error.appFeedback"));
+      }
     } finally {
       setLoading("");
     }
+  };
+
+  // 読めたときだけ入力を最新の値に置き換える（`syncedAppFeedbackId` を空にすると、下の同期がすべての欄を作り直す）。
+  const reloadLatestReview = async () => {
+    const { data, position } = await fetchAppFeedbackInRange(currentAppFeedbackPosition());
+    reviewDirtyRef.current = false;
+    setSyncedAppFeedbackId(null);
+    setHistory(data.items);
+    setFeedbackTotal(data.total);
+    setFeedbackUnfilteredTotal(data.unfiltered_total);
+    commitAppFeedbackPosition(position);
   };
 
   const clearAppFeedback = async () => {
@@ -793,10 +815,13 @@ export function FeedbackManagementPage() {
       setRegisterSelectAiFeedback(false);
       setSelectAiResponse("");
       setReviewErrors({});
+      setReviewConflict(null);
     } else {
       const switchedFeedback = syncedAppFeedbackId !== selectedAppFeedback.id;
       if (switchedFeedback || !reviewDirty) {
         if (switchedFeedback) setReviewErrors({});
+        setReviewConflict(null);
+        setReviewVersion(selectedAppFeedback.admin_review_etag);
         setSyncedAppFeedbackId(selectedAppFeedback.id);
         setSavedReview(JSON.stringify([selectedAppFeedback.id,
           selectedAppFeedback.admin_feedback_rating ?? "good",
@@ -1576,6 +1601,12 @@ export function FeedbackManagementPage() {
                         />
                       )}
                       </FormGrid>
+                      <SaveErrorBanner
+                        message={reviewConflict?.message}
+                        attemptKey={reviewConflict?.at}
+                        onReloadLatest={reloadLatestReview}
+                        testId="app-feedback-save-error"
+                      />
                       <FormActionBar
                         ariaLabel={t("feedbackManagement.appFeedback.actions")}
                         testId="feedback-app-actions"
@@ -1944,15 +1975,15 @@ function FeedbackHistoryList({
   sort,
   onSortChange,
 }: {
-  items: HistoryItem[];
+  items: FeedbackListItem[];
   selectedId: string;
   onSelect: (id: string) => void;
   rowsDisabled: boolean;
   sort: DataTableSort | null;
   onSortChange: (sort: DataTableSort) => void;
 }) {
-  const ratedAt = (item: HistoryItem) => formatDateTime(item.feedback_updated_at || item.created_at);
-  const badges = (item: HistoryItem) => (
+  const ratedAt = (item: FeedbackListItem) => formatDateTime(item.feedback_updated_at || item.created_at);
+  const badges = (item: FeedbackListItem) => (
     <>
       <StatusBadge
         variant={userFeedbackRatingVariant(item.feedback_rating)}
@@ -1968,7 +1999,7 @@ function FeedbackHistoryList({
     </>
   );
   return (
-    <DataTable<HistoryItem>
+    <DataTable<FeedbackListItem>
       columns={[
         {
           key: "question",

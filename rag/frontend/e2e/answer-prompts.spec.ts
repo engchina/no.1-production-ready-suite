@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "./fixtures/test";
 import { mockEditableStage } from "./_feature-prompt-helpers";
 import { DEFAULT_STAGES, type StageFixture } from "./_prompt-stage-fixtures";
-import { expectNoPageOverflow, mockLocalAuth, openSidebarNav } from "./_helpers";
+import { expectEditConflict, editVersion, expectNoPageOverflow, mockLocalAuth, openSidebarNav } from "./_helpers";
 
 // 回答プロンプトの画面（#595）。回答の各工程の指示を出す。編集できるのは生成の「役割と回答の書き方」と
 // 登録済み Q&A の指示だけで、固定の部分と内部の段は読み取り専用（#4782）。
@@ -177,6 +177,7 @@ function answerPromptsEnvelope(content: string, customized: boolean, stages: Sta
     data: {
       prompts: [
         {
+          etag: editVersion({ content, customized }),
           key: "generation.role",
           content,
           default_content: DEFAULT_ROLE,
@@ -277,4 +278,23 @@ test("編集・読み取り専用のプロンプトは所属区画の全幅を�
       await role.screenshot({ path: testInfo.outputPath(`rag-role-${width}-${theme}.png`) });
     }
   }
+});
+
+test("ほかの人が先に保存していたら、役割の文を上書きせず、最新を読み込む", { tag: "@responsive" }, async ({ page }) => {
+  await page.route("**/api/settings/answer-prompts**", (route) =>
+    route.fulfill({ json: answerPromptsEnvelope("## Step 1: 合成の最初の文", true) })
+  );
+  await page.goto("/settings/prompts");
+  const editor = await openRoleField(page);
+  await editor.fill("## Step 1: 合成の後の人の文");
+  const latest = answerPromptsEnvelope("## Step 1: 合成の先の人の文", true);
+  await expectEditConflict(page, {
+    url: "**/api/settings/answer-prompts**",
+    latest,
+    version: latest.data.prompts[0].etag,
+    save: page.getByRole("button", { name: "プロンプトを保存", exact: true }),
+    testId: "answer-prompt-generation.role-save-error",
+    kept: () => expect(editor).toHaveValue("## Step 1: 合成の後の人の文"),
+    reloaded: () => expect(editor).toHaveValue("## Step 1: 合成の先の人の文"),
+  });
 });

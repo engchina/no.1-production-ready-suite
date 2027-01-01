@@ -117,6 +117,7 @@ class Service:
                 "recipe_id": "recipe-" + item_id,
                 "config_revision": 1,
                 "effective_processing_config": {},
+                "etag": "opened",
                 "status": "UPLOADED",
                 "searchable": False,
                 "needs_reprocessing": False,
@@ -128,6 +129,7 @@ class Service:
         elif resource == "documents" and len(parts) >= 3 and parts[2] == "recipes":
             recipe = self.recipes[parts[1]]
             if request.method == "PUT":
+                assert request.headers["If-Match"] == recipe["etag"]
                 recipe["effective_processing_config"] = payload
                 result = recipe
             elif request.method == "POST":
