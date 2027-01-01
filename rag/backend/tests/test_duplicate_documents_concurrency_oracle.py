@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import threading
 from io import BytesIO
 from typing import Any
 from uuid import uuid4
@@ -19,6 +20,7 @@ from rag_parser_core.result import ParserRegistryResult
 from starlette.datastructures import Headers
 
 from app.api.routes import documents as route
+from app.clients import oracle as oracle_module
 from app.clients.object_storage import ObjectStorageClient
 from app.clients.oracle import OracleClient, _execute
 from app.config import get_settings
@@ -259,3 +261,68 @@ async def test_duplicates_follow_when_their_canonical_becomes_a_duplicate(target
     assert followed.duplicate_of_document_id == canonical
     # その後に同じファイルを登録しても、重複ではなく正本を指す。
     assert await upload_again() == canonical
+
+
+@pytest.mark.parametrize("same_file_as", ["canonical", "its_duplicate"])
+async def test_upload_in_progress_follows_when_its_canonical_becomes_a_duplicate(
+    same_file_as: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """正本を選んで登録する途中に、その正本が別の文書の重複になっても、参照は 1 段のまま。"""
+    client = OracleClient()
+    suffix = uuid4().hex[:12]
+    kb = await client.create_knowledge_base(name=f"same-text-{suffix}")
+    other_kb = await client.create_knowledge_base(name=f"same-text-other-{suffix}")
+    first, demoted = await _pdf_pair(client, kb.id)
+    duplicate_sha256 = hashlib.sha256(uuid4().bytes).hexdigest()
+    duplicate = await client.create_document(
+        file_name="synthetic-duplicate.pdf",
+        object_storage_path=f"local://same-text/{uuid4().hex}.pdf",
+        content_type="application/pdf",
+        content_sha256=duplicate_sha256,
+        knowledge_base_ids=[kb.id],
+        detect_duplicate=True,
+    )
+    text_hash = extracted_text_sha256(f"合成の本文 {uuid4().hex}")
+
+    async def judge(document_id: str) -> str | None:
+        return await client.record_extracted_text_hash(document_id, text_hash, judge_duplicate=True)
+
+    assert await judge(demoted) is None
+    assert await judge(duplicate.id) == demoted
+    assert await judge(first) is None
+    detail = await client.get_document(demoted)
+    assert detail is not None
+    sha256 = detail.content_sha256 if same_file_as == "canonical" else duplicate_sha256
+
+    chosen, go_on = threading.Event(), threading.Event()
+    find = oracle_module._document_id_by_content_hash
+
+    def find_then_wait(*args: Any) -> str | None:
+        found = find(*args)
+        chosen.set()
+        assert go_on.wait(30)
+        return found
+
+    monkeypatch.setattr(oracle_module, "_document_id_by_content_hash", find_then_wait)
+    upload = asyncio.create_task(
+        client.create_document(
+            file_name="synthetic-again.pdf",
+            object_storage_path=f"local://same-text/{uuid4().hex}.pdf",
+            content_type="application/pdf",
+            content_sha256=sha256,
+            knowledge_base_ids=[other_kb.id],
+            detect_duplicate=True,
+        )
+    )
+    assert await asyncio.to_thread(chosen.wait, 30)
+    judging = asyncio.create_task(judge(demoted))
+    # 登録を待たない作りなら、この間に判定が終わり、登録する重複を付け替えから漏らす。
+    await asyncio.wait({judging}, timeout=1)
+    go_on.set()
+
+    uploaded = await upload
+    assert await judging == first
+    for document_id in (uploaded.id, duplicate.id, demoted):
+        stored = await client.get_document(document_id)
+        assert stored is not None
+        assert stored.duplicate_of_document_id == first

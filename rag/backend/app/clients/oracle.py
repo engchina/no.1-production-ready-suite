@@ -12017,7 +12017,8 @@ def _document_id_by_content_hash(
 ) -> str | None:
     """利用者の見える範囲で、同じ content hash の登録済みの文書の正本の ID を返す。
 
-    重複の文書しか無ければ、その正本を返す(検索は正本を 1 段しか辿らない。#7607)。
+    重複の文書しか無ければ、その正本を返す(検索は正本を 1 段しか辿らない。#7607)。正本の行は
+    transaction の終わりまで lock し、別の文書の重複に変える処理と 1 つずつにする。
     """
     where_sql, binds = _oracle_document_where()
     row = _fetch_one(
@@ -12037,7 +12038,27 @@ def _document_id_by_content_hash(
         ),
         {**binds, "content_sha256": content_sha256},
     )
-    return None if row is None else str(row["canonical_id"])
+    canonical_id = None if row is None else str(row["canonical_id"])
+    while canonical_id is not None:
+        locked = _fetch_one(
+            connection,
+            """
+            SELECT duplicate_of_document_id
+            FROM rag_documents
+            WHERE document_id = :document_id
+            FOR UPDATE
+            """,
+            {"document_id": canonical_id},
+        )
+        if locked is None:
+            # 待つ間に削除された。残った文書から選び直す。
+            return _document_id_by_content_hash(connection, content_sha256)
+        # 待つ間に別の文書の重複になっていたら、その正本へ進む。
+        moved_to = _optional_str(locked.get("duplicate_of_document_id"))
+        if moved_to is None:
+            return canonical_id
+        canonical_id = moved_to
+    return None
 
 
 def _record_extracted_text_hash(
@@ -12074,7 +12095,7 @@ def _record_extracted_text_hash(
         connection,
         _render_sql(
             """
-        SELECT document_id, duplicate_of_document_id, content_sha256
+        SELECT document_id, duplicate_of_document_id
         FROM rag_documents
         WHERE document_id = :document_id
           AND {tenant_sql}
@@ -12167,11 +12188,9 @@ def _record_extracted_text_hash(
     if not rows:
         return None
     canonical_id = str(rows[0]["document_id"])
-    if content_sha256 := _optional_str(locked[0].get("content_sha256")):
-        # この文書を正本として登録している途中のアップロードを待ち、下の付け替えから漏らさない。
-        _serialize_duplicate_check(connection, content_sha256)
     # この文書を指す重複も同じ正本へ付け替える。検索は正本を 1 段しか辿らないので、重複の重複を
-    # 残すと、別のナレッジベースの重複から本文に届かなくなる(#7607)。
+    # 残すと、別のナレッジベースの重複から本文に届かなくなる(#7607)。この文書を正本にして登録
+    # している途中のアップロードは、上の行の lock で終わるのを待ってある。
     _execute(
         connection,
         _render_sql(
