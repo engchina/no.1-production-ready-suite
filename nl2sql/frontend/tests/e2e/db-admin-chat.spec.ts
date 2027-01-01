@@ -1205,13 +1205,21 @@ test("結果を確認できない実行は自動でやり直さず、利用者�
   await page.goto("/db-admin-chat");
   await openFromHistory(page, "止まった会話");
   const notices = page.getByTestId("db-admin-chat-run-unconfirmed");
-  await expect(notices).toHaveCount(2);
+  // 止まった「すべて実行」は、どの文まで進んだか分からないので、各文の「実行」の近くにも出す。
+  const lastTurn = page.getByTestId("db-admin-chat-turn").nth(1);
+  for (const statement of await lastTurn.getByTestId("db-admin-chat-statement").all()) {
+    await expect(statement.getByTestId("db-admin-chat-run-unconfirmed")).toContainText("結果を確認できません");
+    await expect(statement.getByTestId("db-admin-chat-execute")).toHaveText("もう一度実行");
+  }
+  await expect(notices).toHaveCount(4);
   await expect(notices.first()).toContainText("結果を確認できません");
+  // 会話は下まで送って開くので、最後の文の案内は送らなくても見える。
+  await expect(notices.last()).toBeInViewport();
   await expectNoHorizontalOverflow(page);
   expect(mock.executeBodies).toHaveLength(0);
   await page.getByTestId("db-admin-chat-statement").first().getByRole("button", { name: "もう一度実行" }).click();
   await expect(page.getByTestId("db-admin-chat-statement").first().getByTestId("db-admin-chat-result")).toBeVisible();
-  await expect(notices).toHaveCount(1);
+  await expect(notices).toHaveCount(3);
 });
 
 /** 次の実行で backend が落ちたことにする。`recover` まで、会話の取得も `status` で失敗する（#7609）。 */
@@ -1276,7 +1284,7 @@ test("応答を失った「すべて実行」は、ほかの文を実行した�
   turn.active_run = activeRun("unconfirmed", null);
   backend.recover();
   const notices = page.getByTestId("db-admin-chat-run-unconfirmed");
-  await expect(notices).toHaveCount(1, { timeout: 15_000 });
+  await expect(notices).toHaveCount(3, { timeout: 15_000 });
   turn.active_run = null;
   turn.statement_executions = [{ ...savedExecution(2, "unconfirmed", null), executed_at: "2026-10-18T00:01:00Z" }];
   await statements.first().getByTestId("db-admin-chat-execute").click();
