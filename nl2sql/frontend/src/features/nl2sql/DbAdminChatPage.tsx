@@ -661,11 +661,13 @@ function DbAdminChatTurn({
     Object.values(executions.statements).some((item) => item.status === "running");
   const total = plan.statements.length;
   // 貼り付けた SQL の文の数だけカードが並ぶので、会話の中で入れ子のスクロールにせず 10 件を超えたら畳む。
+  /** この画面で「実行」を押した文。成功しても、結果ごと畳んで消さない（#7609）。 */
+  const [ranStatements, setRanStatements] = useState<readonly number[]>([]);
   // 実行中・失敗した文は畳んでも出す（#4636）。結果を確認できない文も、「すべて実行」でもう一度動くので隠さない（#7609）。
   const statementList = useCollapsedList(plan.statements, {
     pinned: (statement) => {
       const status = executions.statements[statement.index]?.status;
-      return status === "running" || status === "failed";
+      return status === "running" || status === "failed" || ranStatements.includes(statement.index);
     },
   });
   /** 「すべて実行」をやり直している間は、前の「結果を確認できません」を出さない（今の実行が止まったように読める。#7609）。 */
@@ -685,6 +687,7 @@ function DbAdminChatTurn({
     if (body.mode === "all") {
       update((current) => ({ ...current, runAll: { status: "running", startedAtMs } }));
     } else {
+      setRanStatements((current) => [...current, body.statement_index]);
       update((current) => ({
         ...current,
         statements: { ...current.statements, [body.statement_index]: { status: "running", startedAtMs } },

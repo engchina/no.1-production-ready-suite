@@ -344,8 +344,17 @@ async function setup(
         json: { detail: "この回答の SQL は実行中です。完了後にもう一度実行してください。" },
       });
     }
-    turn.active_run = null;
     const statements = turn.plan.statements;
+    if (turn.active_run) {
+      // 止まった印は、対象の文の最後の実行に移る（backend と同じ）。
+      const { statement_index: target, started_at: executedAt } = turn.active_run;
+      const lost = statements.filter((item) => target === null || item.index === target);
+      turn.statement_executions = [
+        ...turn.statement_executions.filter((saved) => !lost.some((item) => item.index === saved.index)),
+        ...lost.map((item) => ({ ...savedExecution(item.index, "unconfirmed", null), executed_at: executedAt })),
+      ];
+      turn.active_run = null;
+    }
     const results =
       request.mode === "all"
         ? (executeAll?.(request, turn) ?? statements.map((item) => selectResultFor(item.index)))
@@ -1229,9 +1238,10 @@ test("止まった「すべて実行」のやり直し中は前の案内を出�
   turn.active_run = activeRun("unconfirmed", null);
   await setup(page, { conversations: [savedConversation("run-9", "多くの文の会話", [turn])] });
   let release = () => {};
+  let released = false;
   const held = new Promise<void>((resolve) => (release = resolve));
   await page.route("**/api/nl2sql/db-admin-chat/execute", async (route) => {
-    await held;
+    if (!released) await held;
     return route.fallback();
   });
   await page.goto("/db-admin-chat");
@@ -1242,13 +1252,19 @@ test("止まった「すべて実行」のやり直し中は前の案内を出�
   await expect(statements).toHaveCount(12);
   await expect(notices).toHaveCount(13);
   await expect(toggle).toHaveCount(0);
+  // 1 文だけ実行し直しても、その文と結果が畳まれて消えない。
+  released = true;
+  await statements.nth(11).getByTestId("db-admin-chat-execute").click();
+  await expect(statements.nth(11).getByTestId("db-admin-chat-result")).toBeVisible();
+  await expect(statements).toHaveCount(12);
+  released = false;
   await page.getByTestId("db-admin-chat-run-all").click();
   await expect(page.getByTestId("db-admin-chat-run-all-running")).toBeVisible();
   await expect(notices).toHaveCount(0);
   release();
   await expect(page.getByTestId("db-admin-chat-run-all-summary")).toBeVisible();
   await expect(notices).toHaveCount(0);
-  await expect(statements).toHaveCount(10);
+  await expect(statements).toHaveCount(11); // 先頭の 10 文と、この画面で実行した文
   await expect(toggle).toBeVisible();
 });
 
