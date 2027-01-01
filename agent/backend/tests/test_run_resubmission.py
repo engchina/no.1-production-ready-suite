@@ -13,7 +13,7 @@ from pytest import MonkeyPatch
 from security_support import client, login
 from test_chat_attachments import Setup, setup
 
-from app.features.agent import router, runtime_checkpoint_store
+from app.features.agent import router, run_facts_store, runtime_checkpoint_store
 from app.features.agent.runtime import (
     AgentProfile,
     AgentRuntimeOracleCheckpointRepository,
@@ -170,11 +170,15 @@ def test_resend_after_a_failed_save_creates_one_usable_run(
             raise failures.pop()
 
     monkeypatch.setattr(runtime_checkpoint_store, "write_entities", write_entities)
+    facts: list[str] = []
+    monkeypatch.setattr(run_facts_store, "record_run", lambda run, **_extra: facts.append(run.id))
     with pytest.raises(RuntimeError, match="ORA-03113"):
         repository.create_builtin_run(request)
 
     repository.check_not_submitted(request, None)  # 受け付けた Run は無い
+    assert facts == []  # 実行履歴・利用状況にも残さない
     resent = repository.create_builtin_run(request)
+    assert facts == [resent.id]
     assert repository.begin_builtin_run(resent.id) is not None
     repository.flush_writes()
     assert sorted(run.id for run in table.snapshot().runs) == sorted([*kept, resent.id])

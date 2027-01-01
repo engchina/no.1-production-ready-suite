@@ -3036,7 +3036,6 @@ class AgentRuntimeRepository:
                 # 会話 ID を先に確定し、添付の確定までは別プロセスも取得できなくする。
                 run.metadata[_ATTACHMENT_BINDING] = True
             self._persist_locked()
-            self._record_fact_locked(run)
             return run.model_copy(deep=True)
 
         try:
@@ -3051,6 +3050,10 @@ class AgentRuntimeRepository:
             for run_id in submitted:
                 self._discard_unsaved_run(run_id)
             raise
+        # 事実（実行履歴・利用状況）は、保存できた Run だけを、今の状態で記録する。
+        with self._lock:
+            if (saved := self._runs.get(created.id)) is not None:
+                self._record_fact_locked(saved)
         if not attachments or bind_attachments is None:
             return created
 
