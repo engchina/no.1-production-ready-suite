@@ -108,9 +108,10 @@ def test_deleting_one_sample_keeps_the_other_tables_in_the_catalog(
         refresh(delete(deleted).schema_refresh_job_id)
         assert after == {(t.owner, t.table_name): t for t in repository.load_catalog().tables}
     finally:
-        # 表とサンプルを消し、保存した一覧にも残さない。
+        # 先に DB から全部消す。一覧の同期が失敗しても、表とサンプルを残さない。
         with live_catalog_adapter.connection() as connection, connection.cursor() as cursor:
             cursor.execute(f"DROP TABLE {name} PURGE")
-        sync_table("absent")
         for dataset in (deleted, kept):
-            refresh(service.delete_sample_data(request(dataset)).schema_refresh_job_id)
+            service.delete_sample_data(request(dataset))
+        # 待ちの job に対象が足されるので、1 回の同期で全部が一覧から消える。
+        sync_table("absent")
