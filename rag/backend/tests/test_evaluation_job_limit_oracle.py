@@ -15,12 +15,12 @@ import pytest
 
 from app.clients import oracle as oracle_module
 from app.clients.oracle import OracleClient
+from app.rag.evaluation import EvaluationProgressCallback
 from app.rag.evaluation_jobs import (
     EvaluationJobLimitError,
     EvaluationJobOutcome,
     EvaluationJobRecord,
     EvaluationJobService,
-    EvaluationProgressCallback,
     OracleEvaluationJobStore,
 )
 from tests import _oracle_test_db
