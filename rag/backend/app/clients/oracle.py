@@ -6839,11 +6839,26 @@ class OracleClient:
             return None
         return int(cast(int, row["num_neighbors"])), int(cast(int, row["ef_construction"]))
 
-    async def create_evaluation_job(self, job: Mapping[str, object]) -> None:
-        """品質評価の job を RUNNING で作る（#390）。heartbeat の時刻は DB の時計にする。"""
+    async def create_evaluation_job(
+        self, job: Mapping[str, object], *, max_running: int | None = None
+    ) -> bool:
+        """品質評価の job を RUNNING で作る（#390）。heartbeat の時刻は DB の時計にする。
 
-        await self._run_transaction(
-            lambda connection: _execute(
+        実行中の job が `max_running` 件あれば、作らずに False を返す。
+        """
+
+        def operation(connection: OracleConnectionProtocol) -> bool:
+            if max_running is not None:
+                _serialize_evaluation_start(connection)
+                row = _fetch_one(
+                    connection,
+                    "SELECT COUNT(*) AS running_count FROM rag_evaluation_jobs "
+                    "WHERE status = 'RUNNING'",
+                    {},
+                )
+                if row is not None and int(cast(int, row["running_count"])) >= max_running:
+                    return False
+            _execute(
                 connection,
                 """
                 INSERT INTO rag_evaluation_jobs (
@@ -6904,7 +6919,9 @@ class OracleClient:
                     "user_uuid": job.get("user_uuid"),
                 },
             )
-        )
+            return True
+
+        return await self._run_transaction(operation)
 
     async def get_evaluation_job(
         self, job_id: str, *, viewer: EvaluationJobVisibility
@@ -7251,13 +7268,6 @@ class OracleClient:
             )
 
         return await self._run_transaction(operation)
-
-    async def count_running_evaluation_jobs(self) -> int:
-        """実行中（RUNNING）の品質評価の job の数を返す（同時に動かす数の上限の判定）。"""
-        row = await self._fetch_one(
-            "SELECT COUNT(*) AS running_count FROM rag_evaluation_jobs WHERE status = 'RUNNING'"
-        )
-        return int(cast(int, row.get("running_count") or 0)) if row else 0
 
     async def purge_evaluation_jobs(self, *, retention_days: int) -> int:
         """保持期間を過ぎた、終わった品質評価の job を消す（0 以下は無期限で消さない）。"""
@@ -12205,6 +12215,25 @@ def _record_extracted_text_hash(
         {**binds, "duplicate_of_document_id": canonical_id},
     )
     return canonical_id
+
+
+def _serialize_evaluation_start(connection: OracleConnectionProtocol) -> None:
+    """品質評価の開始(数えて行を足す)を、transaction の終わりまで 1 件ずつにする(#7608)。
+
+    同じ主キーの行を入れると、先に入れた transaction が終わるまで Oracle が待たせるので、決まった
+    ID の行を入れてすぐ消す(行は誰にも見えず、残らない)。評価の表は lock しないので、実行中の
+    評価の heartbeat・進捗の更新は待たない。job の ID は uuid なので、この ID とは重ならない。
+    """
+    binds = {"lock_id": "evaluation-start-lock"}
+    _execute(
+        connection,
+        """
+        INSERT INTO rag_evaluation_jobs (job_id, kind, status, time_limit_seconds)
+        VALUES (:lock_id, 'run', 'RUNNING', 1)
+        """,
+        binds,
+    )
+    _execute(connection, "DELETE FROM rag_evaluation_jobs WHERE job_id = :lock_id", binds)
 
 
 def delete_document_rows(connection: OracleConnectionProtocol, document_id: str) -> bool:

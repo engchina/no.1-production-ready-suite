@@ -290,7 +290,9 @@ def current_evaluation_job_viewer() -> EvaluationJobViewer:
 class EvaluationJobStore(Protocol):
     """job の状態の保存先（Oracle / memory）。"""
 
-    async def create(self, record: EvaluationJobRecord) -> None: ...
+    async def create(
+        self, record: EvaluationJobRecord, *, max_running: int | None = None
+    ) -> bool: ...
 
     async def get(
         self, job_id: str, *, viewer: EvaluationJobViewer
@@ -348,8 +350,6 @@ class EvaluationJobStore(Protocol):
         self, *, stale_seconds: float, error_message: str, lease_owner: str | None = None
     ) -> int: ...
 
-    async def count_running(self) -> int: ...
-
     async def purge(self, *, retention_days: int) -> int: ...
 
 
@@ -365,11 +365,15 @@ class MemoryEvaluationJobStore:
         self._jobs: dict[str, EvaluationJobRecord] = {}
         self._case_rows: dict[str, list[EvaluationJobCaseRow]] = {}
 
-    async def create(self, record: EvaluationJobRecord) -> None:
+    async def create(self, record: EvaluationJobRecord, *, max_running: int | None = None) -> bool:
+        running = sum(1 for job in self._jobs.values() if job.status == "RUNNING")
+        if max_running is not None and running >= max_running:
+            return False
         now = self._clock()
         self._jobs[record.job_id] = replace(
             record, status="RUNNING", created_at=now, started_at=now, heartbeat_at=now
         )
+        return True
 
     def uses_source_workbook(self, workbook_id: str) -> bool:
         """アップロードした Excel を使う job が残っているか。"""
@@ -529,9 +533,6 @@ class MemoryEvaluationJobStore:
                 count += 1
         return count
 
-    async def count_running(self) -> int:
-        return sum(1 for record in self._jobs.values() if record.status == "RUNNING")
-
     async def purge(self, *, retention_days: int) -> int:
         if retention_days <= 0:
             return 0
@@ -553,8 +554,8 @@ class OracleEvaluationJobStore:
     def __init__(self, client: OracleClient | None = None) -> None:
         self._client = client or OracleClient()
 
-    async def create(self, record: EvaluationJobRecord) -> None:
-        await self._client.create_evaluation_job(
+    async def create(self, record: EvaluationJobRecord, *, max_running: int | None = None) -> bool:
+        return await self._client.create_evaluation_job(
             {
                 "job_id": record.job_id,
                 "kind": record.kind,
@@ -569,7 +570,8 @@ class OracleEvaluationJobStore:
                 "generate_answer": record.generate_answer,
                 "answer_model_id": record.answer_model_id,
                 "user_uuid": record.user_uuid,
-            }
+            },
+            max_running=max_running,
         )
 
     async def get(self, job_id: str, *, viewer: EvaluationJobViewer) -> EvaluationJobRecord | None:
@@ -671,9 +673,6 @@ class OracleEvaluationJobStore:
         return await self._client.fail_stale_evaluation_jobs(
             stale_seconds=stale_seconds, error_message=error_message, lease_owner=lease_owner
         )
-
-    async def count_running(self) -> int:
-        return await self._client.count_running_evaluation_jobs()
 
     async def purge(self, *, retention_days: int) -> int:
         return await self._client.purge_evaluation_jobs(retention_days=retention_days)
@@ -909,10 +908,6 @@ class EvaluationJobService:
             with contextlib.suppress(Exception):
                 # 保持期間を過ぎた job の削除は補助。失敗しても投入は止めない。
                 await store.purge(retention_days=EVALUATION_JOB_RETENTION_DAYS)
-        if await store.count_running() >= self._max_running:
-            raise EvaluationJobLimitError(
-                EVALUATION_JOB_LIMIT_MESSAGE.format(limit=self._max_running)
-            )
         tenant_id_hash, user_id_hash, user_uuid = self._owner()
         record = EvaluationJobRecord(
             job_id=job_id or uuid.uuid4().hex,
@@ -931,7 +926,11 @@ class EvaluationJobService:
             answer_model_id=answer_model_id,
             user_uuid=user_uuid,
         )
-        await store.create(record)
+        # 実行中の数の判定と登録は、保存先が 1 つの処理で行う（#7608）。
+        if not await store.create(record, max_running=self._max_running):
+            raise EvaluationJobLimitError(
+                EVALUATION_JOB_LIMIT_MESSAGE.format(limit=self._max_running)
+            )
         logger.info(
             "evaluation_job_submitted",
             extra={"job_id": record.job_id, "kind": kind, "total_cases": total_cases},
