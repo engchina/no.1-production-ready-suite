@@ -849,6 +849,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/settings/file-type-defaults"): _any(MENU_SETTINGS_FILE_TYPE_DEFAULTS),
     ("PATCH", "/settings/file-type-defaults"): _any(MENU_SETTINGS_FILE_TYPE_DEFAULTS),
     # プロファイルの上書きの欄は `/search-answer-profiles/inherited-language-pack` を読む（#7637）。
+    # SEARCH_ANSWER_PROFILES_MANAGE は #2181 からの許可で、今は使う画面が無い（#7637 で確認）。
     ("GET", "/settings/language-pack"): _any(
         MENU_SETTINGS_LANGUAGE_PACK, SEARCH_ANSWER_PROFILES_MANAGE
     ),
