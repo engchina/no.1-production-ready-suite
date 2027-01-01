@@ -8215,10 +8215,10 @@ class Nl2SqlService:
             self._persist_state()
         return deleted
 
-    def reload_profile(self, profile_id: str) -> Nl2SqlProfile:
+    def reload_profile(self, profile_id: str, *, include_archived: bool = False) -> Nl2SqlProfile:
         """cache を使わずに、保存先から読み直す。"""
         self._profile_cache.discard(profile_id)
-        return self.get_profile(profile_id)
+        return self.get_profile(profile_id, include_archived=include_archived)
 
     @contextmanager
     def profile_assets_lock(
@@ -8330,6 +8330,35 @@ class Nl2SqlService:
         資産の削除は元に戻せない。版の照合と「削除中」の印を 1 つの行 lock の中で済ませてから
         資産を消し、その間の保存と反映を断る（#7611）。
         """
+        if expected_etag is None:
+            return self._delete_profile_exclusively(profile_id, None)
+        before = self.reload_profile(profile_id, include_archived=True)
+        try:
+            return self._delete_profile_exclusively(profile_id, expected_etag)
+        except IncrementalVersionConflict:
+            # 待つ間に終わった反映が、旧名の印を消して版を進めただけなら、内容は利用者が見た
+            # ものと同じなので、削除を続ける。
+            after = self.reload_profile(profile_id, include_archived=True)
+            same = self._edited_content(before) == self._edited_content(after)
+            if before.etag != expected_etag or not same:
+                raise
+            return self._delete_profile_exclusively(profile_id, after.etag)
+
+    @staticmethod
+    def _edited_content(profile: Nl2SqlProfile) -> dict[str, Any]:
+        """業務プロファイルのうち、利用者が編集する内容（版と旧名の印を除く）。"""
+        return profile.model_dump(
+            exclude={
+                "etag": True,
+                "version": True,
+                "updated_at": True,
+                "select_ai_config": {"previous_profile_name"},
+            }
+        )
+
+    def _delete_profile_exclusively(
+        self, profile_id: str, expected_etag: str | None
+    ) -> ProfileDeleteData:
         with self.profile_assets_lock(
             profile_id,
             "delete",

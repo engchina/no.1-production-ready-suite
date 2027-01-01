@@ -72,7 +72,8 @@ async def import_example(file: UploadFile) -> ApiResponse[ImportData]:
 - 正常停止では、このプロセスが開始した job を off-loop で中断してから pool を閉じる。同期呼び出しの強制 kill は行わず、中断後の戻り値を破棄し後続 phase を開始しない。
 - 同じ業務プロファイルの反映と削除は、1 つずつ動かす（[D-7610](decisions/D-7610-profile-assets-one-at-a-time.md)）。`Nl2SqlService.profile_assets_lock()` が、業務プロファイルの行 lock の中で `NL2SQL_STATE_DOCUMENTS` の `profile_assets_lock` に印を付ける。印の期限は 60 秒で、動いている process が 15 秒ごとに延ばす。落ちたら期限の後に次が動く。
 - 反映の job は、印を取れるまで受付のまま待つ。取れたら、受付の時の版ではなく保存済みの最新の版を書く。書いた後に版が進んでいたら、同じ job が最新の版を書き直す。業務プロファイルは cache（別の process の保存を最長 5 秒見ない）を使わずに読む。
-- 削除は、印と版の照合を 1 つの行 lock の中で済ませてから資産を消す。動いている反映は 20 秒まで待ち、終わらなければ 409（`PROFILE_SYNC_RUNNING`）。削除中の保存・反映・削除は 409（`PROFILE_DELETING`）。反映中の保存は断らない。
+- 削除は、印と版の照合を 1 つの行 lock の中で済ませてから資産を消す。動いている反映は 20 秒まで待ち、終わらなければ 409（`PROFILE_SYNC_RUNNING`）。待つ間の反映が旧名の印を消して版を進めただけなら、削除を続ける。反映中の保存は断らない。
+- 削除中の保存と、job を通さない反映・資産の片付けは、すぐ 409（`PROFILE_DELETING`）。反映の job は受け付けて待ち、削除されたら `cancelled`（`PROFILE_DELETED`）にする。2 つ目の削除は 20 秒まで待つ。
 - Oracle 操作は部分反映の可能性があるため、中断は成功と断定しない。日本語メッセージで Oracle Profile / Agent の確認を促し、明示的な再試行だけを受け付ける。自プロセスの前回呼び出しがまだ残っている場合は再試行を拒否する。
 
 ## オントロジー AI 構築
