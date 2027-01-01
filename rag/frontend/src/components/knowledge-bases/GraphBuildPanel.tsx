@@ -54,11 +54,23 @@ export function GraphBuildPanel({ id, settings, onRefreshSettings, onStarted }: 
   const overview = useGraphOverview(id, settings.revision);
   const start = useMutation({
     retry: false,
-    mutationFn: ({ kind, request_key, config_revision, generation, manifest_digest, policy_digest }: Estimate & Pick<Build, "kind"> & { request_key: string }) =>
-      graphPost<Build>(id, "builds", {
-        kind, request_key, config_revision, generation, manifest_digest, policy_digest,
-      }),
-    onSuccess: (_, { kind }) => {
+    mutationFn: async ({ kind, request_key, config_revision, generation, manifest_digest, policy_digest }: Estimate & Pick<Build, "kind"> & { request_key: string }) => {
+      try {
+        return await graphPost<Build>(id, "builds", {
+          kind, request_key, config_revision, generation, manifest_digest, policy_digest,
+        });
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 409)) throw error;
+        // ほかの人が先に始めた・上限に達したときは、読み直した状態の案内を出す。対象や設定が変わったと
+        // みなすのは、ほかに理由が無いときだけ（#7614）。
+        void cache.invalidateQueries({ queryKey: ["kb-graph-history", id] });
+        const [{ data: latest }] = await Promise.all([query.refetch(), overview.refetch()]);
+        if (latest?.blocking_reason) return null;
+        throw error;
+      }
+    },
+    onSuccess: (build, { kind }) => {
+      if (!build) return;
       void cache.invalidateQueries({ queryKey: ["kb-graph-history", id] });
       void cache.invalidateQueries({ queryKey: ["kb-graph-overview", id] });
       toast.success(t(kind === "diff" ? "knowledgeBases.graph.diffAccepted" : "knowledgeBases.graph.accepted"));
