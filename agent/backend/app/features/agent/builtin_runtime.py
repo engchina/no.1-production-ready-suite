@@ -372,6 +372,7 @@ from app.features.agent.tool_media import (
     plan_image_delivery,
     strip_image_data,
 )
+from app.features.agent.tool_threads import run_tool_in_thread
 from app.features.agent.tools import (
     MCP_TOOL_SEPARATOR,
     ExternalToolError,
@@ -2759,7 +2760,7 @@ class _ToolRecorder:
         if abortable:
             result = await _invoke_abortable(self.run_id, call.name, invoke)
         else:
-            result = await asyncio.to_thread(invoke)
+            result = await run_tool_in_thread(invoke)
         if scoped is not None and result.success and isinstance(result.output, dict):
             # 一覧・推薦の結果は範囲で絞ってから記録し、モデルへ返す（#1378）。
             output, removed = scoped.filter_output(result.output)
@@ -2855,7 +2856,7 @@ async def _invoke_abortable(
     from app.features.agent.runtime import runtime_repository
 
     with call_abort.bind_call_abort(run_id) as abort:
-        work = asyncio.ensure_future(asyncio.to_thread(invoke))
+        work = asyncio.ensure_future(run_tool_in_thread(invoke))
 
         async def watch() -> None:
             while not abort.aborted:
