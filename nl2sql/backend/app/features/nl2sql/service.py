@@ -4558,19 +4558,49 @@ def _db_admin_chat_statement_last_execution(
     )
 
 
+def _db_admin_chat_settled_turn(turn: DbAdminChatTurn) -> DbAdminChatTurn:
+    """止まった実行の印を、対象の文の最後の実行（`unconfirmed`）に移す（#7609）。
+
+    印は 1 つだけなので、ほかの文を実行すると置き換わる。文ごとに残して、その文を実行し直すまで
+    「結果を確認できません」を消さない。
+    """
+
+    run = turn.active_run
+    if run is None or run.status == "running":
+        return turn
+    lost = [
+        DbAdminChatStatementLastExecution(
+            index=item.index,
+            executed_at=run.started_at,
+            mode=run.mode,
+            batch_id=run.batch_id,
+            status="unconfirmed",
+            outcome="結果を確認できない（実行の途中で止まった）",
+        )
+        for item in turn.plan.statements
+        if run.statement_index in (None, item.index)
+    ]
+    indexes = {item.index for item in lost}
+    kept = [item for item in turn.statement_executions if item.index not in indexes]
+    return turn.model_copy(
+        update={
+            "active_run": None,
+            "statement_executions": sorted([*kept, *lost], key=lambda item: item.index),
+        }
+    )
+
+
 def _db_admin_chat_turn_outcome(turn: DbAdminChatTurn) -> str:
     """ターンの文ごとの最後の実行の要約を、続きの質問の文脈の 1 つの文にする。"""
 
+    turn = _db_admin_chat_settled_turn(turn)
     outcomes = {item.index: item.outcome for item in turn.statement_executions if item.outcome}
     run = turn.active_run
     if run is not None:
-        text = "実行中" if run.status == "running" else "結果を確認できない（実行の途中で止まった）"
-        targets = (
-            [item.index for item in turn.plan.statements]
-            if run.statement_index is None
-            else [run.statement_index]
-        )
-        outcomes |= dict.fromkeys(targets, text)
+        targets = [
+            item.index for item in turn.plan.statements if run.statement_index in (None, item.index)
+        ]
+        outcomes |= dict.fromkeys(targets, "実行中")
     lines = [f"#{index}: {outcome}" for index, outcome in sorted(outcomes.items())]
     return "\n".join(lines)[:2000]
 
@@ -15114,17 +15144,20 @@ class Nl2SqlService:
             "turn_id": request.turn_id,
             "statement_total": len(turn.plan.statements),
         }
-        if request.mode == "all":
-            data, confirmation_given = self._execute_db_admin_chat_all(turn, request, audit_link)
-        else:
-            data, confirmation_given = self._execute_db_admin_chat_statement(
-                turn, request, audit_link
-            )
-        if any(item.status == "confirmation_required" for item in data.statements):
-            return data
-        self._save_db_admin_chat_execution(
-            request.conversation_id, turn, data, confirmation_given=confirmation_given
+        run_statements = (
+            self._execute_db_admin_chat_all
+            if request.mode == "all"
+            else self._execute_db_admin_chat_statement
         )
+        # 実行中の印は、確認語などを確かめた所（`run_scope.enter_context`）で付け、要約の保存まで
+        # 保つ。途中の例外は、どこで出ても「結果を確認できません」にする。
+        with ExitStack() as run_scope:
+            data, confirmation_given = run_statements(turn, request, audit_link, run_scope)
+            if any(item.status == "confirmation_required" for item in data.statements):
+                return data
+            self._save_db_admin_chat_execution(
+                request.conversation_id, turn, data, confirmation_given=confirmation_given
+            )
         return data
 
     @contextmanager
@@ -15149,7 +15182,7 @@ class Nl2SqlService:
                 started_at=_utc_now(),
                 expires_at=expires_at(_DB_ADMIN_CHAT_RUN_LEASE_SECONDS),
             )
-            return latest.model_copy(update={"active_run": run})
+            return _db_admin_chat_settled_turn(latest).model_copy(update={"active_run": run})
 
         def extend(seconds: float) -> None:
             def change(latest: DbAdminChatTurn) -> DbAdminChatTurn:
@@ -15197,6 +15230,7 @@ class Nl2SqlService:
         turn: DbAdminChatTurn,
         request: DbAdminChatTurnExecuteRequest,
         audit_link: dict[str, Any],
+        run_scope: ExitStack,
     ) -> tuple[DbAdminChatExecuteData, bool]:
         """1 文を実行する。SELECT は押せば実行、変える文は確認語があるときだけ実行する。"""
 
@@ -15225,19 +15259,21 @@ class Nl2SqlService:
             # 確認語は対象の名前で確かめたので、管理 SQL の実行には ADMIN_EXECUTE として渡す。
             internal_confirmation = "ADMIN_EXECUTE"
             confirmation_given = True
-        with self._db_admin_chat_active_run(turn, request, audit_link["batch_id"]):
-            result = self._execute_db_admin_sql(
-                DbAdminExecuteRequest(
-                    sql=statement.sql,
-                    row_limit=request.row_limit,
-                    confirmation=internal_confirmation,
-                    reason=request.reason or "db-admin-chat",
-                ),
-                source="db_admin_chat",
-                chat=True,
-                confirmation_given=confirmation_given,
-                audit_detail={**audit_link, "statement_index": index},
-            )
+        run_scope.enter_context(
+            self._db_admin_chat_active_run(turn, request, audit_link["batch_id"])
+        )
+        result = self._execute_db_admin_sql(
+            DbAdminExecuteRequest(
+                sql=statement.sql,
+                row_limit=request.row_limit,
+                confirmation=internal_confirmation,
+                reason=request.reason or "db-admin-chat",
+            ),
+            source="db_admin_chat",
+            chat=True,
+            confirmation_given=confirmation_given,
+            audit_detail={**audit_link, "statement_index": index},
+        )
         # 1 文だけを実行したので、結果の文の番号をターンの中の番号にそろえる。
         result.statements = [item.model_copy(update={"index": index}) for item in result.statements]
         return (
@@ -15343,6 +15379,7 @@ class Nl2SqlService:
         turn: DbAdminChatTurn,
         request: DbAdminChatTurnExecuteRequest,
         audit_link: dict[str, Any],
+        run_scope: ExitStack,
     ) -> tuple[DbAdminChatExecuteData, bool]:
         """すべての文を上から順に、1 つの管理の接続とトランザクションで実行する。
 
@@ -15384,46 +15421,44 @@ class Nl2SqlService:
         ]
         raw: list[dict[str, Any]] = []
         unavailable_status = ""
-        with self._db_admin_chat_active_run(turn, request, batch_id):
-            if self._use_oracle_runtime():
-                try:
-                    raw = self._oracle_adapter.execute_admin_script(
-                        sql_list,
-                        query_indexes=frozenset(
-                            item.index for item in statements if item.select_only
-                        ),
-                        max_rows=request.row_limit,
-                    )
-                except OracleAdapterError as exc:
-                    # 接続できないなど、文を実行する前の失敗。最初の文の失敗として示し、
-                    # 後ろは実行しない。
-                    warnings.append(str(exc))
-                    raw = [
-                        {
-                            "index": 1,
-                            "statement_type": statements[0].statement_type,
-                            "status": "error",
-                            "sql": sql_list[0],
-                            "error_message": str(exc),
-                        }
-                    ]
-            elif plan.read_only:
-                for item, sql in zip(statements, sql_list, strict=True):
-                    selected = self._mock_execute(sql, request.row_limit)
-                    raw.append(
-                        {
-                            "index": item.index,
-                            "statement_type": "SELECT",
-                            "status": "success",
-                            "sql": sql,
-                            "row_count": selected.total,
-                            "message": f"{selected.total} rows",
-                            "select_result": selected,
-                        }
-                    )
-            else:
-                warnings.append("Admin SQL 実行には NL2SQL_RUNTIME_MODE=oracle が必要です。")
-                unavailable_status = "requires_oracle"
+        run_scope.enter_context(self._db_admin_chat_active_run(turn, request, batch_id))
+        if self._use_oracle_runtime():
+            try:
+                raw = self._oracle_adapter.execute_admin_script(
+                    sql_list,
+                    query_indexes=frozenset(item.index for item in statements if item.select_only),
+                    max_rows=request.row_limit,
+                )
+            except OracleAdapterError as exc:
+                # 接続できないなど、文を実行する前の失敗。最初の文の失敗として示し、
+                # 後ろは実行しない。
+                warnings.append(str(exc))
+                raw = [
+                    {
+                        "index": 1,
+                        "statement_type": statements[0].statement_type,
+                        "status": "error",
+                        "sql": sql_list[0],
+                        "error_message": str(exc),
+                    }
+                ]
+        elif plan.read_only:
+            for item, sql in zip(statements, sql_list, strict=True):
+                selected = self._mock_execute(sql, request.row_limit)
+                raw.append(
+                    {
+                        "index": item.index,
+                        "statement_type": "SELECT",
+                        "status": "success",
+                        "sql": sql,
+                        "row_count": selected.total,
+                        "message": f"{selected.total} rows",
+                        "select_result": selected,
+                    }
+                )
+        else:
+            warnings.append("Admin SQL 実行には NL2SQL_RUNTIME_MODE=oracle が必要です。")
+            unavailable_status = "requires_oracle"
 
         by_index = {int(item.get("index") or 0): item for item in raw}
         succeeded = [
@@ -15640,10 +15675,16 @@ class Nl2SqlService:
             if latest.active_run is not None and latest.active_run.batch_id == data.batch_id:
                 update["active_run"] = None
             if latest.revision == turn.revision:
-                kept = [item for item in latest.statement_executions if item.index not in changed]
-                update["statement_executions"] = sorted(
-                    [*kept, *changed.values()], key=lambda item: item.index
-                )
+                saved = {item.index: item for item in latest.statement_executions}
+                # 実行しなかった文は、前の「結果を確認できない」を残す。
+                saved |= {
+                    index: item
+                    for index, item in changed.items()
+                    if item.status != "not_run"
+                    or index not in saved
+                    or saved[index].status != "unconfirmed"
+                }
+                update["statement_executions"] = [saved[index] for index in sorted(saved)]
                 update["correction_attempts"] = record_failures(latest, list(changed.values()))
                 if run_all is not None:
                     update["last_run_all"] = run_all
@@ -15698,6 +15739,7 @@ class Nl2SqlService:
 
         def replace(latest: DbAdminChatTurn) -> DbAdminChatTurn:
             _ensure_db_admin_chat_turn_writable(latest, turn.revision)
+            latest = _db_admin_chat_settled_turn(latest)
             attempts = record_failures(latest, latest.statement_executions)
             if statement_index is not None:
                 attempts = [
@@ -15709,7 +15751,6 @@ class Nl2SqlService:
             elif delta:
                 # 文の対応を決められない全体の差し替えでは、別の文へ履歴を結び付けない。
                 attempts = []
-            run = latest.active_run
             return latest.model_copy(
                 update={
                     "plan": plan,
@@ -15728,8 +15769,6 @@ class Nl2SqlService:
                         item for item in latest.statement_executions if item.index in unchanged
                     ],
                     "last_run_all": None,
-                    # 結果を確認できない実行は、SQL が変わらない文の分だけ残す。
-                    "active_run": run if run and run.statement_index in unchanged else None,
                 }
             )
 

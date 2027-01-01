@@ -94,6 +94,14 @@ function savedTimes(executedAt: string, elapsedMs: number): { startedAtMs: numbe
 export function dbAdminChatSavedStatementExecution(
   saved: DbAdminChatStatementLastExecution,
 ): DbAdminChatExecution {
+  if (saved.status === "unconfirmed") {
+    return {
+      status: "failed",
+      ...savedTimes(saved.executed_at, 0),
+      serverAt: saved.executed_at,
+      active: "unconfirmed",
+    };
+  }
   return {
     status: saved.status === "succeeded" ? "done" : saved.status === "not_run" ? "not_run" : "failed",
     ...savedTimes(saved.executed_at, saved.result?.timing?.elapsed_ms ?? 0),

@@ -200,31 +200,93 @@ def test_heartbeat_keeps_a_long_run(
         assert latest.status == "running" and latest.expires_at > first.expires_at
 
 
-def test_run_of_a_crashed_process_is_unconfirmed_and_not_repeated(
-    chat: Any,
-    sent: Any,
-    held: _Held,
-) -> None:
-    service = chat[0]
+def _crashed(chat: Any, sent: Any, statement_index: int | None) -> None:
+    """実行した process が落ちて、期限の過ぎた印が残った状態にする。"""
     past = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
     run = DbAdminChatActiveRun(
-        batch_id="crashed", mode="statement", statement_index=1, started_at=past, expires_at=past
+        batch_id="crashed",
+        mode="all" if statement_index is None else "statement",
+        statement_index=statement_index,
+        started_at=past,
+        expires_at=past,
     )
-    service._db_admin_chat_store.update_turn(
+    chat[0]._db_admin_chat_store.update_turn(
         sent.conversation.id,
         sent.turn.turn_id,
         lambda turn: turn.model_copy(update={"active_run": run}),
     )
+
+
+def _statuses(sent: Any) -> dict[int, str]:
+    return {item.index: item.status for item in _turn(sent).statement_executions}
+
+
+def test_run_of_a_crashed_process_is_unconfirmed_and_not_repeated(
+    chat: Any, sent: Any, held: _Held
+) -> None:
+    _crashed(chat, sent, 1)
     held.release.set()
     turn = _turn(sent)
     assert turn.active_run.status == "unconfirmed" and held.calls == 0
     assert turn.model_dump(mode="json")["active_run"]["status"] == "unconfirmed"
     # 続きの質問の文脈にも、結果が分からないことを渡す。
-    assert _db_admin_chat_turn_outcome(turn).startswith("#1: 結果を確認できない")
-    # ほかの文の SQL を直しても、確認できない実行の印は残る。
-    assert _replace(sent, "DELETE FROM APP.ITEM_STOCK WHERE QTY = 2", 2).active_run is not None
+    assert _db_admin_chat_turn_outcome(turn) == "#1: 結果を確認できない（実行の途中で止まった）"
     _execute(sent, statement_index=1)
     assert held.calls == 1 and _turn(sent).active_run is None
+    assert _statuses(sent)[1] != "unconfirmed"
+
+
+def test_running_another_statement_keeps_the_unconfirmed_one(chat: Any, sent: Any) -> None:
+    """案内どおりにほかの文で確かめても、確認できない文の知らせは消えない。"""
+    _crashed(chat, sent, 2)
+    _execute(sent, statement_index=1)
+    assert _turn(sent).active_run is None
+    assert _statuses(sent) == {1: "succeeded", 2: "unconfirmed"}
+    assert "#2: 結果を確認できない" in _db_admin_chat_turn_outcome(_turn(sent))
+
+
+def test_unconfirmed_statement_is_kept_when_run_all_stops_before_it(chat: Any, sent: Any) -> None:
+    _crashed(chat, sent, 2)
+    chat[1].script_fail_at = 1
+    _execute(sent, mode="all")
+    assert _statuses(sent) == {1: "failed", 2: "unconfirmed"}
+
+
+@pytest.mark.parametrize("statement_index", [1, None], ids=["statement", "all"])
+def test_replacing_sql_keeps_unchanged_unconfirmed_statements(
+    chat: Any, sent: Any, statement_index: int | None
+) -> None:
+    _crashed(chat, sent, statement_index)
+    _replace(sent, "DELETE FROM APP.ITEM_STOCK WHERE QTY = 2", 2)
+    assert _statuses(sent) == {1: "unconfirmed"}
+
+
+def test_summary_does_not_restore_sql_replaced_while_running(
+    sent: Any, held: _Held, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """期限を延ばせない間に SQL が置き換わっても、終わった実行は前の SQL と版へ戻さない。"""
+    monkeypatch.setattr(service_module, "_DB_ADMIN_CHAT_RUN_LEASE_SECONDS", 0)
+    with held.running(sent, statement_index=1) as future:
+        _replace(sent, "DELETE FROM APP.ITEM_STOCK WHERE QTY = 99", 2)
+    future.result()
+    turn = _turn(sent)
+    assert turn.revision == 1 and "QTY = 99" in turn.plan.statements[1].sql
+    assert turn.active_run is None and _statuses(sent) == {1: "unconfirmed"}
+
+
+@pytest.mark.parametrize("kwargs", [{"statement_index": 1}, {"mode": "all"}])
+def test_failure_after_the_sql_is_unconfirmed_at_once(
+    chat: Any, sent: Any, monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, Any]
+) -> None:
+    """SQL の後の監査などの想定外の例外でも、「実行中」を残さない。"""
+
+    def fail(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("合成の失敗")
+
+    monkeypatch.setattr(chat[0], "_record_admin_audit", fail)
+    with pytest.raises(RuntimeError, match="合成の失敗"):
+        _execute(sent, **kwargs)
+    assert _turn(sent).active_run.status == "unconfirmed"
 
 
 @pytest.mark.parametrize("kwargs", [{"statement_index": 1}, {"mode": "all"}])

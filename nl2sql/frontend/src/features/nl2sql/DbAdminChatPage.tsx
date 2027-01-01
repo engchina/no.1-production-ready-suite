@@ -1,5 +1,5 @@
 import { MessageText, RunProgressCard, callBodyPath, CollapsedListToggle, useCollapsedList, CombinedBanner } from "@production-ready/ui";
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Check, ListChecks, Play, Sparkles } from "lucide-react";
 import {
@@ -340,6 +340,20 @@ export function DbAdminChatPage() {
   const refreshConversation = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: [...chatKey, conversationId] });
   }, [chatKey, conversationId, queryClient]);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const { refetch: refetchConversation } = conversation;
+  /** 実行の応答を受け取れなかったときの読み直し。backend の起動を待ち、読めるまで続ける（#7609）。 */
+  const rereadConversation = useCallback(async () => {
+    while (mounted.current && !(await refetchConversation()).isSuccess) {
+      await new Promise((resolve) => window.setTimeout(resolve, ACTIVE_RUN_POLL_MS));
+    }
+  }, [refetchConversation]);
 
   return (
     // 見出しと本文の高さの渡し方は Nl2SqlChatPage（#2332）。
@@ -448,6 +462,7 @@ export function DbAdminChatPage() {
             modelId={modelId}
             onReplaceTurn={replaceTurn}
             onExecuted={refreshConversation}
+            onResponseLost={rereadConversation}
           />
         ))}
         {pending ? (
@@ -589,6 +604,7 @@ function DbAdminChatTurn({
   modelId,
   onReplaceTurn,
   onExecuted,
+  onResponseLost,
 }: {
   conversationId: string;
   turn: DbAdminChatTurnData;
@@ -598,6 +614,7 @@ function DbAdminChatTurn({
   modelId: string;
   onReplaceTurn: (turn: DbAdminChatTurnData) => void;
   onExecuted: () => void;
+  onResponseLost: () => Promise<void>;
 }) {
   const queryClient = useQueryClient();
   const { plan } = turn;
@@ -696,9 +713,8 @@ function DbAdminChatTurn({
         void queryClient.invalidateQueries({ queryKey: ["nl2sql", "db-admin", "objects"] });
       }
     } catch (error) {
-      // 応答を受け取れなくても（時間切れ・重なり）、サーバーでは実行が進んでいることがある。読み直して今の状態を出す。
-      onExecuted();
       if (error instanceof ApiError && error.status === 409) {
+        onExecuted();
         // 実行中・SQL の変更で断られた: 前の状態に戻し、理由は通知で知らせる（読み直すとターンの表示が変わるため）。
         toast.warning(apiErrorMessage(error, t("dbAdminChat.execute.failed")));
         update((current) => {
@@ -711,6 +727,8 @@ function DbAdminChatTurn({
         });
         return;
       }
+      // 応答を受け取れない・5xx の実行は、サーバーで進んだかが分からない。失敗と決めずに、会話を読み直せてから示す。
+      if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) await onResponseLost();
       const failure = {
         status: "failed" as const,
         startedAtMs,

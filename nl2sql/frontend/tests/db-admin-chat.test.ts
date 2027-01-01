@@ -336,6 +336,13 @@ test("実行中・結果を確認できない実行は、その文か「すべ�
   assert.equal(lost.runAll?.status, "failed");
   assert.equal(lost.runAll?.active, "unconfirmed");
   assert.equal(lost.statements[1]?.status, "done");
+  // ほかの文を実行した後も、文ごとの最後の実行として残る。
+  const [first, ...rest] = savedTurn().statement_executions;
+  const kept = dbAdminChatSavedExecutions(
+    savedTurn({ statement_executions: [{ ...first!, status: "unconfirmed", result: null }, ...rest] }),
+  );
+  assert.equal(kept.statements[1]?.active, "unconfirmed");
+  assert.equal(kept.statements[1]?.saved, undefined);
 });
 
 test("画面の結果より後に進んだサーバーの実行を出し、同じ実行なら行を持つ画面の結果を保つ（#7609）", () => {

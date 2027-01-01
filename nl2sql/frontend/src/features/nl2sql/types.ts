@@ -644,7 +644,8 @@ export interface DbAdminChatStatementLastExecution {
   mode: "statement" | "all";
   batch_id: string;
   confirmation_given: boolean;
-  status: "succeeded" | "failed" | "blocked" | "not_run";
+  /** `unconfirmed` は、途中で止まって結果を確認できない実行（#7609）。 */
+  status: "succeeded" | "failed" | "blocked" | "not_run" | "unconfirmed";
   row_count: number | null;
   column_count: number | null;
   has_more: boolean;

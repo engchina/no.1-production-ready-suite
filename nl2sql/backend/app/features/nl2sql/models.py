@@ -1332,7 +1332,9 @@ class DbAdminChatStatementLastExecution(BaseModel):
     mode: Literal["statement", "all"] = "statement"
     batch_id: str = ""
     confirmation_given: bool = False
-    status: Literal["succeeded", "failed", "blocked", "not_run"]
+    # `unconfirmed` は、途中で止まって結果を確認できない実行（#7609）。その文を実行し直すか、SQL が
+    # 変わるまで残す。
+    status: Literal["succeeded", "failed", "blocked", "not_run", "unconfirmed"]
     row_count: int | None = None
     column_count: int | None = None
     has_more: bool = False

@@ -1214,6 +1214,46 @@ test("結果を確認できない実行は自動でやり直さず、利用者�
   await expect(notices).toHaveCount(1);
 });
 
+test("実行の途中で backend が止まったら、読み直せるまで待って「結果を確認できません」を出す（#7609）", { tag: "@responsive" }, async ({ page }) => {
+  const turn = storedTurn("run-5", "0 の行を 1 にする", generated(plan(["SELECT COUNT(*) FROM APP.ITEM_STOCK", "SELECT MAX(QTY) FROM APP.ITEM_STOCK"])));
+  const mock = await setup(page, { conversations: [savedConversation("run-5", "途中で止まる会話", [turn])] });
+  await page.goto("/db-admin-chat");
+  await openFromHistory(page, "途中で止まる会話");
+  const second = page.getByTestId("db-admin-chat-statement").nth(1);
+  await expect(second).toBeVisible();
+  let down = false;
+  let crashed = false;
+  let rereads = 0;
+  await page.route("**/api/nl2sql/db-admin-chat/execute", (route) => {
+    if (crashed) return route.fallback();
+    crashed = true;
+    down = true;
+    return route.fulfill({ status: 502, contentType: "text/html", body: "Bad Gateway" });
+  });
+  await page.route("**/api/nl2sql/db-admin-chat/conversations/run-5", (route) => {
+    if (!down) return route.fallback();
+    rereads += 1;
+    return route.fulfill({ status: 502, contentType: "text/html", body: "Bad Gateway" });
+  });
+  await second.getByTestId("db-admin-chat-execute").click();
+  // 読み直せない間は、失敗と決めず、もう一度押せない。
+  await expect.poll(() => rereads, { timeout: 15_000 }).toBeGreaterThan(3);
+  await expect(second.getByTestId("db-admin-chat-execution-running")).toBeVisible();
+  await expect(second.getByTestId("db-admin-chat-execute")).toBeDisabled();
+  await expect(page.getByText("SQL を実行できませんでした。")).toHaveCount(0);
+  // backend が戻ると、落ちた実行の印が見える。
+  turn.active_run = activeRun("unconfirmed", 2);
+  down = false;
+  await expect(second.getByTestId("db-admin-chat-run-unconfirmed")).toBeVisible({ timeout: 15_000 });
+  // 案内どおりに文 1 の SELECT で確かめても、文 2 の知らせは残る。
+  turn.active_run = null;
+  turn.statement_executions = [{ ...savedExecution(2, "unconfirmed", null), executed_at: "2026-10-18T00:01:00Z" }];
+  await page.getByTestId("db-admin-chat-statement").first().getByTestId("db-admin-chat-execute").click();
+  await expect(page.getByTestId("db-admin-chat-statement").first().getByTestId("db-admin-chat-result")).toBeVisible();
+  await expect(second.getByTestId("db-admin-chat-run-unconfirmed")).toBeVisible();
+  expect(mock.executeBodies).toHaveLength(1);
+});
+
 test("回答の注意書きを SQL の後に出す", { tag: "@responsive" }, async ({ page }) => {
   await setup(page, {
     responses: [
