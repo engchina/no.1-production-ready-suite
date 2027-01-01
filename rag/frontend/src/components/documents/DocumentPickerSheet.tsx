@@ -3,11 +3,11 @@ import { type ReactNode, type RefObject, useMemo, useState } from "react";
 
 import { StatusBadge } from "@production-ready/system-settings/rag-screens/StatusBadge";
 import { ListPickerSheet, type ListPickerItem } from "@production-ready/ui";
-import { ApiError, type DocumentSummary } from "@/lib/api";
+import { ApiError, type SupportGuideDocumentCandidate } from "@/lib/api";
 import { formatDateTime, formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { t } from "@/lib/i18n";
 import { listPickerLabels } from "@/lib/list-picker-labels";
-import { useDocumentCandidates } from "@/lib/queries";
+import { type DocumentCandidateSource, useDocumentCandidates } from "@/lib/queries";
 
 /** 選んだ文書の一部を選択から外す（追加できた分だけ外し、残りをもう一度追加できるようにする）。 */
 export type DocumentPickerSelection = { deselect: (documentIds: readonly string[]) => void };
@@ -18,15 +18,13 @@ export type DocumentPickerSelection = { deselect: (documentIds: readonly string[
  * `unavailableReason` が理由を返す文書は選べなくする。選んだ文書は検索語を変えても残り、「選択中だけ表示」で確かめられる。
  * 候補は開いている間だけ取り、開くたびに検索語と選択を空にする。
  */
-export function DocumentPickerSheet({
+export function DocumentPickerSheet<T extends SupportGuideDocumentCandidate>({
   open,
   id,
   testId,
   title,
-  knowledgeBaseIds,
-  scopePending = false,
-  scopeError,
-  onScopeRetry,
+  source,
+  emptyHint,
   unavailableReason,
   maxSelection,
   submitting = false,
@@ -40,15 +38,12 @@ export function DocumentPickerSheet({
   testId: string;
   /** シートの見出し（開くボタンと同じ語）。 */
   title: string;
-  /** 候補をこのナレッジベースの文書に絞る（空なら候補は無い）。未指定なら全文書。 */
-  knowledgeBaseIds?: readonly string[];
-  /** 候補を絞る範囲（`knowledgeBaseIds`）を読み込んでいる間。候補を取らずに読み込み中を出す。 */
-  scopePending?: boolean;
-  /** 候補を絞る範囲を読み込めなかったときの文言。 */
-  scopeError?: string;
-  onScopeRetry?: () => void;
+  /** 候補の範囲と取り方（`ALL_DOCUMENT_CANDIDATES`・`supportGuideDocumentCandidates`）。 */
+  source: DocumentCandidateSource<T>;
+  /** 候補が 1 件も無いときの案内。 */
+  emptyHint: string;
   /** 選べない文書の理由（「追加済み」など）。選べるなら undefined。 */
-  unavailableReason?: (document: DocumentSummary) => string | undefined;
+  unavailableReason?: (document: T) => string | undefined;
   /** 一度に選べる数の上限。 */
   maxSelection?: number;
   submitting?: boolean;
@@ -56,12 +51,12 @@ export function DocumentPickerSheet({
   status?: ReactNode;
   /** 閉じたときにフォーカスを戻す先（開くボタン）。 */
   returnFocusRef?: RefObject<HTMLElement | null>;
-  onSubmit: (documents: DocumentSummary[], selection: DocumentPickerSelection) => void;
+  onSubmit: (documents: T[], selection: DocumentPickerSelection) => void;
   onClose: () => void;
 }) {
   const [candidateQuery, setCandidateQuery] = useState("");
   // 選んだ文書（検索語を変えても残す。名前を出すために文書ごと持つ）。
-  const [selected, setSelected] = useState<Map<string, DocumentSummary>>(() => new Map());
+  const [selected, setSelected] = useState<Map<string, T>>(() => new Map());
   // 開くたびに検索語と選択を空にする（一覧の中の状態は ListPickerSheet が作り直す）。
   // 閉じる間（シートが滑って消える間）は前の内容を出したままにする。
   const [wasOpen, setWasOpen] = useState(open);
@@ -72,17 +67,13 @@ export function DocumentPickerSheet({
       setSelected(new Map());
     }
   }
-  const scoped = knowledgeBaseIds !== undefined;
-  const candidates = useDocumentCandidates(
-    { q: candidateQuery || undefined, knowledgeBaseIds },
-    { enabled: open && !scopePending && !scopeError && (!scoped || knowledgeBaseIds.length > 0) },
-  );
+  const candidates = useDocumentCandidates(source, candidateQuery || undefined, { enabled: open });
 
   const pages = candidates.data?.pages;
   const documents = useMemo(() => {
     // offset のページングは、取込中に文書が増えると前のページと重なることがあるので、ID で重複を除く。
     const seen = new Set<string>();
-    const result: DocumentSummary[] = [];
+    const result: T[] = [];
     for (const page of pages ?? []) {
       for (const document of page.items) {
         if (seen.has(document.id)) continue;
@@ -95,7 +86,7 @@ export function DocumentPickerSheet({
   const total = pages?.[pages.length - 1]?.total ?? 0;
   const full = maxSelection !== undefined && selected.size >= maxSelection;
 
-  const toItem = (document: DocumentSummary): ListPickerItem => {
+  const toItem = (document: T): ListPickerItem => {
     const reason =
       unavailableReason?.(document) ??
       (full && !selected.has(document.id)
@@ -168,13 +159,11 @@ export function DocumentPickerSheet({
         value: candidateQuery,
         onSearch: setCandidateQuery,
       }}
-      loading={scopePending || (candidates.isPending && candidates.fetchStatus !== "idle")}
+      loading={candidates.isPending && candidates.fetchStatus !== "idle"}
       refreshing={candidates.isFetching && candidates.isPlaceholderData}
       stale={candidates.isFetching && candidates.isPlaceholderData}
-      error={
-        scopeError ?? (candidates.isError && !candidates.data ? errorMessage(candidates.error) : undefined)
-      }
-      onRetry={scopeError ? onScopeRetry : () => void candidates.refetch()}
+      error={candidates.isError && !candidates.data ? errorMessage(candidates.error) : undefined}
+      onRetry={() => void candidates.refetch()}
       hasMore={Boolean(candidates.hasNextPage)}
       loadingMore={candidates.isFetchingNextPage}
       loadMoreError={candidates.isFetchNextPageError ? errorMessage(candidates.error) : undefined}
@@ -182,7 +171,7 @@ export function DocumentPickerSheet({
       labels={listPickerLabels({
         loading: t("documentPicker.loading"),
         emptyTitle: t("documentPicker.noOptions"),
-        emptyHint: scoped ? t("documentPicker.noOptionsInKnowledgeBasesHint") : t("documentPicker.noOptionsHint"),
+        emptyHint,
         noResultsTitle: t("documentPicker.noResults"),
         noResultsHint: t("documentPicker.noResultsHint"),
       })}

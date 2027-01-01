@@ -1,10 +1,10 @@
 ---
 title: "RAG の UI/UX"
-version: 3.0.0
+version: 3.1.0
 status: approved
 owner: rag
 created: 2026-10-18
-updated: 2026-12-27
+updated: 2027-01-02
 ---
 
 # RAG の UI/UX
@@ -23,7 +23,7 @@ updated: 2026-12-27
   - **ユーザーとロール** / **システム設定**（OCI 認証、アップロード保存先、モデル、データベース、外観と証明書）: 3 製品で共通（platform の共有パッケージ）。
   - **運用設定**: システムテーブル管理（先頭）、Graph Credential（Graph の構築と検索に使う DB の中の OCI 資格証明。#7005）、サービス管理。サービス管理の工程の並び・名前・説明は、取込・検索・回答設定のナビの項目と各設定画面の説明から作る（`frontend/src/components/settings/service-stages.ts`）。
 - 「AI 活用」の実行履歴（`/history`。`menu.history`。一覧は 3 製品で共有の API。#7353）は、system_admin は全員の実行（利用者の列つき）、それ以外は自分の実行だけを、一覧・件数・詳細とも backend の SQL の条件で絞る（他人の実行の詳細は 404。#1889 の規則・`pr_system_settings.auth.visibility`。#1890）。
-- ナビ・ルート・ページ内の操作は権限（`backend/app/security/permissions.py` のコード）で出し分ける。API は backend の manifest が既定で拒否するため、画面を足したら使う API を manifest にも登録する（完全性テストがある）。「文書の閲覧」だけの利用者は「文書インデックス」と文書の詳細を読み取りだけで開き、使える API は manifest の `DOCUMENT_VIEW_ROUTES` だけ（[D-7272](../decisions/D-7272-document-view-permission.md)）。
+- ナビ・ルート・ページ内の操作は権限（`backend/app/security/permissions.py` のコード）で出し分ける。API は backend の manifest が既定で拒否するため、画面を足したら使う API を manifest にも登録する（完全性テストがある）。「文書の閲覧」だけの利用者は「文書インデックス」と文書の詳細を読み取りだけで開き、使える API は manifest の `DOCUMENT_VIEW_ROUTES` だけ（[D-7272](../decisions/D-7272-document-view-permission.md)）。業務ガイドの資料はプロファイルの画面の権限だけで選べ、原文を開く操作は原文を読む権限がある利用者にだけ出す（[D-7644](../decisions/D-7644-guide-document-candidates.md)）。
 - **「AI 活用」の下の機能のデータの見え方（3 製品共通。#1889）**: system_admin は全員のデータ、それ以外の利用者は自分のデータだけ（判定は `pr_system_settings.auth.visibility`。規則は [platform/docs/backend-standard.md](../../../platform/docs/backend-standard.md)「「AI 活用」の下の機能のデータの見え方」）。`rag.feedback.manage` などの管理権限は全員を見る理由にしない。
   - 会話は Agent のチャットが持ち、RAG は保存しない（#7354）。回答の評価（`POST /api/feedback`）は、記録のある回答ならその持ち主だけ（system_admin でも 403。#3244）。
   - RAG 検索: 検索そのものは保存しない。生成した回答の記録（`/api/search/answers*`）は、本人と、system_admin と `rag.feedback.manage`（運用設定の回答の記録の管理と共用の API。#304）。

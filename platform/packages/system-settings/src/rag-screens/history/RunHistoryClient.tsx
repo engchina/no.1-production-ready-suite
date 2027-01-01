@@ -53,6 +53,7 @@ import { AnswerText } from "../search/AnswerText";
 import { AnswerCitations, CitationList } from "../search/CitationList";
 import { EVIDENCE_LABELS } from "../search/citation-evidence";
 import { api, type RetrievedChunk, type RunDetail, type RunFeedback } from "../lib/api";
+import { canViewDocumentSource } from "../lib/document-view";
 import { formatNumber } from "../lib/format";
 import { categoryFiltersText } from "../search/category-filter";
 import { t } from "../lib/i18n";
@@ -130,10 +131,8 @@ export function RunHistoryDetailClient({ runId, onBack }: { runId: string; onBac
 function RunDetailView({ run }: { run: RunDetail }) {
   const { user, hasPermission } = useAuth();
   const seesAllUsers = user?.is_system_admin === true;
-  // 引用箇所のプレビューは文書を読む権限（backend の `_DOCUMENT_VIEW`）がある利用者だけ。
-  const canPreview = ["menu.upload", "menu.file_list", "menu.search", "menu.chat", "menu.knowledge_bases"].some((permission) =>
-    hasPermission(permission)
-  );
+  // 引用箇所のプレビューは文書を読む権限がある利用者だけ。
+  const canPreview = canViewDocumentSource(hasPermission);
   // 「RAG 検索で開く」（#3309）: 本人の RAG 検索の実行を、質問と条件を入れて RAG 検索の画面に開く（検索はしない）。
   // NL2SQL のメニューには RAG 検索が無いので出さない（D-7516）。
   const searchHref = runSearchHref(run, { canOpenSearch: !isChatHost("nl2sql") && hasPermission("menu.search") });

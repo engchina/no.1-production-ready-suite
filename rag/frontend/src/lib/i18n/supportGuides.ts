@@ -64,7 +64,6 @@ export const supportGuidesJa = {
   "supportGuides.add.step": "手順を追加",
   "supportGuides.add.reference": "資料を追加",
   "supportGuides.referencePicker.stepTitle": "手順 {step} の資料を追加",
-  "supportGuides.referencePicker.loadError": "プロファイルのナレッジベースを取得できませんでした。",
   "supportGuides.check.required": "{field}を入れてください。",
   "supportGuides.check.options": "選択肢を {count} つ以上入れてください。",
   "supportGuides.check.duplicate": "同じ選択肢があります。",

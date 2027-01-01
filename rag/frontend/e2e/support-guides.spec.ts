@@ -1,7 +1,7 @@
 import { withoutFields } from "./_fixture-fields";
 import { expect, type Locator, type Page, type Route, test } from "./fixtures/test";
 import { findToolbarMisalignment } from "../../../platform/packages/ui/e2e/layout-checks";
-import { expectBelowOrigin, expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
+import { expectBelowOrigin, expectNoPageOverflow, mockAuthUser, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 // 業務ガイド（#1237）: 検索・回答プロファイルの知識の「業務ガイド」タブ。
 // 一覧・作成・保存・公開・削除・409 の競合・履歴と前の版に戻す・試す（#7229・#7253）。
@@ -84,8 +84,12 @@ class SupportGuideApi {
   /** 次の下書きの保存を 409 にする（ほかの人が先に保存した）。 */
   conflictNext = false;
   requests: { method: string; path: string; body: unknown }[] = [];
-  /** 資料の選択が文書の一覧に渡したナレッジベース（#2749）。 */
-  documentQueries: (string | null)[] = [];
+  /** 資料の選択が候補の API に渡した条件（範囲は渡さない。D-7644）。 */
+  candidateQueries: Record<string, string>[] = [];
+  /** 文書を読む API（一覧・原文）への要求。資料の選択では使わない（D-7644）。 */
+  documentRequests: string[] = [];
+  /** 下書きで試した回答の本文。 */
+  tryAnswer = "社員の場合は、ポータルの「パスワードを忘れた」から再設定します。";
   /** 下書きで試したとき、この下書きのガイドで答えたか（#1288）。 */
   tryUsesDraft = true;
   /** 下書きで試す応答を遅らせる時間（ms。処理中の表示を確かめる）。 */
@@ -211,7 +215,7 @@ class SupportGuideApi {
             : null,
           outcome: "answered",
           notice: "変更前に管理窓口へ確認してください。",
-          answer: "社員の場合は、ポータルの「パスワードを忘れた」から再設定します。",
+          answer: this.tryAnswer,
           citations: [
             {
               document_id: "doc-1",
@@ -272,6 +276,14 @@ class SupportGuideApi {
   }
 
   handleOther(route: Route, path: string) {
+    if (path.endsWith("/bv-1/document-candidates")) {
+      const params = Object.fromEntries(new URL(route.request().url()).searchParams);
+      this.candidateQueries.push(params);
+      const items = referenceDocuments.filter((document) => document.file_name.includes(params.q ?? ""));
+      return route.fulfill({
+        json: envelope({ items, total: items.length, limit: 100, offset: 0, has_next: false }),
+      });
+    }
     if (path.endsWith("/approved-faq")) {
       return route.fulfill({ json: envelope({ search_answer_profile_id: "bv-1", enabled: true, records: [] }) });
     }
@@ -282,20 +294,17 @@ class SupportGuideApi {
   }
 }
 
-/** 資料に選ぶ文書（#2749）。kb-1（プロファイルのナレッジベース）の文書だけを候補に返す。 */
+/** 資料に選べる文書（プロファイルのナレッジベースの文書。backend が絞って、この項目だけを返す。D-7644）。 */
 const referenceDocuments = [
-  { id: "doc-1", file_name: "運用手順書", knowledge_base_ids: ["kb-1"] },
-  { id: "doc-a", file_name: "文書 A.pdf", knowledge_base_ids: ["kb-1"] },
-  { id: "doc-b", file_name: "画面の説明", knowledge_base_ids: ["kb-1"] },
-  { id: "doc-s", file_name: "一覧 A.xlsx", knowledge_base_ids: ["kb-1"] },
-  { id: "doc-x", file_name: "ほかの文書.pdf", knowledge_base_ids: ["kb-2"] },
+  { id: "doc-1", file_name: "運用手順書" },
+  { id: "doc-a", file_name: "文書 A.pdf" },
+  { id: "doc-b", file_name: "画面の説明" },
+  { id: "doc-s", file_name: "一覧 A.xlsx" },
 ].map((document) => ({
-  id: document.id,
-  file_name: document.file_name,
+  ...document,
   status: "INDEXED",
   category_name: null,
   uploaded_at: "2026-10-01T00:00:00Z",
-  knowledge_bases: document.knowledge_base_ids.map((id) => ({ id, name: id })),
 }));
 
 /** 資料を選んで足すシート（ナレッジベースの「文書を追加」と同じ部品。#5279）を開き、文書名で選んで足す。 */
@@ -330,25 +339,29 @@ async function openGuide(page: Page, title = "パスワードの再設定（改�
   return editor;
 }
 
-async function openSupportGuides(page: Page, guides: Guide[] = [], setup?: (api: SupportGuideApi) => void) {
+/** `user` を渡すと、その権限の利用者で開く（文書を読む API は 403。backend の `ROUTE_PERMISSIONS`）。 */
+async function openSupportGuides(
+  page: Page,
+  guides: Guide[] = [],
+  setup?: (api: SupportGuideApi) => void,
+  user?: Parameters<typeof mockAuthUser>[1],
+) {
   const api = new SupportGuideApi();
   api.guides = guides;
   setup?.(api);
   await mockDatabaseReady(page);
   await mockLocalAuth(page);
+  if (user) await mockAuthUser(page, user);
   await page.route("**/api/knowledge-bases**", (route) =>
     route.fulfill({ json: envelope({ items: [], total: 0, limit: 50, offset: 0, has_next: false }) }),
   );
-  await page.route("**/api/documents?**", (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    api.documentQueries.push(params.get("knowledge_base_id"));
-    const bases = (params.get("knowledge_base_id") ?? "").split(",").filter(Boolean);
-    const items = referenceDocuments.filter(
-      (document) => bases.length === 0 || document.knowledge_bases.some((kb) => bases.includes(kb.id)),
+  await page.route(/\/api\/(documents|figures)([/?]|$)/, (route) => {
+    api.documentRequests.push(new URL(route.request().url()).pathname);
+    return route.fulfill(
+      user
+        ? { status: 403, json: { ...failure(403, ["この機能を利用する権限がありません。"]).json, error_code: "SECURITY_ROUTE_FORBIDDEN" } }
+        : failure(404, ["文書が見つかりません。"]),
     );
-    return route.fulfill({
-      json: envelope({ items, total: items.length, limit: 100, offset: 0, has_next: false }),
-    });
   });
   await page.route("**/api/search-answer-profiles**", (route) => api.handle(route));
   await page.goto("/search-answer-profiles?id=bv-1");
@@ -470,8 +483,9 @@ test("資料を選び、頁かシートと行を入れて保存できる", { tag
   const editor = await openGuide(page);
   const step = editor.getByRole("listitem", { name: "手順 1" });
   await pickReferenceDocuments(page, step, "資料を追加", ["文書 A.pdf", "一覧 A.xlsx"]);
-  // 候補はプロファイルのナレッジベースの文書だけ。
-  expect(api.documentQueries.at(-1)).toBe("kb-1");
+  // 文書を読む権限がある人も、プロファイルの候補の API から選ぶ。範囲は画面から渡さない（D-7644）。
+  expect(api.candidateQueries.at(-1)).toEqual({ limit: "100", offset: "0" });
+  expect(api.documentRequests).toEqual([]);
 
   await step.getByLabel("頁").fill("五頁");
   await editor.getByRole("button", { name: "保存", exact: true }).click();
@@ -762,6 +776,98 @@ test("前の版に戻す失敗は、押した場所の直下に、失敗した�
   await expect(viewResult).toHaveCount(0);
   await expect(formResult.getByRole("alert")).toHaveCount(0);
   await expectNoPageOverflow(page);
+});
+
+/** 検索・回答プロファイルの画面の権限だけを持つ利用者（#7644・D-7644）。 */
+const PROFILE_ONLY_USER = { permissions: ["menu.search_answer_profiles"], allowed_search_answer_profile_ids: ["bv-1"] };
+
+async function expectStaysInEditor(page: Page, api: SupportGuideApi) {
+  await expect(page).toHaveURL(/\/search-answer-profiles\?id=bv-1/);
+  await expect(page.getByRole("heading", { name: "この機能を利用する権限がありません" })).toHaveCount(0);
+  expect(api.documentRequests).toEqual([]);
+}
+
+test("検索・回答プロファイルの権限だけの利用者が、編集中の内容を失わずに資料を選んで保存できる（#7644）", { tag: "@responsive" }, async ({ page }) => {
+  const api = await openSupportGuides(page, [publishedGuide()], undefined, PROFILE_ONLY_USER);
+  const editor = await openGuide(page);
+  await editor.getByLabel("タイトル").fill("編集中のタイトル");
+  const step = editor.getByRole("listitem", { name: "手順 1" });
+  await step.getByRole("button", { name: "資料を追加", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  const option = sheet.getByRole("option", { name: "一覧 A.xlsx" });
+  await expect(option.or(page.getByRole("heading", { name: "この機能を利用する権限がありません" }))).toBeVisible();
+  await expectStaysInEditor(page, api);
+
+  // 検索は backend が行う。選んだ文書は検索語を変えても残る。
+  await option.click();
+  await sheet.getByRole("searchbox").fill("文書");
+  await expect(option).toHaveCount(0);
+  expect(api.candidateQueries.at(-1)).toEqual({ q: "文書", limit: "100", offset: "0" });
+  await sheet.getByRole("option", { name: "文書 A.pdf" }).click();
+  await expectNoPageOverflow(page);
+  await sheet.getByRole("button", { name: "2 件を追加" }).click();
+  await expect(sheet).toBeHidden();
+
+  await expect(editor.getByLabel("タイトル")).toHaveValue("編集中のタイトル");
+  await editor.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("下書きを保存しました。")).toBeVisible();
+  expect(api.guides[0].draft).toMatchObject({
+    title: "編集中のタイトル",
+    steps: [{ references: [{ document_id: "doc-s" }, { document_id: "doc-a" }] }],
+  });
+  await expectStaysInEditor(page, api);
+});
+
+test("原文を読む権限が無い利用者の「試す」は、根拠の抜粋だけを出す（#7644）", { tag: "@responsive" }, async ({ page }) => {
+  const api = await openSupportGuides(
+    page,
+    [publishedGuide()],
+    (value) => {
+      value.tryAnswer = "ポータルから再設定します。\n根拠：運用手順書.pdf";
+    },
+    PROFILE_ONLY_USER,
+  );
+  const editor = await openGuide(page);
+  await openPanel(editor, "試す");
+  const panel = editor.getByTestId("support-guide-try");
+  const query = panel.getByRole("textbox", { name: /^質問/ });
+  await query.fill("社員です。パスワードを忘れました");
+  await panel.getByRole("button", { name: "試す", exact: true }).click();
+  const result = panel.getByTestId("support-guide-try-answer");
+  const card = result.getByTestId("evidence-card");
+  await expect(card).toContainText("パスワードを忘れた場合は、ログイン画面のリンクから再設定する。");
+  // 回答の引用は文字だけで、押しても何も開かない。
+  const source = result.getByText("運用手順書.pdf").first();
+  await expect(source).toBeVisible();
+  await source.click();
+  await expectStaysInEditor(page, api);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(result.getByRole("button", { name: /根拠を表示|運用手順書/ })).toHaveCount(0);
+  await expect(query).toHaveValue("社員です。パスワードを忘れました");
+  await expectNoPageOverflow(page);
+});
+
+test("原文を読む権限がある利用者の「試す」は、根拠と回答の引用から原文を開ける（#7644）", async ({ page }) => {
+  const api = await openSupportGuides(page, [publishedGuide()], (value) => {
+    value.tryAnswer = "ポータルから再設定します。\n根拠：運用手順書.pdf";
+  });
+  const editor = await openGuide(page);
+  await openPanel(editor, "試す");
+  const panel = editor.getByTestId("support-guide-try");
+  await panel.getByRole("textbox", { name: /^質問/ }).fill("社員です。パスワードを忘れました");
+  await panel.getByRole("button", { name: "試す", exact: true }).click();
+  const result = panel.getByTestId("support-guide-try-answer");
+  const sheet = page.getByRole("dialog");
+  for (const opener of [
+    result.getByTestId("evidence-card").getByRole("button", { name: "運用手順書.pdf の根拠を表示" }),
+    result.getByRole("button", { name: /運用手順書\.pdf/ }).first(),
+  ]) {
+    await opener.click();
+    await expect(sheet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+  }
+  expect(api.documentRequests.length).toBeGreaterThan(0);
 });
 
 async function useTheme(page: Page, theme: "light" | "dark") {

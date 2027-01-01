@@ -255,6 +255,7 @@ HIDDEN = [
     "GET /search-answer-profiles/{search_answer_profile_id}/approved-faq/import/template",
     "PUT /search-answer-profiles/{search_answer_profile_id}/approved-faq/settings",
     "POST /search-answer-profiles/{search_answer_profile_id}/archive",
+    "GET /search-answer-profiles/{search_answer_profile_id}/document-candidates",
     "GET /search-answer-profiles/{search_answer_profile_id}/runtime-knowledge",
     "POST /search-answer-profiles/{search_answer_profile_id}/runtime-knowledge/edit",
     "GET /search-answer-profiles/{search_answer_profile_id}/support-guides",

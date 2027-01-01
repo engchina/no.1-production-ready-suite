@@ -7,7 +7,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pr_backend_core.api import OffsetParams, empty_page, offset_params, paginate
 
 from app.api.routes import search as search_route
 from app.clients.oracle import OracleClient
@@ -17,10 +20,12 @@ from app.clients.support_guide_store import (
     SupportGuideStore,
     max_published_revisions,
 )
+from app.config import get_settings
+from app.db_read_failures import read_or_raise
 from app.rag.rate_limit import enforce_rate_limit
 from app.rag.support_guide import reference_issues, validate_content
 from app.rag.support_guide_runtime import GuidePreview
-from app.schemas.common import ApiResponse
+from app.schemas.common import ApiResponse, Page
 from app.schemas.document import FileStatus
 from app.schemas.search import SearchRequest
 from app.schemas.search_answer_profile import SearchAnswerProfileDetail
@@ -28,6 +33,7 @@ from app.schemas.support_guide import (
     SupportGuideContent,
     SupportGuideCreateRequest,
     SupportGuideDetail,
+    SupportGuideDocumentCandidate,
     SupportGuideDraftTryData,
     SupportGuideDraftTryRequest,
     SupportGuideDraftUpdate,
@@ -111,6 +117,57 @@ async def _detail(
         revisions=await store.list_revisions(guide_id),
         max_published_revisions=max_published_revisions(),
     )
+
+
+@router.get(
+    "/{search_answer_profile_id}/document-candidates",
+    response_model=ApiResponse[Page[SupportGuideDocumentCandidate]],
+)
+async def list_support_guide_document_candidates(
+    search_answer_profile_id: str,
+    paging: Annotated[OffsetParams, Depends(offset_params(max_limit=200))],
+    q: str | None = Query(default=None, min_length=1, max_length=200),
+) -> ApiResponse[Page[SupportGuideDocumentCandidate]]:
+    """業務ガイドの資料に選べる文書（D-7644）。
+
+    範囲はプロファイルのナレッジベースで、画面からは受け取らない。検索語・並び・利用者の
+    データの範囲は文書の一覧（``GET /documents``）と同じ。
+    """
+    oracle = OracleClient()
+    profile = await _profile(oracle, search_answer_profile_id)
+    # 実在するナレッジベースの ID だけを渡す。空のまま渡すと、絞り込みなし（全文書）になる。
+    knowledge_base_ids = [ref.id for ref in profile.knowledge_bases]
+    if not knowledge_base_ids:
+        return ApiResponse(data=empty_page(paging))
+    scope = ",".join(knowledge_base_ids)
+
+    async def _load() -> Page[SupportGuideDocumentCandidate]:
+        documents = await oracle.list_documents(
+            query=q, limit=paging.limit, offset=paging.offset, knowledge_base_id=scope
+        )
+        total = await oracle.count_documents(query=q, knowledge_base_id=scope)
+        return paginate(
+            [
+                SupportGuideDocumentCandidate(
+                    id=document.id,
+                    file_name=document.file_name,
+                    category_name=document.category_name,
+                    uploaded_at=document.uploaded_at,
+                    status=document.status,
+                )
+                for document in documents
+            ],
+            total=total,
+            limit=paging.limit,
+            offset=paging.offset,
+        )
+
+    page = await read_or_raise(
+        _load,
+        timeout_seconds=get_settings().db_read_timeout_seconds,
+        log_label="support_guide_document_candidates",
+    )
+    return ApiResponse(data=page)
 
 
 @router.get(_BASE, response_model=ApiResponse[list[SupportGuideSummary]])

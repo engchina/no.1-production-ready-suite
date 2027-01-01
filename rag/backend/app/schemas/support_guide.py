@@ -13,6 +13,7 @@ from typing import Any, Literal
 from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.schemas.document import FileStatus
 from app.schemas.search import RetrievedChunk
 
 SUPPORT_GUIDE_SCHEMA_VERSION: Literal[3] = 3
@@ -224,6 +225,19 @@ class SupportGuideRollbackRequest(BaseModel):
             "読み込んだときの draft_revision（下書きを戻す版の内容で置き換えるため照合する）。"
         ),
     )
+
+
+class SupportGuideDocumentCandidate(BaseModel):
+    """業務ガイドの資料に選べる文書（D-7644）。選ぶ画面に出す項目だけを返す。
+
+    文書を読む権限の無い人にも見えるので、文書の一覧（``DocumentSummary``）の項目を足さない。
+    """
+
+    id: str
+    file_name: str
+    category_name: str | None = None
+    uploaded_at: UtcDatetime
+    status: FileStatus
 
 
 class SupportGuideDraftTryRequest(BaseModel):
