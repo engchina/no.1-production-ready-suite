@@ -968,9 +968,10 @@ def _read_object_storage_namespace(
 # --------------------------------------------------------------------------- persistence
 
 
-def _persist_oci_settings(settings: Any, payload: OciSettingsUpdate, env_file: Path) -> None:
-    """OCI 共通設定を platform/.env へ永続化する。"""
+def _persist_oci_settings(settings: Any, payload: OciSettingsUpdate, env_file: Path) -> str:
+    """OCI 共通設定を platform/.env へ永続化し、書く前の内容（元に戻すときに使う）を返す。"""
     try:
+        before = env_file.read_text(encoding="utf-8") if env_file.exists() else ""
         write_env_values(
             env_file,
             {
@@ -984,6 +985,7 @@ def _persist_oci_settings(settings: Any, payload: OciSettingsUpdate, env_file: P
         raise HTTPException(
             status_code=500, detail="OCI 認証設定を platform/.env へ保存できませんでした。"
         ) from exc
+    return before
 
 
 def _persist_oci_object_storage_settings(settings: Any, env_file: Path) -> None:
@@ -1067,8 +1069,7 @@ def build_oci_router(
             # 2 つのファイルに書く。OCI config に書けなければ `.env` も元に戻し、リージョンだけが
             # 変わった状態を残さない（同じ入力のまま保存し直せる）。
             write_config = _prepare_oci_config(settings, payload)
-            before = env_path.read_text(encoding="utf-8") if env_path.exists() else ""
-            _persist_oci_settings(settings, payload, env_path)
+            before = _persist_oci_settings(settings, payload, env_path)
             try:
                 write_config()
             except Exception:
