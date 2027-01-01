@@ -6,13 +6,19 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 import pytest
 
+from app.clients import oracle as oracle_module
+from app.clients.oracle import OracleClient
 from app.rag.evaluation_jobs import (
     EvaluationJobLimitError,
     EvaluationJobOutcome,
+    EvaluationJobRecord,
     EvaluationJobService,
     EvaluationProgressCallback,
     OracleEvaluationJobStore,
@@ -75,6 +81,65 @@ async def test_simultaneous_starts_do_not_exceed_the_limit(
         await asyncio.gather(
             *(service.wait_for(job_id) for service in services for job_id in job_ids)
         )
+        with _oracle_test_db._schema_connection() as connection:
+            connection.cursor().executemany(
+                "DELETE FROM rag_evaluation_jobs WHERE job_id = :1", [(i,) for i in job_ids]
+            )
+            connection.commit()
+
+
+async def test_starting_waits_for_another_start_but_running_jobs_do_not() -> None:
+    """開始どうしは 1 件ずつ。実行中の評価の heartbeat・進捗・完了は、開始の途中でも待たない。"""
+    client = OracleClient()
+    store = OracleEvaluationJobStore(client)
+    job_ids = [f"pytest-{uuid4().hex}" for _ in range(2)]
+    records = [
+        EvaluationJobRecord(
+            job_id=job_id,
+            kind="run",
+            status="RUNNING",
+            total_cases=1,
+            time_limit_seconds=60,
+            created_at=datetime.now(UTC),
+            lease_owner="pytest-worker",
+        )
+        for job_id in job_ids
+    ]
+    assert await store.create(records[0])
+    limit = _running() + 1
+    started, finish = threading.Event(), threading.Event()
+
+    def start_in_progress(connection: Any) -> None:
+        oracle_module._serialize_evaluation_start(connection)
+        started.set()
+        assert finish.wait(30)
+
+    holding = asyncio.create_task(client._run_transaction(start_in_progress))
+    try:
+        assert await asyncio.to_thread(started.wait, 30)
+        starting = asyncio.create_task(store.create(records[1], max_running=limit))
+        async with asyncio.timeout(10):
+            assert await store.heartbeat(job_ids[0], lease_owner="pytest-worker")
+            assert await store.update_progress(
+                job_ids[0], lease_owner="pytest-worker", completed_cases=0, current_case_id="c1"
+            )
+            assert await store.finish(
+                job_ids[0],
+                lease_owner="pytest-worker",
+                status="SUCCEEDED",
+                result={},
+                error_message=None,
+                evaluation_run_id=None,
+            )
+        done, _ = await asyncio.wait({starting}, timeout=1)
+        finish.set()
+        assert await starting
+        assert not done
+        # 1 つずつにするための行は残らない。
+        assert _running() == limit - 1
+    finally:
+        finish.set()
+        await holding
         with _oracle_test_db._schema_connection() as connection:
             connection.cursor().executemany(
                 "DELETE FROM rag_evaluation_jobs WHERE job_id = :1", [(i,) for i in job_ids]

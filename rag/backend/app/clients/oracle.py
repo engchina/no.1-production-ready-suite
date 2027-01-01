@@ -6846,11 +6846,7 @@ class OracleClient:
 
         def operation(connection: OracleConnectionProtocol) -> bool:
             if max_running is not None:
-                # 数えてから行を足すまでを 1 件ずつにする（同時に始めると上限を超える。#7608）。
-                # 実行中の評価の heartbeat・進捗の更新も待つが、INSERT の commit までの間だけ。
-                _execute(
-                    connection, "LOCK TABLE rag_evaluation_jobs IN SHARE ROW EXCLUSIVE MODE", {}
-                )
+                _serialize_evaluation_start(connection)
                 row = _fetch_one(
                     connection,
                     "SELECT COUNT(*) AS running_count FROM rag_evaluation_jobs "
@@ -12135,6 +12131,25 @@ def _record_extracted_text_hash(
         {**binds, "duplicate_of_document_id": canonical_id},
     )
     return canonical_id
+
+
+def _serialize_evaluation_start(connection: OracleConnectionProtocol) -> None:
+    """品質評価の開始(数えて行を足す)を、transaction の終わりまで 1 件ずつにする(#7608)。
+
+    同じ主キーの行を入れると、先に入れた transaction が終わるまで Oracle が待たせるので、決まった
+    ID の行を入れてすぐ消す(行は誰にも見えず、残らない)。評価の表は lock しないので、実行中の
+    評価の heartbeat・進捗の更新は待たない。job の ID は uuid なので、この ID とは重ならない。
+    """
+    binds = {"lock_id": "evaluation-start-lock"}
+    _execute(
+        connection,
+        """
+        INSERT INTO rag_evaluation_jobs (job_id, kind, status, time_limit_seconds)
+        VALUES (:lock_id, 'run', 'RUNNING', 1)
+        """,
+        binds,
+    )
+    _execute(connection, "DELETE FROM rag_evaluation_jobs WHERE job_id = :lock_id", binds)
 
 
 def delete_document_rows(connection: OracleConnectionProtocol, document_id: str) -> bool:
