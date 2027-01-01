@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 import time
 from types import SimpleNamespace
 from typing import Any
@@ -202,7 +203,7 @@ def test_worker_does_not_revert_job_already_advanced_by_runner() -> None:
     assert store.documents["build-1"]["status"] == "running"
 
 
-def test_worker_main_loop_survives_iteration_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_worker_loop_survives_iteration_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     """1 回の process_one の例外で worker プロセスを終了させない。"""
 
     calls: list[str] = []
@@ -216,11 +217,48 @@ def test_worker_main_loop_survives_iteration_failure(monkeypatch: pytest.MonkeyP
             raise ConnectionError("ORA-03113 transient")
         raise _StopLoop
 
-    monkeypatch.setattr(sys, "argv", ["ontology_worker"])
     monkeypatch.setattr(OntologyWorker, "process_one", process_one)
-    monkeypatch.setattr("app.features.nl2sql.ontology_worker.time.sleep", lambda _seconds: None)
-
     with pytest.raises(_StopLoop):
-        ontology_worker_module.main()
+        ontology_worker_module._run_forever(_worker([]), 0.0)
 
     assert calls == ["process", "process"]
+
+
+def test_profile_sync_finishes_while_a_build_is_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    """構築が動いている間に受け付けた反映は、構築の終わりを待たない（#7612）。"""
+    from app.features.nl2sql import ontology_router, profile_sync
+
+    sync_job = {**_queued_build(), "job_id": "sync-1", "job_type": "profile_sync"}
+    store = _JobStore([_queued_build()])
+    building, synced, ran = threading.Event(), threading.Event(), list[tuple[str, str]]()
+
+    class _BuildDone(BaseException):
+        pass
+
+    def finish(job_id: str) -> None:
+        ran.append((job_id, threading.current_thread().name))
+        store.documents[job_id]["status"] = "succeeded"
+
+    def build(job_id: str) -> None:
+        building.set()
+        store.documents["sync-1"] = sync_job
+        assert synced.wait(10)  # 反映が終わるまで、構築は終わらない
+        finish(job_id)
+        raise _BuildDone
+
+    def sync(job_id: str) -> None:
+        assert building.is_set()
+        finish(job_id)
+        synced.set()
+
+    monkeypatch.setattr(sys, "argv", ["ontology_worker"])
+    monkeypatch.setattr(get_settings(), "nl2sql_ontology_worker_poll_seconds", 0.2)
+    monkeypatch.setattr(ontology_router, "ontology_runtime", SimpleNamespace(store=store))
+    monkeypatch.setattr(
+        ontology_router, "ontology_build_service", SimpleNamespace(run_persisted=build)
+    )
+    monkeypatch.setattr(profile_sync, "profile_sync_service", SimpleNamespace(run_persisted=sync))
+    with pytest.raises(_BuildDone):
+        ontology_worker_module.main()
+
+    assert ran == [("sync-1", "profile-sync-worker"), ("build-1", "MainThread")]

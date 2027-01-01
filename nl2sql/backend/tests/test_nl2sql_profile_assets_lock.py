@@ -110,7 +110,9 @@ class _Service(Nl2SqlService):
 class _Suite:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
         self.settings = SimpleNamespace(
-            nl2sql_ontology_worker_mode=mode, nl2sql_profile_sync_job_timeout_seconds=300.0
+            nl2sql_ontology_worker_mode=mode,
+            nl2sql_profile_sync_job_timeout_seconds=300.0,
+            nl2sql_ontology_worker_claim_timeout_seconds=3900.0,
         )
         monkeypatch.setattr("app.features.nl2sql.profile_sync.get_settings", lambda: self.settings)
         monkeypatch.setattr(ProfileSyncService, "assert_ready", lambda _self: None)
@@ -327,11 +329,47 @@ def test_job_waiting_behind_a_delete_is_cancelled(suite: _Suite) -> None:
 
 
 def test_waiting_job_expires_without_touching_oracle(suite: _Suite) -> None:
-    suite.settings.nl2sql_profile_sync_job_timeout_seconds = 1.0
+    suite.settings.nl2sql_ontology_worker_claim_timeout_seconds = 0.2
     job = suite.start("old")
     with suite.api.profile_assets_lock(P1, "sync"):
         suite.worker().join(10)
-    assert suite.done(job).error_code == "PROFILE_SYNC_TIMEOUT"
+    done = suite.done(job)
+    assert done.error_code == "PROFILE_SYNC_NOT_STARTED" and not done.started_at
+    assert "まだ反映していません" in done.error_message_ja
+    assert suite.oracle.writes == 0
+
+
+def test_waiting_time_is_not_counted_in_the_run_deadline(suite: _Suite) -> None:
+    """待った時間が実行の期限を超えていても、動き始めてから期限を数える（#7612）。"""
+    suite.settings.nl2sql_profile_sync_job_timeout_seconds = 1.0
+    job = suite.start("old")
+    time.sleep(1.1)
+    suite.worker().join(10)
+    done = suite.done(job)
+    assert done.status.value == "succeeded"
+    assert done.deadline_at > done.started_at > done.created_at
+
+
+def test_queued_job_of_a_dead_process_runs_after_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """inprocess: 受け付けた process が始める前に落ちても、次に読んだときに動く。"""
+    suite = _Suite(monkeypatch, "external")
+    job = suite.start("old")
+    suite.settings.nl2sql_ontology_worker_mode = "inprocess"
+    assert suite.done(job).status.value == "succeeded"
+    assert suite.oracle.tables() == ["OLD_T"]
+
+
+def test_shutdown_before_the_start_says_nothing_was_reflected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    suite = _Suite(monkeypatch, "inprocess")
+    with suite.api.profile_assets_lock(P1, "delete"):
+        job = suite.start("old")
+        suite.sync.shutdown()
+    done = suite.done(job)
+    assert done.error_code == "PROFILE_SYNC_NOT_STARTED"
     assert suite.oracle.writes == 0
 
 

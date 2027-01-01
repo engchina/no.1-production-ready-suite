@@ -135,7 +135,6 @@ class ProfileSyncService:
                 profile_etag=profile.etag,
                 original_name=original_name,
                 created_at=_now(),
-                deadline_at=self._new_deadline(),
             )
             reservation = {
                 "operation": "profile_sync",
@@ -209,26 +208,27 @@ class ProfileSyncService:
         ).isoformat()
 
     @staticmethod
-    def _expired(job: ProfileSyncJobData) -> bool:
-        timestamp = job.deadline_at or job.created_at or job.started_at
-        if not timestamp:
-            return True
-        try:
-            deadline = datetime.fromisoformat(timestamp)
-            if deadline.tzinfo is None:
-                deadline = deadline.replace(tzinfo=UTC)
-            if not job.deadline_at:
-                deadline += timedelta(
-                    seconds=max(1.0, get_settings().nl2sql_profile_sync_job_timeout_seconds)
-                )
-            return deadline <= datetime.now(UTC)
-        except ValueError:
-            return True
-
-    @staticmethod
     def _remaining_seconds(job: ProfileSyncJobData) -> float:
-        deadline = datetime.fromisoformat(job.deadline_at) if job.deadline_at else None
-        return max(0.0, (deadline - datetime.now(UTC)).total_seconds()) if deadline else 0.0
+        """期限までの秒数。実行の期限は動き始めた時刻から数え、待つ時間の上限は別に持つ（#7612）。"""
+        settings = get_settings()
+        if job.status == ProfileSyncJobStatus.QUEUED:
+            base, seconds = job.created_at, settings.nl2sql_ontology_worker_claim_timeout_seconds
+        elif job.deadline_at:
+            base, seconds = job.deadline_at, 0.0
+        else:
+            base = job.started_at or job.created_at
+            seconds = settings.nl2sql_profile_sync_job_timeout_seconds
+        try:
+            deadline = datetime.fromisoformat(base)
+        except ValueError:
+            return 0.0
+        if deadline.tzinfo is None:
+            deadline = deadline.replace(tzinfo=UTC)
+        return max(0.0, seconds + (deadline - datetime.now(UTC)).total_seconds())
+
+    @classmethod
+    def _expired(cls, job: ProfileSyncJobData) -> bool:
+        return cls._remaining_seconds(job) <= 0
 
     def peek(self, job_id: str) -> ProfileSyncJobData | None:
         """認可前の存在・scope 確認。状態の変更や再 dispatch はしない。"""
@@ -247,6 +247,9 @@ class ProfileSyncService:
                 "Oracle Profile の状態を確認してから再試行してください。",
             )
             return self.peek(job_id)
+        if job and job.status == ProfileSyncJobStatus.QUEUED:
+            # inprocess で、受け付けた process が始める前に止まった job を動かす。
+            self._dispatch(job_id)
         return job
 
     def _dispatch(self, job_id: str) -> None:
@@ -303,6 +306,9 @@ class ProfileSyncService:
                 return
             if code == "PROFILE_SYNC_TIMEOUT" and not self._expired(job):
                 return
+            if job.status == ProfileSyncJobStatus.QUEUED:
+                code = "PROFILE_SYNC_NOT_STARTED"
+                message = "Oracle 反映を始められず、まだ反映していません。再試行してください。"
             failed = job.model_copy(
                 update={
                     "status": ProfileSyncJobStatus.FAILED,
@@ -350,7 +356,6 @@ class ProfileSyncService:
             original_name=previous.original_name.strip() or self._profile_original_name(profile),
             retry_of_job_id=previous.job_id,
             created_at=_now(),
-            deadline_at=self._new_deadline(),
         )
         self._save(job)
         self._dispatch(job.job_id)
@@ -430,6 +435,7 @@ class ProfileSyncService:
                 "status": ProfileSyncJobStatus.RUNNING,
                 "phase": ProfileSyncJobPhase.SYNCING_ORACLE_PROFILE,
                 "started_at": _now(),
+                "deadline_at": self._new_deadline(),
                 "error_code": "",
                 "error_message_ja": "",
             }
@@ -440,7 +446,11 @@ class ProfileSyncService:
             return self.get(job_id) or job
         logger.info(
             "Oracle Profile の反映を開始しました。",
-            extra={"job_id": job_id, "profile_id": job.profile_id, "deadline_at": job.deadline_at},
+            extra={
+                "job_id": job_id,
+                "profile_id": job.profile_id,
+                "deadline_at": running.deadline_at,
+            },
         )
         try:
             written_name: str | None = None
