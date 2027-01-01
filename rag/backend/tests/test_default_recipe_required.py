@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import HTTPException
 
 from app.api.routes import documents as routes
 from app.clients.oracle import OracleClient, _default_document_recipe_values
@@ -114,8 +115,10 @@ async def test_real_enqueue_stops_missing_recipe_before_reset_or_dispatch(
     create, dispatch = AsyncMock(), AsyncMock()
     monkeypatch.setattr(OracleClient, "create_ingestion_job", create)
     monkeypatch.setattr(routes, "_dispatch_ingestion_job", dispatch)
-    with pytest.raises(KeyError, match="既定の処理レシピが見つかりません"):
+    with pytest.raises(HTTPException) as missing:
         await routes._enqueue_ingestion_job_for_document("doc-1", force=True, phase=phase)
+    assert missing.value.status_code == 404
+    assert "既定の処理レシピが見つかりません" in str(missing.value.__cause__)
     create.assert_not_called()
     dispatch.assert_not_called()
     assert len(_statements(pool)) == 1 and _write_statements(pool) == []

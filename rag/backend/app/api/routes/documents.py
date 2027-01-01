@@ -5259,7 +5259,19 @@ async def _enqueue_ingestion_job_for_document(
     force: bool,
     phase: IngestionJobPhase = IngestionJobPhase.PREPROCESS,
 ) -> IngestionJob:
-    """既存ドキュメントを job 化し、必要ならバックグラウンド実行へ渡す。"""
+    """既存ドキュメントを job 化し、必要ならバックグラウンド実行へ渡す。
+
+    途中で文書が削除されたら(既定のレシピが無くなる)、初めから無いときと同じ 404 にする(#7605)。
+    """
+    try:
+        return await _enqueue_existing_document(document_id, force=force, phase=phase)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="ドキュメントが見つかりません。") from exc
+
+
+async def _enqueue_existing_document(
+    document_id: str, *, force: bool, phase: IngestionJobPhase
+) -> IngestionJob:
     oracle = OracleClient()
     detail = await oracle.get_document(document_id)
     if detail is None or detail.object_storage_path is None:
@@ -5546,12 +5558,7 @@ async def _create_ingestion_job_record(
     if recipe_id is None:
         ensure_recipe = getattr(oracle, "ensure_default_document_recipe", None)
         if callable(ensure_recipe):
-            try:
-                recipe = await ensure_recipe(document_id)
-            except KeyError as exc:
-                raise HTTPException(
-                    status_code=404, detail="ドキュメントが見つかりません。"
-                ) from exc
+            recipe = await ensure_recipe(document_id)
             recipe_id = str(recipe["recipe_id"])
             recipe_revision = int(str(recipe.get("config_revision") or 1))
     release = active_release()
@@ -5587,11 +5594,6 @@ async def _create_ingestion_job_record(
             expected_current_release_id=expected_language_pack_release_id,
             clear_segment_checkpoints=clear_segment_checkpoints,
         )
-    except KeyError as exc:
-        # 登録の前に文書かレシピが削除された(#7605)。
-        raise HTTPException(
-            status_code=404, detail="ドキュメントまたはレシピが見つかりません。"
-        ) from exc
     except ValueError as exc:
         # 同じレシピの待機中・実行中 job がある / レシピ設定が更新された、は競合(409)として返す。
         # 以前は文書単位の投入経路で 500 になっていた(#281)。
