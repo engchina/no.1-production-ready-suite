@@ -422,42 +422,57 @@ class DbAdminChatStore:
             conn.commit()
             confirm_saved_body("db_admin_turn", turn.model_dump(mode="json"))
 
-    def update_turn(self, conversation_id: str, turn: DbAdminChatTurn) -> None:
-        """ターンの内容（SQL の置き換え・最後の実行の要約）を書き換える。"""
+    def update_turn(
+        self,
+        conversation_id: str,
+        turn_id: str,
+        mutate: Callable[[DbAdminChatTurn], DbAdminChatTurn],
+    ) -> DbAdminChatTurn:
+        """行を lock して最新のターンを読み、`mutate` の結果を保存する（#7609）。
+
+        実行中の印・SQL の置き換え・実行の要約が重なっても、先に保存した内容を戻さない。`mutate` が
+        例外を出したら何も書かない。`mutate` の中では DB を待たない（行を lock している）。
+        """
 
         if self.connection is None:
             with self._lock:
                 stored = self._conversations.get(conversation_id)
-                if stored is None:
-                    raise LookupError(conversation_id)
-                for index, current in enumerate(stored.turns):
-                    if current.turn_id == turn.turn_id:
-                        stored.turns[index] = turn.model_copy(
+                for index, current in enumerate(stored.turns if stored else []):
+                    if stored is not None and current.turn_id == turn_id:
+                        updated = mutate(current.model_copy(deep=True)).model_copy(
                             deep=True, update={"sender_user_uuid": current.sender_user_uuid}
                         )
-                        return
-                raise LookupError(turn.turn_id)
+                        stored.turns[index] = updated
+                        return updated.model_copy(deep=True)
+            raise LookupError(turn_id)
         with self.connection() as conn, conn.cursor() as cursor:
-            if hasattr(cursor, "setinputsizes"):
-                cursor.setinputsizes(turn_json=_clob_type())
-            cursor.execute(
-                "UPDATE NL2SQL_DB_ADMIN_CHAT_TURNS SET TURN_JSON = :turn_json, "
-                "UPDATED_AT = SYSTIMESTAMP "
-                "WHERE CONVERSATION_ID = :conversation_id AND TURN_ID = :turn_id",
-                {
-                    "turn_json": _turn_json(turn),
-                    "conversation_id": conversation_id,
-                    "turn_id": turn.turn_id,
-                },
-            )
-            updated = int(getattr(cursor, "rowcount", 0) or 0)
-            if updated:
-                register_turn_body(cursor, conversation_id, turn.turn_id, _turn_json(turn))
-            conn.commit()
-            if updated:
-                confirm_saved_body("db_admin_turn", turn.model_dump(mode="json"))
-        if updated == 0:
-            raise LookupError(turn.turn_id)
+            keys = {"conversation_id": conversation_id, "turn_id": turn_id}
+            try:
+                cursor.execute(
+                    "SELECT TURN_ID, SENDER_USER_UUID, TURN_JSON FROM NL2SQL_DB_ADMIN_CHAT_TURNS "
+                    "WHERE CONVERSATION_ID = :conversation_id AND TURN_ID = :turn_id FOR UPDATE",
+                    keys,
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise LookupError(turn_id)
+                current = _decode_turn(row[0], row[1], row[2])
+                updated = mutate(current)
+                if hasattr(cursor, "setinputsizes"):
+                    cursor.setinputsizes(turn_json=_clob_type())
+                cursor.execute(
+                    "UPDATE NL2SQL_DB_ADMIN_CHAT_TURNS SET TURN_JSON = :turn_json, "
+                    "UPDATED_AT = SYSTIMESTAMP "
+                    "WHERE CONVERSATION_ID = :conversation_id AND TURN_ID = :turn_id",
+                    {"turn_json": _turn_json(updated), **keys},
+                )
+                register_turn_body(cursor, conversation_id, turn_id, _turn_json(updated))
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            confirm_saved_body("db_admin_turn", updated.model_dump(mode="json"))
+        return updated
 
     @staticmethod
     def _decode_summary(row: Any) -> DbAdminChatSummary:

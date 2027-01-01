@@ -232,6 +232,7 @@ from .select_ai_readiness import (
 )
 from .service import (
     _SCHEMA_EMPTY_MESSAGE,
+    DbAdminChatConflictError,
     DbAdminChatConversationFullError,
     DbAdminChatGenerationError,
     HistoryNotRatableError,
@@ -2810,6 +2811,8 @@ def replace_db_admin_chat_turn_sql(
         )
     except OthersContentForbiddenError as exc:
         raise _others_content_forbidden() from exc
+    except DbAdminChatConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (PermissionError, LookupError) as exc:
         raise HTTPException(
             status_code=OWNER_NOT_FOUND_STATUS, detail=_CHAT_TURN_NOT_FOUND_DETAIL
@@ -2883,6 +2886,8 @@ def db_admin_chat_execute(
         data = nl2sql_service.execute_db_admin_chat_turn(req, actor=actor, all_users=all_users)
     except OthersContentForbiddenError as exc:
         raise _others_content_forbidden() from exc
+    except DbAdminChatConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (PermissionError, LookupError) as exc:
         raise HTTPException(
             status_code=OWNER_NOT_FOUND_STATUS, detail=_CHAT_TURN_NOT_FOUND_DETAIL
