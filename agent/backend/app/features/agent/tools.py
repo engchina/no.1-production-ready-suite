@@ -1373,7 +1373,12 @@ _INLINE_SECRET_PATTERN = re.compile(
 _BEARER_TOKEN_PATTERN = re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
 _EMAIL_PATTERN = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
 _SSN_PATTERN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
-_CREDIT_CARD_CANDIDATE_PATTERN = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+# UUID は先に読み、カード番号の候補にしない。数字だけの区切りが続く UUID（約 6,500 件に 1 件）を
+# 伏せると、呼び先の job_id・document_id が壊れ、続きの取得も取消もできない（#7648）。
+_CREDIT_CARD_CANDIDATE_PATTERN = re.compile(
+    r"(?P<uuid>\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b)|\b(?:\d[ -]?){13,19}\b",
+    re.IGNORECASE,
+)
 _NON_READONLY_SQL_PATTERN = re.compile(
     r"\b(insert|update|delete|drop|alter|truncate|merge|create|grant|revoke)\b",
     re.IGNORECASE,
@@ -1526,6 +1531,8 @@ def _mask_pattern(mask: str, warnings: set[str], warning: str) -> str:
 
 def _mask_credit_card(match: re.Match[str], warnings: set[str]) -> str:
     value = match.group(0)
+    if match.group("uuid"):
+        return value
     digits = re.sub(r"\D", "", value)
     if 13 <= len(digits) <= 19 and _luhn_valid(digits):
         warnings.add("pii.credit_card_masked")

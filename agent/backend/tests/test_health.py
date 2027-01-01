@@ -2870,6 +2870,36 @@ def test_tool_guardrail_masks_sensitive_values_inside_text() -> None:
     assert "sensitive_inline_masked:api_key" in result.guardrail_warnings
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # 先頭・途中・末尾の区切りが、カード番号の桁数と検査数字に合う UUID。
+        ("21808263-4061-4375-b1eb-fe27eea55af9", None),
+        ("abcdefab-cdef-4abc-8111-111111111112", None),
+        ("21808263-4061-4375-8123-123456789012", None),
+        ("ID は 21808263-4061-4375-B1EB-FE27EEA55AF9 です", None),
+        # UUID の隣・UUID の形でない番号は、これまでどおり伏せる。
+        (
+            "21808263-4061-4375-b1eb-fe27eea55af9 4111-1111-1111-1111",
+            "21808263-4061-4375-b1eb-fe27eea55af9 ***MASKED_CREDIT_CARD***",
+        ),
+        ("card-4111111111111111", "card-***MASKED_CREDIT_CARD***"),
+        ("21808263-4061-4375-b1eb", "***MASKED_CREDIT_CARD***b1eb"),
+    ],
+)
+def test_tool_guardrail_keeps_uuids_that_look_like_card_numbers(
+    text: str, expected: str | None
+) -> None:
+    """ID を伏せると、続きの取得・取消・文書の参照ができなくなる（#7648）。"""
+    result = tool_registry.invoke(
+        ToolCall(name="echo", arguments={"value": text}), context=ToolInvocationContext()
+    )
+
+    assert result.output is not None
+    assert result.output["echo"]["value"] == (expected or text)
+    assert ("pii.credit_card_masked" in result.guardrail_warnings) is (expected is not None)
+
+
 def test_replay_run_creates_new_builtin_run_with_same_goal(monkeypatch: MonkeyPatch) -> None:
     source = _seed_api_run("再実行を確認する", [ToolCall(name="echo", arguments={"a": 1})])
     scheduled: list[str] = []

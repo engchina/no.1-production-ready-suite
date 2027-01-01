@@ -249,6 +249,24 @@ def test_the_log_says_why_the_sent_job_cancel_failed(
     assert "合成の誤りの文" not in str(record.__dict__)
 
 
+def test_a_job_id_that_looks_like_a_card_number_is_cancelled(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp
+) -> None:
+    """数字だけの区切りが続く UUID の job_id も、伏せ字で壊さずに取消を送る（#7648）。
+
+    NL2SQL の job_id は uuid4 で、まれに先頭の区切りが 16 桁の数字になり、カード番号の検査数字に
+    合う（約 6,500 件に 1 件）。壊れた ID では、ジョブが見つからず実行中のまま残る。
+    """
+    job_id = "21808263-4061-4375-b1eb-fe27eea55af9"
+    mcp.outputs["nl2sql_query"] = _running_job(job_id)
+    run_id = _waiting_run(monkeypatch, mcp)
+    runtime_repository.cancel_run(run_id, cancelled_by="user-a")
+
+    anyio.run(builtin_runtime.cancel_run_nl2sql_jobs, run_id)
+    [cancel] = mcp.calls_of("nl2sql_cancel_job")
+    assert cancel["arguments"] == {"job_id": job_id}
+
+
 def test_cancel_entry_points_schedule_the_job_cancel_only_without_an_executor(
     monkeypatch: MonkeyPatch, mcp: FakeProductMcp
 ) -> None:
