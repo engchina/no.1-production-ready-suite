@@ -360,6 +360,12 @@ test("画面の結果より後に進んだサーバーの実行を出し、同�
   // この画面で待っている実行は、前の要約に戻さない。
   assert.equal(pick(local(undefined, "running"))?.status, "running");
   assert.equal(dbAdminChatMergeExecutions(saved, null).runAll, saved.runAll);
+  // 「すべて実行」が手前で止まって実行しなかった文は、前の「結果を確認できません」を残す。
+  const lost = dbAdminChatSavedExecutions(
+    savedTurn({ statement_executions: [{ ...savedTurn().statement_executions[0]!, status: "unconfirmed" }] }),
+  );
+  const notRun = { statements: { 1: { status: "not_run" as const, startedAtMs: 0, serverAt: "2027-01-01T00:00:00Z" } }, runAll: null };
+  assert.equal(dbAdminChatMergeExecutions(lost, notRun).statements[1]?.active, "unconfirmed");
 });
 
 test("DB管理の読取上限をwriter欠落と区別し、0spanも不完全として残す", () => {

@@ -1214,44 +1214,107 @@ test("結果を確認できない実行は自動でやり直さず、利用者�
   await expect(notices).toHaveCount(1);
 });
 
+/** 次の実行で backend が落ちたことにする。`recover` まで、会話の取得も `status` で失敗する（#7609）。 */
+async function crashOnExecute(page: Page, conversationId: string, status = 502) {
+  let state: "before" | "down" | "up" = "before";
+  const reads = { count: 0 };
+  const html = { status: 502, contentType: "text/html", body: "Bad Gateway" };
+  const fail = status === 502 ? html : { status, json: { data: null, error_messages: ["会話が見つかりません。"] } };
+  await page.route("**/api/nl2sql/db-admin-chat/execute", (route) => {
+    if (state !== "before") return route.fallback();
+    state = "down";
+    return route.fulfill(html);
+  });
+  await page.route(`**/api/nl2sql/db-admin-chat/conversations/${conversationId}*`, (route) => {
+    if (state !== "down") return route.fallback();
+    reads.count += 1;
+    return route.fulfill(fail);
+  });
+  return { reads, recover: () => (state = "up") };
+}
+
+const TWO_SELECTS = ["SELECT COUNT(*) FROM APP.ITEM_STOCK", "SELECT MAX(QTY) FROM APP.ITEM_STOCK"];
+
 test("実行の途中で backend が止まったら、読み直せるまで待って「結果を確認できません」を出す（#7609）", { tag: "@responsive" }, async ({ page }) => {
-  const turn = storedTurn("run-5", "0 の行を 1 にする", generated(plan(["SELECT COUNT(*) FROM APP.ITEM_STOCK", "SELECT MAX(QTY) FROM APP.ITEM_STOCK"])));
+  const turn = storedTurn("run-5", "件数と最大", generated(plan(TWO_SELECTS)));
   const mock = await setup(page, { conversations: [savedConversation("run-5", "途中で止まる会話", [turn])] });
   await page.goto("/db-admin-chat");
   await openFromHistory(page, "途中で止まる会話");
+  const first = page.getByTestId("db-admin-chat-statement").first();
   const second = page.getByTestId("db-admin-chat-statement").nth(1);
   await expect(second).toBeVisible();
-  let down = false;
-  let crashed = false;
-  let rereads = 0;
-  await page.route("**/api/nl2sql/db-admin-chat/execute", (route) => {
-    if (crashed) return route.fallback();
-    crashed = true;
-    down = true;
-    return route.fulfill({ status: 502, contentType: "text/html", body: "Bad Gateway" });
-  });
-  await page.route("**/api/nl2sql/db-admin-chat/conversations/run-5", (route) => {
-    if (!down) return route.fallback();
-    rereads += 1;
-    return route.fulfill({ status: 502, contentType: "text/html", body: "Bad Gateway" });
-  });
+  const backend = await crashOnExecute(page, "run-5");
   await second.getByTestId("db-admin-chat-execute").click();
   // 読み直せない間は、失敗と決めず、もう一度押せない。
-  await expect.poll(() => rereads, { timeout: 15_000 }).toBeGreaterThan(3);
+  await expect.poll(() => backend.reads.count, { timeout: 15_000 }).toBeGreaterThan(3);
   await expect(second.getByTestId("db-admin-chat-execution-running")).toBeVisible();
   await expect(second.getByTestId("db-admin-chat-execute")).toBeDisabled();
   await expect(page.getByText("SQL を実行できませんでした。")).toHaveCount(0);
   // backend が戻ると、落ちた実行の印が見える。
   turn.active_run = activeRun("unconfirmed", 2);
-  down = false;
+  backend.recover();
   await expect(second.getByTestId("db-admin-chat-run-unconfirmed")).toBeVisible({ timeout: 15_000 });
   // 案内どおりに文 1 の SELECT で確かめても、文 2 の知らせは残る。
   turn.active_run = null;
   turn.statement_executions = [{ ...savedExecution(2, "unconfirmed", null), executed_at: "2026-10-18T00:01:00Z" }];
-  await page.getByTestId("db-admin-chat-statement").first().getByTestId("db-admin-chat-execute").click();
-  await expect(page.getByTestId("db-admin-chat-statement").first().getByTestId("db-admin-chat-result")).toBeVisible();
+  await first.getByTestId("db-admin-chat-execute").click();
+  await expect(first.getByTestId("db-admin-chat-result")).toBeVisible();
   await expect(second.getByTestId("db-admin-chat-run-unconfirmed")).toBeVisible();
   expect(mock.executeBodies).toHaveLength(1);
+});
+
+test("応答を失った「すべて実行」は、ほかの文を実行した後も失敗に変わらない（#7609）", async ({ page }) => {
+  const turn = storedTurn("run-6", "件数と最大", generated(plan(TWO_SELECTS)));
+  await setup(page, { conversations: [savedConversation("run-6", "すべて実行で止まる会話", [turn])] });
+  await page.goto("/db-admin-chat");
+  await openFromHistory(page, "すべて実行で止まる会話");
+  const statements = page.getByTestId("db-admin-chat-statement");
+  await expect(statements).toHaveCount(2);
+  const backend = await crashOnExecute(page, "run-6");
+  await page.getByTestId("db-admin-chat-run-all").click();
+  await expect.poll(() => backend.reads.count).toBeGreaterThan(0);
+  turn.active_run = activeRun("unconfirmed", null);
+  backend.recover();
+  const notices = page.getByTestId("db-admin-chat-run-unconfirmed");
+  await expect(notices).toHaveCount(1, { timeout: 15_000 });
+  turn.active_run = null;
+  turn.statement_executions = [{ ...savedExecution(2, "unconfirmed", null), executed_at: "2026-10-18T00:01:00Z" }];
+  await statements.first().getByTestId("db-admin-chat-execute").click();
+  await expect(statements.first().getByTestId("db-admin-chat-result")).toBeVisible();
+  await expect(statements.nth(1).getByTestId("db-admin-chat-run-unconfirmed")).toBeVisible();
+  await expect(page.getByText("すべて実行できませんでした。")).toHaveCount(0);
+});
+
+test("読み直しは、会話を離れるか、会話を読めないと分かったら止まる（#7609）", async ({ page }) => {
+  const conversation = (id: string, title: string) =>
+    savedConversation(id, title, [storedTurn(id, title, generated(plan("SELECT COUNT(*) FROM APP.ITEM_STOCK")))]);
+  await setup(page, { conversations: [conversation("run-7", "離れる会話"), conversation("run-8", "消える会話")] });
+  await page.goto("/db-admin-chat");
+
+  await openFromHistory(page, "離れる会話");
+  const left = await crashOnExecute(page, "run-7");
+  await page.getByTestId("db-admin-chat-execute").click();
+  await expect.poll(() => left.reads.count).toBeGreaterThan(0);
+  const blank: string[] = [];
+  page.on("request", (request) => {
+    if (/\/conversations\/(\?|$)/.test(request.url())) blank.push(request.url());
+  });
+  await page.getByRole("button", { name: "新しい会話", exact: true }).click();
+  await page.waitForTimeout(2_000); // 進んでいた要求が終わるまで
+  const stopped = left.reads.count;
+  await page.waitForTimeout(5_000);
+  expect(left.reads.count).toBe(stopped);
+  expect(blank).toEqual([]);
+  left.recover();
+
+  await openFromHistory(page, "消える会話");
+  const gone = await crashOnExecute(page, "run-8", 404);
+  await page.getByTestId("db-admin-chat-execute").click();
+  await expect(page.getByTestId("db-admin-chat-conversation-error")).toBeVisible();
+  await expect(page.getByTestId("db-admin-chat-execution-running")).toHaveCount(0);
+  const reads = gone.reads.count;
+  await page.waitForTimeout(4_000);
+  expect(gone.reads.count).toBe(reads);
 });
 
 test("回答の注意書きを SQL の後に出す", { tag: "@responsive" }, async ({ page }) => {

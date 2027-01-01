@@ -36,6 +36,7 @@ import {
   withOptimisticChatStatus,
   isGuardrailBlockedError,
   apiErrorMessage,
+  retryDataLoad,
   toast,
   type OptimisticChatMessage,
 } from "@production-ready/ui";
@@ -340,20 +341,28 @@ export function DbAdminChatPage() {
   const refreshConversation = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: [...chatKey, conversationId] });
   }, [chatKey, conversationId, queryClient]);
-  const mounted = useRef(true);
+  const openConversationId = useRef("");
   useEffect(() => {
-    mounted.current = true;
+    openConversationId.current = conversationId;
     return () => {
-      mounted.current = false;
+      openConversationId.current = "";
     };
-  }, []);
+  }, [conversationId]);
   const { refetch: refetchConversation } = conversation;
-  /** 実行の応答を受け取れなかったときの読み直し。backend の起動を待ち、読めるまで続ける（#7609）。 */
+  /**
+   * 実行の応答を受け取れなかったときに、backend の起動を待って会話を読み直す（#7609）。会話を離れたか、読めない
+   * と分かった（4xx）ら、やめて null を返す。
+   */
   const rereadConversation = useCallback(async () => {
-    while (mounted.current && !(await refetchConversation()).isSuccess) {
+    while (openConversationId.current === conversationId) {
+      const { data, error, isSuccess } = await refetchConversation();
+      if (openConversationId.current !== conversationId) return null;
+      if (isSuccess) return data;
+      if (!retryDataLoad(0, error)) return null;
       await new Promise((resolve) => window.setTimeout(resolve, ACTIVE_RUN_POLL_MS));
     }
-  }, [refetchConversation]);
+    return null;
+  }, [conversationId, refetchConversation]);
 
   return (
     // 見出しと本文の高さの渡し方は Nl2SqlChatPage（#2332）。
@@ -614,7 +623,7 @@ function DbAdminChatTurn({
   modelId: string;
   onReplaceTurn: (turn: DbAdminChatTurnData) => void;
   onExecuted: () => void;
-  onResponseLost: () => Promise<void>;
+  onResponseLost: () => Promise<DbAdminChatData | null>;
 }) {
   const queryClient = useQueryClient();
   const { plan } = turn;
@@ -676,6 +685,16 @@ function DbAdminChatTurn({
         statements: { ...current.statements, [body.statement_index]: { status: "running", startedAtMs } },
       }));
     }
+    /** 押した文（または「すべて実行」）の、この画面の状態を前に戻す。null は消す（サーバーの状態だけを出す）。 */
+    const restore = (before: DbAdminChatTurnExecutions | null) =>
+      update((current) => {
+        if (body.mode === "all") return { ...current, runAll: before?.runAll ?? null };
+        const statements = { ...current.statements };
+        const state = before?.statements[body.statement_index];
+        if (state) statements[body.statement_index] = state;
+        else delete statements[body.statement_index];
+        return { ...current, statements };
+      });
     schemaSync.reset();
     try {
       // SQL は送らない（サーバーがターンに保存した SQL を実行する。#2319）。
@@ -717,18 +736,20 @@ function DbAdminChatTurn({
         onExecuted();
         // 実行中・SQL の変更で断られた: 前の状態に戻し、理由は通知で知らせる（読み直すとターンの表示が変わるため）。
         toast.warning(apiErrorMessage(error, t("dbAdminChat.execute.failed")));
-        update((current) => {
-          if (body.mode === "all") return { ...current, runAll: executions.runAll };
-          const statements = { ...current.statements };
-          const before = executions.statements[body.statement_index];
-          if (before) statements[body.statement_index] = before;
-          else delete statements[body.statement_index];
-          return { ...current, statements };
-        });
+        restore(executions);
         return;
       }
       // 応答を受け取れない・5xx の実行は、サーバーで進んだかが分からない。失敗と決めずに、会話を読み直せてから示す。
-      if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) await onResponseLost();
+      if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) {
+        const latest = (await onResponseLost())?.turns.find((item) => item.turn_id === turn.turn_id);
+        const server = latest && dbAdminChatSavedExecutions(latest);
+        const state = body.mode === "all" ? server?.runAll : server?.statements[body.statement_index];
+        // サーバーがこの実行を知っているか、読み直せなかったら、この画面の状態を残さない。
+        if (!server || (state?.serverAt ?? "") > (previous?.serverAt ?? "")) {
+          restore(null);
+          return;
+        }
+      }
       const failure = {
         status: "failed" as const,
         startedAtMs,

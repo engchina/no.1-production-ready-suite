@@ -142,7 +142,10 @@ export function dbAdminChatSavedExecutions(turn: DbAdminChatTurn): DbAdminChatTu
 
 /** この画面の実行の状態と、サーバーの状態のうち新しい方（同じなら行を持つこの画面の結果）。 */
 function newerState<T extends ServerComparable & { status: string }>(local: T, saved: T | null | undefined): T {
-  return saved && local.status !== "running" && (saved.serverAt ?? "") > (local.serverAt ?? "") ? saved : local;
+  if (!saved || local.status === "running") return local;
+  // 「すべて実行」が手前で止まって実行しなかった文は、前の「結果を確認できません」を消さない。
+  if (local.status === "not_run" && saved.active === "unconfirmed") return saved;
+  return (saved.serverAt ?? "") > (local.serverAt ?? "") ? saved : local;
 }
 
 /**
