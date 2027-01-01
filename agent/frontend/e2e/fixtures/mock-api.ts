@@ -27,6 +27,12 @@ import {
   type CurrentUserPayload,
 } from "./auth";
 import { maskUrlCredentials, mcpUrlCredentialProblem } from "../../src/lib/mcp-url";
+import {
+  backendPermissions,
+  findBackendRoute,
+  routePattern,
+  type BackendRoute,
+} from "../../../../platform/packages/ui/e2e/backend-permissions";
 import { runHistoryPage, type RunHistoryMockRow } from "../../../../platform/packages/ui/e2e/run-history-scenario";
 import { SYNTHETIC_TRACE_ID, progressEventsForStatus } from "./chat-progress-events";
 
@@ -999,18 +1005,11 @@ function withEditVersion(path: string, data: unknown): unknown {
 }
 
 // ---- backend の権限の判定（#1113）----
-// mock は backend と同じく、API の権限 manifest（`app/security/permissions.py` の `ROUTE_PERMISSIONS`）と、
-// router の capability の判定（`Depends(require_*)`）で 403 を返す。定義は backend のソースから読み、
-// 書き写さない（backend の manifest を変えると mock も追従する）。ローカルの全権限の利用者
+// mock は backend と同じく、API の権限の一覧（`app/security/permissions.py`。3 製品で共通の読み取りは
+// `platform/packages/ui/e2e/backend-permissions.ts`）と、router の capability の判定（`Depends(require_*)`）で 403 を返す。
+// 定義は backend のソースから読み、書き写さない（backend の一覧を変えると mock も追従する）。ローカルの全権限の利用者
 // （システム管理者）は判定しない。
-const BACKEND_APP_DIR = new URL("../../../backend/app/", import.meta.url);
-
-interface BackendRouteRule {
-  method: string;
-  pattern: RegExp;
-  /** 固定の segment の数（固定の path を `{...}` を含む path より先に選ぶ）。 */
-  staticSegments: number;
-  permissions?: string[];
+interface BackendRouteRule extends Omit<BackendRoute, "path"> {
   /** router の `require_*` が受け付ける従来のロール（admin は常に通る）。 */
   roles?: string[];
 }
@@ -1032,62 +1031,17 @@ const CAPABILITY_ROLES: Record<string, string> = {
   "agent.admin": "admin",
 };
 
-function routePattern(template: string): { pattern: RegExp; staticSegments: number } {
-  const segments = template.split("/").filter(Boolean);
-  const source = segments
-    .map((segment) => (/^\{.+\}$/.test(segment) ? "[^/]+" : segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
-    .join("/");
-  return {
-    pattern: new RegExp(`^/${source}$`),
-    staticSegments: segments.filter((segment) => !segment.startsWith("{")).length,
-  };
-}
-
 function loadBackendRouteRules(): BackendRouteRule[] {
-  const permissions = readFileSync(new URL("security/permissions.py", BACKEND_APP_DIR), "utf-8");
-  // 「AI 活用」の権限のコードは 3 製品で共通の `ai_use.py` にある（#7350）。
-  const shared = readFileSync(
-    new URL("../../../../platform/packages/system_settings_backend/src/pr_system_settings/auth/ai_use.py", import.meta.url),
-    "utf-8"
+  const rules = new Map<string, BackendRouteRule>(
+    backendPermissions("agent").routes.map((route) => [`${route.method} ${route.path}`, route])
   );
-  const codes = new Map(
-    [...`${shared}\n${permissions}`.matchAll(/^([A-Z][A-Z0-9_]*) = "((?:menu|agent|ai_use)\.[a-z0-9_.]+)"$/gm)].map((match) => [match[1], match[2]])
-  );
-  const names = (list: string) =>
-    list
-      .split(",")
-      .map((name) => name.trim())
-      .filter(Boolean);
-  const groups = new Map(
-    [...permissions.matchAll(/^(_[A-Z][A-Z0-9_]*) = _any\(([^)]*)\)/gm)].map((match) => [
-      match[1],
-      names(match[2]).map((name) => codes.get(name) ?? name),
-    ])
-  );
-  const paths = new Map([...permissions.matchAll(/^(_[A-Z][A-Z0-9_]*) = "(\/[^"]*)"$/gm)].map((match) => [match[1], match[2]]));
-  const manifest = permissions.slice(permissions.indexOf("ROUTE_PERMISSIONS:"), permissions.indexOf("\n}\n", permissions.indexOf("ROUTE_PERMISSIONS:")));
-  const rules = new Map<string, BackendRouteRule>();
-  const entries = /\(\s*"([A-Z]+)",\s*(?:(f?)"([^"]+)"|(_[A-Z][A-Z0-9_]*))\s*\):\s*(?:_any\(([^)]*)\)|(_[A-Z][A-Z0-9_]*))/g;
-  for (const match of manifest.matchAll(entries)) {
-    const [, method, isFormat, rawPath, pathName, inline, groupName] = match;
-    const path =
-      pathName !== undefined
-        ? (paths.get(pathName) ?? "")
-        : isFormat
-          ? rawPath
-              .replace(/\{(_[A-Z][A-Z0-9_]*)\}/g, (_all, name: string) => paths.get(name) ?? "")
-              .replace(/\{\{|\}\}/g, (brace) => brace[0])
-          : rawPath;
-    const allowed = inline !== undefined ? names(inline).map((name) => codes.get(name) ?? name) : groups.get(groupName) ?? [];
-    rules.set(`${method} ${path}`, { method, ...routePattern(path), permissions: allowed });
-  }
-  const router = readFileSync(new URL("features/agent/router.py", BACKEND_APP_DIR), "utf-8");
+  const router = readFileSync(new URL("../../../backend/app/features/agent/router.py", import.meta.url), "utf-8");
   for (const match of router.matchAll(/@router\.(get|post|put|patch|delete)\(\s*"([^"]+)"[^\n]*\n(?:[^\n]*\n)*?(?:async )?def \w+\(([\s\S]*?)\)\s*->/g)) {
     const [, rawMethod, path, params] = match;
     const role = /Depends\(require_(viewer|operator|approver|auditor|admin)\)/.exec(params)?.[1];
     if (!role) continue;
     const key = `${rawMethod.toUpperCase()} ${path}`;
-    const rule = rules.get(key) ?? { method: rawMethod.toUpperCase(), ...routePattern(path) };
+    const rule = rules.get(key) ?? { method: rawMethod.toUpperCase(), ...routePattern(path), permissions: null };
     rules.set(key, { ...rule, roles: REQUIRE_ROLES[role] });
   }
   return [...rules.values()];
@@ -1156,9 +1110,7 @@ function enforceBackendPermissions(state: MockApiState, method: string, apiPath:
   const user = state.auth.currentUser;
   if (!user || isAllAccess(user)) return;
   const path = apiPath.replace(/^\/api/, "") || "/";
-  const rule = BACKEND_ROUTE_RULES.filter((candidate) => candidate.method === method && candidate.pattern.test(path)).sort(
-    (left, right) => right.staticSegments - left.staticSegments
-  )[0];
+  const rule = findBackendRoute(BACKEND_ROUTE_RULES, method, path);
   if (!rule) return;
   if (rule.permissions && !rule.permissions.some((code) => user.permissions.includes(code))) {
     throw new HttpError(403, "この機能を利用する権限がありません。", "SECURITY_ROUTE_FORBIDDEN");
