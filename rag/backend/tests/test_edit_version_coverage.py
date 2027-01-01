@@ -18,6 +18,7 @@ UPDATES_WITHOUT_VERSION = {
     "PUT /api/documents/{document_id}/sections": "base_revision を比べる（最初は版が無い）",
     "PUT /api/search-answer-profiles/{search_answer_profile_id}/approved-faq/settings": _ONE_VALUE,
     "PATCH /api/settings/answer-records": _ONE_VALUE,
+    "PATCH /api/settings/answer-terms": _ONE_VALUE,
     "PATCH /api/settings/entity-index": _ONE_VALUE,
     "PATCH /api/settings/evaluation-suite": _ONE_VALUE,
     "PATCH /api/settings/preprocess": _ONE_VALUE,

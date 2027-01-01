@@ -101,6 +101,12 @@ def test_profile_editor_reads_only_the_overridable_values_with_its_own_permissio
 
     assert client.get(path, headers=login(client, "chat_user")).status_code == 403
 
+    # プロファイルの管理の権限にも、言語資源の設定を見せない（#7643）。
+    auth.user_with_permissions("profile_manager", ["rag.search_answer_profiles.manage"])
+    manager = login(client, "profile_manager")
+    assert client.get(path, headers=manager).status_code == 200
+    assert client.get("/api/settings/language-pack", headers=manager).status_code == 403
+
 
 def test_paragraph_editor_metadata_preserves_multiline_values_and_published_pack() -> None:
     before = client.get("/api/settings/language-pack").json()["data"]
