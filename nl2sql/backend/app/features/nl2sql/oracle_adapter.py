@@ -30,7 +30,11 @@ from pr_backend_core.oracle_dsn import (
     connect_kwargs_with_retry,
 )
 from pr_backend_core.oracle_pool import BoundOraclePool, OraclePoolSize, SharedOraclePool
-from pr_backend_core.oracle_session import init_oracle_session, local_session_time_zone
+from pr_backend_core.oracle_session import (
+    init_oracle_session,
+    local_session_time_zone,
+    set_call_timeout,
+)
 from pr_backend_core.timezones import session_time_zone_offset
 from pr_system_settings.oracle_credential import (
     OciSigningMaterial,
@@ -1777,7 +1781,7 @@ class OracleNl2SqlAdapter:
 
                 yield query
         finally:
-            conn.call_timeout = previous_timeout
+            set_call_timeout(conn, previous_timeout)
 
     def fetch_domain_inventory(
         self, targets: list[dict[str, Any]]

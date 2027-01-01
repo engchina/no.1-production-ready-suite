@@ -6,6 +6,7 @@ from pr_backend_core.oracle_session import (
     SESSION_UTC_SQL,
     init_oracle_session,
     local_session_time_zone,
+    set_call_timeout,
 )
 
 
@@ -90,3 +91,20 @@ def test_local_session_time_zone_rejects_values_that_are_not_offsets(offset: str
     with pytest.raises(ValueError, match=r"\+HH:MM"), local_session_time_zone(connection, offset):
         pass
     assert connection.executed == []
+
+
+@pytest.mark.parametrize(("healthy", "expected"), [(True, [5000]), (False, [])])
+def test_call_timeout_is_not_set_on_a_dead_connection(healthy: bool, expected: list[int]) -> None:
+    """切れた接続に設定すると、driver が process ごと落とす（#7649）。"""
+    applied: list[int] = []
+
+    class Connection:
+        def is_healthy(self) -> bool:
+            return healthy
+
+        def __setattr__(self, name: str, value: int) -> None:
+            assert name == "call_timeout"
+            applied.append(value)
+
+    set_call_timeout(Connection(), 5000)
+    assert applied == expected

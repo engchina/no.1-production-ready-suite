@@ -45,6 +45,23 @@ def init_oracle_session(connection: Any, requested_tag: str | None = None) -> No
         cursor.execute(SESSION_SERIAL_DML_SQL)
 
 
+def connection_alive(connection: Any) -> bool:
+    """接続が切れていないか。``call_timeout`` の変更と ``cancel()`` の前に確かめる（#7649）。
+
+    SQL の途中で接続が切れた後、python-oracledb の thin mode は、この 2 つだけで process ごと
+    落ちる（SIGSEGV。例外ではないので ``suppress`` でも防げない。4.0.2 で確認。``call_timeout`` は
+    26.2.0 で直ったが ``cancel()`` は残る）。rollback・close・SQL の実行は例外で終わるので要らない。
+    """
+    healthy = getattr(connection, "is_healthy", None)
+    return bool(healthy()) if callable(healthy) else True
+
+
+def set_call_timeout(connection: Any, milliseconds: int) -> None:
+    """接続の ``call_timeout`` を変える。切れた接続には触らない（SQL の失敗の後はこれを使う）。"""
+    if connection_alive(connection):
+        connection.call_timeout = milliseconds
+
+
 @contextmanager
 def local_session_time_zone(connection: Any, offset: str) -> Iterator[None]:
     """業務データの SQL を実行する間だけ、session の時間帯を設定の時間帯の offset にする（#3265）。
