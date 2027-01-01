@@ -24,6 +24,9 @@ _ACTIVE_RELEASE: ContextVar[LanguagePackRelease | None] = ContextVar(
     "rag_language_pack_release", default=None
 )
 
+# 最後に組み立てた公開版と言語資源。保存先は同じ公開版の間は同じ object を返す（#7583）。
+_last_built: tuple[LanguagePackRelease, LanguagePack] | None = None
+
 # 読み取り元: parser_core の text/markers/xml_tree_json、抽出項目の型変換、
 # chunk の問い合わせ情報、索引保存後の entity_index。前工程からの再実行は後工程も更新する。
 _STAGE_DEPENDENCIES: dict[str, tuple[str, ...]] = {
@@ -54,13 +57,19 @@ def pack_from_release(release: LanguagePackRelease) -> LanguagePack:
     保存した内容と hash の照合は保存先の読み取り(language_pack_release_store._release)が行う。
     そこで欠けた項目を組み込みの値で補うので、全項目から hash を計算し直すと保存時と違う(#5476)。
     """
+    global _last_built
+    last = _last_built
+    if last is not None and last[0] is release:
+        return last[1]
     try:
         pack = build_pack(release.effective)
     except ValueError as exc:
         raise LanguagePackSnapshotError("保存済み言語資源の項目が現在の契約に合いません。") from exc
     if pack.to_dict() != release.effective:
         raise LanguagePackSnapshotError("言語資源の公開版と保存した内容の照合に失敗しました。")
-    return replace(pack, hash=release.hash, ingest_hash=release.ingest_hash)
+    pack = replace(pack, hash=release.hash, ingest_hash=release.ingest_hash)
+    _last_built = (release, pack)
+    return pack
 
 
 @contextmanager

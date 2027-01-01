@@ -36,7 +36,9 @@ def install_language_release_stub(monkeypatch: pytest.MonkeyPatch) -> LanguagePa
     async def initialized(_oracle: Any = None) -> Store:
         return Store(_oracle)
 
-    monkeypatch.setattr(published_language_runtime, "initialized_release_store", initialized)
+    monkeypatch.setattr(
+        published_language_runtime, "initialized_current_release", Store(None).current
+    )
     monkeypatch.setattr(documents, "initialized_release_store", initialized)
     monkeypatch.setattr(language_pack_release_store, "LanguagePackReleaseStore", Store)
     return release

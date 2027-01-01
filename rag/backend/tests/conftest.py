@@ -489,17 +489,15 @@ def published_language_unit_scope(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """HTTP 単体テストだけに公開版の依存を明示供給する。実 DB テストは除外する。"""
+    # 照合済みの公開版は process で持つ。前のテストの（同じ ID で別の内容の）公開版を持ち越さない。
+    monkeypatch.setattr("app.clients.language_pack_release_store._verified_current", None)
     if "oracle_db" in request.fixturenames:
         return
     from app.rag import published_language_runtime
     from tests.language_release_api_support import FakeReleaseStore
 
     store = FakeReleaseStore()
-
-    async def initialized() -> FakeReleaseStore:
-        return store
-
-    monkeypatch.setattr(published_language_runtime, "initialized_release_store", initialized)
+    monkeypatch.setattr(published_language_runtime, "initialized_current_release", store.current)
 
 
 @pytest.fixture

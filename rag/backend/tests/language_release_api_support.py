@@ -149,9 +149,5 @@ def install_published_language(
     """要求と裏の処理が読む公開版を、``overrides`` を重ねた言語資源にする。"""
     store = FakeReleaseStore()
     store.publish_overrides(overrides)
-
-    async def initialized() -> FakeReleaseStore:
-        return store
-
-    monkeypatch.setattr(published_language_runtime, "initialized_release_store", initialized)
+    monkeypatch.setattr(published_language_runtime, "initialized_current_release", store.current)
     return store

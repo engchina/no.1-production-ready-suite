@@ -216,7 +216,7 @@ def test_unreachable_database_keeps_the_error_code_of_the_screen(
     async def unreachable() -> None:
         raise ConnectionRefusedError("synthetic")
 
-    monkeypatch.setattr(published_language_runtime, "initialized_release_store", unreachable)
+    monkeypatch.setattr(published_language_runtime, "initialized_current_release", unreachable)
     response = client.get(f"/api/knowledge-bases/{graph.KB}/wiki/graph?offset=0&limit=25")
     assert response.status_code == 503, response.text
     assert response.json()["error_code"] == DatabaseUnavailableError.code

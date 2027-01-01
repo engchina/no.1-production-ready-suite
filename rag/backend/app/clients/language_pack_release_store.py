@@ -132,14 +132,20 @@ def _release(row: dict[str, object]) -> LanguagePackRelease:
     return release.model_copy(update={"effective": pack.to_dict()})
 
 
-def _state(connection: OracleConnectionProtocol, *, lock: bool = False) -> LanguagePackReleaseState:
-    from app.clients.oracle import _fetch_one, _json_loads
+# 最後に照合した公開版。公開版の行は書き換えず、変更は新しい ID で足すので、ID が同じ間は使い回す。
+_verified_current: LanguagePackRelease | None = None
 
-    row = _fetch_one(
-        connection,
-        f"SELECT * FROM {STATE_TABLE} WHERE singleton_id=1" + (" FOR UPDATE" if lock else ""),
-        {},
+
+def _state_row(
+    connection: OracleConnectionProtocol, *, columns: str = "*", lock: bool = False
+) -> dict[str, object]:
+    """現在版ポインタのある状態の行を読む。未初期化と、壊れたポインタを区別する。"""
+    from app.clients.oracle import _fetch_one
+
+    statement = f"SELECT {columns} FROM {STATE_TABLE} WHERE singleton_id=1" + (
+        " FOR UPDATE" if lock else ""
     )
+    row = _fetch_one(connection, statement, {})
     if row is None:
         historical = _fetch_one(
             connection, f"SELECT release_id FROM {RELEASE_TABLE} FETCH FIRST 1 ROWS ONLY", {}
@@ -147,21 +153,41 @@ def _state(connection: OracleConnectionProtocol, *, lock: bool = False) -> Langu
         if historical is None:
             raise LanguagePackNotInitializedError("言語資源は未初期化です。")
         # 別transactionの初期化が2つのSELECTの間に完了した場合だけ、確定した状態を読み直す。
-        row = _fetch_one(
-            connection,
-            f"SELECT * FROM {STATE_TABLE} WHERE singleton_id=1" + (" FOR UPDATE" if lock else ""),
-            {},
-        )
+        row = _fetch_one(connection, statement, {})
         if row is None:
             raise LanguagePackSnapshotError("公開履歴に対応する言語資源の状態行がありません。")
     if not row.get("current_release_id"):
         raise LanguagePackSnapshotError("言語資源の現在版ポインタがありません。")
+    return row
+
+
+def _current_release(
+    connection: OracleConnectionProtocol, row: dict[str, object]
+) -> LanguagePackRelease:
     try:
         current = _get(connection, str(row["current_release_id"]))
     except LanguagePackSnapshotError as exc:
         raise LanguagePackSnapshotError(f"現在の公開版: {exc}") from exc
     if current is None:
         raise LanguagePackSnapshotError("言語資源の現在の公開版が見つかりません。")
+    return current
+
+
+def _current(connection: OracleConnectionProtocol) -> LanguagePackRelease:
+    """今の公開版。要求ごとに読むので、ポインタだけを読み、下書きは読まない（#7583）。"""
+    global _verified_current
+    row = _state_row(connection, columns="current_release_id")
+    verified = _verified_current
+    if verified is None or verified.id != row["current_release_id"]:
+        verified = _verified_current = _current_release(connection, row)
+    return verified
+
+
+def _state(connection: OracleConnectionProtocol, *, lock: bool = False) -> LanguagePackReleaseState:
+    from app.clients.oracle import _json_loads
+
+    row = _state_row(connection, lock=lock)
+    current = _current_release(connection, row)
     try:
         validated_draft = stored_pack(_json_loads(row["draft_effective_json"])).to_dict()
     except LanguagePackSnapshotError as exc:
@@ -262,7 +288,7 @@ class LanguagePackReleaseStore:
         return await self._oracle._run_transaction(_state)
 
     async def current(self) -> LanguagePackRelease:
-        return (await self.state()).current
+        return await self._oracle._run_transaction(_current)
 
     async def get(self, release_id: str) -> LanguagePackRelease | None:
         return await self._oracle._run_transaction(lambda connection: _get(connection, release_id))

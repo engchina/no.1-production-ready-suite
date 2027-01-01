@@ -4,6 +4,7 @@ import hashlib
 import json
 from copy import deepcopy
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from rag_parser_core.language import builtin_pack
@@ -441,3 +442,67 @@ async def test_nonconforming_current_keeps_save_and_publish_blocked(operation: s
     statements = [call.statement.upper() for call in pool.connection.calls]
     assert all("INSERT" not in sql and "UPDATE RAG_" not in sql for sql in statements)
     assert pool.connection.commits == 0
+
+
+def _state_rows(release_id: str, draft: object) -> list[dict[str, object]]:
+    return [
+        {"draft_revision": 1, "draft_effective_json": draft, "current_release_id": release_id},
+    ]
+
+
+async def test_current_reads_only_the_pointer_until_the_next_publication(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """公開版が同じ間はポインタだけを読み、組み立て直さない。公開した直後の読み取りから新しい版にする(#7583)。"""
+    from app.rag import language_pack_contract, language_pack_releases
+
+    builds: list[object] = []
+    for module in (language_pack_contract, language_pack_releases):
+        original = module.build_pack
+
+        def counted(*args: Any, _original: Any = original, **kwargs: Any) -> Any:
+            builds.append(args)
+            return _original(*args, **kwargs)
+
+        monkeypatch.setattr(module, "build_pack", counted)
+    first, second = release_row(), release_row()
+    second.update(release_id="release-b", version=2)
+    # 壊れた下書きは、公開版だけを読む要求を止めない。
+    broken_draft = {"locale": "ja"}
+    pool = FakeOraclePool(
+        execute_results=[
+            _state_rows("release-a", broken_draft),
+            [first],
+            _state_rows("release-a", broken_draft),
+            _state_rows("release-b", broken_draft),
+            [second],
+        ]
+    )
+    oracle = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
+    store = LanguagePackReleaseStore(oracle)
+
+    async def read() -> tuple[str, int, int]:
+        builds.clear()
+        before = len(pool.connection.calls)
+        release = await store.current()
+        with language_pack_releases.bind_release(release) as pack:
+            assert pack.hash == release.hash
+        return release.id, len(pool.connection.calls) - before, len(builds)
+
+    assert await read() == ("release-a", 2, 2)
+    assert await read() == ("release-a", 1, 0)
+    assert await read() == ("release-b", 2, 2)
+    assert all("draft" not in call.statement for call in pool.connection.calls)
+
+
+async def test_current_does_not_keep_a_release_that_failed_verification() -> None:
+    """照合に失敗した公開版は使い回さず、次の読み取りでも失敗にする(#7583)。"""
+    from app.rag.language_pack_contract import LanguagePackSnapshotError
+
+    broken = {**release_row(), "content_hash": "0" * 64}
+    rows = _state_rows("release-a", builtin_pack().to_dict())
+    pool = FakeOraclePool(execute_results=[rows, [broken], rows, [broken]])
+    oracle = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
+    for _ in range(2):
+        with pytest.raises(LanguagePackSnapshotError, match="現在の公開版"):
+            await LanguagePackReleaseStore(oracle).current()
