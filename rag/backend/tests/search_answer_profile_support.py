@@ -1,7 +1,9 @@
 """検索・回答プロファイルと、その知識の保存先の代わり。"""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any
 
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.schemas.search_answer_profile import SearchAnswerProfileDetail, SearchAnswerProfileStatus
@@ -47,7 +49,10 @@ class FakeKnowledgeOracle:
     ) -> dict[str, object] | None:
         return self.payloads.get((search_answer_profile_id, kind))
 
-    async def save_search_answer_profile_knowledge(
-        self, search_answer_profile_id: str, kind: str, payload: dict[str, object]
-    ) -> None:
-        self.payloads[(search_answer_profile_id, kind)] = payload
+    async def update_search_answer_profile_knowledge(
+        self, search_answer_profile_id: str, kind: str, edit: Callable[..., Any]
+    ) -> Any:
+        payload, result = edit(self.payloads.get((search_answer_profile_id, kind)))
+        if payload is not None:
+            self.payloads[(search_answer_profile_id, kind)] = payload
+        return result

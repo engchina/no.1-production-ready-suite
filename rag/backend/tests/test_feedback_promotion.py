@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from io import BytesIO
 from types import SimpleNamespace
@@ -343,10 +344,13 @@ class FakePromotionClient:
     ) -> dict[str, object] | None:
         return self.knowledge.get(search_answer_profile_id)
 
-    async def save_search_answer_profile_knowledge(
-        self, search_answer_profile_id: str, kind: str, payload: dict[str, object]
-    ) -> None:
-        self.knowledge[search_answer_profile_id] = payload
+    async def update_search_answer_profile_knowledge(
+        self, search_answer_profile_id: str, kind: str, edit: Callable[..., Any]
+    ) -> Any:
+        payload, result = edit(self.knowledge.get(search_answer_profile_id))
+        if payload is not None:
+            self.knowledge[search_answer_profile_id] = payload
+        return result
 
 
 @pytest.mark.usefixtures("oracle_db")

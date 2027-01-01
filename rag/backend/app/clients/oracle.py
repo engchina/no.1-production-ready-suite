@@ -4735,35 +4735,42 @@ class OracleClient:
         kind: str,
     ) -> dict[str, object] | None:
         """検索・回答プロファイルの知識 payload(JSON)を返す。未登録は None。"""
-        row = await self._fetch_one(
-            """
-            SELECT payload_json
-            FROM rag_search_answer_profile_knowledge
-            WHERE search_answer_profile_id = :search_answer_profile_id AND kind = :kind
-            """,
-            {"search_answer_profile_id": search_answer_profile_id, "kind": kind},
+        return _knowledge_payload(
+            await self._fetch_one(
+                _SELECT_KNOWLEDGE_SQL,
+                {"search_answer_profile_id": search_answer_profile_id, "kind": kind},
+            )
         )
-        if row is None:
-            return None
-        payload = row.get("payload_json")
-        if isinstance(payload, str):
-            payload = json.loads(payload)
-        return payload if isinstance(payload, dict) else None
 
-    async def save_search_answer_profile_knowledge(
+    async def update_search_answer_profile_knowledge(
         self,
         search_answer_profile_id: str,
         kind: str,
-        payload: Mapping[str, object],
-    ) -> None:
-        """検索・回答プロファイルの知識 payload を upsert する(revision を進める)。"""
-        binds = {
-            "search_answer_profile_id": search_answer_profile_id,
-            "kind": kind,
-            "payload_json": _json_bind(dict(payload)),
-        }
+        edit: Callable[[dict[str, object] | None], tuple[dict[str, object] | None, T]],
+    ) -> T:
+        """今の知識 payload に ``edit`` を当てて upsert する(None なら書かない。#7592)。
 
-        def operation(connection: OracleConnectionProtocol) -> None:
+        読んでから書くまでに入った保存を消さないよう、1 つの transaction で行う。知識の行は
+        最初の保存まで無いので、親のプロファイルの行を lock する。
+        """
+        key = {"search_answer_profile_id": search_answer_profile_id, "kind": kind}
+
+        def operation(connection: OracleConnectionProtocol) -> T:
+            locked = _fetch_one(
+                connection,
+                "SELECT search_answer_profile_id FROM rag_search_answer_profiles "
+                "WHERE search_answer_profile_id = :search_answer_profile_id FOR UPDATE",
+                key,
+            )
+            if locked is None:
+                raise KeyError(
+                    f"search_answer_profile_id={search_answer_profile_id} は存在しません。"
+                )
+            payload, result = edit(
+                _knowledge_payload(_fetch_one(connection, _SELECT_KNOWLEDGE_SQL, key))
+            )
+            if payload is None:
+                return result
             _execute(
                 connection,
                 """
@@ -4783,11 +4790,12 @@ class OracleClient:
                 WHEN NOT MATCHED THEN INSERT (search_answer_profile_id, kind, payload_json)
                     VALUES (source.search_answer_profile_id, source.kind, :payload_json)
                 """,
-                binds,
+                {**key, "payload_json": _json_bind(payload)},
                 input_sizes=_json_input_sizes("payload_json"),
             )
+            return result
 
-        await self._run_transaction(operation)
+        return await self._run_transaction(operation)
 
     async def get_document_sections(self, document_id: str) -> dict[str, object] | None:
         """人が修正した文書の章節(#713)と、今の版が基にした抽出(#4171)。未保存は None。"""
@@ -11923,6 +11931,20 @@ def _execute_accepts_fetch_lobs(cursor_type: type) -> bool:
             supported = False
         _FETCH_LOBS_SUPPORT[cursor_type] = supported
     return supported
+
+
+_SELECT_KNOWLEDGE_SQL = """
+SELECT payload_json
+FROM rag_search_answer_profile_knowledge
+WHERE search_answer_profile_id = :search_answer_profile_id AND kind = :kind
+"""
+
+
+def _knowledge_payload(row: Mapping[str, object] | None) -> dict[str, object] | None:
+    payload = row.get("payload_json") if row else None
+    if isinstance(payload, str):
+        payload = json.loads(payload)
+    return payload if isinstance(payload, dict) else None
 
 
 def _fetch_one(

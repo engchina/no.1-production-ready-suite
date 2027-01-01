@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, TypeVar
 
 from pr_backend_core.logging import safe_exception_fields
 from rag_engine.knowledge.approved_faq import (
@@ -47,15 +47,26 @@ from app.config import Settings
 
 logger = logging.getLogger(__name__)
 
+T = TypeVar("T")
+
 
 class SearchAnswerProfileKnowledgeStore(Protocol):
     async def get_search_answer_profile_knowledge(
         self, search_answer_profile_id: str, kind: str
     ) -> dict[str, object] | None: ...
 
-    async def save_search_answer_profile_knowledge(
-        self, search_answer_profile_id: str, kind: str, payload: dict[str, object]
-    ) -> None: ...
+    async def update_search_answer_profile_knowledge(
+        self,
+        search_answer_profile_id: str,
+        kind: str,
+        edit: Callable[[dict[str, object] | None], tuple[dict[str, object] | None, T]],
+    ) -> T:
+        """今の payload を lock して ``edit`` へ渡し、返った payload を保存する(None は保存しない)。
+
+        読む・変える・書くを分けると、間に入った保存が消える(#7592)。``edit`` は接続のやり直しで
+        もう一度呼ばれることがあり、lock を持つ間に動くので、外部の呼び出しをしない。
+        """
+        ...
 
 
 # --- 登録済みQ&A（質問と回答。#5107）---------------------------------------------
@@ -103,14 +114,14 @@ async def save_approved_faq_settings(
     store: SearchAnswerProfileKnowledgeStore, search_answer_profile_id: str, *, enabled: bool
 ) -> None:
     """プロファイルごとの FAQ の設定を保存する(FAQ の登録内容は変えない)。"""
-    payload = await store.get_search_answer_profile_knowledge(
-        search_answer_profile_id, APPROVED_FAQ_KIND
-    )
-    with _faq_file(payload) as path:
-        # 未登録なら FAQ の標準形式(空)に設定だけを持たせる。
-        base = load_approved_faq_payload(path)
-    await store.save_search_answer_profile_knowledge(
-        search_answer_profile_id, APPROVED_FAQ_KIND, {**base, FAQ_ENABLED_KEY: enabled}
+
+    def edit(payload: dict[str, object] | None) -> tuple[dict[str, object], None]:
+        with _faq_file(payload) as path:
+            # 未登録なら FAQ の標準形式(空)に設定だけを持たせる。
+            return {**load_approved_faq_payload(path), FAQ_ENABLED_KEY: enabled}, None
+
+    await store.update_search_answer_profile_knowledge(
+        search_answer_profile_id, APPROVED_FAQ_KIND, edit
     )
 
 
@@ -139,27 +150,24 @@ async def mutate_approved_faq(
     search_answer_profile_id: str,
     operation: Callable[[Path], ApprovedFaqMutationResult],
 ) -> ApprovedFaqMutation:
-    """FAQ の更新関数(ファイル前提)を一時ファイル上で実行し、結果を DB へ保存する。
+    """FAQ の更新関数(ファイル前提)を、今の FAQ を写した一時ファイル上で実行して保存する。"""
 
-    ponytail: 同時編集は後勝ち。競合検出が必要になったら revision を条件に MERGE する。
-    """
-    payload = await store.get_search_answer_profile_knowledge(
-        search_answer_profile_id, APPROVED_FAQ_KIND
-    )
-    with _faq_file(payload) as path:
-        result = operation(path)
-        updated = load_approved_faq_payload(path)
-        records = load_approved_faq_records(path)
-    if payload is not None and FAQ_ENABLED_KEY in payload:
-        # FAQ の更新関数は設定を知らないので、プロファイルごとの設定を引き継ぐ。
-        updated = {**updated, FAQ_ENABLED_KEY: payload[FAQ_ENABLED_KEY]}
-    await store.save_search_answer_profile_knowledge(
-        search_answer_profile_id, APPROVED_FAQ_KIND, updated
-    )
-    return ApprovedFaqMutation(
-        records=records,
-        inserted_count=result.inserted_count,
-        deleted_count=result.deleted_count,
+    def edit(payload: dict[str, object] | None) -> tuple[dict[str, object], ApprovedFaqMutation]:
+        with _faq_file(payload) as path:
+            result = operation(path)
+            updated = load_approved_faq_payload(path)
+            records = load_approved_faq_records(path)
+        if payload is not None and FAQ_ENABLED_KEY in payload:
+            # FAQ の更新関数は設定を知らないので、プロファイルごとの設定を引き継ぐ。
+            updated = {**updated, FAQ_ENABLED_KEY: payload[FAQ_ENABLED_KEY]}
+        return updated, ApprovedFaqMutation(
+            records=records,
+            inserted_count=result.inserted_count,
+            deleted_count=result.deleted_count,
+        )
+
+    return await store.update_search_answer_profile_knowledge(
+        search_answer_profile_id, APPROVED_FAQ_KIND, edit
     )
 
 
@@ -268,11 +276,7 @@ async def suggest_approved_faq(
                 payload, usable, embed, model=embedding_model, dimensions=embedding_dimensions
             )
             if cache is not None:
-                await store.save_search_answer_profile_knowledge(
-                    search_answer_profile_id,
-                    APPROVED_FAQ_KIND,
-                    {**payload, FAQ_SEMANTIC_CACHE_KEY: cache},
-                )
+                await _save_faq_semantic_index(store, search_answer_profile_id, payload, cache)
             query_embedding = (await embed([question], "SEARCH_QUERY"))[0]
         except Exception as exc:  # 意味照合は補助。文字列照合で続ける。
             logger.warning(
@@ -352,6 +356,24 @@ async def _faq_semantic_index(
         return index, json.loads(cache_path.read_text(encoding="utf-8"))
 
 
+async def _save_faq_semantic_index(
+    store: SearchAnswerProfileKnowledgeStore,
+    search_answer_profile_id: str,
+    indexed: Mapping[str, object],
+    cache: dict[str, object],
+) -> None:
+    """索引だけを保存する。索引を作る間に FAQ が変わっていたら捨てる(次の質問で作り直す)。"""
+
+    def edit(payload: dict[str, object] | None) -> tuple[dict[str, object] | None, None]:
+        if payload is None or payload.get("records") != indexed.get("records"):
+            return None, None
+        return {**payload, FAQ_SEMANTIC_CACHE_KEY: cache}, None
+
+    await store.update_search_answer_profile_knowledge(
+        search_answer_profile_id, APPROVED_FAQ_KIND, edit
+    )
+
+
 @contextmanager
 def _faq_file(payload: Mapping[str, object] | None) -> Iterator[Path]:
     with tempfile.TemporaryDirectory(prefix="approved-faq-") as work:
@@ -366,6 +388,10 @@ def _faq_file(payload: Mapping[str, object] | None) -> Iterator[Path]:
 RUNTIME_KNOWLEDGE_KIND = "runtime_knowledge"
 
 
+def _empty_runtime_knowledge() -> dict[str, object]:
+    return {"schema_version": 1, "terms": []}
+
+
 async def load_runtime_knowledge_payload(
     store: SearchAnswerProfileKnowledgeStore, search_answer_profile_id: str
 ) -> dict[str, object]:
@@ -373,7 +399,7 @@ async def load_runtime_knowledge_payload(
     payload = await store.get_search_answer_profile_knowledge(
         search_answer_profile_id, RUNTIME_KNOWLEDGE_KIND
     )
-    return payload or {"schema_version": 1, "terms": []}
+    return payload or _empty_runtime_knowledge()
 
 
 async def edit_runtime_knowledge(
@@ -388,25 +414,26 @@ async def edit_runtime_knowledge(
     enabled: bool = True,
     delete: bool = False,
 ) -> dict[str, object]:
-    """rag_poc の edit_knowledge を一時ファイル上で実行し、結果を DB へ保存する。"""
-    payload = await load_runtime_knowledge_payload(store, search_answer_profile_id)
-    with _runtime_knowledge_dir(payload) as (work_dir, path):
-        snapshot = load_knowledge_snapshot(work_dir, path)
-        updated, _ = edit_knowledge(
-            snapshot,
-            selected,
-            name=name,
-            labels=labels,
-            content=content,
-            source=source,
-            enabled=enabled,
-            delete=delete,
-            confirmed=delete,
-        )
-    await store.save_search_answer_profile_knowledge(
-        search_answer_profile_id, RUNTIME_KNOWLEDGE_KIND, dict(updated.payload)
+    """rag_poc の edit_knowledge を、今の用語を写した一時ファイル上で実行して保存する。"""
+
+    def edit(payload: dict[str, object] | None) -> tuple[dict[str, object], dict[str, object]]:
+        with _runtime_knowledge_dir(payload or _empty_runtime_knowledge()) as (work_dir, path):
+            updated, _ = edit_knowledge(
+                load_knowledge_snapshot(work_dir, path),
+                selected,
+                name=name,
+                labels=labels,
+                content=content,
+                source=source,
+                enabled=enabled,
+                delete=delete,
+                confirmed=delete,
+            )
+        return dict(updated.payload), dict(updated.payload)
+
+    return await store.update_search_answer_profile_knowledge(
+        search_answer_profile_id, RUNTIME_KNOWLEDGE_KIND, edit
     )
-    return dict(updated.payload)
 
 
 @contextmanager
