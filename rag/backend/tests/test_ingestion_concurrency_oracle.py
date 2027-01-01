@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import threading
+import time
 from collections.abc import Awaitable, Callable
 from io import BytesIO
 from typing import Any
@@ -20,8 +21,9 @@ from pypdf import PdfReader
 from rag_parser_core.result import ParserRegistryResult
 
 from app.api.routes import documents as route
+from app.clients import oracle as oracle_module
 from app.clients.object_storage import ObjectStorageClient
-from app.clients.oracle import OracleClient
+from app.clients.oracle import OracleClient, delete_document_rows
 from app.config import get_settings
 from app.schemas.document import FileStatus, IngestionJob, IngestionJobPhase, IngestionJobStatus
 from app.schemas.extraction import StructuredExtraction
@@ -232,8 +234,14 @@ async def test_refused_later_phase_enqueue_deletes_nothing(
     assert (await _segments(client, document_id), await _outputs(client, document_id)) == before
 
 
-async def test_reingest_keeps_previous_result_until_the_new_version_is_ready() -> None:
-    """重なりの無い再処理: 区間だけを消して解析をやり直し、前の結果は切替のときに片付ける。"""
+@pytest.mark.parametrize("settings_changed", [False, True])
+async def test_reingest_keeps_previous_result_until_the_new_version_is_ready(
+    settings_changed: bool,
+) -> None:
+    """重なりの無い再処理: 区間だけを消して解析をやり直し、前の結果は新しい結果ができたら片付ける。
+
+    レシピの設定が変わると抽出の ID も変わる。前の抽出も、どこからも指されないまま残らない。
+    """
     client = OracleClient()
     document_id = await _document(client)
     first = await _enqueue(document_id)
@@ -247,6 +255,17 @@ async def test_reingest_keeps_previous_result_until_the_new_version_is_ready() -
     before = await _outputs(client, document_id)
     assert before["rag_document_extractions"] and len(before["rag_chunk_sets"]) == 1
 
+    if settings_changed:
+
+        def bump(connection: Any) -> None:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE rag_document_recipes SET config_revision = config_revision + 1 "
+                    "WHERE document_id = :document_id",
+                    {"document_id": document_id},
+                )
+
+        await client._run_transaction(bump)
     await _enqueue(document_id)
     assert await _segments(client, document_id) == []
     assert await _outputs(client, document_id) == before
@@ -256,6 +275,8 @@ async def test_reingest_keeps_previous_result_until_the_new_version_is_ready() -
     assert await _recipe_status(client, document_id) == FileStatus.INDEXED.value
     assert len(after["rag_chunk_sets"]) == len(after["rag_document_extractions"]) == 1
     assert after["rag_chunk_sets"] != before["rag_chunk_sets"]
+    changed = after["rag_document_extractions"] != before["rag_document_extractions"]
+    assert changed is settings_changed
 
 
 async def test_enqueue_keeps_the_outputs_of_another_recipe() -> None:
@@ -288,3 +309,54 @@ async def test_simultaneous_enqueues_register_one_job() -> None:
     refused = [result for result in results if isinstance(result, HTTPException)]
     assert [result.status_code for result in refused] == [409] * 3
     assert len(await client.list_document_ingestion_jobs(document_id)) == 1
+
+
+async def test_enqueue_and_document_deletion_recover_from_a_deadlock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """文書の削除（区間 → レシピ）と投入（レシピ → 区間）が互いに待っても、deadlock で失敗しない。
+
+    どちらが先に終わっても文書は消え、投入は登録できるか「無い」と断られるかのどちらかになる。
+    """
+    client = OracleClient()
+    document_id = await _document(client)
+    await _enqueue(document_id)
+    await _drain(client, document_id)
+    segments_deleted, enqueue_waiting = threading.Event(), threading.Event()
+    deadlocks: list[str] = []
+    original_execute = oracle_module._execute
+
+    def execute(connection: Any, sql: str, *args: Any, **kwargs: Any) -> Any:
+        clearing = "DELETE FROM rag_ingestion_segments" in sql and "recipe_id" in sql
+        if clearing:
+            enqueue_waiting.set()
+        try:
+            return original_execute(connection, sql, *args, **kwargs)
+        except Exception as exc:
+            if "ORA-00060" in str(exc):
+                deadlocks.append("enqueue" if clearing else "delete")
+            raise
+
+    def delete(connection: Any) -> bool:
+        original_execute(
+            connection,
+            "DELETE FROM rag_ingestion_segments WHERE document_id = :document_id",
+            {"document_id": document_id},
+        )
+        segments_deleted.set()
+        assert enqueue_waiting.wait(WAIT_SECONDS)
+        # 投入の DELETE が行の lock の待ちに入るまでの間（印は実行の直前に付く）。
+        time.sleep(1)
+        return delete_document_rows(connection, document_id)
+
+    monkeypatch.setattr(oracle_module, "_execute", execute)
+    deleting = asyncio.create_task(client._run_transaction(delete, retry_deadlocks=True))
+    assert await asyncio.to_thread(segments_deleted.wait, WAIT_SECONDS)
+    enqueued = (await asyncio.gather(_enqueue(document_id), return_exceptions=True))[0]
+
+    assert await deleting
+    assert deadlocks
+    assert isinstance(enqueued, IngestionJob | KeyError | HTTPException), repr(enqueued)
+    if isinstance(enqueued, HTTPException):
+        assert enqueued.status_code == 404
+    assert await client.get_document(document_id) is None

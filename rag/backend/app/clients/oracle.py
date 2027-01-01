@@ -3106,7 +3106,11 @@ class OracleClient:
         preprocess_artifact: DocumentPreprocessArtifact | None = None,
         active_extraction_recipe_id: str | None = None,
     ) -> None:
-        """レシピ単位の工程状態と成果物ポインタを更新する。"""
+        """レシピ単位の工程状態と成果物ポインタを更新する。
+
+        抽出のポインタを移すときは、どこからも参照されなくなった前の抽出を同じ transaction で消す
+        (投入では消さないため、ここで消さないと残り続ける。#7605)。
+        """
         updates = {
             "recipe_id": recipe_id,
             "status": status.value,
@@ -3121,6 +3125,19 @@ class OracleClient:
         }
 
         def operation(connection: OracleConnectionProtocol) -> None:
+            previous = (
+                _fetch_one(
+                    connection,
+                    """
+                    SELECT document_id, active_extraction_recipe_id FROM rag_document_recipes
+                    WHERE recipe_id = :recipe_id
+                    FOR UPDATE
+                    """,
+                    {"recipe_id": recipe_id},
+                )
+                if active_extraction_recipe_id is not None
+                else None
+            )
             _execute(
                 connection,
                 """
@@ -3145,6 +3162,12 @@ class OracleClient:
                 updates,
                 input_sizes=_json_input_sizes("preprocess_artifact"),
             )
+            if previous is not None and previous["active_extraction_recipe_id"]:
+                _delete_unreferenced_extraction(
+                    connection,
+                    document_id=str(previous["document_id"]),
+                    extraction_recipe_id=str(previous["active_extraction_recipe_id"]),
+                )
 
         await self._run_transaction(operation)
 
@@ -9231,7 +9254,8 @@ class OracleClient:
             )
             return job
 
-        return await self._run_transaction(operation)
+        # 文書の削除は区間の後にレシピの行を消すので、区間とレシピの行の順が逆になる(#7605)。
+        return await self._run_transaction(operation, retry_deadlocks=True)
 
     async def pin_ingestion_job_language_pack(self, job_id: str, release_id: str) -> str:
         def operation(connection: OracleConnectionProtocol) -> str:
@@ -12455,23 +12479,32 @@ def _delete_chunk_set_outputs(
         if chunk_set.get("extraction_recipe_id")
     }
     for stale_extraction in sorted(stale_extractions):
-        _execute(
-            connection,
-            """
-            DELETE FROM rag_document_extractions e
-            WHERE e.document_id = :document_id
-              AND e.extraction_recipe_id = :extraction_recipe_id
-              AND NOT EXISTS (
-                  SELECT 1 FROM rag_chunk_sets cs
-                  WHERE cs.extraction_recipe_id = e.extraction_recipe_id
-              )
-              AND NOT EXISTS (
-                  SELECT 1 FROM rag_document_recipes r
-                  WHERE r.active_extraction_recipe_id = e.extraction_recipe_id
-              )
-            """,
-            {"document_id": document_id, "extraction_recipe_id": stale_extraction},
+        _delete_unreferenced_extraction(
+            connection, document_id=document_id, extraction_recipe_id=stale_extraction
         )
+
+
+def _delete_unreferenced_extraction(
+    connection: OracleConnectionProtocol, *, document_id: str, extraction_recipe_id: str
+) -> None:
+    """どの chunk_set・レシピからも参照されない抽出なら消す。"""
+    _execute(
+        connection,
+        """
+        DELETE FROM rag_document_extractions e
+        WHERE e.document_id = :document_id
+          AND e.extraction_recipe_id = :extraction_recipe_id
+          AND NOT EXISTS (
+              SELECT 1 FROM rag_chunk_sets cs
+              WHERE cs.extraction_recipe_id = e.extraction_recipe_id
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM rag_document_recipes r
+              WHERE r.active_extraction_recipe_id = e.extraction_recipe_id
+          )
+        """,
+        {"document_id": document_id, "extraction_recipe_id": extraction_recipe_id},
+    )
 
 
 def _feedback_personal_binds(

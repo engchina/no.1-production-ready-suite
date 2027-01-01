@@ -2,7 +2,7 @@
 
 抽出の正本はレシピの抽出の版（``rag_document_extractions``）、処理設定の正本はレシピの行
 （``rag_document_recipes.processing_config``）にある。API の型・文書の SELECT・状態の更新・
-再取込の初期化・削除の対象の収集・レシピ1の作成のどれも、文書の行の 2 列を読まず、消さない。
+削除の対象の収集・レシピ1の作成のどれも、文書の行の 2 列を読まず、消さない。
 """
 
 from __future__ import annotations
