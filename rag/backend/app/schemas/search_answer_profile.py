@@ -17,6 +17,7 @@ from app.schemas.knowledge_base import (
     KnowledgeBaseRef,
     KnowledgeBaseStatus,
 )
+from app.schemas.settings import LanguagePackFieldData
 
 DEFAULT_SEARCH_ANSWER_PROFILE_NAME = "DEFAULT"
 # DEFAULT は改名できないため、説明は既定の文言を補う（作成・読み込み時と migration。#521）。
@@ -157,3 +158,14 @@ class InheritedAnswerContactData(BaseModel):
 
     enabled: bool = Field(description="回答の注意書きが有効か（無効なら窓口の案内を出さない）。")
     contact: str = Field(default="", description="システム設定の窓口（無効なら空）。")
+
+
+class InheritedLanguagePackData(BaseModel):
+    """プロファイルで上書きできる言語資源の項目と、上書きしないときに使う値（読み取りだけ。#7637）。
+
+    取込の項目・公開の版・文書の件数は、言語資源の設定の権限の API（``/settings/language-pack``）
+    だけが返す。
+    """
+
+    fields: list[LanguagePackFieldData]
+    values: dict[str, dict[str, object]] = Field(description="節 → 項目 → 継承する値。")

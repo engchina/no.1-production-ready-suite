@@ -82,6 +82,7 @@ from pydantic import (
     model_validator,
 )
 from rag_parser_core.image_purpose import DEFAULT_IMAGE_PURPOSE, ImagePurpose
+from rag_parser_core.language import FieldSpec
 from rag_pipeline_core.chunking import DEFAULT_FIXED_DELIMITERS, FixedDelimiters
 
 from app.config import (
@@ -556,6 +557,19 @@ class LanguagePackFieldData(BaseModel):
     # 数値マッピングの値の下限。
     min_value: int = 0
     multiline: bool = False
+
+    @classmethod
+    def from_spec(cls, spec: FieldSpec) -> "LanguagePackFieldData":
+        return cls(
+            section=spec.section,
+            key=spec.key,
+            kind=spec.kind.value,
+            choices=list(spec.choices),
+            ingest=spec.ingest,
+            max_chars=spec.max_chars,
+            min_value=spec.min_value,
+            multiline=spec.multiline,
+        )
 
 
 class LanguagePackData(BaseModel):

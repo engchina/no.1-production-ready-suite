@@ -43,8 +43,6 @@ _WORKER_PERMISSIONS = _PERMISSIONS | {
     "menu.upload",
     "menu.personal_documents",
     "menu.search_answer_profiles",
-    # 編集の画面が言語資源の設定も読み、この権限が無いと「権限がありません」へ移る（#7637）。
-    "menu.settings_language_pack",
 }
 # 同時の操作に使う原本（#7633）。解析後の本文の重複で飛ばされないよう、1 件ずつ本文を変える。
 _SOURCES = ("same", "enqueue", "cancel", *(f"Private{number:02d}" for number in range(1, 11)))

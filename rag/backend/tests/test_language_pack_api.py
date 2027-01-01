@@ -6,13 +6,16 @@ import json
 from typing import Any
 
 import pytest
-from rag_parser_core.language import builtin_pack, current_pack
+from rag_parser_core.language import FIELD_SPECS, builtin_pack, current_pack, resolve
 
-from app.api.routes import language_pack
+from app.api.routes import language_pack, search_answer_profiles
 from app.clients.oracle import OracleClient
 from app.main import app
+from app.rag.search_answer_profile_config import PROFILE_LANGUAGE_PACK_SECTIONS
+from app.schemas.language_pack_release import LanguagePackRelease
 from tests.frontend_i18n_support import frontend_i18n_text
 from tests.language_release_api_support import FakeReleaseStore
+from tests.security_support import enable_production_auth, login
 from tests.support import AsgiTestClient
 
 client = AsgiTestClient(app)
@@ -39,6 +42,64 @@ def test_get_returns_complete_published_snapshot() -> None:
     assert data["hash"] == builtin_pack().hash
     assert data["current_release"]["effective"] == builtin_pack().to_dict()
     assert data["current_release"]["version"] == 1
+
+
+def test_profile_editor_reads_only_the_overridable_values_with_its_own_permission(
+    monkeypatch: pytest.MonkeyPatch, release_store: FakeReleaseStore
+) -> None:
+    """プロファイルの画面の権限だけで、上書きできる項目の継承する値だけを読める（#7637）。"""
+    builtin = builtin_pack()
+    published = resolve(
+        builtin,
+        {
+            "answer_labels": {
+                "insufficient_evidence_summary": "全体に残った前置き。",
+                "abstention_guidance": "全体の案内。",
+            }
+        },
+    )
+    current = release_store.snapshot.current.model_copy(
+        update={
+            "effective": published.to_dict(),
+            "hash": published.hash,
+            "ingest_hash": published.ingest_hash,
+        }
+    )
+
+    async def initialized() -> LanguagePackRelease:
+        return current
+
+    monkeypatch.setattr(search_answer_profiles, "initialized_current_release", initialized)
+    auth = enable_production_auth(monkeypatch)
+    auth.user_with_permissions("profile_editor", ["menu.search_answer_profiles"])
+    auth.user_with_permissions("chat_user", ["menu.chat"])
+    path = "/api/search-answer-profiles/inherited-language-pack"
+
+    headers = login(client, "profile_editor")
+    response = client.get(path, headers=headers)
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    # 公開の版・文書の件数・取込の項目は返さない。
+    assert set(data) == {"fields", "values"}
+    keys = {(field["section"], field["key"]) for field in data["fields"]}
+    assert keys == {
+        (spec.section, spec.key)
+        for spec in FIELD_SPECS
+        if not spec.ingest and spec.section in PROFILE_LANGUAGE_PACK_SECTIONS
+    }
+    assert keys == {(section, key) for section, items in data["values"].items() for key in items}
+    # 全体の値を継承し、プロファイルだけの項目は組み込みの値にする（#5463）。
+    labels = data["values"]["answer_labels"]
+    assert labels["abstention_guidance"] == "全体の案内。"
+    assert labels["insufficient_evidence_summary"] == builtin.value(
+        "answer_labels", "insufficient_evidence_summary"
+    )
+    # 言語資源の設定の権限は広げない。
+    for settings_path in ("", "/draft", "/releases"):
+        denied = client.get("/api/settings/language-pack" + settings_path, headers=headers)
+        assert denied.status_code == 403, settings_path
+
+    assert client.get(path, headers=login(client, "chat_user")).status_code == 403
 
 
 def test_paragraph_editor_metadata_preserves_multiline_values_and_published_pack() -> None:
