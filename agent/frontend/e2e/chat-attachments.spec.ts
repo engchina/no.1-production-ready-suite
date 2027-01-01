@@ -94,6 +94,25 @@ test.describe("チャットの添付", { tag: "@responsive" }, () => {
     expect(sentApi.deleted).toEqual(["att-1"]);
   });
 
+  test("送れなかった質問の再送信は、同じ送信の ID と同じ添付で送る（#7603）", async ({ page }) => {
+    await mockAttachments(page, { enabled: true });
+    const bodies: { client_request_id?: string; attachment_ids?: string[] }[] = [];
+    await page.route("**/api/runs", (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      bodies.push(route.request().postDataJSON());
+      return bodies.length === 1 ? route.abort("connectionreset") : route.fallback();
+    });
+    await page.goto("/chat");
+    await page.getByTestId("chat-attachments-input").setInputFiles(csv);
+    await expect(page.locator("[data-chat-attachment]").first()).toHaveAttribute("data-status", "ready");
+    await page.getByRole("textbox", { name: "質問" }).fill("添付の表の件数は？");
+    await page.getByTestId("chat-send").click();
+    await page.getByTestId("chat-send-failure").getByRole("button", { name: "再送信" }).click();
+    await expect(page.getByText("「添付の表の件数は？」への回答です。")).toBeVisible();
+    expect(bodies[0].attachment_ids).toEqual(["att-1"]);
+    expect(bodies[1]).toEqual(bodies[0]);
+  });
+
   test("安全チェックが止めた質問は、質問と添付を入力欄に戻す (#7241)", async ({ page }) => {
     await mockAttachments(page, { enabled: true });
     await page.route("**/api/runs", (route) =>

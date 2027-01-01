@@ -1913,6 +1913,10 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     requireAgentAccess(state, agentId);
     const agent = state.agents.find((candidate) => candidate.id === agentId);
     if (!agent) throw new HttpError(404, "業務 Agent が見つかりません。");
+    // 同じ送信（同じ ID・同じ内容。付ける位置は比べない）の送り直しは、前の Run を返す（#7603）。
+    const submission = body.client_request_id ? JSON.stringify({ ...body, parent_run_id: undefined }) : null;
+    const submitted = state.runs.find((run) => submission !== null && run.mock_submission === submission);
+    if (submitted) return submitted;
     if (agent.migration_required) {
       throw new HttpError(409, "Skill を選択して Agent の移行を完了してください。", "agent_migration_required");
     }
@@ -2001,6 +2005,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
         ...(body.draft ? { agent_version: "draft" } : {}),
         ...(fileScope ? { file_scope: fileScope } : {}),
       },
+      mock_submission: submission,
       created_by_user_uuid: "local",
       thread_id: threadId ?? `thread_${String(state.runs.length + 1).padStart(32, "0")}`,
       thread_owner_user_uuid: threadId ? threadOwner : "local",

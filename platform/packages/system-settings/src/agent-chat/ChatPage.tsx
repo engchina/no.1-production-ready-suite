@@ -148,6 +148,7 @@ import { PersonalDocumentsSwitch, SelectedFiles } from "./SearchScopeControls";
 import { runStatusView } from "./status-labels";
 import { isNullableString, isString, useWorkspaceState } from "./workspace-state";
 import { isOwnDecision } from "./approval-decision";
+import { randomUuid } from "../sql-screens/lib/randomUuid";
 
 /**
  * 業務利用者のチャット（#768）。使ってよい業務 Agent を選んで会話する。1 往復が 1 Run で、
@@ -539,6 +540,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const send = useMutation({
     mutationFn: ({
       goal,
+      requestId,
       clarificationCancel,
       attachmentIds,
       fileScope,
@@ -556,6 +558,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       /** 過去の質問のやり直しなら、その編集（#7236）。 */
       retryFrom?: ChatQuestionEdit;
       generation: number;
+      /** この送信の ID。「再送信」は同じ ID で送り、届いていた質問を二重に作らない（#7603）。 */
+      requestId: string;
       clarificationCancel?: ClarificationKind;
       attachmentIds?: string[];
       /** 資料を選んで送り直す質問の範囲（#6057）か、選んだファイル（D-7188）。 */
@@ -563,6 +567,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     }) =>
       agentApi.createRun({
         goal,
+        client_request_id: requestId,
         agent_id: selectedAgentId,
         thread_id: threadId ?? undefined,
         ...(threadId && parentRunId ? { parent_run_id: parentRunId } : {}),
@@ -763,7 +768,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       setPendingRetry(null);
       autoScroll.scrollToLatest();
       cancel.reset();
-      send.mutate({ goal: run.goal, generation, fileScope: selectionScope(selectedFiles), ...branchPoint(null) });
+      send.mutate({ goal: run.goal, generation, requestId: randomUuid(), fileScope: selectionScope(selectedFiles), ...branchPoint(null) });
     },
   });
 
@@ -816,6 +821,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     send.mutate({
       goal,
       generation: viewGenerationRef.current,
+      requestId: randomUuid(),
       attachmentIds: sentAttachments.ids,
       fileScope: selectionScope(selectedFiles),
       ...branchPoint(edit),
@@ -836,6 +842,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     send.mutate({
       goal,
       generation: viewGenerationRef.current,
+      requestId: randomUuid(),
       clarificationCancel: kind,
       fileScope: selectionScope(selectedFiles),
       ...branchPoint(null),
@@ -844,7 +851,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
 
   /**
    * 送れなかった質問を、もう一度送る（#907）。資料を選んで送り直した質問は同じ範囲で、ほかの質問は、いま入力欄に
-   * 出ている「選んだファイル」で送る（見られなくなったファイルを外して送り直せる。D-7188）。
+   * 出ている「選んだファイル」で送る（見られなくなったファイルを外して送り直せる。D-7188）。送信の ID は前と同じ。
+   * 質問が届いていて何も変えていなければサーバーが前の Run を返し、変えていれば新しい質問になる（#7603）。
    */
   function resend() {
     if (!pending || !selectedAgentId || resendBlocked) return;
@@ -854,6 +862,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     send.mutate({
       goal: pending.content,
       generation: viewGenerationRef.current,
+      requestId: send.variables?.requestId ?? randomUuid(),
+      clarificationCancel: send.variables?.clarificationCancel,
       ...(scoped
         ? { fileScope: scoped }
         : { attachmentIds: pendingAttachments.ids, fileScope: selectionScope(selectedFiles) }),
@@ -890,7 +900,15 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     setSelectedFiles(scope.method === "only" && source ? selectionOf(source, scope.selected) : NO_FILE_SELECTION);
     autoScroll.scrollToLatest();
     cancel.reset();
-    send.mutate({ goal, modelId, personal, generation: viewGenerationRef.current, fileScope: scope, ...branchPoint(null) });
+    send.mutate({
+      goal,
+      modelId,
+      personal,
+      generation: viewGenerationRef.current,
+      requestId: randomUuid(),
+      fileScope: scope,
+      ...branchPoint(null),
+    });
   }
 
   /** 会話で外している資料を戻す（次に送る質問から検索に使う）。 */

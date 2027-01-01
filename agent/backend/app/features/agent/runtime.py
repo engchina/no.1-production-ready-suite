@@ -25,7 +25,7 @@ from enum import StrEnum
 from pathlib import Path
 from threading import Condition, Lock, RLock
 from typing import Any, Literal, Protocol, TypeVar, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pr_backend_core import Page
 from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version
@@ -184,6 +184,8 @@ OracleConnectFactory = Callable[[], Any]
 # 組み込み Runtime（#754）の Runtime ID と、承認待ちの Run に保存する SDK の状態の key。
 BUILTIN_RUNTIME_ID = "builtin"
 _ATTACHMENT_BINDING = "_attachment_binding"
+# Run を作った送信の照合の値（#7603。`_submission_key`）。
+_SUBMISSION_KEY = "_submission_key"
 _T = TypeVar("_T")
 _BUILTIN_STATE_KEY = "_builtin_sdk_state"
 # 利用者がチャットで選んだモデル（#7234）。要求の metadata からは受け取らず、
@@ -659,6 +661,9 @@ class RunCreateRequest(BaseModel):
     # 資料を選んで送り直す質問の範囲（#6057。同じ会話の回答から選ぶ）か、「選んだファイル」の範囲
     # （#7352）。通常の質問は None。
     file_scope: RunFileScope | None = None
+    # 画面が送信ごとに決める ID（#7603）。応答が届かずに同じ内容を同じ ID で送り直したら、Run を
+    # 作らず、前に受け付けた Run を返す。内容を変えた送り直しは、新しい質問として受け付ける。
+    client_request_id: UUID | None = None
 
     @field_validator("goal")
     @classmethod
@@ -725,6 +730,28 @@ class RunFeedback(BaseModel):
     undelivered: list[str] = Field(default_factory=list)
     user_uuid: str | None = None
     updated_at: datetime = Field(default_factory=_now)
+
+
+def _submission_key(request: RunCreateRequest, user_uuid: str | None) -> str | None:
+    """同じ送信かを照合する値（利用者・送信の ID・内容の hash。#7603）。ID の無い送信は None。
+
+    質問を付ける位置（`parent_run_id`）は比べない。届いていた質問が会話の取り直しで画面に出ると、
+    送り直しの位置だけが 1 つ後ろへ動く。
+    """
+    if request.client_request_id is None:
+        return None
+    content = request.model_dump(mode="json", exclude={"parent_run_id"})
+    return hashlib.sha256(
+        json.dumps([user_uuid, content], sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()
+
+
+class RunAlreadySubmittedError(Exception):
+    """同じ送信の Run が既にある（#7603）。`run` はその Run（複製）。"""
+
+    def __init__(self, run: RunState) -> None:
+        super().__init__(run.id)
+        self.run = run
 
 
 class RunNotRatableError(ValueError):
@@ -1592,6 +1619,7 @@ class AgentRuntimeRepositoryContract(Protocol):
     def trace_body_namespace(self) -> str | None: ...
     def claim_control_plane_run(self, worker_id: str, *, lease_seconds: int) -> RunState | None: ...
     def persist_control_plane_state(self) -> None: ...
+    def check_not_submitted(self, request: RunCreateRequest, user_uuid: str | None) -> None: ...
     def release_after_checkpoint(self, release: Callable[[], None]) -> None: ...
     def flush_writes(self, ticket: int | None = None) -> None: ...
     def pending_writes(self) -> int: ...
@@ -2932,6 +2960,18 @@ class AgentRuntimeRepository:
 
     # ---- 組み込み Runtime（#754。実行は builtin_runtime、記録はここ） ----
 
+    def check_not_submitted(self, request: RunCreateRequest, user_uuid: str | None) -> None:
+        """同じ送信の Run が既にあれば `RunAlreadySubmittedError`（#7603）。"""
+        with self._lock:
+            self._check_not_submitted_locked(_submission_key(request, user_uuid))
+
+    def _check_not_submitted_locked(self, submission: str | None) -> None:
+        if submission is None:
+            return
+        for run in self._runs.values():
+            if run.metadata.get(_SUBMISSION_KEY) == submission:
+                raise RunAlreadySubmittedError(run.model_copy(deep=True))
+
     def create_builtin_run(
         self,
         request: RunCreateRequest,
@@ -2954,10 +2994,15 @@ class AgentRuntimeRepository:
         目標は、Run を作る前（lock の外）に安全チェックを当てる。利用者の文を使う最初の処理で、
         Run を作るすべての入口（チャット・MCP・自動実行・品質評価・再実行）がここを通る。止めた
         目標では Run を作らず（`GuardrailBlockedError`）、個人情報は伏せた文で作る（#5109）。
+
+        同じ送信の Run が既にあれば作らない（`RunAlreadySubmittedError`。#7603）。確かめと作成を
+        同じ lock（続ける会話は同じ transaction）で行うので、同時に届いても 1 つだけ作る。
         """
+        submission = _submission_key(request, created_by_user_uuid)
         request = request.model_copy(update={"goal": checked_input(request.goal)})
 
         def create() -> RunState:
+            self._check_not_submitted_locked(submission)
             run = self._create_builtin_run_locked(
                 request,
                 created_by_user_uuid=created_by_user_uuid,
@@ -2966,6 +3011,8 @@ class AgentRuntimeRepository:
                 all_users=all_users,
                 attachments=attachments,
             )
+            if submission is not None:
+                run.metadata[_SUBMISSION_KEY] = submission
             if attachments and bind_attachments is not None:
                 # 会話 ID を先に確定し、添付の確定までは別プロセスも取得できなくする。
                 run.metadata[_ATTACHMENT_BINDING] = True
@@ -2997,7 +3044,12 @@ class AgentRuntimeRepository:
             bind_attachments(created)
             return self._thread_transition(release)
         except Exception:
-            # 準備後の削除・期限切れ・別の会話への送信などで次の質問を妨げない。
+            # 準備後の削除・期限切れ・別の会話への送信などで次の質問を妨げない。受け付けなかった
+            # 送信なので、送り直しにこの Run を返さない。
+            with self._lock:
+                rejected = self._require_run(created.id)
+                rejected.metadata.pop(_SUBMISSION_KEY, None)
+                self._mark_run_changed(rejected)
             self.cancel_run(created.id)
             raise
 

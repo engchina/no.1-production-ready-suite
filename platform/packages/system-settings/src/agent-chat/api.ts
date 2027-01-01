@@ -416,6 +416,8 @@ export interface PinnedSkill {
 
 export interface CreateRunPayload {
   goal: string;
+  /** 送信の ID（UUID）。同じ ID・同じ内容の送り直しは、前に受け付けた Run が返る（#7603）。 */
+  client_request_id?: string;
   agent_id?: string;
   metadata?: Record<string, unknown>;
   /** 利用者がチャットで選んだモデル（#7234）。省略すると業務 Agent のモデル。 */

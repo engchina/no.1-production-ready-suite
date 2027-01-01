@@ -109,7 +109,7 @@ export const AGENT_CHAT_MESSAGES = {
   "chat.messages": "会話",
   "chat.latest": "最新のメッセージへ",
   "chat.sendFailed": "送信できませんでした",
-  "chat.sendFailedHint": "サーバーに届きませんでした。通信状態を確認し、再送信してください。",
+  "chat.sendFailedHint": "サーバーの応答を確認できませんでした。通信状態を確認し、再送信してください。",
   "chat.resend": "再送信",
   "chat.failed": "回答できませんでした",
   "chat.failedUnknown": "実行に失敗しました。時間をおいて、もう一度送ってください。",
