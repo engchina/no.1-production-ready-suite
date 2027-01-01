@@ -88,6 +88,8 @@ class ProfileSyncService:
         self._jobs: dict[str, ProfileSyncJobData] = {}
         self._lock = threading.RLock()
         self._inprocess_jobs: set[str] = set()
+        # inprocess の job は、配備の worker と同じく 1 件ずつ動かす（#7613）。
+        self._run_lock = threading.Lock()
 
     @staticmethod
     def _default_store() -> OntologyStore:
@@ -264,7 +266,8 @@ class ProfileSyncService:
 
         def run() -> None:
             try:
-                self._run_safely(job_id)
+                with self._run_lock:
+                    self._run_safely(job_id)
             finally:
                 with self._lock:
                     self._inprocess_jobs.discard(job_id)

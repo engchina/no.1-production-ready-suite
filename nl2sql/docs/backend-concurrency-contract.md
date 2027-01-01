@@ -1,10 +1,10 @@
 ---
 title: "Backend Concurrency Contract"
-version: 1.5.0
+version: 1.6.0
 status: approved
 owner: nl2sql
 created: 2026-07-21
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Backend Concurrency Contract
@@ -48,6 +48,12 @@ async def import_example(file: UploadFile) -> ApiResponse[ImportData]:
     return ApiResponse(data=data)
 ```
 
+## `inprocess` の job（#7613）
+
+- `inprocess`（手元の既定）でも、構築・公開前の確認・反映・品質評価は、種類ごとに 1 件ずつ動かす。配備の worker と同じ。超えた分は `queued` / `pending` のまま待つ。
+- 待っている job は、受け付けた process が生きている間は、期限や heartbeat の判定で終わらせない。実行の期限は、動き始めた時刻から数える。反映だけは待つ時間の上限を持つ（「Oracle Profile 同期」）。
+- 受け付けた process が落ちたら、構築と確認は今までどおり中断・期限切れにする。反映と品質評価は、次に読んだときに動かす。
+
 ## Guardrail
 
 `backend/tests/test_async_route_concurrency_contract.py` が `backend/app/**/router.py` を AST で走査し、route-decorated `async def` が同期 service/Oracle/file/SDK 呼び出しを直接行わないことを検査する。
@@ -56,7 +62,7 @@ async def import_example(file: UploadFile) -> ApiResponse[ImportData]:
 ## 意味層の下書きの公開準備の実行期限と中断
 
 - 下書きの公開前の確認ジョブは成果物を状態の正本とし、`jobs` の状態を開始時・終了時・取得時に同期する。
-- `NL2SQL_ONTOLOGY_PREPARATION_TIMEOUT_SECONDS`（既定 600 秒）は待機時間を含む期限。Enterprise AI の解析は自動再送せず、残り時間を HTTP timeout に渡す。
+- `NL2SQL_ONTOLOGY_PREPARATION_TIMEOUT_SECONDS`（既定 600 秒）は期限。`external` は待つ時間を含み、`inprocess` は動き始めた時刻から数える。Enterprise AI の解析は自動再送せず、残り時間を HTTP timeout に渡す。
 - in-process で開始した解析は shutdown 時に off-loop で `PREPARATION_INTERRUPTED` として終了させてから DB pool を閉じる。起動時の DB 接続は行わない。
 - 強制終了や旧版が残した `queued` / `running` は、状態取得時に期限を確認して `PREPARATION_TIMEOUT` に収束する。旧レコードは作成日時と設定値から期限を求める。
 - 実行開始と結果保存は同じ成果物の ETag を使う。重複配送は解析を再送せず、中断・期限切れ後の遅着結果は破棄する。期限は同期 HTTP スレッドを強制 kill するものではない。
@@ -168,5 +174,5 @@ client は `max_retries=0`、OCI Generative AI の SDK は `NoneRetryStrategy`�
   結果の保存も job の行を先に lock するので、数えた後に結果は増えない。
 - 画面の「現在のケース」などは、実行中の試行のうち最も前に始めた試行（時間切れに最も近い試行）を出し、診断の行に
   「同時に実行中 N / M 試行」を出す。
-- Select AI の試行は DB の接続を使うため、並行の上限は接続の pool の上限（`PLATFORM_ORACLE_POOL_SIZE`、
-  既定 8）より小さくする。
+- Select AI の試行は、接続の pool を使わない。評価の thread は利用者の文脈を持たないので、`runtime_connection()` が
+  試行ごとに単発の接続を開く。評価は 1 件ずつ動くので、同時に開く数は並行の上限まで（worker を増やした分だけ増える）。
