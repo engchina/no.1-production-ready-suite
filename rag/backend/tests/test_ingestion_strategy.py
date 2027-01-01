@@ -179,6 +179,7 @@ class FakeOracle(UneditedPromptOracle):
         self,
         document_id: str,
         segments: list[IngestionSegment],
+        **_kwargs: object,
     ) -> list[IngestionSegment]:
         self.segments = {
             segment.segment_id: segment.model_copy(update={"document_id": document_id})

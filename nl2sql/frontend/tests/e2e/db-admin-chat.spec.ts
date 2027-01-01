@@ -344,8 +344,17 @@ async function setup(
         json: { detail: "この回答の SQL は実行中です。完了後にもう一度実行してください。" },
       });
     }
-    turn.active_run = null;
     const statements = turn.plan.statements;
+    if (turn.active_run) {
+      // 止まった印は、対象の文の最後の実行に移る（backend と同じ）。
+      const { statement_index: target, started_at: executedAt } = turn.active_run;
+      const lost = statements.filter((item) => target === null || item.index === target);
+      turn.statement_executions = [
+        ...turn.statement_executions.filter((saved) => !lost.some((item) => item.index === saved.index)),
+        ...lost.map((item) => ({ ...savedExecution(item.index, "unconfirmed", null), executed_at: executedAt })),
+      ];
+      turn.active_run = null;
+    }
     const results =
       request.mode === "all"
         ? (executeAll?.(request, turn) ?? statements.map((item) => selectResultFor(item.index)))
@@ -1205,13 +1214,58 @@ test("結果を確認できない実行は自動でやり直さず、利用者�
   await page.goto("/db-admin-chat");
   await openFromHistory(page, "止まった会話");
   const notices = page.getByTestId("db-admin-chat-run-unconfirmed");
-  await expect(notices).toHaveCount(2);
+  // 止まった「すべて実行」は、どの文まで進んだか分からないので、各文の「実行」の近くにも出す。
+  const lastTurn = page.getByTestId("db-admin-chat-turn").nth(1);
+  await expect(lastTurn.getByTestId("db-admin-chat-statement")).toHaveCount(2);
+  for (const index of [0, 1]) {
+    const statement = lastTurn.getByTestId("db-admin-chat-statement").nth(index);
+    await expect(statement.getByTestId("db-admin-chat-run-unconfirmed")).toContainText("結果を確認できません");
+    await expect(statement.getByTestId("db-admin-chat-execute")).toHaveText("もう一度実行");
+  }
+  await expect(notices).toHaveCount(4);
   await expect(notices.first()).toContainText("結果を確認できません");
+  // 会話は下まで送って開くので、最後の文の案内は送らなくても見える。
+  await expect(notices.last()).toBeInViewport();
   await expectNoHorizontalOverflow(page);
   expect(mock.executeBodies).toHaveLength(0);
   await page.getByTestId("db-admin-chat-statement").first().getByRole("button", { name: "もう一度実行" }).click();
   await expect(page.getByTestId("db-admin-chat-statement").first().getByTestId("db-admin-chat-result")).toBeVisible();
-  await expect(notices).toHaveCount(1);
+  await expect(notices).toHaveCount(3);
+});
+
+test("止まった「すべて実行」のやり直し中は前の案内を出さず、結果の分からない文は畳まない（#7609）", async ({ page }) => {
+  const turn = storedTurn("run-9", "件数を 12 回", generated(plan(Array.from({ length: 12 }, (_, i) => `SELECT ${i + 1} FROM DUAL`))));
+  turn.active_run = activeRun("unconfirmed", null);
+  await setup(page, { conversations: [savedConversation("run-9", "多くの文の会話", [turn])] });
+  let release = () => {};
+  let released = false;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/nl2sql/db-admin-chat/execute", async (route) => {
+    if (!released) await held;
+    return route.fallback();
+  });
+  await page.goto("/db-admin-chat");
+  await openFromHistory(page, "多くの文の会話");
+  const notices = page.getByTestId("db-admin-chat-run-unconfirmed");
+  const statements = page.getByTestId("db-admin-chat-statement");
+  const toggle = page.getByTestId("db-admin-chat-statements-toggle-run-9");
+  await expect(statements).toHaveCount(12);
+  await expect(notices).toHaveCount(13);
+  await expect(toggle).toHaveCount(0);
+  // 1 文だけ実行し直しても、その文と結果が畳まれて消えない。
+  released = true;
+  await statements.nth(11).getByTestId("db-admin-chat-execute").click();
+  await expect(statements.nth(11).getByTestId("db-admin-chat-result")).toBeVisible();
+  await expect(statements).toHaveCount(12);
+  released = false;
+  await page.getByTestId("db-admin-chat-run-all").click();
+  await expect(page.getByTestId("db-admin-chat-run-all-running")).toBeVisible();
+  await expect(notices).toHaveCount(0);
+  release();
+  await expect(page.getByTestId("db-admin-chat-run-all-summary")).toBeVisible();
+  await expect(notices).toHaveCount(0);
+  await expect(statements).toHaveCount(11); // 先頭の 10 文と、この画面で実行した文
+  await expect(toggle).toBeVisible();
 });
 
 /** 次の実行で backend が落ちたことにする。`recover` まで、会話の取得も `status` で失敗する（#7609）。 */
@@ -1276,7 +1330,7 @@ test("応答を失った「すべて実行」は、ほかの文を実行した�
   turn.active_run = activeRun("unconfirmed", null);
   backend.recover();
   const notices = page.getByTestId("db-admin-chat-run-unconfirmed");
-  await expect(notices).toHaveCount(1, { timeout: 15_000 });
+  await expect(notices).toHaveCount(3, { timeout: 15_000 });
   turn.active_run = null;
   turn.statement_executions = [{ ...savedExecution(2, "unconfirmed", null), executed_at: "2026-10-18T00:01:00Z" }];
   await statements.first().getByTestId("db-admin-chat-execute").click();

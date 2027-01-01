@@ -54,7 +54,7 @@ async def one(mode: str) -> dict[str, Any]:
         if "UPDATE rag_document_recipes" in sql:
             state["recipe"] = "synthetic-recipe"
 
-    async def transaction(op: Any) -> Any:
+    async def transaction(op: Any, **_kw: Any) -> Any:
         result = op(object())
         state["commits"] += 1
         return result
@@ -75,6 +75,7 @@ async def one(mode: str) -> dict[str, Any]:
     helper = IngestionPipeline.__new__(IngestionPipeline)
     helper._oracle = oracle
     helper._recipe_id = "synthetic-recipe" if mode == "formal_recipe" else None
+    helper._fence_kwargs = {}
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(client, "_run_transaction", transaction)
         mp.setattr(client, "get_document", get_document)

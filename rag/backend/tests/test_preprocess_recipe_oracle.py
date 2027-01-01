@@ -29,6 +29,7 @@ async def test_formal_preprocess_artifact_roundtrip_keeps_document_legacy_empty(
         pipeline._oracle = client
         pipeline._recipe_id = str(recipe["recipe_id"])
         pipeline._recipe_revision = int(str(recipe["config_revision"]))
+        pipeline._fence_kwargs = {}
         artifact = await pipeline._save_preprocess_artifact(
             document_id=document.id,
             source_derivation=SourceDerivation(

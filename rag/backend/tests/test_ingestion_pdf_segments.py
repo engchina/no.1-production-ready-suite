@@ -169,7 +169,7 @@ class _SegmentHistoryOracle(FakeOracle):
         self.history: list[tuple[str, str]] = []
 
     async def replace_ingestion_segments(
-        self, document_id: str, segments: list[IngestionSegment]
+        self, document_id: str, segments: list[IngestionSegment], **_kwargs: object
     ) -> list[IngestionSegment]:
         for segment in segments:
             self.history.append((segment.segment_id, segment.status))
