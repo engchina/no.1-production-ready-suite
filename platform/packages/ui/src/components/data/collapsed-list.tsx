@@ -12,7 +12,7 @@ import { Button } from "../ui/button";
  *
  * - `keep: "start"`（既定）は先頭を残し、ボタンを一覧の後ろに置く。
  * - `keep: "end"` は末尾（最新）を残し、ボタンを一覧の前に置く（実行中の経過で最新の段を見せる）。
- * - `pinned` に当たる項目（実行中・失敗の段など）は畳んでも出す。
+ * - `pinned` に当たる項目（実行中・失敗の段など）は畳んでも出す。それで隠れる項目が無ければ、開閉のボタンも出さない（#7627）。
  */
 
 /** 畳んだときに出す項目の数（回答の本文の節と同じ）。 */
@@ -45,7 +45,7 @@ export interface CollapsedListOptions<T> {
 export interface CollapsedListState<T> {
   /** 今出す項目と元の位置。 */
   visible: { item: T; index: number }[];
-  /** 件数が上限を超え、開閉のボタンを出すか。 */
+  /** 畳むと隠れる項目があり、開閉のボタンを出すか。 */
   collapsible: boolean;
   expanded: boolean;
   setExpanded: (expanded: boolean) => void;
@@ -58,14 +58,14 @@ export interface CollapsedListState<T> {
 export function useCollapsedList<T>(items: readonly T[], options: CollapsedListOptions<T> = {}): CollapsedListState<T> {
   const { limit = COLLAPSED_LIST_LIMIT, keep = "start", pinned } = options;
   const [expanded, setExpanded] = useState(false);
-  const collapsible = items.length > limit;
-  const visible = useMemo(() => {
+  const { all, kept } = useMemo(() => {
     const all = items.map((item, index) => ({ item, index }));
-    if (!collapsible || expanded) return all;
     const from = keep === "end" ? items.length - limit : 0;
     const to = keep === "end" ? items.length : limit;
-    return all.filter(({ item, index }) => (index >= from && index < to) || Boolean(pinned?.(item, index)));
-  }, [items, collapsible, expanded, keep, limit, pinned]);
+    return { all, kept: all.filter(({ item, index }) => (index >= from && index < to) || Boolean(pinned?.(item, index))) };
+  }, [items, keep, limit, pinned]);
+  const collapsible = kept.length < all.length;
+  const visible = expanded ? all : kept;
   return {
     visible,
     collapsible,
@@ -85,7 +85,7 @@ export interface CollapsedListToggleProps {
   testId?: string;
 }
 
-/** 畳んだ一覧の開閉のボタン。上限を超えないときは何も出さない。 */
+/** 畳んだ一覧の開閉のボタン。隠れる項目が無いときは何も出さない。 */
 export function CollapsedListToggle({ state, controls, labels: labelsInput, testId }: CollapsedListToggleProps) {
   if (!state.collapsible) return null;
   const labels = { ...DEFAULT_COLLAPSED_LIST_LABELS, ...labelsInput };

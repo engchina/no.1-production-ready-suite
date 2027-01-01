@@ -1,10 +1,10 @@
 ---
 title: "ページの型と共有プリミティブ（Page archetypes）"
-version: 2.5.0
+version: 2.5.1
 status: approved
 owner: platform
 created: 2026-09-26
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # ページの型と共有プリミティブ（Page archetypes）
@@ -145,7 +145,7 @@ usePagination<T>(items: T[], pageSize?: number, options?)
   - **タブの中の一覧と、詳細を開くと一覧と入れ替わる画面（`ListDetailLayout` の `layout="single"`）の一覧も、後ろにページ送りしか無ければ主な一覧として扱う（#7524）**。左右に並び、狭い幅では詳細が表の下へ移る一覧（`FixedSplitPane`）は、左右に並んでいるときだけ伸ばしてよい。並びは置き場所の幅でも決まるので、画面の幅から推測せず、`left` に渡す関数の引数で受け取る（#7533）。タブの中かどうかではなく、後ろに何があるかで決める。
   - 3 製品の e2e が、すべてのテストの終わりの広い画面で `findShortMainLists`（`platform/packages/ui/e2e/main-list-height-fixture.ts`）を見る。行の数に関わらず、`growToViewport` の無い主な一覧と、`SideSheet` の最後の表で失敗する。逆に、伸びる表の下に 1 行の操作より高い内容（詳細など）が続くときも失敗する（`findListsPushingContent`。#7541）。そのときは伸ばさない。1 行の操作は、指定なしで表がその高さを残す。
 - 詳細・評価・構築の経過・サイドの領域の中の小さな表と行リストにも同じ基準を当てる（主な一覧の画面だけではない。#4636）。件数が増えるものは `ListToolbar` の件数とページング（または「さらに読み込む」）も付け、見出しのバッジ・本文に件数を出さない。
-- **会話・実行の詳細の流れの中で増えるブロック**（回答の中の文のカード、実行の成果物・承認、処理の経過の段 `RunTimeline`）は、入れ子のスクロール領域にせず、`useCollapsedList` + `CollapsedListToggle` で `COLLAPSED_LIST_LIMIT`（10 件。回答の本文の節と同じ）を超えた分を畳む。先頭を残して「すべて表示（全 N 件）」を後ろに置き、実行中の経過は末尾（最新）を残して「前の N 件を表示」を前に置く。実行中・応答待ち・失敗の段は畳んでも出す（#4636）。
+- **会話・実行の詳細の流れの中で増えるブロック**（回答の中の文のカード、実行の成果物・承認、処理の経過の段 `RunTimeline`）は、入れ子のスクロール領域にせず、`useCollapsedList` + `CollapsedListToggle` で `COLLAPSED_LIST_LIMIT`（10 件。回答の本文の節と同じ）を超えた分を畳む。先頭を残して「すべて表示（全 N 件）」を後ろに置き、実行中の経過は末尾（最新）を残して「前の N 件を表示」を前に置く。実行中・応答待ち・失敗の段は畳んでも出す（#4636）。それで隠れる項目が無ければ、開閉のボタンを出さない（#7627）。
 - lint（adherence の `design-system/list-height`。ESLint の製品は同じセレクタを `no-restricted-syntax` に足す）が、高さの指定の無い `DataTable`（`visibleRows` / `growToViewport` / `scrollWithinParent` / `className` の `INFORMATION_*_SCROLL_CLASS` / 中身を渡す `{...props}` のどれも無いもの）と、`.map()` の行を直接持つ要素の手書きの `max-h-*` を止める。下の例外に当たるもの（一覧 + 詳細の一覧の列・固定の高さの例外）とコード・差分の表示は、理由のコメントを付けて局所的に外す（#4636）。
 - **狭い画面（md 未満。375px）の一覧の表は横にスクロールさせない（#6297）。** 主な列（名前など。`rowHeader`）・状態・行の操作は列のまま出し、ほかの列は `DataTable` の列の `narrow: "summary"` で主な列の下の補足に畳む（数・日時は `summaryLabel` で見出しつき）。表の最小の幅（`min-w-[…]`）は `md:` 以上だけに効かせる。横スクロールを残すのは列を見比べる表（結果の表・プレビュー・比較）だけで、`horizontalScroll` を渡す。手書きの `hidden md:table-cell` は使わない（正本は design-system の decisions-lists-chat.md「一覧の表の狭い画面の見せ方」）。
 - ページングは一覧の直下の共通 `Pagination`（既定 100 件/ページ。advanced の形。上の「Pagination」）。1 件以上なら 1 ページでも出す（D-7513）。
