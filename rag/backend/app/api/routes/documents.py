@@ -5300,7 +5300,19 @@ async def _enqueue_ingestion_job_for_document(
     force: bool,
     phase: IngestionJobPhase = IngestionJobPhase.PREPROCESS,
 ) -> IngestionJob:
-    """既存ドキュメントを job 化し、必要ならバックグラウンド実行へ渡す。"""
+    """既存ドキュメントを job 化し、必要ならバックグラウンド実行へ渡す。
+
+    途中で文書が削除されたら(既定のレシピが無くなる)、初めから無いときと同じ 404 にする(#7605)。
+    """
+    try:
+        return await _enqueue_existing_document(document_id, force=force, phase=phase)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="ドキュメントが見つかりません。") from exc
+
+
+async def _enqueue_existing_document(
+    document_id: str, *, force: bool, phase: IngestionJobPhase
+) -> IngestionJob:
     oracle = OracleClient()
     detail = await oracle.get_document(document_id)
     if detail is None or detail.object_storage_path is None:
@@ -5313,8 +5325,7 @@ async def _enqueue_ingestion_job_for_document(
     ):
         raise HTTPException(status_code=409, detail="このドキュメントは現在取込中です。")
     # 投入直後の job は worker が拾うまで QUEUED のまま文書は UPLOADED 等に見えるため、
-    # 状態だけでは二重投入を止められない。出力の初期化より前に、同じ(既定)レシピの
-    # 待機中・実行中 job を確かめる(#281)。
+    # 状態だけでは二重投入を止められない。同じ(既定)レシピの待機中・実行中 job を確かめる(#281)。
     await _raise_if_default_recipe_job_active(oracle, document_id)
 
     source_profile = _source_profile_for_detail(detail)
@@ -5356,7 +5367,7 @@ async def _enqueue_ingestion_job_for_document(
         return await _enqueue_chunk_phase_job_for_document(document_id, force=force)
     if phase == IngestionJobPhase.INDEX:
         return await _enqueue_index_phase_job_for_document(document_id, force=force)
-    # 既定レシピの解析エンジン(既定は Docling)で扱えない形式は、出力を初期化する前に止める(#286)。
+    # 既定レシピの解析エンジン(既定は Docling)で扱えない形式は、job を作る前に止める(#286)。
     await _raise_if_parser_source_blocked(recipe_settings, source_profile, phase)
     if (
         detail.status == FileStatus.INDEXED
@@ -5381,28 +5392,18 @@ async def _enqueue_ingestion_job_for_document(
                 status_code=409,
                 detail="処理後ファイルが見つかりません。ファイル準備から再処理してください。",
             )
-    if await _has_served_output(oracle, document_id):
-        # 検索に出している版は切替まで残す。解析はやり直すので区間の checkpoint だけ消す（#4115）。
-        recipe = await oracle.ensure_default_document_recipe(document_id)
-        await oracle.delete_recipe_segment_checkpoints(document_id, str(recipe["recipe_id"]))
-    else:
-        await _reset_document_outputs_for_extract(oracle, document_id)
-
+    # 前の結果は新しい版への切替まで残す（#4115）。解析はやり直すので、job の登録と同じ transaction
+    # で、このレシピの区間の checkpoint だけを消す。登録を断られた投入は何も消さない（#7605）。
     job = await _create_ingestion_job_record(
         oracle=oracle,
         document_id=document_id,
         parser_profile=source_profile.parser_profile,
         quality_warnings=source_profile.quality_warnings,
         phase=phase,
+        clear_segment_checkpoints=True,
     )
     _dispatch_ingestion_job(job.id, force=force)
     return job
-
-
-async def _has_served_output(oracle: OracleClient, document_id: str) -> bool:
-    """文書に検索に出している版があるか（再取込の開始時に旧版を消さない判定。#4115）。"""
-    check = getattr(oracle, "document_has_served_output", None)
-    return bool(await check(document_id)) if callable(check) else False
 
 
 async def _default_recipe_failed(oracle: OracleClient, document_id: str) -> bool:
@@ -5417,8 +5418,8 @@ async def _default_recipe_failed(oracle: OracleClient, document_id: str) -> bool
 async def _raise_if_default_recipe_job_active(oracle: OracleClient, document_id: str) -> None:
     """文書単位の投入先(既定レシピ)に待機中・実行中の job があれば 409 にする。
 
-    Oracle の job 作成も同じレシピの QUEUED / RUNNING を拒否するが、それより前に行う出力の初期化
-    (`_reset_document_outputs_for_extract`)で待機中 job の前提を壊さないよう、ここで先に止める。
+    同時の投入を防ぐのは、レシピの行の lock の中で確かめる job の作成(#7605)。ここは、重複・未対応の
+    スキップの判定より前に、処理中と分かるように断るためだけに見る。
     """
     default_recipe_id: str | None = None
     ensure_recipe = getattr(oracle, "ensure_default_document_recipe", None)
@@ -5469,8 +5470,6 @@ async def _enqueue_index_phase_job_for_document(
             skip_reason="already_indexed",
             phase=IngestionJobPhase.INDEX,
         )
-    if force and not await _has_served_output(oracle, document_id):
-        await oracle.reset_document_index_outputs(document_id, status=FileStatus.CHUNKED)
     source_profile = _source_profile_for_detail(detail)
     job = await _create_ingestion_job_record(
         oracle=oracle,
@@ -5500,10 +5499,6 @@ async def _enqueue_chunk_phase_job_for_document(
             status_code=409,
             detail="抽出確認済みの文書のみ Chunk 作成できます。",
         )
-    if (force or detail.status != FileStatus.REVIEW) and not await _has_served_output(
-        oracle, document_id
-    ):
-        await oracle.reset_document_chunk_outputs(document_id, status=FileStatus.REVIEW)
     source_profile = _source_profile_for_detail(detail)
     job = await _create_ingestion_job_record(
         oracle=oracle,
@@ -5598,6 +5593,7 @@ async def _create_ingestion_job_record(
     recipe_id: str | None = None,
     recipe_revision: int | None = None,
     expected_language_pack_release_id: str | None = None,
+    clear_segment_checkpoints: bool = False,
 ) -> IngestionJob:
     """取込 job を永続化する。``settings_overrides`` 付きはレシピ実験(Phase 3b)ジョブ。"""
     if recipe_id is None:
@@ -5634,23 +5630,15 @@ async def _create_ingestion_job_record(
         finished_at=queued_at if status == IngestionJobStatus.SKIPPED else None,
     )
     try:
-        if expected_language_pack_release_id:
-            return await oracle.create_ingestion_job(
-                job, expected_current_release_id=expected_language_pack_release_id
-            )
-        return await oracle.create_ingestion_job(job)
+        return await oracle.create_ingestion_job(
+            job,
+            expected_current_release_id=expected_language_pack_release_id,
+            clear_segment_checkpoints=clear_segment_checkpoints,
+        )
     except ValueError as exc:
         # 同じレシピの待機中・実行中 job がある / レシピ設定が更新された、は競合(409)として返す。
         # 以前は文書単位の投入経路で 500 になっていた(#281)。
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-async def _reset_document_outputs_for_extract(
-    oracle: OracleClient,
-    document_id: str,
-) -> None:
-    """EXTRACT 再投入前に旧抽出・checkpoint・派生結果を初期化する。"""
-    await oracle.reset_document_ingestion_outputs(document_id, status=FileStatus.UPLOADED)
 
 
 def _source_profile_for_detail(detail: DocumentDetail) -> SourceProfile:

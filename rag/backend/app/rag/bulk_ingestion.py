@@ -12,7 +12,7 @@
   新しい表・列は持たない)。job を作る transaction の中でレシピの行を lock して確かめ直す。
 - 一度も取り込んでいない文書(job の履歴・出力が無い UPLOADED)は、文書の状態の読み込み・
   正式レシピの確認・job の登録をまとめて行う(1 文書ずつの往復をしない)。それ以外(失敗の後の
-  やり直しなど)は、出力の初期化を伴う 1 件の投入と同じ処理を、並行数を絞って行う。
+  やり直しなど)は、前回の解析の区間の記録を消す 1 件の投入と同じ処理を、並行数を絞って行う。
 - 流量制限は呼び出し側(API)が要求 1 回として数える。一括の中の各文書は単件の流量制限を通らない。
 """
 
@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 
 # 1 回の transaction で job を登録する文書の数(Oracle の IN の上限 1000 より小さく)。
 BULK_INGESTION_INSERT_BATCH_SIZE = 500
-# 出力の初期化を伴う文書(1 件の投入と同じ処理)を同時に処理する数(DB の接続 pool を占有しない数)。
+# 一度取り込んだ文書(1 件の投入と同じ処理)を同時に処理する数(DB の接続 pool を占有しない数)。
 BULK_INGESTION_SINGLE_CONCURRENCY = 4
 
 # 文書の ID(rag_documents.document_id は VARCHAR2(64))。
@@ -129,7 +129,7 @@ class BulkIngestionDocumentState:
 
     @property
     def fresh(self) -> bool:
-        """一度も取り込んでいない(出力の初期化が要らない)文書か。"""
+        """一度も取り込んでいない(前回の区間の記録が無い)文書か。"""
         return (
             self.status == FileStatus.UPLOADED
             and self.document_status == FileStatus.UPLOADED
@@ -452,7 +452,7 @@ async def _enqueue_single_jobs(
     enqueue_single: SingleEnqueue,
     concurrency: int,
 ) -> None:
-    """前回の出力の初期化が要る文書は、1 件の投入と同じ処理を並行数を絞って行う。"""
+    """一度取り込んだ文書は、1 件の投入と同じ処理を並行数を絞って行う。"""
     if not document_ids:
         return
     semaphore = asyncio.Semaphore(max(1, concurrency))
