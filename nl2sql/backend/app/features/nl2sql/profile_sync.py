@@ -8,12 +8,14 @@ import re
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
 from app.settings import get_settings
 
+from .incremental_store import IncrementalVersionConflict, ProfileAssetsBusy
 from .models import (
     ProfileSelectAiProfileRequest,
     ProfileSyncJobData,
@@ -223,6 +225,11 @@ class ProfileSyncService:
         except ValueError:
             return True
 
+    @staticmethod
+    def _remaining_seconds(job: ProfileSyncJobData) -> float:
+        deadline = datetime.fromisoformat(job.deadline_at) if job.deadline_at else None
+        return max(0.0, (deadline - datetime.now(UTC)).total_seconds()) if deadline else 0.0
+
     def peek(self, job_id: str) -> ProfileSyncJobData | None:
         """認可前の存在・scope 確認。状態の変更や再 dispatch はしない。"""
         document = self.store.get_job(job_id)
@@ -397,6 +404,24 @@ class ProfileSyncService:
         # 実行中の再配送は再送しない。終了済み job も再実行しない。
         if job.status != ProfileSyncJobStatus.QUEUED:
             return job
+        try:
+            # 同じ業務プロファイルの反映と削除は 1 つずつ動かす。前の実行が終わるまで受付のまま
+            # 待ち、待つ間に期限が過ぎたら `get` が期限切れにする（#7610・#7611）。
+            with self._service.profile_assets_lock(
+                job.profile_id, "sync", wait_seconds=self._remaining_seconds(job)
+            ):
+                return self._execute_exclusively(job_id)
+        except ProfileAssetsBusy:
+            return self.get(job_id) or job
+        except KeyError:
+            # 待つ間に削除された。削除の側の取消より後に受け付けた job も、ここで止める。
+            self.cancel_for_profile(job.profile_id)
+            return self.get(job_id) or job
+
+    def _execute_exclusively(self, job_id: str) -> ProfileSyncJobData:
+        job = self.get(job_id)
+        if job is None:
+            raise RuntimeError("Oracle Profile 同期 job が見つかりません。")
         document = self.store.get_job(job_id)
         if document is None or document["payload"]["status"] != "queued":
             return self.get(job_id) or job
@@ -418,37 +443,48 @@ class ProfileSyncService:
             extra={"job_id": job_id, "profile_id": job.profile_id, "deadline_at": job.deadline_at},
         )
         try:
-            self._assert_current_profile(running)
-            self._assert_execution(document)
-            oracle_result = self._service.upsert_profile_select_ai_profile(
-                running.profile_id,
-                ProfileSelectAiProfileRequest(
-                    confirmation="ADMIN_EXECUTE",
-                    reason="profile-sync-job",
-                    original_name=running.original_name,
-                ),
-            )
-            if not oracle_result.executed or oracle_result.status == "error":
-                # 反映の失敗（Profile の範囲の不一致など）でも、DB Profile 一覧の
-                # 同期の要否（profile_list_refresh_*）を画面が読めるように、
-                # 結果を job に残す（#2034）。
-                running = running.model_copy(update={"oracle_result": oracle_result})
-                raise RuntimeError(
-                    " ".join(oracle_result.warnings).strip()
-                    or "Oracle Profile の反映に失敗しました。"
-                )
-            running = running.model_copy(update={"oracle_result": oracle_result})
-            document = self._save_owned(running, document)
-            if running.original_name.strip():
+            written_name: str | None = None
+            while True:
+                profile = self._service.reload_profile(running.profile_id)
+                if profile.etag != running.profile_etag:
+                    # 受付の後か反映の間に保存された。最新の版を書き終えるまで続け、Oracle に古い
+                    # 内容を残さない。前の周回で書いた名前が変わっていたら、それも消す。
+                    running = running.model_copy(
+                        update={
+                            "profile_etag": profile.etag,
+                            "original_name": written_name or self._profile_original_name(profile),
+                            "phase": ProfileSyncJobPhase.SYNCING_ORACLE_PROFILE,
+                        }
+                    )
+                elif written_name is not None:
+                    break
                 self._assert_execution(document)
-                profile = self._service.clear_profile_select_ai_previous_name(
-                    running.profile_id, expected_etag=running.profile_etag
+                oracle_result = self._service.upsert_profile_select_ai_profile(
+                    running.profile_id,
+                    ProfileSelectAiProfileRequest(
+                        confirmation="ADMIN_EXECUTE",
+                        reason="profile-sync-job",
+                        original_name=running.original_name,
+                    ),
                 )
-                running = running.model_copy(update={"profile_etag": profile.etag})
+                # 反映の失敗（Profile の範囲の不一致など）でも、DB Profile 一覧の同期の要否
+                # （profile_list_refresh_*）を画面が読めるように、結果を job に残す（#2034）。
+                running = running.model_copy(update={"oracle_result": oracle_result})
+                if not oracle_result.executed or oracle_result.status == "error":
+                    raise RuntimeError(
+                        " ".join(oracle_result.warnings).strip()
+                        or "Oracle Profile の反映に失敗しました。"
+                    )
+                written_name = oracle_result.profile_name
+                running = running.model_copy(update={"phase": ProfileSyncJobPhase.VERIFYING})
                 document = self._save_owned(running, document)
-            running = running.model_copy(update={"phase": ProfileSyncJobPhase.VERIFYING})
-            document = self._save_owned(running, document)
-            self._assert_current_profile(running)
+                if self._profile_original_name(profile):
+                    # 保存と重なったら消さない。次の周回で最新の版を書いた後に消す。
+                    with suppress(IncrementalVersionConflict):
+                        cleared = self._service.clear_profile_select_ai_previous_name(
+                            running.profile_id, expected_etag=running.profile_etag
+                        )
+                        running = running.model_copy(update={"profile_etag": cleared.etag})
             running = running.model_copy(
                 update={
                     "status": ProfileSyncJobStatus.SUCCEEDED,
@@ -523,13 +559,6 @@ class ProfileSyncService:
             logger.error(
                 "Oracle 反映の実行・保存に失敗しました。DB 接続ログを確認してください。",
                 extra={"job_id": job_id, "error_type": type(exc).__name__},
-            )
-
-    def _assert_current_profile(self, job: ProfileSyncJobData) -> None:
-        profile = self._service.get_profile(job.profile_id)
-        if job.profile_etag and profile.etag != job.profile_etag:
-            raise RuntimeError(
-                "業務プロファイルが同期受付後に更新されました。最新版から再試行してください。"
             )
 
     @staticmethod
