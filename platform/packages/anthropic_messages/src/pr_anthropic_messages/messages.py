@@ -104,7 +104,7 @@ from pr_enterprise_ai.errors import (
     enterprise_ai_provider_message,
 )
 
-from .trusted_http import default_async_http_client, default_http_client
+from .trusted_http import sdk_async_http_client, sdk_http_client
 
 if TYPE_CHECKING:
     from anthropic.types import Message, MessageParam
@@ -673,7 +673,7 @@ def create_anthropic_message(
                 base_url=anthropic_base_url(endpoint_url),
                 timeout=timeout_seconds,
                 max_retries=max_retries,
-                http_client=http_client or default_http_client(),
+                http_client=sdk_http_client(http_client),
             ) as client,
             client.messages.stream(**params) as stream,
         ):
@@ -707,7 +707,7 @@ async def acreate_anthropic_message(
                 base_url=anthropic_base_url(endpoint_url),
                 timeout=timeout_seconds,
                 max_retries=max_retries,
-                http_client=http_client or default_async_http_client(),
+                http_client=sdk_async_http_client(http_client),
             ) as client,
             client.messages.stream(**params) as stream,
         ):

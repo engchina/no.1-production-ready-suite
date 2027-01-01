@@ -96,12 +96,28 @@ export function Sidebar({
   // 現在地と、利用者が開いたセクションを、ナビの見える範囲へ送る（#7590）。画面を開いた・移った・ドロワーを開いた・
   // 折りたたみを切り替えた・セクションを開閉したときだけ動かし、利用者がスクロールした後に戻さない。
   const navRef = useRef<HTMLElement>(null);
+  // 利用者が開いて、まだ見せ終わっていないセクション。現在地より先に見せる。画面を開いた直後（最初の画面へ
+  // 振り分ける前）に開いたときは、現在地が初めて決まるまで残し、現在地への送りで隠さない（#7636）。
+  // 振り分けは操作なしで起きるので、利用者が次の操作（スクロール・リンク・キー）をしたら消す。
   const openedSectionKey = useRef<string | null>(null);
+  const located = useRef(false);
+  useEffect(() => {
+    const clear = (event: Event) => {
+      // 開いた区画の中へ Tab で進むのは、見せたままにする。
+      if (event instanceof KeyboardEvent && (event.key === "Tab" || event.key === "Shift")) return;
+      openedSectionKey.current = null;
+    };
+    // capture なので、見出しを押したときは、消した後に onClick が入れる。
+    const events = ["pointerdown", "click", "wheel", "keydown"] as const;
+    events.forEach((name) => window.addEventListener(name, clear, { capture: true, passive: true }));
+    return () => events.forEach((name) => window.removeEventListener(name, clear, { capture: true }));
+  }, []);
   const drawerClosed = inDrawer && !nav?.open;
   const activeSectionExpanded =
     activeSection && !(collapsedSections[activeSection.key] ?? activeSection.defaultCollapsed ?? false);
   useLayoutEffect(() => {
     const el = navRef.current;
+    if (activeHref) located.current = true;
     // 利用者が開いたセクションは、次の effect がセクションごと見せる。
     if (!el || drawerClosed || openedSectionKey.current) return;
     const current = el.querySelector<HTMLElement>('[aria-current="page"]');
@@ -112,7 +128,7 @@ export function Sidebar({
   }, [activeHref, activeSectionExpanded, collapsed, drawerClosed]);
   useLayoutEffect(() => {
     const key = openedSectionKey.current;
-    openedSectionKey.current = null;
+    if (located.current) openedSectionKey.current = null;
     const heading = key && navRef.current?.querySelector<HTMLElement>(`[aria-controls="nav-section-${sectionId(key)}"]`);
     return heading && navRef.current ? revealInNav(navRef.current, heading, true) : undefined;
   }, [collapsedSections]);

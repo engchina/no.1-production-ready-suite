@@ -6,6 +6,7 @@ import logging
 import time
 from collections.abc import Callable
 
+from pr_backend_core.ai_queue import waits_for_turn
 from pr_backend_core.observability.model_purpose import call_with_model_purpose
 
 from .enterprise_ai_client import EnterpriseAiClient, EnterpriseAiError
@@ -122,7 +123,8 @@ def generate_stage[T](
                     "elapsed_ms": round((time.monotonic() - started) * 1000),
                 },
             )
-            if not retryable or attempt == limit:
+            # 流量の制限（429）は順番待ち（#7639）が待ち終えた後なので、重ねて送り直さない。
+            if not retryable or waits_for_turn(exc) or attempt == limit:
                 actions = (
                     tuple(exc.failure_actions())
                     if isinstance(exc, EnterpriseAiError) and exc.anthropic_messages

@@ -133,6 +133,9 @@ class ModelUsageCollector:
             attributes = update.attributes
             if attributes.get("pr.call.transport_status") == "not_sent":
                 call.not_sent = True
+            elif update.status == "skipped":
+                # 流量の制限で断られ、順番を待った呼び出し。モデルは動いていない（#7639）。
+                call.not_sent = True
             model = attributes.get("gen_ai.response.model") or attributes.get(
                 "gen_ai.request.model"
             )

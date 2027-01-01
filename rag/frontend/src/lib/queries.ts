@@ -52,6 +52,7 @@ import {
   type ParserAdapterSettingsData,
   type ChunkingSettingsData,
   type ChunkingSettingsUpdate,
+  type InheritedLanguagePackData,
   type LanguagePackData,
   type LanguagePackSections,
   type FileTypeDefaultsSettingsData,
@@ -1945,6 +1946,15 @@ export function useLanguagePack() {
   return useQuery<LanguagePackData>({
     queryKey: queryKeys.languagePack,
     queryFn: api.getLanguagePack,
+    retry: false,
+  });
+}
+
+/** プロファイルが継承する言語資源（#7637）。key は言語資源の下に置き、公開の後の取り直しに含める。 */
+export function useInheritedLanguagePack() {
+  return useQuery<InheritedLanguagePackData>({
+    queryKey: [...queryKeys.languagePack, "inherited"],
+    queryFn: api.getInheritedLanguagePack,
     retry: false,
   });
 }

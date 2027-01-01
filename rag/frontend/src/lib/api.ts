@@ -1872,6 +1872,12 @@ export interface LanguagePackData {
   current_release?: LanguagePackRelease;
 }
 
+/** プロファイルで上書きできる言語資源の項目と、上書きしないときに使う値（#7637）。 */
+export interface InheritedLanguagePackData {
+  fields: LanguagePackField[];
+  values: LanguagePackSections;
+}
+
 export interface LanguagePackPreviewResult {
   references: { label: string; kind: string; key: string; document_title: string | null }[];
   title_keys: string[];
@@ -2732,6 +2738,9 @@ export const api = {
   /** 継承するシステム設定の窓口（プロファイルの画面の権限で読む。#2683）。 */
   getInheritedAnswerContact: () =>
     request<InheritedAnswerContactData>("/api/search-answer-profiles/inherited-contact"),
+  /** 継承する言語資源の値（プロファイルの画面の権限で読む。#7637）。 */
+  getInheritedLanguagePack: () =>
+    request<InheritedLanguagePackData>("/api/search-answer-profiles/inherited-language-pack"),
   createSearchAnswerProfile: (body: SearchAnswerProfileCreateRequest) =>
     request<SearchAnswerProfileDetail>("/api/search-answer-profiles", jsonBody(body)),
   updateSearchAnswerProfile: (id: string, version: string, body: SearchAnswerProfileUpdateRequest) =>

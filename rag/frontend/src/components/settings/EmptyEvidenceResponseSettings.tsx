@@ -15,7 +15,7 @@ export function EmptyEvidenceResponseSettings({
 }: {
   idPrefix: string;
   fields: LanguagePackField[];
-  /** 固定返信の 2 項目は組み込みの値（`withBuiltinEmptyEvidenceResponse`）。 */
+  /** 固定返信の 2 項目は組み込みの値（backend の `inherited_profile_language`）。 */
   baseline: LanguagePackSections;
   texts: LanguagePackTexts;
   errors: Record<string, string>;

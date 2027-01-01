@@ -61,6 +61,35 @@ from pr_backend_core.generation_input import GenerationInputLimitError
 
 logger = logging.getLogger(__name__)
 
+_IN_BOUNDED_CALL: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "pr_in_bounded_call", default=False
+)
+
+
+def in_bounded_call() -> bool:
+    """この部品の実行器の中の呼び出しか（429 の待ちは実行器が受け持つ。``ai_queue`` が見る）。"""
+    return _IN_BOUNDED_CALL.get()
+
+
+# ``ai_queue`` が 429 の待ちを受け持つ送信の間の、残りの待ち（秒）。None は対象外、負は待ちの上限の
+# 後の最後の 1 回。対象の間は SDK に 429 をやり直させない（5xx・接続のやり直しは SDK のまま）。
+QUEUE_WAIT_LEFT: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "pr_queue_wait_left", default=None
+)
+
+
+def will_wait_for_turn(exc: BaseException) -> bool:
+    """いまの送信のこの失敗を、``ai_queue`` が順番を待って送り直すか（#7639）。
+
+    送信の中（``send``）で使う。真なら、その呼び出しの span は失敗ではなく ``skipped`` にする。
+    """
+    left = QUEUE_WAIT_LEFT.get()
+    if left is None or not isinstance(exc, Exception):
+        return False
+    info = classify_error(exc)
+    # サーバーの示す待ちが残りの待ちより長ければ、待っても間に合わないので送り直さない。
+    return info.kind is ErrorKind.RATE_LIMITED and (info.retry_after or 0.0) <= left
+
 
 class ErrorKind(StrEnum):
     """呼び出しの失敗の種類（再試行と扱いを分ける単位）。"""
@@ -1154,6 +1183,7 @@ class BoundedCaller:
             probe = await self._acquire()
             await self._pass_gate(probe=probe)
             self.calls += 1
+            token = _IN_BOUNDED_CALL.set(True)
             try:
                 awaitable = fn(Attempt(number, final, last_kind, adaptation))
                 timeout = self.policy.attempt_timeout_seconds
@@ -1293,6 +1323,8 @@ class BoundedCaller:
                 else:
                     await self._wait(delay, reason=info.kind.value, kind=info.kind)
                 continue
+            finally:
+                _IN_BOUNDED_CALL.reset(token)
             await self._release(probe=probe)
             self._on_success(probe=probe, label=label)
             return value
@@ -1392,6 +1424,13 @@ class BoundedCaller:
             raise
 
 
+def _bounded_context(context: contextvars.Context) -> contextvars.Context:
+    """呼び出し元の thread の context の写しに、実行器の中の印を付ける。"""
+    copied = context.copy()
+    copied.run(_IN_BOUNDED_CALL.set, True)
+    return copied
+
+
 class SyncBoundedCaller:
     """同期のコード（worker thread）から ``BoundedCaller`` を使う橋（#2004）。
 
@@ -1461,7 +1500,7 @@ class SyncBoundedCaller:
         context = contextvars.copy_context()
 
         async def invoke(attempt: Attempt) -> T:
-            return await asyncio.to_thread(context.copy().run, fn, attempt)
+            return await asyncio.to_thread(_bounded_context(context).run, fn, attempt)
 
         return self._submit(
             self.caller.call(
@@ -1481,7 +1520,7 @@ class SyncBoundedCaller:
         context = contextvars.copy_context()
 
         async def invoke(item: I, attempt: Attempt) -> T:
-            return await asyncio.to_thread(context.copy().run, fn, item, attempt)
+            return await asyncio.to_thread(_bounded_context(context).run, fn, item, attempt)
 
         return self._submit(self.caller.map(items, invoke, labels=labels, adaptive=adaptive))
 

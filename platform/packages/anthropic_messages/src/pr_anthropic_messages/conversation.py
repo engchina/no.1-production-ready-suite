@@ -86,7 +86,7 @@ from pr_anthropic_messages.messages import (
     classify_anthropic_error,
 )
 
-from .trusted_http import default_async_http_client
+from .trusted_http import sdk_async_http_client
 
 __all__ = [
     "THINKING_BINDING_BETA",
@@ -383,7 +383,7 @@ async def acreate_anthropic_turn(
                 base_url=anthropic_base_url(endpoint_url),
                 timeout=timeout_seconds,
                 max_retries=max_retries,
-                http_client=http_client or default_async_http_client(),
+                http_client=sdk_async_http_client(http_client),
             ) as client,
             client.beta.messages.stream(**params) as stream,
         ):
