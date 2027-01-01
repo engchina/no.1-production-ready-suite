@@ -14,6 +14,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pr_backend_core import CursorPage, Page
+from pr_backend_core.api.edit_version import edit_etag
 from pr_backend_core.chat_history_search import ChatHistoryMatch
 from pr_backend_core.chat_history_window import ChatHistoryPage
 from pr_backend_core.chat_progress import ChatProgressEvent
@@ -2174,7 +2175,18 @@ class FeedbackClearData(BaseModel):
     cleared: bool = True
 
 
-class FeedbackListData(Page[HistoryItem]):
+def admin_review_etag(item: HistoryItem) -> str:
+    """管理者レビューの編集の版（`If-Match`。#7588）。"""
+    return edit_etag({"rating": item.admin_feedback_rating, "content": item.admin_feedback_content})
+
+
+class FeedbackListItem(HistoryItem):
+    """アプリ内 feedback の 1 行（`admin_review_etag` は管理者レビューの保存で送る版）。"""
+
+    admin_review_etag: str
+
+
+class FeedbackListData(Page[FeedbackListItem]):
     """アプリ内 feedback 一覧の 1 ページ（offset 型。#1891）。
 
     `unfiltered_total` は絞り込み（評価・業務プロファイル・キーワード）を掛けない件数。
@@ -2655,6 +2667,7 @@ class AdminFeedbackReviewData(BaseModel):
     rating: FeedbackRating
     saved: bool
     feedback_content: str = ""
+    etag: str = ""
     select_ai_feedback: SelectAiFeedbackAddData | None = None
 
 

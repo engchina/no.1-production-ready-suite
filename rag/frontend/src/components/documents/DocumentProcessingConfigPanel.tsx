@@ -1,7 +1,7 @@
 "use client";
 
 import { RotateCcw, Save, SlidersHorizontal } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import {
@@ -15,25 +15,29 @@ import {
   Skeleton,
   ToggleChip,
   TimedLoadingState,
+  SaveErrorBanner,
+  useEditableForm,
 } from "@production-ready/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { canOpenNavRoute } from "@/components/layout/nav-config";
 import { useAuth } from "@/components/security/AuthProvider";
 import { ChunkDelimiterSelect } from "@/components/settings/ChunkDelimiterSelect";
 import { chunkDelimiterSummary } from "@/lib/chunking";
 import {
   ApiError,
+  api,
   type DocumentProcessingConfigData,
   type DocumentProcessingConfig,
 } from "@/lib/api";
 import { t, type I18nKey } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { useValuesChanged } from "@/lib/render-sync";
 import {
   findParserCapability,
   formatSupportedFormats,
   parserSupportsDocument,
 } from "@/lib/parser-capabilities";
 import {
+  queryKeys,
   useExtractionFieldsSettings,
   useParserAdapterSettings,
   useUpdateDocumentRecipe,
@@ -124,6 +128,8 @@ const CONFIG_GROUPS = recipeConfigGroups();
 export function DocumentProcessingConfigPanel({
   documentId,
   recipeId,
+  expanded,
+  onExpandedChange: setExpanded,
   data,
   loading,
   error,
@@ -133,6 +139,8 @@ export function DocumentProcessingConfigPanel({
 }: {
   documentId: string;
   recipeId: string;
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
   data: DocumentProcessingConfigData | null;
   loading: boolean;
   error: unknown;
@@ -144,15 +152,22 @@ export function DocumentProcessingConfigPanel({
   const { hasPermission } = useAuth();
   const savePending = saveRecipe.isPending;
   const saveError = saveRecipe.error;
-  const [expanded, setExpanded] = useState(false);
   const configs = useMemo(() => (data ? resolvedConfigs(data) : null), [data]);
-  const [form, setForm] = useState<DocumentProcessingConfig>(emptyConfig);
-
-  // 設定が変わったレンダーで、フォームを保存値に戻す。
-  const configsChanged = useValuesChanged([configs]);
-  if (configsChanged && configs) setForm(configs.processing);
-
-  const dirty = configs ? JSON.stringify(form) !== JSON.stringify(configs.processing) : false;
+  // 処理中の取り直しが届いても、変更の途中の入力は残す（#7588）。
+  const edit = useEditableForm<DocumentProcessingConfig>({
+    saved: configs?.processing ?? emptyConfig(),
+    version: data ? data.etag : "",
+  });
+  const { form, setForm, dirty } = edit;
+  const queryClient = useQueryClient();
+  const reloadLatest = edit.reloadOnConflict(saveError, async () => {
+    const recipes = await api.listDocumentRecipes(documentId);
+    const latest = recipes.find((recipe) => recipe.recipe_id === recipeId);
+    if (!latest) throw new Error("recipe not found");
+    queryClient.setQueryData(queryKeys.documentRecipes(documentId), recipes);
+    saveRecipe.reset();
+    return { saved: latest.processing_config, version: latest.etag };
+  });
   // レシピの未保存の上書き設定があるときだけ離脱を確認する。
   useLeaveGuard(dirty);
   const overrideCount = RECIPE_CONFIG_FIELDS.filter((field) => form[field] != null).length;
@@ -366,10 +381,15 @@ export function DocumentProcessingConfigPanel({
   };
 
   const handleSave = () => {
-    const options = {
-      onSuccess: () => toast.success(t("documents.processingConfig.toast.saved")),
-    };
-    saveRecipe.mutate({ id: documentId, recipeId, config: form }, options);
+    saveRecipe.mutate(
+      { id: documentId, recipeId, version: edit.version, config: form },
+      {
+        onSuccess: (recipe) => {
+          edit.markSaved(recipe.processing_config, recipe.etag, form);
+          toast.success(t("documents.processingConfig.toast.saved"));
+        },
+      }
+    );
   };
 
   return (
@@ -391,7 +411,7 @@ export function DocumentProcessingConfigPanel({
           size="sm"
           aria-expanded={expanded}
           aria-controls="document-processing-config-editor"
-          onClick={() => setExpanded((value) => !value)}
+          onClick={() => setExpanded(!expanded)}
           disabled={loading || Boolean(error) || !data}
           className="shrink-0">
           {t(expanded ? "documents.processingConfig.actions.close" : "documents.processingConfig.actions.edit")}
@@ -533,7 +553,19 @@ export function DocumentProcessingConfigPanel({
                 ))}
               </div>
 
-              {saveError ? (
+              <SaveErrorBanner
+                message={
+                  reloadLatest
+                    ? saveError instanceof ApiError
+                      ? saveError.message
+                      : t("documents.processingConfig.error.save")
+                    : null
+                }
+                attemptKey={saveRecipe.submittedAt}
+                onReloadLatest={reloadLatest}
+                testId="document-recipe-save-error"
+              />
+              {saveError && !reloadLatest ? (
                 <FormStatus
                   tone="danger"
                   message={
@@ -549,7 +581,7 @@ export function DocumentProcessingConfigPanel({
                   type="button"
                   variant="ghost"
                   size="md"
-                  onClick={() => setForm(configs.processing)}
+                  onClick={edit.discard}
                   disabled={!dirty || savePending || disabled} icon={RotateCcw}>
                   {t("knowledgeBases.adapter.actions.reset")}
                 </Button>

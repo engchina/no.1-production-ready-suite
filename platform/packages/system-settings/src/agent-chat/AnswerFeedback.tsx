@@ -27,20 +27,27 @@ export function AnswerFeedback({
   current,
   mode = "owner",
   onSaved,
+  onReloadLatest,
 }: {
   runId: string;
   current: RunFeedback | null;
   mode?: "owner" | "admin";
-  onSaved: (run: RunState) => void;
+  /** 保存した Run。管理者の評価は、`current` の取り直しを待つ Promise を返す（続けて付け直すときの版のため）。 */
+  onSaved: (run: RunState) => void | Promise<unknown>;
+  /**
+   * 管理者の評価: `current` の元の一覧・詳細を取り直す（読めなければ reject する）。Run の詳細の API は、
+   * 他人の回答を評価できる Agent 管理者でも読めないことがあるので、ここでは呼ばない。
+   */
+  onReloadLatest?: () => Promise<unknown>;
 }) {
   const admin = mode === "admin";
   const prefix = admin ? "admin-review" : "chat-feedback";
 
-  async function save(payload: RunFeedbackPayload) {
+  async function save(payload: RunFeedbackPayload, version = "unrated") {
     const updated = admin
-      ? await agentApi.putRunAdminReview(runId, payload)
+      ? await agentApi.putRunAdminReview(runId, version, payload)
       : await agentApi.putRunFeedback(runId, payload);
-    onSaved(updated);
+    await onSaved(updated);
     toast.success(t("chat.feedback.saved"));
   }
 
@@ -51,7 +58,7 @@ export function AnswerFeedback({
       // 管理者の評価は、上の内容（保存済みの評価の表示・節の見出し）と線で区切る。
       className={admin ? "border-t border-border pt-block" : undefined}
       commentId={`${prefix}-comment-${runId}`}
-      value={current && { ...current, correctedAnswer: current.corrected_answer }}
+      value={current && { ...current, correctedAnswer: current.corrected_answer, version: current.etag }}
       correctedAnswer={!admin}
       reasons={FEEDBACK_REASONS.map((reason) => ({
         value: reason,
@@ -74,7 +81,8 @@ export function AnswerFeedback({
         saveError: t("chat.feedback.saveFailed"),
       }}
       getErrorMessage={(error) => apiErrorMessage(error, t("chat.feedback.saveFailed"))}
-      onSubmit={(submission) =>
+      onReloadLatest={onReloadLatest}
+      onSubmit={(submission, version) =>
         save(
           submission.rating === "helpful"
             ? { rating: "helpful" }
@@ -83,7 +91,8 @@ export function AnswerFeedback({
                 reason: submission.reason ?? undefined,
                 comment: submission.comment ?? "",
                 corrected_answer: submission.correctedAnswer ?? undefined,
-              }
+              },
+          version
         )
       }
     />

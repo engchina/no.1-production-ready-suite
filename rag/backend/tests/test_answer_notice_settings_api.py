@@ -7,6 +7,7 @@ from pr_system_settings.answer_notice import (
     DEFAULT_ANSWER_NOTICE_TEXT,
     AnswerNoticeRecord,
 )
+from pr_system_settings.edit_version_coverage import latest_settings_headers
 from pytest import MonkeyPatch
 
 from app.main import app
@@ -27,7 +28,7 @@ def test_menu_permission_can_read_save_and_reset(monkeypatch: MonkeyPatch) -> No
 
     saved = client.put(
         "/api/settings/answer-notice",
-        headers=headers,
+        headers=latest_settings_headers(client, "/api/settings/answer-notice", headers),
         json={"enabled": True, "text": "独自の注意書き"},
     )
     assert saved.status_code == 200, saved.text
@@ -38,7 +39,9 @@ def test_menu_permission_can_read_save_and_reset(monkeypatch: MonkeyPatch) -> No
     )
 
     reset = client.put(
-        "/api/settings/answer-notice", headers=headers, json={"enabled": True, "text": None}
+        "/api/settings/answer-notice",
+        headers=latest_settings_headers(client, "/api/settings/answer-notice", headers),
+        json={"enabled": True, "text": None},
     )
     assert reset.status_code == 200
     assert reset.json()["data"]["text"] is None

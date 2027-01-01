@@ -1,4 +1,5 @@
 import { Plus, Save, Trash2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
 import {
@@ -11,6 +12,7 @@ import {
   PAGE_SIZE_OPTIONS,
   ProcessingIndicator,
   RowTitleButton,
+  SaveErrorBanner,
   SideSheet,
   StatusBadge,
   Switch,
@@ -19,11 +21,12 @@ import {
   TextField,
   TimedLoadingState,
   toast,
+  isEditConflict,
   useConfirm,
   PagedDataTable,
 } from "@production-ready/ui";
 
-import { ApiError, type JsonValue } from "@/lib/api";
+import { api, ApiError, type JsonValue } from "@/lib/api";
 import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
@@ -36,6 +39,8 @@ type Row = Record<string, JsonValue>;
 
 type FormState = {
   selected: string | null;
+  /** 開いた行の編集の版（新しい用語は空。#7588）。 */
+  version: string;
   name: string;
   labels: string;
   content: string;
@@ -43,7 +48,7 @@ type FormState = {
 };
 
 function emptyForm(): FormState {
-  return { selected: null, name: "", labels: "", content: "", enabled: true };
+  return { selected: null, version: "", name: "", labels: "", content: "", enabled: true };
 }
 
 /** 用語・同義語の表示名（タブ・通知の文言に使う。#682）。 */
@@ -72,6 +77,7 @@ function formFromRow(row: Row): FormState {
   const identity = text(row.term);
   return {
     selected: identity,
+    version: text(row.etag),
     name: identity,
     labels: list(row.aliases).join("\n"),
     content: text(row.description),
@@ -98,6 +104,7 @@ function errorMessage(error: unknown, fallback: string) {
 export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswerProfileId: string }) {
   const query = useRuntimeKnowledge(searchAnswerProfileId);
   const save = useEditRuntimeKnowledge(searchAnswerProfileId);
+  const queryClient = useQueryClient();
   const confirm = useConfirm();
   const [form, setForm] = useState<FormState>(() => emptyForm());
   // 読み込んだ行（または空の新規）を基準に、未保存の入力だけを離脱ガードの対象にする。
@@ -154,12 +161,15 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
   const submit = (remove = false) =>
     save.mutate(
       {
-        selected: form.selected,
-        name: form.name.trim(),
-        labels: form.labels,
-        content: form.content,
-        enabled: form.enabled,
-        delete: remove,
+        version: form.version,
+        body: {
+          selected: form.selected,
+          name: form.name.trim(),
+          labels: form.labels,
+          content: form.content,
+          enabled: form.enabled,
+          delete: remove,
+        },
       },
       {
         onSuccess: () => {
@@ -172,15 +182,27 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
             }),
           );
         },
+        // 先に変わった・削除された用語は、後ろの一覧を最新にする（シートの入力は残す）。
+        onError: () => void query.refetch(),
       },
     );
 
+  const reloadLatest = isEditConflict(save.error)
+    ? async () => {
+        const latest = await api.getRuntimeKnowledge(searchAnswerProfileId);
+        const row = latest.terms.find((term) => rowKey(term) === form.selected);
+        if (!row) throw new Error("the term was removed");
+        queryClient.setQueryData(["search-answer-profiles", searchAnswerProfileId, "runtime-knowledge"], latest);
+        load(formFromRow(row));
+      }
+    : undefined;
+
   // variables は完了後も残るため、isPending のときだけ読む。
-  const deletePending = save.isPending && save.variables?.delete === true;
+  const deletePending = save.isPending && save.variables?.body.delete === true;
   const savePending = save.isPending && !deletePending;
-  // 保存と削除は同じ mutation なので、失敗の文は押した操作（variables.delete）で分ける（#6212）。
+  // 保存と削除は同じ mutation なので、失敗の文は押した操作（variables.body.delete）で分ける（#6212）。
   const saveErrorText = t(
-    save.variables?.delete ? "searchAnswerProfiles.runtime.deleteError" : "searchAnswerProfiles.runtime.saveError",
+    save.variables?.body.delete ? "searchAnswerProfiles.runtime.deleteError" : "searchAnswerProfiles.runtime.saveError",
     { kind: kindLabel },
   );
 
@@ -325,6 +347,7 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
             width="md"
             label={t("searchAnswerProfiles.runtime.term")}
             value={form.name}
+            disabled={save.isPending}
             maxLength={160}
             onChange={(event) => update({ name: event.target.value })}
             error={errors.name ?? undefined}
@@ -334,6 +357,7 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
             id="runtime-knowledge-labels"
             label={t("searchAnswerProfiles.runtime.aliasesInput")}
             value={form.labels}
+            disabled={save.isPending}
             onChange={(event) => update({ labels: event.target.value })}
             rows={3}
             width="full"
@@ -342,6 +366,7 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
             id="runtime-knowledge-content"
             label={t("searchAnswerProfiles.runtime.description")}
             value={form.content}
+            disabled={save.isPending}
             onChange={(event) => update({ content: event.target.value })}
             rows={4}
             width="full"
@@ -351,6 +376,7 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
           <span className="text-sm text-fg">{enabledLabel}</span>
           <Switch
             checked={form.enabled}
+            disabled={save.isPending}
             aria-label={enabledLabel}
             onCheckedChange={(checked) => update({ enabled: checked })}
           />
@@ -358,6 +384,12 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
         {/* 保存と削除は同じ mutation（delete で区別）。実行中は押した側だけを示し、他は無効にする（#819）。
             削除は「その他の操作」に入れ、確認ダイアログを通す（buttons.md §5.2.1）。メニューは閉じるので、
             削除中は操作行の下に示す。 */}
+        <SaveErrorBanner
+          message={reloadLatest ? errorMessage(save.error, saveErrorText) : null}
+          attemptKey={save.submittedAt}
+          onReloadLatest={reloadLatest}
+          testId="runtime-knowledge-conflict"
+        />
         <FormActionBar
           ariaLabel={t("searchAnswerProfiles.runtime.actionsLabel", { kind: kindLabel })}
           primaryActions={[
@@ -400,7 +432,7 @@ export function RuntimeKnowledgeManager({ searchAnswerProfileId }: { searchAnswe
         {/* 保存・削除の失敗は、押したボタンの行の直下に 1 か所だけ出す（Toast・隣の区画に出さない。
             messaging.md §3.3・§10.1。#6212）。 */}
         <OperationErrorBanner
-          error={save.isError ? save.error : null}
+          error={save.isError && !reloadLatest ? save.error : null}
           operation={saveErrorText}
           testId="runtime-knowledge-save-error"
         />

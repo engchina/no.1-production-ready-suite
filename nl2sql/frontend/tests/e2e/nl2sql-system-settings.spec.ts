@@ -2324,6 +2324,9 @@ test("ADB 起動中は保存ボタンを無効化して保存表示のままに�
 
   await page.goto("/settings/database");
   const adbCard = page.locator("#adb-management");
+  // リージョンを変えたときだけ、起動の前に保存する（#7588）。
+  await page.locator("#adb-region").click();
+  await page.getByRole("option", { name: "us-chicago-1", exact: true }).click();
   await adbCard.getByRole("button", { name: "起動", exact: true }).click();
 
   await expect.poll(() => settingsCount).toBe(1);
@@ -2343,7 +2346,6 @@ test("ADB 起動中は保存ボタンを無効化して保存表示のままに�
 });
 
 test("ADB 停止中は保存ボタンを無効化して保存表示のままにする", { tag: "@responsive" }, async ({ page }) => {
-  const settingsGate = createRequestGate();
   const stopGate = createRequestGate();
   let settingsCount = 0;
   let stopCount = 0;
@@ -2355,7 +2357,6 @@ test("ADB 停止中は保存ボタンを無効化して保存表示のままに�
   await page.unroute("**/api/settings/database/adb/settings");
   await page.route("**/api/settings/database/adb/settings", async (route) => {
     settingsCount += 1;
-    await settingsGate.promise;
     await fulfillJson(route, adbInfoFixture({ lifecycle_state: "AVAILABLE" }));
   });
   await page.unroute("**/api/settings/database/adb/stop");
@@ -2375,11 +2376,9 @@ test("ADB 停止中は保存ボタンを無効化して保存表示のままに�
   const adbCard = page.locator("#adb-management");
   await adbCard.getByRole("button", { name: "停止", exact: true }).click();
 
-  await expect.poll(() => settingsCount).toBe(1);
-  await expectAdbActionButtonsStableDuringOperation(page, "stop");
-
-  settingsGate.release();
   await expect.poll(() => stopCount).toBe(1);
+  // リージョンを変えていなければ、停止だけを送る（ほかの人のリージョンの変更で断られない。#7588）。
+  expect(settingsCount).toBe(0);
   await expectAdbActionButtonsStableDuringOperation(page, "stop");
 
   await page.setViewportSize({ width: 375, height: 812 });

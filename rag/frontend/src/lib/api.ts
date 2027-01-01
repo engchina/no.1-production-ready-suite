@@ -1017,6 +1017,7 @@ export interface SearchAnswerProfileUpdateRequest {
 /** 文書の取込設定スナップショット(3 層モデル: 文書単位の単一レシピ)と global 既定とのドリフト状況。 */
 /** 処理設定パネルに渡すレシピの設定（保存した上書きと、global 既定を重ねた有効値）。 */
 export interface DocumentProcessingConfigData {
+  etag: string;
   processing_config: DocumentProcessingConfig;
   effective_processing_config: DocumentProcessingConfig;
 }
@@ -1029,6 +1030,8 @@ export interface SectionRule {
 }
 
 export interface SectionRulesSettingsData {
+  /** 編集の版。保存で送り返し、読んだ後にほかの人が保存していたら断られる（#7588）。 */
+  etag: string;
   mode: SectionRulesMode;
   rules: SectionRule[];
   presets: Partial<Record<SectionRulesMode, SectionRule[]>>;
@@ -1123,6 +1126,8 @@ export type AnswerPromptKey = `${string}.${string}` | "image_retrieval" | "exter
 
 /** 機能別の設定画面で編集できるプロンプト。 */
 export interface AnswerPromptView {
+  /** 編集の版。保存で送り返し、読んだ後にほかの人が保存していたら断られる（#7588）。 */
+  etag: string;
   key: AnswerPromptKey;
   content: string;
   default_content: string;
@@ -1578,6 +1583,8 @@ export interface ParserBackendCapabilityData {
 }
 
 export interface ExternalParserConnectionData {
+  /** 編集の版。保存で送り返し、読んだ後にほかの人が保存していたら断られる（#7588）。 */
+  etag: string;
   backend: ExternalParserBackendName;
   protocol: ExternalParserProtocol;
   endpoint: string;
@@ -1602,6 +1609,10 @@ export interface ExternalParserConnectionStatusData {
 }
 
 export interface ParserAdapterSettingsData {
+  /** 解析エンジンの選択の版（接続の版は `connections` の各行。#7588）。 */
+  etag: string;
+  /** 「解析後の処理」の版（#7588）。 */
+  post_parse_etag: string;
   adapter_backend: ParserAdapterBackend;
   effective_order: ParserAdapterBackendName[];
   adapters: ParserAdapterStatusData[];
@@ -1626,7 +1637,7 @@ export interface ParserAdapterSettingsData {
   config_source: "runtime";
 }
 
-/** `adapter_backend` を省略すると解析エンジンの設定は変えない（「解析後の処理」だけの保存。#528）。 */
+/** 解析エンジン・解析後の処理・接続のどれか 1 つの区画だけを送る（版は区画ごと。#528・#7588）。 */
 export interface ParserAdapterSettingsUpdate {
   adapter_backend?: ParserAdapterBackend;
   docling_enabled?: boolean;
@@ -1647,6 +1658,8 @@ export interface ParserAdapterSettingsUpdate {
 
 /** 設定の概要: 工程の自動進行と、レシピ 11 項目の全体の既定（#528）。 */
 export interface PipelineSettingsData {
+  /** 編集の版。保存で送り返し、読んだ後にほかの人が保存していたら断られる（#7588）。 */
+  etag: string;
   auto_parse_after_preprocess_enabled: boolean;
   auto_chunk_after_extract_enabled: boolean;
   auto_index_after_chunk_enabled: boolean;
@@ -1723,6 +1736,8 @@ export interface FileTypeDefaultRow extends FileTypeDefaultEntry {
 }
 
 export interface FileTypeDefaultsSettingsData {
+  /** 編集の版。保存で送り返し、読んだ後にほかの人が保存していたら断られる（#7588）。 */
+  etag: string;
   rows: FileTypeDefaultRow[];
   chunking_options: ChunkingStrategyName[];
   global_defaults: {
@@ -1911,6 +1926,8 @@ export interface LanguagePackReleaseComparison {
 }
 
 export interface ChunkingSettingsData {
+  /** 編集の版。保存で送り返し、読んだ後にほかの人が保存していたら断られる（#7588）。 */
+  etag: string;
   strategy: ChunkingStrategyName;
   chunk_size: number;
   overlap: number;
@@ -1945,6 +1962,8 @@ export interface ChunkingSettingsUpdate {
 
 /** 回答の検索と生成の全体既定(全体設定だけで決め、検索・回答プロファイルでは上書きしない。#593)。 */
 export interface AnsweringSettingsData {
+  /** 編集の版。保存で送り返し、読んだ後にほかの人が保存していたら断られる（#7588）。 */
+  etag: string;
   retrieval_query_limit?: number;
   /** 検索経路ごとの候補に 1 つの文書が占める数の上限（#5854。0〜200、既定 0 = 上限なし）。 */
   retrieval_max_candidates_per_document?: number;
@@ -1991,14 +2010,23 @@ export interface AnswerRecordSettingsData {
 
 /** 全体の既定の項目の定義。uses_standard なら一度も保存しておらず、fields は標準の項目（#556）。 */
 export interface ExtractionFieldsSettingsData {
+  /** 編集の版。保存と「標準の項目に戻す」のときに `If-Match` で送る（#7588）。 */
+  etag: string;
   fields: ExtractionFieldDefinition[];
   uses_standard: boolean;
   /** 標準の項目（「標準の項目に戻す」が編集欄に入れる。#5543）。 */
   standard_fields: ExtractionFieldDefinition[];
 }
 
+/** 文書の所属ナレッジベースと、編集の版（保存のときに `If-Match` で送る。#7588）。 */
+export interface DocumentKnowledgeBasesData {
+  etag: string;
+  knowledge_bases: KnowledgeBaseRef[];
+}
+
 /** ナレッジベースの項目抽出の定義（#548）。inherits_default なら fields は全体の既定。 */
 export interface KnowledgeBaseExtractionFieldsData {
+  etag: string;
   inherits_default: boolean;
   fields: ExtractionFieldDefinition[];
   /** 全体の既定の項目（「全体の既定に戻す」が編集欄に入れる。#5543）。 */
@@ -2160,6 +2188,15 @@ export type GraphCredentialCheckData = {
   elapsed_ms: number;
 };
 
+/** 編集を始めたときの版を `If-Match` で送る更新（ほかの人の変更を上書きしない。#7584・#7588）。 */
+function versionedBody(method: "POST" | "PUT" | "PATCH", version: string, body: unknown): RequestInit {
+  return {
+    method,
+    headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
+    body: JSON.stringify(body),
+  };
+}
+
 export const api = {
   ...screensApi,
   // 認証・ユーザー / ロール・権限管理は securityApi（lib/security-api.ts。#214）。
@@ -2216,11 +2253,12 @@ export const api = {
   updateDocumentRecipe: (
     id: string,
     recipeId: string,
+    version: string,
     body: DocumentProcessingConfig,
   ) =>
     request<DocumentRecipeView>(
       `/api/documents/${encodeURIComponent(id)}/recipes/${encodeURIComponent(recipeId)}`,
-      { ...jsonBody(body), method: "PUT" },
+      versionedBody("PUT", version, body),
     ),
   deleteDocumentRecipe: (id: string, recipeId: string) =>
     request<DocumentRecipeDeleteResult>(
@@ -2295,7 +2333,7 @@ export const api = {
   // 削除は成功しても原本・artifact の後始末の失敗を warning_messages で返すため、併せて返す（#281）。
   deleteDocument: deleteDocumentWithConfirmation,
   listDocumentKnowledgeBases: (id: string) =>
-    request<KnowledgeBaseRef[]>(
+    request<DocumentKnowledgeBasesData>(
       `/api/documents/${encodeURIComponent(id)}/knowledge-bases`,
     ),
   /** 一覧と同じ条件の文書の ID（一括の操作の対象。#2674）。 */
@@ -2398,12 +2436,8 @@ export const api = {
     ),
 
   getSectionRulesSettings: () => request<SectionRulesSettingsData>("/api/settings/section-rules"),
-  saveSectionRulesSettings: (body: { mode: SectionRulesMode; rules: SectionRule[] }) =>
-    request<SectionRulesSettingsData>("/api/settings/section-rules", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+  saveSectionRulesSettings: (version: string, body: { mode: SectionRulesMode; rules: SectionRule[] }) =>
+    request<SectionRulesSettingsData>("/api/settings/section-rules", versionedBody("PATCH", version, body)),
   createDocumentCategory: (body: { parent_id: string | null; name: string }) =>
     request<DocumentCategory[]>("/api/document-categories", { ...jsonBody(body), method: "POST" }),
   renameDocumentCategory: (id: string, name: string) =>
@@ -2418,12 +2452,11 @@ export const api = {
     }),
   deleteDocumentCategory: (id: string) =>
     request<DocumentCategory[]>(`/api/document-categories/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  saveDocumentClassification: (id: string, body: DocumentClassification) =>
-    request<DocumentDetail>(`/api/documents/${encodeURIComponent(id)}/classification`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+  saveDocumentClassification: (id: string, version: string, body: DocumentClassification) =>
+    request<DocumentDetail>(
+      `/api/documents/${encodeURIComponent(id)}/classification`,
+      versionedBody("PUT", version, body),
+    ),
   saveDocumentSupersededBy: (id: string, body: DocumentSupersededByRequest) =>
     request<DocumentDetail>(`/api/documents/${encodeURIComponent(id)}/superseded-by`, {
       method: "PUT",
@@ -2432,15 +2465,12 @@ export const api = {
     }),
   replaceDocumentKnowledgeBases: (
     id: string,
+    version: string,
     body: DocumentKnowledgeBaseReplaceRequest,
   ) =>
-    request<KnowledgeBaseRef[]>(
+    request<DocumentKnowledgeBasesData>(
       `/api/documents/${encodeURIComponent(id)}/knowledge-bases`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
+      versionedBody("PUT", version, body),
     ),
   uploadDocument: (
     file: File,
@@ -2652,11 +2682,12 @@ export const api = {
     ),
   updateKnowledgeBaseExtractionFields: (
     id: string,
+    version: string,
     body: { fields: ExtractionFieldDefinition[] | null },
   ) =>
     request<KnowledgeBaseExtractionFieldsData>(
       `/api/knowledge-bases/${encodeURIComponent(id)}/extraction-fields`,
-      { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+      versionedBody("PUT", version, body),
     ),
   createKnowledgeBase: (body: KnowledgeBaseCreateRequest) =>
     request<KnowledgeBaseDetail>("/api/knowledge-bases", jsonBody(body)),
@@ -2772,10 +2803,11 @@ export const api = {
     request<RuntimeKnowledgeData>(
       `/api/search-answer-profiles/${encodeURIComponent(id)}/runtime-knowledge`,
     ),
-  editRuntimeKnowledge: (id: string, body: RuntimeKnowledgeEditRequest) =>
+  // 版は、登録済みの用語の変更・削除だけが送る（新しい用語には無い。#7588）。
+  editRuntimeKnowledge: (id: string, version: string, body: RuntimeKnowledgeEditRequest) =>
     request<RuntimeKnowledgeData>(
       `/api/search-answer-profiles/${encodeURIComponent(id)}/runtime-knowledge/edit`,
-      jsonBody(body),
+      version ? versionedBody("POST", version, body) : jsonBody(body),
     ),
   // 業務ガイド（#1237）。下書きの保存は base_revision で照合し、違えば 409。
   listSupportGuides: (id: string) => request<SupportGuideSummary[]>(supportGuidesPath(id)),
@@ -2850,14 +2882,16 @@ export const api = {
   getFeedbackDetail: (id: string) =>
     request<FeedbackDetail>(`/api/feedback/${encodeURIComponent(id)}`),
   getAnswerPrompts: () => request<AnswerPromptsData>("/api/settings/answer-prompts"),
-  saveAnswerPrompt: (key: AnswerPromptKey, content: string) =>
+  saveAnswerPrompt: (key: AnswerPromptKey, version: string, content: string) =>
+    request<AnswerPromptsData>(
+      `/api/settings/answer-prompts/${key}`,
+      versionedBody("PUT", version, { content }),
+    ),
+  resetAnswerPrompt: (key: AnswerPromptKey, version: string) =>
     request<AnswerPromptsData>(`/api/settings/answer-prompts/${key}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content }),
+      method: "DELETE",
+      headers: { "If-Match": `"${version}"` },
     }),
-  resetAnswerPrompt: (key: AnswerPromptKey) =>
-    request<AnswerPromptsData>(`/api/settings/answer-prompts/${key}`, { method: "DELETE" }),
   promoteFeedbackToApprovedFaq: (id: string) =>
     request<FeedbackApprovedFaqPromotion>(
       `/api/feedback/${encodeURIComponent(id)}/approved-faq`,
@@ -2931,10 +2965,10 @@ export const api = {
   // 設定: データベース
   getDatabaseSettings: (options: SettingsRequestOptions = {}) =>
     request<DatabaseSettingsData>("/api/settings/database", { signal: options.signal }),
-  updateDatabaseSettings: (body: DatabaseSettingsUpdate) =>
+  updateDatabaseSettings: (version: string, body: DatabaseSettingsUpdate) =>
     request<DatabaseSettingsData>("/api/settings/database", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
   uploadDatabaseWallet: (file: File) => {
@@ -2975,8 +3009,12 @@ export const api = {
   // 設定: Autonomous Database 管理
   getAdbInfo: (options: SettingsRequestOptions = {}) =>
     request<AdbInfoData>("/api/settings/database/adb", { signal: options.signal }),
-  updateAdbSettings: (body: AdbSettingsUpdate) =>
-    request<AdbInfoData>("/api/settings/database/adb/settings", jsonBody(body)),
+  updateAdbSettings: (version: string, body: AdbSettingsUpdate) =>
+    request<AdbInfoData>("/api/settings/database/adb/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
+      body: JSON.stringify(body),
+    }),
   startAdb: () =>
     request<AdbInfoData>("/api/settings/database/adb/start", {
       method: "POST",
@@ -3012,10 +3050,10 @@ export const api = {
   // 設定: 回答の注意書き（3 製品で共通の文。#2405）
   getAnswerNoticeSettings: (options: SettingsRequestOptions = {}) =>
     request<AnswerNoticeSettingsData>("/api/settings/answer-notice", { signal: options.signal }),
-  updateAnswerNoticeSettings: (body: AnswerNoticeSettingsUpdate) =>
+  updateAnswerNoticeSettings: (version: string, body: AnswerNoticeSettingsUpdate) =>
     request<AnswerNoticeSettingsData>("/api/settings/answer-notice", {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
 
@@ -3024,10 +3062,10 @@ export const api = {
     request<UploadStorageSettingsData>("/api/settings/upload-storage", {
       signal: options.signal,
     }),
-  updateUploadStorageSettings: (body: UploadStorageSettingsUpdate) =>
+  updateUploadStorageSettings: (version: string, body: UploadStorageSettingsUpdate) =>
     request<UploadStorageSettingsData>("/api/settings/upload-storage", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
   // 入力中の値で OCI Object Storage の bucket と権限を確かめる（保存しない。#2101）。
@@ -3043,12 +3081,8 @@ export const api = {
     request<ExternalParserConnectionStatusData>(
       `/api/settings/parser-adapters/${encodeURIComponent(backend)}/status`,
     ),
-  updateParserAdapterSettings: (body: ParserAdapterSettingsUpdate) =>
-    request<ParserAdapterSettingsData>("/api/settings/parser-adapters", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+  updateParserAdapterSettings: (version: string, body: ParserAdapterSettingsUpdate) =>
+    request<ParserAdapterSettingsData>("/api/settings/parser-adapters", versionedBody("PATCH", version, body)),
 
   // サービス管理: 前処理 / Parser マイクロサービスの稼働可視化・起動/停止
   getServiceCatalog: () => request<ServiceCatalogData>("/api/services/catalog"),
@@ -3069,12 +3103,8 @@ export const api = {
   // 設定: Chunking アダプター
   getFileTypeDefaultsSettings: () =>
     request<FileTypeDefaultsSettingsData>("/api/settings/file-type-defaults"),
-  updateFileTypeDefaultsSettings: (body: FileTypeDefaultsUpdate) =>
-    request<FileTypeDefaultsSettingsData>("/api/settings/file-type-defaults", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+  updateFileTypeDefaultsSettings: (version: string, body: FileTypeDefaultsUpdate) =>
+    request<FileTypeDefaultsSettingsData>("/api/settings/file-type-defaults", versionedBody("PATCH", version, body)),
   getPreprocessSettings: () =>
     request<PreprocessSettingsData>("/api/settings/preprocess"),
   updatePreprocessSettings: (body: PreprocessSettingsUpdate) =>
@@ -3107,21 +3137,17 @@ export const api = {
     }),
   getChunkingSettings: () =>
     request<ChunkingSettingsData>("/api/settings/chunking"),
-  updateChunkingSettings: (body: ChunkingSettingsUpdate) =>
-    request<ChunkingSettingsData>("/api/settings/chunking", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+  updateChunkingSettings: (version: string, body: ChunkingSettingsUpdate) =>
+    request<ChunkingSettingsData>("/api/settings/chunking", versionedBody("PATCH", version, body)),
 
   // 設定: 回答の検索と生成・回答の記録
   getAnsweringSettings: () => request<AnsweringSettingsData>("/api/settings/answering"),
-  updateAnsweringSettings: (body: AnsweringSettingsUpdate) =>
-    request<AnsweringSettingsData>("/api/settings/answering", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+  // 版は、複数の項目をまとめて保存するときだけ送る（1 つの値だけの切り替えは null。#7588）。
+  updateAnsweringSettings: (version: string | null, body: AnsweringSettingsUpdate) =>
+    request<AnsweringSettingsData>(
+      "/api/settings/answering",
+      version === null ? { ...jsonBody(body), method: "PATCH" } : versionedBody("PATCH", version, body),
+    ),
   getAnswerRecordSettings: () =>
     request<AnswerRecordSettingsData>("/api/settings/answer-records"),
   updateAnswerRecordSettings: (body: { retention_days: number }) =>
@@ -3133,28 +3159,26 @@ export const api = {
   // 設定: Guardrail アダプター
   getExtractionFieldsSettings: () =>
     request<ExtractionFieldsSettingsData>("/api/settings/extraction-fields"),
-  updateExtractionFieldsSettings: (body: { fields: ExtractionFieldDefinition[] }) =>
-    request<ExtractionFieldsSettingsData>("/api/settings/extraction-fields", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+  updateExtractionFieldsSettings: (version: string, body: { fields: ExtractionFieldDefinition[] }) =>
+    request<ExtractionFieldsSettingsData>(
+      "/api/settings/extraction-fields",
+      versionedBody("PATCH", version, body),
+    ),
   // 保存した全体の既定を消し、標準の項目に戻す（#556）。
-  resetExtractionFieldsSettings: () =>
-    request<ExtractionFieldsSettingsData>("/api/settings/extraction-fields", { method: "DELETE" }),
-  getPipelineSettings: () => request<PipelineSettingsData>("/api/settings/pipeline"),
-  updatePipelineSettings: (body: PipelineSettingsUpdate) =>
-    request<PipelineSettingsData>("/api/settings/pipeline", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+  resetExtractionFieldsSettings: (version: string) =>
+    request<ExtractionFieldsSettingsData>("/api/settings/extraction-fields", {
+      method: "DELETE",
+      headers: { "If-Match": `"${version}"` },
     }),
+  getPipelineSettings: () => request<PipelineSettingsData>("/api/settings/pipeline"),
+  updatePipelineSettings: (version: string, body: PipelineSettingsUpdate) =>
+    request<PipelineSettingsData>("/api/settings/pipeline", versionedBody("PATCH", version, body)),
   getGuardrailSettings: (options: SettingsRequestOptions = {}) =>
     request<GuardrailSettingsData>("/api/settings/guardrail", { signal: options.signal }),
-  updateGuardrailSettings: (body: GuardrailSettingsUpdate) =>
+  updateGuardrailSettings: (version: string, body: GuardrailSettingsUpdate) =>
     request<GuardrailSettingsData>("/api/settings/guardrail", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
 
@@ -3190,16 +3214,16 @@ export const api = {
   // 設定: OCI config
   getOciSettings: (options: SettingsRequestOptions = {}) =>
     request<OciSettingsData>("/api/settings/oci", { signal: options.signal }),
-  updateOciSettings: (body: OciSettingsUpdate) =>
+  updateOciSettings: (version: string, body: OciSettingsUpdate) =>
     request<OciSettingsData>("/api/settings/oci", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
-  updateOciObjectStorageSettings: (body: OciObjectStorageSettingsUpdate) =>
+  updateOciObjectStorageSettings: (version: string, body: OciObjectStorageSettingsUpdate) =>
     request<UploadStorageSettingsData>("/api/settings/oci/object-storage", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
       body: JSON.stringify(body),
     }),
   readOciConfig: (body: OciConfigReadRequest) =>
@@ -3359,6 +3383,7 @@ export interface DocumentSectionRevisionDiff {
 // --- 検索・回答プロファイルの知識: 用語・同義語(runtime knowledge) ---
 export interface RuntimeKnowledgeData {
   search_answer_profile_id: string;
+  /** 各行の `etag` は、その用語の編集の版（#7588）。 */
   terms: Record<string, JsonValue>[];
 }
 

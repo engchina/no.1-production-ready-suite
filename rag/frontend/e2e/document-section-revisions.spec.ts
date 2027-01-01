@@ -1,6 +1,6 @@
 import { fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Page, type Route, test } from "./fixtures/test";
-import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
+import { documentKnowledgeBases, expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 // 人が修正した章節の履歴（#4171）。版の一覧・差分・旧版の復元と、基の抽出が変わった案内を確かめる。
 
@@ -226,7 +226,8 @@ async function mockSections(page: Page, state: MockState) {
     if (path.endsWith("/ingestion-jobs") || path.endsWith("/ingestion-segments")) {
       return route.fulfill(ok([]));
     }
-    if (path.endsWith("/chunk-sets") || path.endsWith("/chunks") || path.endsWith("/knowledge-bases")) {
+    if (path.endsWith("/knowledge-bases")) return route.fulfill(ok(documentKnowledgeBases([])));
+    if (path.endsWith("/chunk-sets") || path.endsWith("/chunks")) {
       return route.fulfill(ok([]));
     }
     if (path.endsWith(`/documents/${DOC_ID}`)) return route.fulfill(ok(documentDetail()));

@@ -36,10 +36,10 @@ from app.rag.section_chunk_map import (
 from app.rag.section_rules import extraction_section_anchors
 from app.schemas.document import DocumentSection
 from app.schemas.search import RetrievedChunk
-from tests.support import AsgiTestClient
+from tests.latest_version_client import LatestVersionClient
 from tests.test_document_sections import URL, FakeSectionsOracle
 
-client = AsgiTestClient(app)
+client = LatestVersionClient(app)
 
 
 def _section(

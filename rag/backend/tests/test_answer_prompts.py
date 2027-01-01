@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -26,12 +27,12 @@ from app.rag.answer_prompts import (
 )
 from app.schemas.search import SearchRequest
 from app.security.permissions import ANSWER_PROMPT_EDIT_PERMISSIONS
+from tests.latest_version_client import LatestVersionClient
 from tests.prompt_support import UneditedPromptOracle
 from tests.security_support import enable_production_auth, login
-from tests.support import AsgiTestClient
 from tests.test_answer_engine import FakeGenAi, FakeOracle
 
-client = AsgiTestClient(app)
+client = LatestVersionClient(app)
 # 生成で編集できるのは役割と回答の書き方だけ（#4782）。
 ROLE_KEY = "generation.role"
 CUSTOM_ROLE = "## Step 1: 合成の役割\n合成の内容を返す。"
@@ -88,11 +89,18 @@ class FakePromptOracle:
     async def list_answer_prompts(self) -> dict[str, dict[str, object]]:
         return dict(self.saved)
 
-    async def save_answer_prompt(self, key: str, content: str) -> None:
-        self.saved[key] = {"content": content, "updated_at": datetime(2026, 9, 26, tzinfo=UTC)}
-
-    async def delete_answer_prompt(self, key: str) -> bool:
-        return self.saved.pop(key, None) is not None
+    async def edit_answer_prompts(
+        self, edit: Callable[[dict[str, dict[str, object]]], Mapping[str, str | None]]
+    ) -> dict[str, dict[str, object]]:
+        for key, content in edit(dict(self.saved)).items():
+            if content is None:
+                self.saved.pop(key, None)
+            else:
+                self.saved[key] = {
+                    "content": content,
+                    "updated_at": datetime(2026, 9, 26, tzinfo=UTC),
+                }
+        return dict(self.saved)
 
 
 def _prompt(data: dict[str, Any], key: str) -> dict[str, Any]:
@@ -341,19 +349,21 @@ async def test_answer_prompts_round_trip_on_real_oracle() -> None:
 
     oracle = OracleClient()
     try:
-        await oracle.save_answer_prompt(ROLE_KEY, "## Step 1: 一回目")
-        await oracle.save_answer_prompt(ROLE_KEY, CUSTOM_ROLE)
-        await oracle.save_answer_prompt(IMAGE_RETRIEVAL_PROMPT_KEY, CUSTOM_IMAGE)
+        await oracle.edit_answer_prompts(lambda _saved: {ROLE_KEY: "## Step 1: 一回目"})
+        await oracle.edit_answer_prompts(
+            lambda _saved: {ROLE_KEY: CUSTOM_ROLE, IMAGE_RETRIEVAL_PROMPT_KEY: CUSTOM_IMAGE}
+        )
         overrides = await oracle.answer_prompt_overrides()
         assert overrides[ROLE_KEY] == CUSTOM_ROLE
         assert overrides[IMAGE_RETRIEVAL_PROMPT_KEY] == CUSTOM_IMAGE
         saved = await oracle.list_answer_prompts()
         assert saved[ROLE_KEY]["updated_at"] is not None
     finally:
-        assert await oracle.delete_answer_prompt(ROLE_KEY)
-        assert await oracle.delete_answer_prompt(IMAGE_RETRIEVAL_PROMPT_KEY)
+        rest = await oracle.edit_answer_prompts(
+            lambda _saved: {ROLE_KEY: None, IMAGE_RETRIEVAL_PROMPT_KEY: None}
+        )
+        assert not {ROLE_KEY, IMAGE_RETRIEVAL_PROMPT_KEY} & set(rest)
     assert ROLE_KEY not in await oracle.answer_prompt_overrides()
-    assert not await oracle.delete_answer_prompt(ROLE_KEY)
 
 
 def test_catalog_uses_current_image_template_with_runtime_rules() -> None:

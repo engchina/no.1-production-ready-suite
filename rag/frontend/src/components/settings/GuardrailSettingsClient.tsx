@@ -9,7 +9,7 @@ export function GuardrailSettingsClient() {
     <GuardrailSettingsPage
       api={{
         get: (options) => api.getGuardrailSettings(options),
-        update: (payload) => api.updateGuardrailSettings(payload),
+        update: (version, payload) => api.updateGuardrailSettings(version, payload),
       }}
       draftGuardMessages={draftGuardMessages()}
       errorMessage={(error) => (error instanceof ApiError ? error.message : undefined)}

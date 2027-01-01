@@ -32,17 +32,15 @@ export function connectionFormFromSettings(
   };
 }
 
-export function connectionFormIsDirty(
-  backend: ExternalParserBackendName,
-  form: ExternalParserConnectionForm,
-  connection: ExternalParserConnectionData | undefined
+export function sameConnectionForm(
+  left: ExternalParserConnectionForm,
+  right: ExternalParserConnectionForm
 ): boolean {
-  const saved = connectionFormFromSettings(backend, connection);
   return (
-    form.endpoint.trim() !== saved.endpoint ||
-    form.model.trim() !== saved.model ||
-    Boolean(form.api_key) ||
-    form.clear_api_key
+    left.endpoint.trim() === right.endpoint.trim() &&
+    left.model.trim() === right.model.trim() &&
+    left.api_key === right.api_key &&
+    left.clear_api_key === right.clear_api_key
   );
 }
 

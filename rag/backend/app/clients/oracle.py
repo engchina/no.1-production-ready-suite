@@ -81,6 +81,7 @@ from app.rag.chunking_small_to_big import FIRST_PAGE_CONTEXT_KEY, engine_search_
 from app.rag.extraction_field_adapter import (
     FieldDefinition,
     FieldSchemaStore,
+    field_schema_etag,
     field_schema_from_json,
 )
 from app.rag.extraction_revisions import extraction_content_changed
@@ -2524,11 +2525,17 @@ class OracleClient:
         self,
         document_id: str,
         knowledge_base_ids: Sequence[str],
+        *,
+        expected_etag: str | None = None,
     ) -> list[KnowledgeBaseRef]:
-        """文書の所属ナレッジベースを指定リストへ置換する。"""
+        """文書の所属ナレッジベースを指定リストへ置換する。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7588)。
+        """
         return await self._replace_document_knowledge_bases_with_oracle(
             document_id,
             knowledge_base_ids,
+            expected_etag=expected_etag,
         )
 
     async def list_document_knowledge_bases(self, document_id: str) -> list[KnowledgeBaseRef]:
@@ -2556,11 +2563,26 @@ class OracleClient:
         self,
         knowledge_base_id: str,
         fields: list[FieldDefinition] | None,
+        *,
+        expected_etag: str | None = None,
     ) -> None:
-        """KB の項目抽出の定義を保存する。None は未設定に戻す(全体の既定に従う。#548)。"""
+        """KB の項目抽出の定義を保存する。None は未設定に戻す(全体の既定に従う。#548)。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7588)。
+        """
         value = None if fields is None else FieldSchemaStore(fields=fields).model_dump()
 
         def operation(connection: OracleConnectionProtocol) -> None:
+            current = _fetch_one(
+                connection,
+                f"""SELECT extraction_fields FROM rag_knowledge_bases
+                WHERE knowledge_base_id=:id
+                AND {_oracle_knowledge_base_access_predicate_sql()} FOR UPDATE""",
+                _with_tenant_bind({"id": knowledge_base_id}),
+            )
+            ensure_edit_version(
+                expected_etag, field_schema_etag(_knowledge_base_extraction_fields(current))
+            )
             _execute(
                 connection,
                 _render_sql(
@@ -2971,13 +2993,22 @@ class OracleClient:
         document_id: str,
         recipe_id: str,
         config: DocumentProcessingConfig,
+        *,
+        expected_etag: str | None = None,
     ) -> dict[str, object]:
-        """既存の正式レシピに活動中 job が無ければ設定を保存し revision を進める。"""
+        """既存の正式レシピに活動中 job が無ければ設定を保存し revision を進める。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7588)。
+        """
 
         def operation(connection: OracleConnectionProtocol) -> dict[str, object]:
             recipe = _select_document_recipe_for_update(connection, document_id, recipe_id)
             if recipe is None:
                 raise KeyError("レシピが見つかりません。")
+            ensure_edit_version(
+                expected_etag,
+                document_recipe_etag(_document_recipe_row(recipe)["processing_config"]),
+            )
             active = _fetch_one(
                 connection,
                 """
@@ -4625,49 +4656,44 @@ class OracleClient:
 
     async def list_answer_prompts(self) -> dict[str, dict[str, object]]:
         """編集した回答生成のプロンプトを {key: {content, updated_at}} で返す(未編集は含めない)。"""
-        rows = await self._fetch_all(
-            "SELECT prompt_key, content, updated_at FROM rag_answer_prompts", {}
-        )
-        return {
-            str(row["prompt_key"]): {
-                "content": str(row.get("content") or ""),
-                "updated_at": row.get("updated_at"),
-            }
-            for row in rows
-        }
+        return await self._run_transaction(_answer_prompt_rows)
 
-    async def save_answer_prompt(self, key: str, content: str) -> None:
-        """回答生成のプロンプトを保存する(同じ key は上書き)。"""
+    async def edit_answer_prompts(
+        self, edit: Callable[[dict[str, dict[str, object]]], Mapping[str, str | None]]
+    ) -> dict[str, dict[str, object]]:
+        """今の保存値を ``edit`` へ渡し、返った変更（None は既定へ戻す）を保存して、後の値を返す。
 
-        def operation(connection: OracleConnectionProtocol) -> None:
-            _execute(
-                connection,
-                """
-                MERGE INTO rag_answer_prompts target
-                USING (SELECT :prompt_key AS prompt_key FROM dual) source
-                ON (target.prompt_key = source.prompt_key)
-                WHEN MATCHED THEN UPDATE SET
-                    target.content = :content,
-                    target.updated_at = SYSTIMESTAMP
-                WHEN NOT MATCHED THEN INSERT (prompt_key, content)
-                VALUES (:prompt_key, :content)
-                """,
-                {"prompt_key": key, "content": content},
-            )
+        1 つの保存が別の行も移すので、行でなく表を lock する（行が無いときも直列になる）。
+        版の照合も ``edit`` の中で行い、断るときは例外を投げる(#7588)。
+        """
 
-        await self._run_transaction(operation)
+        def operation(connection: OracleConnectionProtocol) -> dict[str, dict[str, object]]:
+            _execute(connection, "LOCK TABLE rag_answer_prompts IN EXCLUSIVE MODE", {})
+            for key, content in edit(_answer_prompt_rows(connection)).items():
+                if content is None:
+                    _execute(
+                        connection,
+                        "DELETE FROM rag_answer_prompts WHERE prompt_key = :prompt_key",
+                        {"prompt_key": key},
+                    )
+                    continue
+                _execute(
+                    connection,
+                    """
+                    MERGE INTO rag_answer_prompts target
+                    USING (SELECT :prompt_key AS prompt_key FROM dual) source
+                    ON (target.prompt_key = source.prompt_key)
+                    WHEN MATCHED THEN UPDATE SET
+                        target.content = :content,
+                        target.updated_at = SYSTIMESTAMP
+                    WHEN NOT MATCHED THEN INSERT (prompt_key, content)
+                    VALUES (:prompt_key, :content)
+                    """,
+                    {"prompt_key": key, "content": content},
+                )
+            return _answer_prompt_rows(connection)
 
-    async def delete_answer_prompt(self, key: str) -> bool:
-        """保存した回答生成のプロンプトを消して既定値へ戻す。消した場合 True。"""
-
-        def operation(connection: OracleConnectionProtocol) -> int:
-            return _execute_count(
-                connection,
-                "DELETE FROM rag_answer_prompts WHERE prompt_key = :prompt_key",
-                {"prompt_key": key},
-            )
-
-        return await self._run_transaction(operation) > 0
+        return await self._run_transaction(operation)
 
     async def answer_prompt_overrides(self) -> dict[str, str]:
         """回答・解析へ渡すプロンプトの上書き({key: content})。編集できる key だけを渡す。"""
@@ -5834,10 +5860,20 @@ class OracleClient:
         self,
         document_id: str,
         classification: DocumentClassification,
+        *,
+        expected_etag: str | None = None,
     ) -> DocumentDetail:
-        """文書の分類と有効期間を保存する(空なら列を NULL に戻す)。"""
+        """文書の分類と有効期間を保存する(空なら列を NULL に戻す)。
+
+        `expected_etag` が今の版と違えば、保存せずに `EditConflictError`(#7588)。
+        """
 
         def operation(connection: OracleConnectionProtocol) -> DocumentDetail:
+            if expected_etag is not None:
+                if _select_document_for_update(connection, document_id) is None:
+                    raise KeyError(f"document_id={document_id} は存在しません。")
+                current = _select_document_detail_with_refs(connection, document_id)
+                ensure_edit_version(expected_etag, current.classification_etag)
             _execute(
                 connection,
                 _render_sql(
@@ -8934,10 +8970,8 @@ class OracleClient:
         unique_document_ids = _unique_sequence(document_ids)
 
         def operation(connection: OracleConnectionProtocol) -> KnowledgeBaseDetail:
+            _lock_documents(connection, unique_document_ids)
             knowledge_base = _require_active_knowledge_base(connection, knowledge_base_id)
-            for document_id in unique_document_ids:
-                if _select_document_state(connection, document_id) is None:
-                    raise KeyError(f"document_id={document_id} は存在しません。")
             _executemany(
                 connection,
                 """
@@ -8988,10 +9022,9 @@ class OracleClient:
         """Oracle membership table から文書所属を削除する。"""
 
         def operation(connection: OracleConnectionProtocol) -> KnowledgeBaseDetail:
+            _lock_documents(connection, [document_id])
             # アーカイブ済みの KB は所属の追加と同じく解除もしない（#961）。
             knowledge_base = _require_active_knowledge_base(connection, knowledge_base_id)
-            if _select_document_state(connection, document_id) is None:
-                raise KeyError(f"document_id={document_id} は存在しません。")
             # 文書は 1 つ以上の KB に所属させる（knowledge-base-management.md §6.2）。
             # 最後の所属を外すときは DEFAULT へ移し、未所属の文書を作らない
             # （利用者の KB 範囲外の所属も数える）。
@@ -9036,13 +9069,25 @@ class OracleClient:
         self,
         document_id: str,
         knowledge_base_ids: Sequence[str],
+        *,
+        expected_etag: str | None = None,
     ) -> list[KnowledgeBaseRef]:
         """Oracle membership table の文書所属を置換する。"""
         unique_knowledge_base_ids = _unique_sequence(knowledge_base_ids)
 
         def operation(connection: OracleConnectionProtocol) -> list[KnowledgeBaseRef]:
-            if _select_document_state(connection, document_id) is None:
-                raise KeyError(f"document_id={document_id} は存在しません。")
+            _lock_documents(connection, [document_id])
+            ensure_edit_version(
+                expected_etag,
+                document_knowledge_bases_etag(
+                    [
+                        _knowledge_base_ref_from_row(row)
+                        for row in _fetch_all(
+                            connection, *_document_shared_knowledge_bases_query(document_id)
+                        )
+                    ]
+                ),
+            )
             knowledge_bases = [
                 _require_active_knowledge_base(connection, knowledge_base_id)
                 for knowledge_base_id in unique_knowledge_base_ids
@@ -9096,32 +9141,8 @@ class OracleClient:
         document_id: str,
     ) -> list[KnowledgeBaseRef]:
         """Oracle membership table から文書所属を取得する。"""
-        rows = await self._fetch_all(
-            """
-            SELECT
-                kb.knowledge_base_id,
-                kb.name
-            FROM rag_document_knowledge_bases dkb
-            JOIN rag_knowledge_bases kb
-                ON kb.knowledge_base_id = dkb.knowledge_base_id
-            JOIN rag_documents d
-                ON d.document_id = dkb.document_id
-            WHERE dkb.document_id = :document_id
-              AND kb.owner_user_uuid IS NULL
-              AND {document_access_sql}
-              AND {knowledge_base_access_sql}
-            ORDER BY {kb_name_order}
-            """.format(
-                document_access_sql=_oracle_access_predicate_sql(alias="d"),
-                knowledge_base_access_sql=_oracle_knowledge_base_access_predicate_sql(alias="kb"),
-                kb_name_order=name_order_by_sql("kb.name", "kb.knowledge_base_id"),
-            ),
-            _with_tenant_bind({"document_id": document_id}),
-        )
-        return [
-            KnowledgeBaseRef(id=str(row["knowledge_base_id"]), name=str(row["name"]))
-            for row in rows
-        ]
+        sql, binds = _document_shared_knowledge_bases_query(document_id)
+        return [_knowledge_base_ref_from_row(row) for row in await self._fetch_all(sql, binds)]
 
     async def _document_knowledge_base_refs_by_document_id_with_oracle(
         self,
@@ -13117,6 +13138,17 @@ def _select_document_for_update(
     )
 
 
+def _lock_documents(connection: OracleConnectionProtocol, document_ids: Sequence[str]) -> None:
+    """所属を変える前に文書の行を lock する。見えない文書は KeyError。
+
+    置換・追加・外すのどれも、所属の行より先に文書の行を（ID の順に）取る。所属の変更が 1 つずつに
+    なり、版を比べた後に変わらず、互いに待ち合うこともない（#7588）。
+    """
+    for document_id in sorted(document_ids):
+        if _select_document_for_update(connection, document_id) is None:
+            raise KeyError(f"document_id={document_id} は存在しません。")
+
+
 def _merge_document_extraction_artifact(
     connection: OracleConnectionProtocol,
     binds: Mapping[str, object],
@@ -13907,6 +13939,36 @@ def _select_document_knowledge_base_refs(
     return [
         KnowledgeBaseRef(id=str(row["knowledge_base_id"]), name=str(row["name"])) for row in rows
     ]
+
+
+def _document_shared_knowledge_bases_query(document_id: str) -> tuple[str, dict[str, object]]:
+    """文書の所属（画面に出す共有のナレッジベース）を読む SQL。版も同じ結果から作る（#7588）。"""
+    return (
+        """
+        SELECT
+            kb.knowledge_base_id,
+            kb.name
+        FROM rag_document_knowledge_bases dkb
+        JOIN rag_knowledge_bases kb
+            ON kb.knowledge_base_id = dkb.knowledge_base_id
+        JOIN rag_documents d
+            ON d.document_id = dkb.document_id
+        WHERE dkb.document_id = :document_id
+          AND kb.owner_user_uuid IS NULL
+          AND {document_access_sql}
+          AND {knowledge_base_access_sql}
+        ORDER BY {kb_name_order}
+        """.format(
+            document_access_sql=_oracle_access_predicate_sql(alias="d"),
+            knowledge_base_access_sql=_oracle_knowledge_base_access_predicate_sql(alias="kb"),
+            kb_name_order=name_order_by_sql("kb.name", "kb.knowledge_base_id"),
+        ),
+        _with_tenant_bind({"document_id": document_id}),
+    )
+
+
+def _knowledge_base_ref_from_row(row: Mapping[str, object]) -> KnowledgeBaseRef:
+    return KnowledgeBaseRef(id=str(row["knowledge_base_id"]), name=str(row["name"]))
 
 
 def _row_to_dict(row: object, description: Sequence[Sequence[Any]] | None) -> dict[str, object]:
@@ -17870,6 +17932,30 @@ def _to_knowledge_base_summary(
         updated_at=knowledge_base.updated_at,
         archived_at=knowledge_base.archived_at,
     )
+
+
+def _answer_prompt_rows(connection: OracleConnectionProtocol) -> dict[str, dict[str, object]]:
+    rows = _fetch_all(
+        connection, "SELECT prompt_key, content, updated_at FROM rag_answer_prompts", {}
+    )
+    return {
+        str(row["prompt_key"]): {
+            "content": str(row.get("content") or ""),
+            "updated_at": row.get("updated_at"),
+        }
+        for row in rows
+    }
+
+
+def document_recipe_etag(processing_config: object) -> str:
+    """レシピの明示設定だけの版。処理の状態では変わらない（`config_revision` は、切り替えの方法
+    だけの変更では進まないので使わない。#7588）。"""
+    return edit_etag({"processing_config": processing_config or {}})
+
+
+def document_knowledge_bases_etag(knowledge_bases: Sequence[KnowledgeBaseRef]) -> str:
+    """文書の所属ナレッジベースの版（名前の変更では変わらない。#7588）。"""
+    return edit_etag({"ids": sorted(knowledge_base.id for knowledge_base in knowledge_bases)})
 
 
 def _knowledge_base_etag(knowledge_base: StoredKnowledgeBase) -> str:

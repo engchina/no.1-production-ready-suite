@@ -208,7 +208,8 @@ def _post(path: str, body: dict[str, Any]) -> httpx.Response:
     async def send() -> httpx.Response:
         transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            return await client.post(path, json=body)
+            # 管理者レビューの保存は、編集の版が無いと検査の前に断る（#7588）。
+            return await client.post(path, json=body, headers={"If-Match": '"any"'})
 
     return asyncio.run(send())
 

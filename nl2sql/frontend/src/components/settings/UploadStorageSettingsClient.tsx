@@ -12,7 +12,7 @@ export function UploadStorageSettingsClient() {
     <UploadStorageSettingsPage
       api={{
         get: (options) => api.getUploadStorageSettings(options),
-        update: (payload) => api.updateUploadStorageSettings(payload),
+        update: (version, payload) => api.updateUploadStorageSettings(version, payload),
         test: (payload) => api.testUploadStorageSettings(payload),
       }}
       draftGuardMessages={draftGuardMessages()}

@@ -27,8 +27,11 @@ import {
   PageBody,
   ProcessingIndicator,
   SelectField,
+  SaveErrorBanner,
   StatusBadge,
   TimedLoadingState,
+  isEditConflict,
+  type SaveErrorBannerProps,
 } from "@production-ready/ui";
 
 import { useSettingsDraftGuard } from "../guards/useSettingsDraftGuard";
@@ -61,6 +64,8 @@ import {
 } from "./ociSettings";
 import { useRequestScope } from "./useRequestScope";
 
+/** 別々に保存する区画（認証・Object Storage）。 */
+type OciSection = "auth" | "storage";
 type FeedbackState = "idle" | "loading" | "success" | "error";
 type ConfigTestState =
   | { phase: "idle" }
@@ -159,6 +164,9 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
   const { abortAll, run: runScopedRequest } = useRequestScope();
 
   const [baseline, setBaseline] = useState<OciSettingsDraft | null>(null);
+  // 区画の基準の値を読んだときの編集の版と、ほかの人が先に保存していて断られた区画（#7588）。
+  const [versions, setVersions] = useState({ auth: "", storage: "" });
+  const [conflict, setConflict] = useState<{ section: OciSection; message: string; attempt: number } | null>(null);
   const [loadState, setLoadState] = useState<FeedbackState>("loading");
   const [loadError, setLoadError] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -182,6 +190,7 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
       });
       setDraft(loaded);
       setBaseline(loaded);
+      setVersions({ auth: oci.etag, storage: storage.object_storage_etag });
       setKeyFileExists(oci.key_file_exists);
       setConfigError(configErrorFrom(oci));
       setLoadState("success");
@@ -215,6 +224,49 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
     }
   }
 
+  /** 保存した・読み直した認証の設定を、基準・版・入力へ入れる。 */
+  function acceptAuth(saved: OciSettingsData) {
+    const values = runtimeOciSettingsToDraft(saved);
+    setBaseline((current) => current && normalizeOciSettingsDraft({ ...current, ...values }));
+    setVersions((current) => ({ ...current, auth: saved.etag }));
+    setDraft((current) => normalizeOciSettingsDraft({ ...current, ...values }));
+    setKeyFileExists(saved.key_file_exists);
+    setConfigError(configErrorFrom(saved));
+    setErrors((current) => clearSectionErrors(current, AUTH_PROFILE_FIELDS));
+    setAuthSaveState("idle");
+    setAuthSaveError("");
+  }
+
+  function acceptStorage(saved: UploadStorageSettingsData) {
+    const values = runtimeObjectStorageSettingsToDraft(saved);
+    setBaseline((current) => current && normalizeOciSettingsDraft({ ...current, ...values }));
+    setVersions((current) => ({ ...current, storage: saved.object_storage_etag }));
+    setDraft((current) => normalizeOciSettingsDraft({ ...current, ...values }));
+    setErrors((current) => clearSectionErrors(current, OBJECT_STORAGE_FIELDS));
+    setStorageSaveState("idle");
+    setStorageSaveError("");
+  }
+
+  /** 保存の失敗が競合なら、区画の確定の行の直上に「最新の内容を読み込む」を出す。 */
+  function noteConflict(section: OciSection, error: unknown): boolean {
+    if (!isEditConflict(error)) return false;
+    setConflict((current) => ({ section, message: apiMessage(error), attempt: (current?.attempt ?? 0) + 1 }));
+    return true;
+  }
+
+  const conflictOf = (section: OciSection) =>
+    conflict?.section === section
+      ? {
+          message: conflict.message,
+          attemptKey: conflict.attempt,
+          onReloadLatest: async () => {
+            if (section === "auth") acceptAuth(await api.getOciSettings());
+            else acceptStorage(await api.getUploadStorageSettings());
+            setConflict(null);
+          },
+        }
+      : null;
+
   /** 区画の欄を最後に保存した値へ戻す（ほかの区画の入力は残す。#6312）。 */
   function discardSection(fields: readonly OciSettingsField[]) {
     if (busy || !baseline) return;
@@ -224,6 +276,7 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
       return next;
     });
     setErrors((current) => clearSectionErrors(current, fields));
+    setConflict(null);
     if (fields === AUTH_PROFILE_FIELDS) {
       setAuthSaveState("idle");
       setAuthSaveError("");
@@ -255,30 +308,24 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
 
     setErrors((current) => clearSectionErrors(current, AUTH_PROFILE_FIELDS));
     setAuthSaveState("loading");
+    setConflict(null);
     try {
-      const saved = await api.updateOciSettings({
+      const saved = await api.updateOciSettings(versions.auth, {
         user: draft.userOcid,
         fingerprint: draft.fingerprint,
         tenancy: draft.tenancyOcid,
         region: draft.region,
       });
-      setBaseline((current) => current && normalizeOciSettingsDraft({ ...current, ...runtimeOciSettingsToDraft(saved) }));
-      setKeyFileExists(saved.key_file_exists);
-      setConfigError(configErrorFrom(saved));
-      setDraft((current) =>
-        normalizeOciSettingsDraft({
-          ...current,
-          ...runtimeOciSettingsToDraft(saved),
-        })
-      );
-      setAuthSaveState("idle");
-      setAuthSaveError("");
+      acceptAuth(saved);
       toast.success(t("settings.oci.message.saved"));
     } catch (error) {
-      setAuthSaveState("error");
-      setAuthSaveError(
-        hasApiMessage(error) ? apiMessage(error) : t("settings.oci.status.saveFailed")
-      );
+      if (noteConflict("auth", error)) setAuthSaveState("idle");
+      else {
+        setAuthSaveState("error");
+        setAuthSaveError(
+          hasApiMessage(error) ? apiMessage(error) : t("settings.oci.status.saveFailed")
+        );
+      }
       setConfigTestState({ phase: "idle" });
     }
   }
@@ -316,26 +363,22 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
 
     setErrors((current) => clearSectionErrors(current, OBJECT_STORAGE_FIELDS));
     setStorageSaveState("loading");
+    setConflict(null);
     try {
-      const saved = await api.updateOciObjectStorageSettings({
+      const saved = await api.updateOciObjectStorageSettings(versions.storage, {
         object_storage_region: draft.objectStorageRegion,
         object_storage_namespace: draft.objectStorageNamespace,
       });
-      setBaseline((current) => current && normalizeOciSettingsDraft({ ...current, ...runtimeObjectStorageSettingsToDraft(saved) }));
-      setDraft((current) =>
-        normalizeOciSettingsDraft({
-          ...current,
-          ...runtimeObjectStorageSettingsToDraft(saved),
-        })
-      );
-      setStorageSaveState("idle");
-      setStorageSaveError("");
+      acceptStorage(saved);
       toast.success(t("settings.oci.message.storageSaved"));
     } catch (error) {
-      setStorageSaveState("error");
-      setStorageSaveError(
-        hasApiMessage(error) ? apiMessage(error) : t("settings.oci.status.storageSaveFailed")
-      );
+      if (noteConflict("storage", error)) setStorageSaveState("idle");
+      else {
+        setStorageSaveState("error");
+        setStorageSaveError(
+          hasApiMessage(error) ? apiMessage(error) : t("settings.oci.status.storageSaveFailed")
+        );
+      }
     }
   }
 
@@ -586,6 +629,7 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
               busy={busy}
               saveState={authSaveState}
               saveError={authSaveError}
+              conflict={conflictOf("auth")}
               onSave={() => void saveAuthDraft()}
               dirty={authDirty}
               onDiscard={() => discardSection(AUTH_PROFILE_FIELDS)}
@@ -639,6 +683,7 @@ export function OciSettingsPage({ api, errorMessage }: OciSettingsPageProps) {
               busy={busy}
               saveState={storageSaveState}
               saveError={storageSaveError}
+              conflict={conflictOf("storage")}
               onSave={saveStorageDraft}
               dirty={storageDirty}
               onDiscard={() => discardSection(OBJECT_STORAGE_FIELDS)}
@@ -661,6 +706,7 @@ function SectionActions({
   busy,
   saveState,
   saveError,
+  conflict,
   onSave,
   dirty,
   onDiscard,
@@ -675,6 +721,8 @@ function SectionActions({
   saveState: FeedbackState;
   /** 保存の失敗の文（検証エラー・API の失敗の理由）。 */
   saveError: string;
+  /** ほかの人が先に保存していて断られたとき（確定の行の直上に出す）。 */
+  conflict: Pick<SaveErrorBannerProps, "message" | "attemptKey" | "onReloadLatest"> | null;
   onSave: () => void;
   /** 区画に未保存の変更がある。無いときは保存と変更を破棄を押せない（#6312・#6313）。 */
   dirty: boolean;
@@ -688,6 +736,8 @@ function SectionActions({
   const saveLabel = t("settings.oci.actions.save");
 
   return (
+    <>
+    <SaveErrorBanner {...conflict} testId="settings-oci-save-error" />
     <FormActionBar
       ariaLabel={t("settings.oci.actions.label", { section: ariaContext })}
       primaryActions={[
@@ -725,6 +775,7 @@ function SectionActions({
         error: saveState === "error" ? saveError || t("settings.oci.status.invalid") : null,
       })}
     />
+    </>
   );
 }
 

@@ -15,6 +15,10 @@ export interface UploadStorageSettingsData {
    * 一時的な失敗（接続できない・時間切れ）で確かめられなかったときは、保存して失敗の結果が入る。
    */
   storage_check?: UploadStorageCheckResult | null;
+  /** 編集の版。保存のときに `If-Match` で送る（#7588）。 */
+  etag: string;
+  /** OCI 認証設定の画面の Object Storage の区画（リージョン・ネームスペースだけ）の編集の版。 */
+  object_storage_etag: string;
 }
 
 export type UploadStorageCheckStageKey = "config" | "bucket" | "write" | "read" | "delete";
@@ -56,7 +60,8 @@ export interface UploadStorageSettingsUpdate {
 /** 製品側の API 関数（fetch wrapper・認証・エラー形式は製品ごとに異なるため注入する）。 */
 export interface UploadStorageApi {
   get: (options?: { signal?: AbortSignal }) => Promise<UploadStorageSettingsData>;
-  update: (payload: UploadStorageSettingsUpdate) => Promise<UploadStorageSettingsData>;
+  /** `version` は `If-Match` で送る。 */
+  update: (version: string, payload: UploadStorageSettingsUpdate) => Promise<UploadStorageSettingsData>;
   /** 入力中の値で OCI Object Storage の bucket と権限を確かめる（保存しない。#2101）。 */
   test: (payload: UploadStorageSettingsUpdate) => Promise<UploadStorageCheckResult>;
 }

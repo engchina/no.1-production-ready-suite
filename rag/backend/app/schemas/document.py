@@ -2,8 +2,9 @@
 
 from datetime import date
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
+from pr_backend_core.api.edit_version import edit_etag
 from pr_backend_core.timezones import UtcDatetime
 from pydantic import (
     BaseModel,
@@ -478,6 +479,15 @@ class DocumentDetail(DocumentSummary):
     duplicate_source: DuplicateDocumentRef | None = None
     classification: DocumentClassification | None = None
 
+    # 分類と有効期間の版（保存のとき `If-Match` で送る。#7588）。いつも `classification` から作る。
+    classification_etag: str = ""
+
+    @model_validator(mode="after")
+    def _set_classification_etag(self) -> Self:
+        value = self.classification or DocumentClassification()
+        self.classification_etag = edit_etag(value.model_dump(mode="json"))
+        return self
+
 
 class ParserSourceNotice(BaseModel):
     """選んだ文書解析エンジン(既定は Docling)で扱えない形式の案内(取込を始める前に止める。#286)。"""
@@ -753,6 +763,8 @@ class DocumentRecipeView(BaseModel):
     status: FileStatus
     failed_phase: IngestionJobPhase | None = None
     processing_config: DocumentProcessingConfig = Field(default_factory=DocumentProcessingConfig)
+    # 明示設定の版（保存のとき `If-Match` で送る。#7588）。
+    etag: str
     effective_processing_config: DocumentProcessingConfig = Field(
         default_factory=DocumentProcessingConfig
     )

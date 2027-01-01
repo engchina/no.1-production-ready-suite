@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from pr_system_settings import upload_storage, upload_storage_check
+from pr_system_settings.edit_version_coverage import latest_settings_headers
 from pr_system_settings.env_file import write_env_values
 from pr_system_settings.upload_storage import build_upload_storage_router
 from pr_system_settings.upload_storage_check import CHECK_OBJECT_PREFIX, check_object_storage
@@ -109,6 +110,8 @@ def test_get_returns_runtime_values_and_falls_back_to_oci_region(tmp_path: Path)
         "readiness": "ok",
         "max_upload_bytes": 200 * 1024 * 1024,
         "config_source": "runtime",
+        "etag": data["etag"],
+        "object_storage_etag": data["object_storage_etag"],
         "storage_check": None,
     }
 
@@ -124,6 +127,9 @@ def test_patch_persists_only_upload_keys_and_mutates_runtime(tmp_path: Path) -> 
 
     response = make_client(settings, env_file).patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(
+            make_client(settings, env_file), "/api/settings/upload-storage"
+        ),
         json={
             "backend": "oci",
             "local_storage_dir": " /u01/data/x ",
@@ -156,6 +162,9 @@ def test_patch_rejects_incomplete_oci_settings_without_changes(tmp_path: Path) -
     settings = FakeSettings()
     response = make_client(settings, env_file).patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(
+            make_client(settings, env_file), "/api/settings/upload-storage"
+        ),
         json={"backend": "oci", "local_storage_dir": "/x", "object_storage_bucket": "b"},
     )
     assert response.status_code == 422
@@ -168,6 +177,9 @@ def test_patch_rejects_incomplete_oci_settings_without_changes(tmp_path: Path) -
 def test_patch_rejects_unsafe_object_storage_names(tmp_path: Path) -> None:
     response = make_client(FakeSettings(), tmp_path / ".env").patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(
+            make_client(FakeSettings(), tmp_path / ".env"), "/api/settings/upload-storage"
+        ),
         json={"backend": "oci", "object_storage_bucket": "bad bucket;rm"},
     )
     assert response.status_code == 422
@@ -190,6 +202,9 @@ def test_patch_rejects_unsafe_object_storage_region(tmp_path: Path, region: str)
     settings = FakeSettings()
     response = make_client(settings, env_file).patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(
+            make_client(settings, env_file), "/api/settings/upload-storage"
+        ),
         json={
             "backend": "oci",
             "object_storage_region": region,
@@ -214,6 +229,9 @@ def test_patch_rejects_control_characters_in_local_storage_dir(
     settings = FakeSettings()
     response = make_client(settings, env_file).patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(
+            make_client(settings, env_file), "/api/settings/upload-storage"
+        ),
         json={"backend": "local", "local_storage_dir": local_dir},
     )
     assert response.status_code == 422
@@ -233,6 +251,7 @@ def test_patch_keeps_runtime_when_env_write_fails(
 
     response = client.patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(client, "/api/settings/upload-storage"),
         json={"backend": "local", "local_storage_dir": "/u01/data/changed"},
     )
 
@@ -246,7 +265,12 @@ def test_write_dependencies_apply_only_to_patch(tmp_path: Path) -> None:
     client = make_client(FakeSettings(), tmp_path / ".env", deny_write=True)
     assert client.get("/api/settings/upload-storage").status_code == 200
     assert (
-        client.patch("/api/settings/upload-storage", json={"backend": "local"}).status_code == 403
+        client.patch(
+            "/api/settings/upload-storage",
+            headers=latest_settings_headers(client, "/api/settings/upload-storage"),
+            json={"backend": "local"},
+        ).status_code
+        == 403
     )
     # 確認も確認用の object を書くので、保存と同じ権限を要る（#2101）
     assert client.post("/api/settings/upload-storage/test", json=_OCI_PAYLOAD).status_code == 403
@@ -313,7 +337,11 @@ def test_patch_rejects_bucket_or_permission_errors_without_saving(
     storage = FakeObjectStorage(fail={failing: FakeServiceError(status, code)})
 
     response = make_client(settings, env_file, storage=storage).patch(
-        "/api/settings/upload-storage", json=_OCI_PAYLOAD
+        "/api/settings/upload-storage",
+        headers=latest_settings_headers(
+            make_client(settings, env_file, storage=storage), "/api/settings/upload-storage"
+        ),
+        json=_OCI_PAYLOAD,
     )
 
     assert response.status_code == 422
@@ -355,7 +383,11 @@ def test_patch_saves_with_warning_when_check_is_temporarily_unavailable(
     storage = FakeObjectStorage(fail={"head_bucket": error})
 
     response = make_client(settings, env_file, storage=storage).patch(
-        "/api/settings/upload-storage", json=_OCI_PAYLOAD
+        "/api/settings/upload-storage",
+        headers=latest_settings_headers(
+            make_client(settings, env_file, storage=storage), "/api/settings/upload-storage"
+        ),
+        json=_OCI_PAYLOAD,
     )
 
     assert response.status_code == 200
@@ -370,6 +402,10 @@ def test_patch_to_local_does_not_call_object_storage(tmp_path: Path) -> None:
     storage = FakeObjectStorage(fail={"head_bucket": FakeServiceError(404, "BucketNotFound")})
     response = make_client(FakeSettings(), tmp_path / ".env", storage=storage).patch(
         "/api/settings/upload-storage",
+        headers=latest_settings_headers(
+            make_client(FakeSettings(), tmp_path / ".env", storage=storage),
+            "/api/settings/upload-storage",
+        ),
         json={"backend": "local", "local_storage_dir": "/u01/data/x"},
     )
     assert response.status_code == 200

@@ -14,6 +14,7 @@ import {
   FormStatus,
   PageBody,
   ProcessingIndicator,
+  SaveErrorBanner,
   SecretField,
   SelectField,
   FormSkeleton,
@@ -23,8 +24,10 @@ import {
   TimedLoadingState,
   notifyRefreshSuccess,
   toast,
+  useEditableForm,
   type SelectFieldOption,
 } from "@production-ready/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   CloudDownload,
   Database,
@@ -36,7 +39,6 @@ import {
   Server,
 } from "lucide-react";
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -69,6 +71,7 @@ import {
   type DatabaseChangedHandler,
 } from "./hooks";
 import { t, type DatabaseMessageKey } from "./messages";
+import { DATABASE_SETTINGS_QUERY_KEY } from "./types";
 import type {
   AdbInfoData,
   DatabaseConnectionSecurity,
@@ -166,7 +169,8 @@ export interface DatabaseSettingsPageProps {
  *
  * - ADB の情報取得・起動・停止、Oracle AI Database の接続設定、Wallet（アップロード / OCI から自動取得）
  * - 保存中・テスト中は入力を止め、未保存のまま離れようとすると確認する
- * - 背景の再取得では、利用者が編集していない項目だけを更新する
+ * - 編集している間は背景の再取得で入力を変えない。ほかの人が先に保存していたら保存を断り、
+ *   「最新の内容を読み込む」を出す（#7588）
  */
 export function DatabaseSettingsPage({
   api,
@@ -177,6 +181,7 @@ export function DatabaseSettingsPage({
   draftGuardMessages,
   children,
 }: DatabaseSettingsPageProps) {
+  const queryClient = useQueryClient();
   const query = useDatabaseSettings(api);
   const save = useUpdateDatabaseSettings(api, onDatabaseChanged);
   const walletUpload = useUploadDatabaseWallet(api, onDatabaseChanged);
@@ -186,7 +191,6 @@ export function DatabaseSettingsPage({
   const canRevealPassword = Boolean(api.revealDatabasePassword);
   const resetTest = test.reset;
 
-  const [form, setForm] = useState<DatabaseSettingsForm>(EMPTY_FORM);
   const [errors, setErrors] = useState<DatabaseSettingsFormErrors>({});
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [walletPasswordVisible, setWalletPasswordVisible] = useState(false);
@@ -201,54 +205,31 @@ export function DatabaseSettingsPage({
   const autoWalletAttemptedRef = useRef<Set<string>>(new Set());
   const resetPasswordReveal = passwordReveal.reset;
 
-  const baseline = useRef(EMPTY_FORM);
   // 「表示」で取り出した保存済みのパスワード。欄に入っても変更として数えない（#6313）。
   const [revealedPassword, setRevealedPassword] = useState<string | null>(null);
+  const latestSettings = optimisticSettings ?? query.data;
+  const withoutRevealed = (value: DatabaseSettingsForm) =>
+    JSON.stringify({
+      ...value,
+      password: value.password === revealedPassword ? "" : value.password,
+    });
+  const edit = useEditableForm({
+    saved: latestSettings ? formFromSettings(latestSettings) : EMPTY_FORM,
+    version: latestSettings ? latestSettings.etag : "",
+    same: (left, right) => withoutRevealed(left) === withoutRevealed(right),
+  });
+  const { form, setForm, dirty } = edit;
   const operationBusy =
     save.isPending ||
     test.isPending ||
     walletUpload.isPending ||
     walletDownload.isPending ||
     passwordReveal.isPending;
-  const dirty =
-    JSON.stringify({
-      ...form,
-      password:
-        revealedPassword !== null && form.password === revealedPassword
-          ? ""
-          : form.password,
-    }) !== JSON.stringify(baseline.current);
   useSettingsDraftGuard(dirty, operationBusy, draftGuardMessages);
-  const acceptSettings = useCallback(
-    (data: DatabaseSettingsData, saved = false) => {
-      const next = formFromSettings(data);
-      const previous = baseline.current;
-      baseline.current = next;
-      setForm((current) =>
-        saved
-          ? next
-          : (Object.fromEntries(
-              Object.keys(next).map((key) => {
-                const field = key as keyof DatabaseSettingsForm;
-                return [
-                  field,
-                  current[field] === previous[field]
-                    ? next[field]
-                    : current[field],
-                ];
-              }),
-            ) as unknown as DatabaseSettingsForm),
-      );
-    },
-    [],
-  );
 
   useEffect(() => {
-    if (query.data) {
-      acceptSettings(query.data);
-      setOptimisticSettings(null);
-    }
-  }, [acceptSettings, query.data]);
+    if (query.data) setOptimisticSettings(null);
+  }, [query.data]);
 
   const downloadWallet = walletDownload.mutate;
   const downloadWalletAsync = walletDownload.mutateAsync;
@@ -271,14 +252,13 @@ export function DatabaseSettingsPage({
   useEffect(() => {
     const result = walletDownload.data;
     if (!result) return;
-    acceptSettings(result.settings);
     setOptimisticSettings(result.settings);
     resetTest();
     if (result.status === "downloaded") {
       toast.success(t("settings.database.wallet.autoDownload.success"));
     }
     setWalletDownloadSource(null);
-  }, [acceptSettings, resetTest, walletDownload.data]);
+  }, [resetTest, walletDownload.data]);
 
   function updateForm(update: Partial<DatabaseSettingsForm>) {
     if ("password" in update || "clearPassword" in update)
@@ -323,9 +303,9 @@ export function DatabaseSettingsPage({
   function submit(settings: DatabaseSettingsData) {
     if (operationBusy) return;
     if (!validateForm(settings, true)) return;
-    save.mutate(payloadFromForm(form, settings), {
+    save.mutate({ version: edit.version, payload: payloadFromForm(form, settings) }, {
       onSuccess: (data) => {
-        acceptSettings(data, true);
+        edit.markSaved(formFromSettings(data), data.etag, form);
         setPasswordVisible(false);
         setWalletPasswordVisible(false);
         setRevealedPassword(null);
@@ -340,7 +320,7 @@ export function DatabaseSettingsPage({
   /** 接続の欄を最後に保存した値へ戻す（#6312）。 */
   function discard() {
     if (operationBusy) return;
-    setForm(baseline.current);
+    edit.discard();
     setErrors({});
     setPasswordVisible(false);
     setWalletPasswordVisible(false);
@@ -403,7 +383,6 @@ export function DatabaseSettingsPage({
     resetTest();
     walletUpload.mutate(file, {
       onSuccess: (data) => {
-        acceptSettings(data);
         setOptimisticSettings(data);
         setPasswordVisible(false);
         setWalletPasswordVisible(false);
@@ -425,6 +404,17 @@ export function DatabaseSettingsPage({
 
   const saveError =
     errorMessage?.(save.error) ?? t("settings.database.saveError");
+  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
+    const latest = await api.getDatabaseSettings();
+    queryClient.setQueryData(DATABASE_SETTINGS_QUERY_KEY, latest);
+    setOptimisticSettings(null);
+    setErrors({});
+    setRevealedPassword(null);
+    setPasswordVisible(false);
+    setWalletPasswordVisible(false);
+    save.reset();
+    return { saved: formFromSettings(latest), version: latest.etag };
+  });
   const walletUploadError =
     errorMessage?.(walletUpload.error) ??
     t("settings.database.walletUploadError");
@@ -445,7 +435,7 @@ export function DatabaseSettingsPage({
   // 「OCI から Wallet を再取得」は Wallet（mTLS）の接続で、ADB OCID があるときだけ出す（#6257）。
   const canRefetchWallet =
     form.connectionSecurity === "wallet_mtls" &&
-    Boolean((optimisticSettings ?? query.data)?.adb_ocid.trim());
+    Boolean(latestSettings?.adb_ocid.trim());
 
   if (query.isPending) {
     return (
@@ -480,7 +470,7 @@ export function DatabaseSettingsPage({
     );
   }
 
-  const settings = optimisticSettings ?? query.data;
+  const settings = latestSettings;
   if (!settings) return null;
 
   return (
@@ -713,6 +703,12 @@ export function DatabaseSettingsPage({
                 )}
               </FormGrid>
 
+              <SaveErrorBanner
+                message={reloadLatest ? saveError : null}
+                attemptKey={save.submittedAt}
+                onReloadLatest={reloadLatest}
+                testId="database-save-error"
+              />
               <FormActionBar
                 ariaLabel={t("settings.database.actions.label")}
                 primaryActions={[
@@ -748,7 +744,7 @@ export function DatabaseSettingsPage({
                 ]}
                 status={settingsFormStatus({
                   dirty,
-                  error: save.isError ? saveError : null,
+                  error: save.isError && !reloadLatest ? saveError : null,
                 })}
               />
 
@@ -853,6 +849,7 @@ function AdbManagementCard({
   /** DB 接続のカードの処理中（保存・接続テスト・Wallet・パスワードの表示）。このカードの操作を無効にする。 */
   externalBusy: boolean;
 }) {
+  const queryClient = useQueryClient();
   const infoQuery = useAdbInfo(api);
   const saveSettings = useUpdateAdbSettings(api);
   const start = useStartAdb(api, onDatabaseChanged);
@@ -860,7 +857,11 @@ function AdbManagementCard({
 
   // ADB OCID は platform/.env を正本とする読み取り専用値。
   const ocid = settings.adb_ocid;
-  const [region, setRegion] = useState(settings.region || ADB_DEFAULT_REGION);
+  const edit = useEditableForm({
+    saved: settings.region || ADB_DEFAULT_REGION,
+    version: settings.adb_etag,
+  });
+  const { form: region, setForm: setRegion } = edit;
   const [log, setLog] = useState<AdbOperationLogEntry[]>([]);
   const [refreshAttemptedWallet, setRefreshAttemptedWallet] = useState(false);
   // 「ADB の最新情報を取得」を押した取り直しの間だけ、そのボタンを回す（背景のポーリングでは回さない）。
@@ -876,12 +877,11 @@ function AdbManagementCard({
   } | null>(null);
 
   useEffect(() => {
-    setRegion(settings.region || ADB_DEFAULT_REGION);
     setRefreshAttemptedWallet(false);
   }, [settings.region]);
 
   // 変更を破棄・未保存の表示は、利用者が選び直したときだけ（既定のリージョンは戻す先が無い。#6312）。
-  const regionDirty = region !== (settings.region || ADB_DEFAULT_REGION);
+  const regionDirty = edit.dirty;
   const regionSupported = ADB_REGION_OPTIONS.some(
     (option) => option.value === region,
   );
@@ -940,10 +940,22 @@ function AdbManagementCard({
   /** リージョンを保存する。失敗は投げ、押した操作（保存・起動・停止）の失敗として出す。 */
   async function persist(): Promise<AdbInfoData | null> {
     if (!ocid.trim()) return null;
-    return await saveSettings.mutateAsync({
-      adb_ocid: ocid.trim(),
-      region: region.trim(),
+    const saved = await saveSettings.mutateAsync({
+      version: edit.version,
+      payload: { adb_ocid: ocid.trim(), region: region.trim() },
     });
+    edit.markSaved(region, saved.settings_etag ?? edit.version, region);
+    return saved;
+  }
+
+  /**
+   * 起動・停止の前に、選んだリージョンを保存する。変えていなければ保存しない（起動・停止だけの操作を、
+   * ほかの人がリージョンを変えたことで断らない）。OCID が無ければ false。
+   */
+  async function persistRegion(): Promise<boolean> {
+    if (!ocid.trim()) return false;
+    if (regionDirty || !settings.region) await persist();
+    return true;
   }
 
   /** ADB の情報を OCI から読み直す（保存も Wallet の取得もしない。#6257）。失敗は情報の欄の infoError に出る。 */
@@ -981,7 +993,7 @@ function AdbManagementCard({
   async function handleStart() {
     beginOperation("start");
     try {
-      if (!(await persist())) return;
+      if (!(await persistRegion())) return;
       const result = await start.mutateAsync();
       appendLog(result);
     } catch (error) {
@@ -995,7 +1007,7 @@ function AdbManagementCard({
   async function handleStop() {
     beginOperation("stop");
     try {
-      if (!(await persist())) return;
+      if (!(await persistRegion())) return;
       const result = await stop.mutateAsync();
       appendLog(result);
     } catch (error) {
@@ -1028,6 +1040,12 @@ function AdbManagementCard({
   const operationFailureKey = operationFailure
     ? ADB_OPERATION_FAILURE_KEYS[operationFailure.operation]
     : undefined;
+  const reloadLatest = edit.reloadOnConflict(operationFailure?.error, async () => {
+    const latest = await api.getDatabaseSettings();
+    queryClient.setQueryData(DATABASE_SETTINGS_QUERY_KEY, latest);
+    setOperationFailure(null);
+    return { saved: latest.region || ADB_DEFAULT_REGION, version: latest.adb_etag };
+  });
   const actionError = operationFailure
     ? operationFailureKey
       ? `${t(operationFailureKey)}${apiMessage(operationFailure.error) ?? t("settings.adb.notify.actionHint")}`
@@ -1105,6 +1123,12 @@ function AdbManagementCard({
           />
         </FormGrid>
 
+        <SaveErrorBanner
+          message={reloadLatest ? actionError : null}
+          attemptKey={saveSettings.submittedAt}
+          onReloadLatest={reloadLatest}
+          testId="adb-save-error"
+        />
         <FormActionBar
           ariaLabel={t("settings.adb.actions.label")}
           primaryActions={[
@@ -1126,7 +1150,7 @@ function AdbManagementCard({
               dirty: regionDirty,
               busy: settingsLocked,
               onDiscard: () => {
-                setRegion(settings.region || ADB_DEFAULT_REGION);
+                edit.discard();
                 setOperationFailure(null);
               },
               ariaContext: t("settings.adb.title"),
@@ -1149,7 +1173,7 @@ function AdbManagementCard({
             },
           ]}
           status={
-            actionError ? (
+            actionError && !reloadLatest ? (
               <FormStatus
                 tone="danger"
                 size="xs"
