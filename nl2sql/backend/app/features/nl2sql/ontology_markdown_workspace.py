@@ -55,6 +55,8 @@ SNAPSHOT = "ontology_markdown_snapshot"
 HEAD = "ontology_markdown_head"
 logger = logging.getLogger(__name__)
 _preparation_lock = threading.Lock()
+# inprocess の確認は、配備の worker と同じく 1 件ずつ動かす（#7613）。
+_preparation_run_lock = threading.Lock()
 _inprocess_preparations: dict[tuple[int, str], tuple[MarkdownOntologyWorkspace, str]] = {}
 
 
@@ -378,10 +380,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
             published_inputs=(doc or {}).get("published_inputs", {}),
             expected_head=self.head(profile_id)["snapshot_id"],
             created_at=now(),
-            deadline_at=(
-                datetime.now(UTC)
-                + timedelta(seconds=get_settings().nl2sql_ontology_preparation_timeout_seconds)
-            ).isoformat(),
+            deadline_at=self._new_deadline(),
             findings=[],
             suggestions=[],
             differences=[],
@@ -413,7 +412,8 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
 
     def _run_inprocess(self, profile_id: str, identity: str) -> None:
         try:
-            self.run_preparation(profile_id, identity)
+            with _preparation_run_lock:
+                self.run_preparation(profile_id, identity)
         except Exception as exc:
             logger.error(
                 "公開準備の実行・保存に失敗しました。ジョブ ID で DB 接続ログを確認してください。",
@@ -437,6 +437,17 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                 "ARTIFACT_HASH_MISMATCH", "成果物の整合性を確認できません。"
             )
         return record, value
+
+    @staticmethod
+    def _new_deadline() -> str:
+        timeout = timedelta(seconds=get_settings().nl2sql_ontology_preparation_timeout_seconds)
+        return (datetime.now(UTC) + timeout).isoformat()
+
+    def _waits_inprocess(self, value: dict[str, Any]) -> bool:
+        """この process で、前の確認が終わるのを待っているか。"""
+        with _preparation_lock:
+            owned = (id(self.runtime), value["id"]) in _inprocess_preparations
+        return owned and value["status"] == "queued"
 
     @staticmethod
     def _remaining(value: dict[str, Any]) -> float:
@@ -496,7 +507,8 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
 
     def preparation(self, profile_id: str, identity: str) -> dict[str, Any]:
         value = self._read(profile_id, identity, PREPARATION)
-        if value["status"] in {"queued", "running"} and self._remaining(value) <= 0:
+        active = value["status"] in {"queued", "running"} and not self._waits_inprocess(value)
+        if active and self._remaining(value) <= 0:
             self._fail_preparation(
                 profile_id,
                 identity,
@@ -514,6 +526,8 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         # 同時 claim や再配送で解析を再送しない。中断・期限切れは別の遷移で扱う。
         if value["status"] != "queued":
             return
+        if self._waits_inprocess(value):
+            value["deadline_at"] = self._new_deadline()  # 待った時間を実行の期限に入れない。
         value.update(status="running", started_at=now())
         try:
             record = self.store.save_artifact(

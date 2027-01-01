@@ -8,12 +8,14 @@ import re
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
 from app.settings import get_settings
 
+from .incremental_store import IncrementalVersionConflict, ProfileAssetsBusy
 from .models import (
     ProfileSelectAiProfileRequest,
     ProfileSyncJobData,
@@ -40,6 +42,8 @@ _TERMINAL_STATUSES = {
     ProfileSyncJobStatus.FAILED,
     ProfileSyncJobStatus.CANCELLED,
 }
+# 待つ間に worker の claim を延ばす間隔。`UNSTARTED_SYNC_CLAIM_SECONDS` より十分に短くする。
+_CLAIM_RENEW_SECONDS = 15.0
 _ORACLE_ERROR_CODE_RE = re.compile(r"\bORA-\d{4,5}\b", re.IGNORECASE)
 
 
@@ -84,6 +88,8 @@ class ProfileSyncService:
         self._jobs: dict[str, ProfileSyncJobData] = {}
         self._lock = threading.RLock()
         self._inprocess_jobs: set[str] = set()
+        # inprocess の job は、配備の worker と同じく 1 件ずつ動かす（#7613）。
+        self._run_lock = threading.Lock()
 
     @staticmethod
     def _default_store() -> OntologyStore:
@@ -133,7 +139,6 @@ class ProfileSyncService:
                 profile_etag=profile.etag,
                 original_name=original_name,
                 created_at=_now(),
-                deadline_at=self._new_deadline(),
             )
             reservation = {
                 "operation": "profile_sync",
@@ -207,21 +212,27 @@ class ProfileSyncService:
         ).isoformat()
 
     @staticmethod
-    def _expired(job: ProfileSyncJobData) -> bool:
-        timestamp = job.deadline_at or job.created_at or job.started_at
-        if not timestamp:
-            return True
+    def _remaining_seconds(job: ProfileSyncJobData) -> float:
+        """期限までの秒数。実行の期限は動き始めた時刻から数え、待つ時間の上限は別に持つ（#7612）。"""
+        settings = get_settings()
+        if job.status == ProfileSyncJobStatus.QUEUED:
+            base, seconds = job.created_at, settings.nl2sql_ontology_worker_claim_timeout_seconds
+        elif job.deadline_at:
+            base, seconds = job.deadline_at, 0.0
+        else:
+            base = job.started_at or job.created_at
+            seconds = settings.nl2sql_profile_sync_job_timeout_seconds
         try:
-            deadline = datetime.fromisoformat(timestamp)
-            if deadline.tzinfo is None:
-                deadline = deadline.replace(tzinfo=UTC)
-            if not job.deadline_at:
-                deadline += timedelta(
-                    seconds=max(1.0, get_settings().nl2sql_profile_sync_job_timeout_seconds)
-                )
-            return deadline <= datetime.now(UTC)
+            deadline = datetime.fromisoformat(base)
         except ValueError:
-            return True
+            return 0.0
+        if deadline.tzinfo is None:
+            deadline = deadline.replace(tzinfo=UTC)
+        return max(0.0, seconds + (deadline - datetime.now(UTC)).total_seconds())
+
+    @classmethod
+    def _expired(cls, job: ProfileSyncJobData) -> bool:
+        return cls._remaining_seconds(job) <= 0
 
     def peek(self, job_id: str) -> ProfileSyncJobData | None:
         """認可前の存在・scope 確認。状態の変更や再 dispatch はしない。"""
@@ -240,6 +251,9 @@ class ProfileSyncService:
                 "Oracle Profile の状態を確認してから再試行してください。",
             )
             return self.peek(job_id)
+        if job and job.status == ProfileSyncJobStatus.QUEUED:
+            # inprocess で、受け付けた process が始める前に止まった job を動かす。
+            self._dispatch(job_id)
         return job
 
     def _dispatch(self, job_id: str) -> None:
@@ -252,7 +266,8 @@ class ProfileSyncService:
 
         def run() -> None:
             try:
-                self._run_safely(job_id)
+                with self._run_lock:
+                    self._run_safely(job_id)
             finally:
                 with self._lock:
                     self._inprocess_jobs.discard(job_id)
@@ -296,13 +311,20 @@ class ProfileSyncService:
                 return
             if code == "PROFILE_SYNC_TIMEOUT" and not self._expired(job):
                 return
+            # 保存が競合したら、その間に動き始めた反映かもしれない。理由は毎回、今の状態から決める。
+            error_code, error_message = code, message
+            if job.status == ProfileSyncJobStatus.QUEUED:
+                error_code = "PROFILE_SYNC_NOT_STARTED"
+                error_message = (
+                    "Oracle 反映を始められず、まだ反映していません。再試行してください。"
+                )
             failed = job.model_copy(
                 update={
                     "status": ProfileSyncJobStatus.FAILED,
                     "phase": ProfileSyncJobPhase.FAILED,
                     "failed_phase": job.phase,
-                    "error_code": code,
-                    "error_message_ja": message,
+                    "error_code": error_code,
+                    "error_message_ja": error_message,
                     "finished_at": _now(),
                 }
             )
@@ -311,11 +333,11 @@ class ProfileSyncService:
             except OntologyVersionConflict:
                 continue
             logger.warning(
-                message,
+                error_message,
                 extra={
                     "job_id": job_id,
                     "profile_id": job.profile_id,
-                    "error_code": code,
+                    "error_code": error_code,
                     "phase": job.phase.value,
                 },
             )
@@ -343,7 +365,6 @@ class ProfileSyncService:
             original_name=previous.original_name.strip() or self._profile_original_name(profile),
             retry_of_job_id=previous.job_id,
             created_at=_now(),
-            deadline_at=self._new_deadline(),
         )
         self._save(job)
         self._dispatch(job.job_id)
@@ -391,12 +412,43 @@ class ProfileSyncService:
         return result
 
     def _execute(self, job_id: str) -> ProfileSyncJobData:
+        while True:
+            job = self.get(job_id)
+            if job is None:
+                raise RuntimeError("Oracle Profile 同期 job が見つかりません。")
+            # 実行中の再配送は再送しない。終了済み job も再実行しない。
+            if job.status != ProfileSyncJobStatus.QUEUED:
+                return job
+            try:
+                # 同じ業務プロファイルの反映と削除は 1 つずつ動かす。前の実行が終わるまで受付の
+                # まま待ち、待つ間に期限が過ぎたら `get` が期限切れにする（#7610・#7611）。
+                with self._service.profile_assets_lock(
+                    job.profile_id,
+                    "sync",
+                    wait_seconds=min(_CLAIM_RENEW_SECONDS, self._remaining_seconds(job)),
+                ):
+                    return self._execute_exclusively(job_id)
+            except ProfileAssetsBusy:
+                self._renew_claim(job_id)
+            except KeyError:
+                # 待つ間に削除された。削除の側の取消より後に受け付けた job も、ここで止める。
+                self.cancel_for_profile(job.profile_id)
+                return self.get(job_id) or job
+
+    def _renew_claim(self, job_id: str) -> None:
+        """待っている worker が生きていることを、claim の時刻で示す（#7612）。"""
+        document = self.store.get_job(job_id)
+        if document and document["status"] == "claimed":
+            # 競合は、中断・取消・引き継ぎのどれか。次の周回で読み直す。
+            with suppress(OntologyVersionConflict):
+                self.store.save_job(
+                    {**document, "claimed_at": time.time()}, expected_etag=str(document["etag"])
+                )
+
+    def _execute_exclusively(self, job_id: str) -> ProfileSyncJobData:
         job = self.get(job_id)
         if job is None:
             raise RuntimeError("Oracle Profile 同期 job が見つかりません。")
-        # 実行中の再配送は再送しない。終了済み job も再実行しない。
-        if job.status != ProfileSyncJobStatus.QUEUED:
-            return job
         document = self.store.get_job(job_id)
         if document is None or document["payload"]["status"] != "queued":
             return self.get(job_id) or job
@@ -405,6 +457,7 @@ class ProfileSyncService:
                 "status": ProfileSyncJobStatus.RUNNING,
                 "phase": ProfileSyncJobPhase.SYNCING_ORACLE_PROFILE,
                 "started_at": _now(),
+                "deadline_at": self._new_deadline(),
                 "error_code": "",
                 "error_message_ja": "",
             }
@@ -415,40 +468,55 @@ class ProfileSyncService:
             return self.get(job_id) or job
         logger.info(
             "Oracle Profile の反映を開始しました。",
-            extra={"job_id": job_id, "profile_id": job.profile_id, "deadline_at": job.deadline_at},
+            extra={
+                "job_id": job_id,
+                "profile_id": job.profile_id,
+                "deadline_at": running.deadline_at,
+            },
         )
         try:
-            self._assert_current_profile(running)
-            self._assert_execution(document)
-            oracle_result = self._service.upsert_profile_select_ai_profile(
-                running.profile_id,
-                ProfileSelectAiProfileRequest(
-                    confirmation="ADMIN_EXECUTE",
-                    reason="profile-sync-job",
-                    original_name=running.original_name,
-                ),
-            )
-            if not oracle_result.executed or oracle_result.status == "error":
-                # 反映の失敗（Profile の範囲の不一致など）でも、DB Profile 一覧の
-                # 同期の要否（profile_list_refresh_*）を画面が読めるように、
-                # 結果を job に残す（#2034）。
-                running = running.model_copy(update={"oracle_result": oracle_result})
-                raise RuntimeError(
-                    " ".join(oracle_result.warnings).strip()
-                    or "Oracle Profile の反映に失敗しました。"
-                )
-            running = running.model_copy(update={"oracle_result": oracle_result})
-            document = self._save_owned(running, document)
-            if running.original_name.strip():
+            written_name: str | None = None
+            while True:
+                profile = self._service.reload_profile(running.profile_id)
+                if profile.etag != running.profile_etag:
+                    # 受付の後か反映の間に保存された。最新の版を書き終えるまで続け、Oracle に古い
+                    # 内容を残さない。前の周回で書いた名前が変わっていたら、それも消す。
+                    running = running.model_copy(
+                        update={
+                            "profile_etag": profile.etag,
+                            "original_name": written_name or self._profile_original_name(profile),
+                            "phase": ProfileSyncJobPhase.SYNCING_ORACLE_PROFILE,
+                        }
+                    )
+                elif written_name is not None:
+                    break
                 self._assert_execution(document)
-                profile = self._service.clear_profile_select_ai_previous_name(
-                    running.profile_id, expected_etag=running.profile_etag
+                oracle_result = self._service.upsert_profile_select_ai_profile(
+                    running.profile_id,
+                    ProfileSelectAiProfileRequest(
+                        confirmation="ADMIN_EXECUTE",
+                        reason="profile-sync-job",
+                        original_name=running.original_name,
+                    ),
                 )
-                running = running.model_copy(update={"profile_etag": profile.etag})
+                # 反映の失敗（Profile の範囲の不一致など）でも、DB Profile 一覧の同期の要否
+                # （profile_list_refresh_*）を画面が読めるように、結果を job に残す（#2034）。
+                running = running.model_copy(update={"oracle_result": oracle_result})
+                if not oracle_result.executed or oracle_result.status == "error":
+                    raise RuntimeError(
+                        " ".join(oracle_result.warnings).strip()
+                        or "Oracle Profile の反映に失敗しました。"
+                    )
+                written_name = oracle_result.profile_name
+                running = running.model_copy(update={"phase": ProfileSyncJobPhase.VERIFYING})
                 document = self._save_owned(running, document)
-            running = running.model_copy(update={"phase": ProfileSyncJobPhase.VERIFYING})
-            document = self._save_owned(running, document)
-            self._assert_current_profile(running)
+                if self._profile_original_name(profile):
+                    # 保存と重なったら消さない。次の周回で最新の版を書いた後に消す。
+                    with suppress(IncrementalVersionConflict):
+                        cleared = self._service.clear_profile_select_ai_previous_name(
+                            running.profile_id, expected_etag=running.profile_etag
+                        )
+                        running = running.model_copy(update={"profile_etag": cleared.etag})
             running = running.model_copy(
                 update={
                     "status": ProfileSyncJobStatus.SUCCEEDED,
@@ -523,13 +591,6 @@ class ProfileSyncService:
             logger.error(
                 "Oracle 反映の実行・保存に失敗しました。DB 接続ログを確認してください。",
                 extra={"job_id": job_id, "error_type": type(exc).__name__},
-            )
-
-    def _assert_current_profile(self, job: ProfileSyncJobData) -> None:
-        profile = self._service.get_profile(job.profile_id)
-        if job.profile_etag and profile.etag != job.profile_etag:
-            raise RuntimeError(
-                "業務プロファイルが同期受付後に更新されました。最新版から再試行してください。"
             )
 
     @staticmethod

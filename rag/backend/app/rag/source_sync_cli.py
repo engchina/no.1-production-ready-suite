@@ -114,15 +114,13 @@ class ProductSyncTarget:
         existing = await self._oracle.find_document_id_by_object_storage_path(object_path)
         if existing is not None:
             return existing  # 取込に出した直後に止まった同期の再開
-        content_sha256 = hashlib.sha256(data).hexdigest()
-        duplicate = await self._oracle.find_document_by_content_hash(content_sha256)
         detail = await self._oracle.create_document(
             file_name=file_name,
             object_storage_path=object_path,
             content_type=item.content_type,
             file_size_bytes=len(data),
-            content_sha256=content_sha256,
-            duplicate_of_document_id=duplicate.id if duplicate is not None else None,
+            content_sha256=hashlib.sha256(data).hexdigest(),
+            detect_duplicate=True,
             knowledge_base_ids=self._knowledge_base_ids or None,
         )
         result = await accept_bulk_ingestion(

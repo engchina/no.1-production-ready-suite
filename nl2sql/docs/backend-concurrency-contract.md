@@ -1,10 +1,10 @@
 ---
 title: "Backend Concurrency Contract"
-version: 1.5.0
+version: 1.6.0
 status: approved
 owner: nl2sql
 created: 2026-07-21
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Backend Concurrency Contract
@@ -48,6 +48,12 @@ async def import_example(file: UploadFile) -> ApiResponse[ImportData]:
     return ApiResponse(data=data)
 ```
 
+## `inprocess` の job（#7613）
+
+- `inprocess`（手元の既定）でも、構築・公開前の確認・反映・品質評価は、種類ごとに 1 件ずつ動かす。配備の worker と同じ。超えた分は `queued` / `pending` のまま待つ。
+- 待っている job は、受け付けた process が生きている間は、期限や heartbeat の判定で終わらせない。実行の期限は、動き始めた時刻から数える。反映だけは待つ時間の上限を持つ（「Oracle Profile 同期」）。
+- 受け付けた process が落ちたら、構築と確認は今までどおり中断・期限切れにする。反映と品質評価は、次に読んだときに動かす。
+
 ## Guardrail
 
 `backend/tests/test_async_route_concurrency_contract.py` が `backend/app/**/router.py` を AST で走査し、route-decorated `async def` が同期 service/Oracle/file/SDK 呼び出しを直接行わないことを検査する。
@@ -56,7 +62,7 @@ async def import_example(file: UploadFile) -> ApiResponse[ImportData]:
 ## 意味層の下書きの公開準備の実行期限と中断
 
 - 下書きの公開前の確認ジョブは成果物を状態の正本とし、`jobs` の状態を開始時・終了時・取得時に同期する。
-- `NL2SQL_ONTOLOGY_PREPARATION_TIMEOUT_SECONDS`（既定 600 秒）は待機時間を含む期限。Enterprise AI の解析は自動再送せず、残り時間を HTTP timeout に渡す。
+- `NL2SQL_ONTOLOGY_PREPARATION_TIMEOUT_SECONDS`（既定 600 秒）は期限。`external` は待つ時間を含み、`inprocess` は動き始めた時刻から数える。Enterprise AI の解析は自動再送せず、残り時間を HTTP timeout に渡す。
 - in-process で開始した解析は shutdown 時に off-loop で `PREPARATION_INTERRUPTED` として終了させてから DB pool を閉じる。起動時の DB 接続は行わない。
 - 強制終了や旧版が残した `queued` / `running` は、状態取得時に期限を確認して `PREPARATION_TIMEOUT` に収束する。旧レコードは作成日時と設定値から期限を求める。
 - 実行開始と結果保存は同じ成果物の ETag を使う。重複配送は解析を再送せず、中断・期限切れ後の遅着結果は破棄する。期限は同期 HTTP スレッドを強制 kill するものではない。
@@ -64,10 +70,17 @@ async def import_example(file: UploadFile) -> ApiResponse[ImportData]:
 
 ## Oracle Profile 同期
 
-- `NL2SQL_PROFILE_SYNC_JOB_TIMEOUT_SECONDS`（既定 300 秒）の期限を job payload の `deadline_at` に保存する。旧 job は作成日時から判定し、取得時に期限切れを `PROFILE_SYNC_TIMEOUT` へ収束させる。
+- `external` の worker は、反映と、そのほかの job（構築・公開前の確認）を別の thread で 1 件ずつ処理する。反映は構築の終わりを待たない（#7612）。
+- 実行の期限は、動き始めた時刻から数える（`NL2SQL_PROFILE_SYNC_JOB_TIMEOUT_SECONDS`、既定 300 秒）。動き始めるときに job payload の `deadline_at` に保存し、取得時に期限切れを `PROFILE_SYNC_TIMEOUT` へ収束させる。
+- 待つ時間の上限は、受付の時刻から `NL2SQL_ONTOLOGY_WORKER_CLAIM_TIMEOUT_SECONDS`（既定 3900 秒）。始める前に止まった反映（待ちの上限・停止・thread を作れない）は `PROFILE_SYNC_NOT_STARTED` にし、「まだ反映していません」と知らせる。`inprocess` で受け付けた process が落ちて残った queued は、次の取得のときに動かす。
+- `external` の worker が拾った後、始める前に止まった反映（worker の停止・DB の一時的な失敗）は、60 秒で別の拾い直しに移す。まだ Oracle に何も書いていないので安全。前の実行を待っている worker は、15 秒ごとに claim を延ばす。動き始めた反映は拾い直さない。拾い直しは、受付の job より後に回す。
 - API は認可用 `peek()` の後に scope を確認し、初めて状態を回復する `get()` を呼ぶ。起動時の DB 読み取りは行わない。
 - 同期開始は queued の取得済み ETag で claim する。各 phase / 終了 / 失敗の保存と次の Oracle 操作の前に、その実行が保持する ETag を検証する。running / terminal の再配送で Oracle 反映を再送しない。
 - 正常停止では、このプロセスが開始した job を off-loop で中断してから pool を閉じる。同期呼び出しの強制 kill は行わず、中断後の戻り値を破棄し後続 phase を開始しない。
+- 同じ業務プロファイルの反映と削除は、1 つずつ動かす（[D-7610](decisions/D-7610-profile-assets-one-at-a-time.md)）。`Nl2SqlService.profile_assets_lock()` が、業務プロファイルの行 lock の中で `NL2SQL_STATE_DOCUMENTS` の `profile_assets_lock` に印を付ける。印の期限は 60 秒で、動いている process が 15 秒ごとに延ばす。落ちたら期限の後に次が動く。
+- 反映の job は、印を取れるまで受付のまま待つ。取れたら、受付の時の版ではなく保存済みの最新の版を書く。書いた後に版が進んでいたら、同じ job が最新の版を書き直す。業務プロファイルは cache（別の process の保存を最長 5 秒見ない）を使わずに読む。
+- 削除は、印と版の照合を 1 つの行 lock の中で済ませてから資産を消す。動いている反映は 20 秒まで待ち、終わらなければ 409（`PROFILE_SYNC_RUNNING`）。待つ間の反映が旧名の印を消して版を進めただけなら、削除を続ける。反映中の保存は断らない。
+- 削除中の保存と、job を通さない反映・資産の片付けは、すぐ 409（`PROFILE_DELETING`）。反映の job は受け付けて待ち、削除されたら `cancelled`（`PROFILE_DELETED`）にする。2 つ目の削除は 20 秒まで待つ。
 - Oracle 操作は部分反映の可能性があるため、中断は成功と断定しない。日本語メッセージで Oracle Profile / Agent の確認を促し、明示的な再試行だけを受け付ける。自プロセスの前回呼び出しがまだ残っている場合は再試行を拒否する。
 
 ## オントロジー AI 構築
@@ -161,5 +174,5 @@ client は `max_retries=0`、OCI Generative AI の SDK は `NoneRetryStrategy`�
   結果の保存も job の行を先に lock するので、数えた後に結果は増えない。
 - 画面の「現在のケース」などは、実行中の試行のうち最も前に始めた試行（時間切れに最も近い試行）を出し、診断の行に
   「同時に実行中 N / M 試行」を出す。
-- Select AI の試行は DB の接続を使うため、並行の上限は接続の pool の上限（`PLATFORM_ORACLE_POOL_SIZE`、
-  既定 8）より小さくする。
+- Select AI の試行は、接続の pool を使わない。評価の thread は利用者の文脈を持たないので、`runtime_connection()` が
+  試行ごとに単発の接続を開く。評価は 1 件ずつ動くので、同時に開く数は並行の上限まで（worker を増やした分だけ増える）。

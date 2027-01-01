@@ -439,6 +439,8 @@ class OntologyBuildService:
         self._inputs: dict[str, dict[str, Any]] = {}
         # store から復元した job と、このプロセスが実行している job を区別する。
         self._inprocess_jobs: set[str] = set()
+        # inprocess の job は、配備の worker と同じく 1 件ずつ動かす（#7613）。
+        self._run_lock = threading.Lock()
         self._execution_ids: dict[str, str] = {}
         # _persist_job の read-modify-write を直列化する(worker thread と API thread の競合防止)
         self._persist_lock = threading.RLock()
@@ -579,16 +581,24 @@ class OntologyBuildService:
 
     def _run_inprocess(self, job_id: str, business_text: str, qa_pairs: list[QaPair]) -> None:
         try:
-            self._run_safely(job_id, business_text, qa_pairs)
+            with self._run_lock:
+                self._run_safely(job_id, business_text, qa_pairs)
         finally:
             with self._lock:
                 self._inprocess_jobs.discard(job_id)
+
+    def _waits_inprocess(self, job: OntologyBuildJob) -> bool:
+        """この process で、前の構築が終わるのを待っているか。"""
+        with self._lock:
+            return job.status == OntologyBuildStatus.QUEUED and job.id in self._inprocess_jobs
 
     def _recover_document(self, document: dict[str, Any] | None) -> dict[str, Any] | None:
         """heartbeat が消えた実行を読み取り時に終了させる。LLM は再送しない。"""
         for attempt in range(3):
             job = self._job_from_document(document)
             if not document or not job or job.status in _TERMINAL_STATUSES:
+                return document
+            if self._waits_inprocess(job):
                 return document
             settings = get_settings()
             deadline = document.get("deadline_at")
@@ -649,6 +659,10 @@ class OntologyBuildService:
         if not document or not job or job.status != OntologyBuildStatus.QUEUED:
             return None
         token = uuid4().hex
+        if self._waits_inprocess(job):
+            # 待った時間を実行の期限に入れない。
+            timeout = timedelta(seconds=get_settings().nl2sql_ontology_build_timeout_seconds)
+            document["deadline_at"] = (utc_now() + timeout).isoformat()
         job.status = OntologyBuildStatus.RUNNING
         job.started_at = utc_now()
         try:

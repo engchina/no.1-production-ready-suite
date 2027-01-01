@@ -2,9 +2,10 @@
 
 アップロードの時の重複の判定は原本のバイト列の sha256 で比べるため、書式だけが違う同じ内容の
 文書（1 行の JSON と整形した JSON、同じ本文の PDF とテキストなど）は重複にならない。既定の
-レシピ（レシピ 1）の抽出の後、索引用の本文の hash を文書に記録し、同じナレッジベースに先に
-登録された正本の文書と同じなら、アップロードの時の重複と同じ扱い（``duplicate_of_document_id``・
-``duplicate_content`` の SKIPPED）にする。形式ごとの規則は持たない。
+レシピ（レシピ 1）の抽出の後、索引用の本文の hash を文書に記録し、同じナレッジベースの正本の
+文書と同じなら、アップロードの時の重複と同じ扱い（``duplicate_of_document_id``・
+``duplicate_content`` の SKIPPED）にする。正本は先に登録された文書か、先にこの確認を終えて
+取り込みが実行中・索引のある文書（#7607）。形式ごとの規則は持たない。
 """
 
 from __future__ import annotations
@@ -17,11 +18,12 @@ from typing import Protocol
 # 取込 job の skip_reason。アップロードの時の重複と同じ値にする（画面・一括取込が同じに扱う）。
 DUPLICATE_CONTENT_SKIP_REASON = "duplicate_content"
 
-ExtractedTextGate = Callable[[str], Awaitable[None]]
+# 抽出の本文を渡す。抽出をやり直さない工程は None を渡し、記録済みの hash で判定する（#7607）。
+ExtractedTextGate = Callable[[str | None], Awaitable[None]]
 
 
 class ExtractedTextDuplicateError(Exception):
-    """解析後の本文が先に登録された文書と同じだったので、取込を重複として止めた。失敗ではない。"""
+    """解析後の本文が正本の文書と同じだったので、取込を重複として止めた。失敗ではない。"""
 
     def __init__(self, duplicate_of_document_id: str) -> None:
         super().__init__(duplicate_of_document_id)
@@ -30,7 +32,7 @@ class ExtractedTextDuplicateError(Exception):
 
 class ExtractedTextHashStore(Protocol):
     async def record_extracted_text_hash(
-        self, document_id: str, extracted_text_sha256: str, *, judge_duplicate: bool
+        self, document_id: str, extracted_text_sha256: str | None, *, judge_duplicate: bool
     ) -> str | None: ...
 
 
@@ -51,7 +53,7 @@ def extracted_text_duplicate_gate(
     recipe: Mapping[str, object] | None,
     duplicate_of_document_id: str | None,
 ) -> ExtractedTextGate | None:
-    """抽出の後に呼ぶ確認を返す。確認しない取込なら None。
+    """抽出の後（分割・索引から始める取込では工程の前）に呼ぶ確認を返す。確認しない取込なら None。
 
     - 既定のレシピ（レシピ 1）だけ。ほかのレシピは設定の試行で、文書の本文を表さない。
     - 既に重複の文書（アップロードの時の重複・重複を無視して取り込む操作）は確認しない。
@@ -65,9 +67,11 @@ def extracted_text_duplicate_gate(
         return None
     judge_duplicate = recipe.get("active_chunk_set_id") is None
 
-    async def gate(text: str) -> None:
+    async def gate(text: str | None) -> None:
         canonical_id = await store.record_extracted_text_hash(
-            document_id, extracted_text_sha256(text), judge_duplicate=judge_duplicate
+            document_id,
+            None if text is None else extracted_text_sha256(text),
+            judge_duplicate=judge_duplicate,
         )
         if canonical_id is not None:
             raise ExtractedTextDuplicateError(canonical_id)

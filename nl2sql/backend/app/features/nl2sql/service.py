@@ -23,7 +23,7 @@ import unicodedata
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager, nullcontext, suppress
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -175,23 +175,30 @@ from .incremental_observability import (
 from .incremental_store import (
     HISTORY_LIST_SORT_VALUES,
     MANAGEMENT_SAMPLE_COLLECTION,
+    PROFILE_ASSETS_LEASE_SECONDS,
+    PROFILE_ASSETS_LOCK_COLLECTION,
     PROFILE_NAMESPACE,
     SCHEMA_NAMESPACE,
     IncrementalNl2SqlRepository,
     IncrementalVersionConflict,
     MemoryIncrementalNl2SqlRepository,
     OracleIncrementalNl2SqlRepository,
+    ProfileAssetsBusy,
+    ProfileAssetsOperation,
     SchemaRefreshActiveJobConflict,
     SchemaRefreshExecutionLost,
     VersionedTtlCache,
     _profile_matches_query,
     _state_document_matches_fence,
     _state_document_sort_value,
+    assert_profile_not_deleting,
+    claimed_profile_assets_lock,
     decode_keyset_cursor,
     management_sample_id,
     normalize_profile_sort,
     normalize_state_document_sort,
     paginate_sorted_profiles,
+    profile_assets_lock_expiry,
     state_document_order_key,
     state_document_payload_matches,
 )
@@ -544,6 +551,12 @@ class ProfileNameConflict(ValueError):
         normalized = profile_name.strip().upper()
         super().__init__(f"業務プロファイル名「{normalized}」は既に使用されています。")
         self.profile_name = normalized
+
+
+# 業務プロファイルの反映・削除の順番待ち（#7610・#7611）。
+_PROFILE_ASSETS_POLL_SECONDS = 0.2
+# 削除の要求は、動いている反映の終わりをここまで待つ。過ぎたら「反映中です」と断る。
+_PROFILE_DELETE_WAIT_SECONDS = 20.0
 
 
 class ProfileNotFoundError(KeyError, ValueError):
@@ -7774,7 +7787,7 @@ class Nl2SqlService:
                 )
                 self._profile_cache.put(stored.id, stored)
                 return stored
-            except IncrementalVersionConflict:
+            except (IncrementalVersionConflict, ProfileAssetsBusy):
                 latest = repository.get_profile(profile.id)
                 if latest is not None:
                     return self._canonical_profile_scope(
@@ -8151,7 +8164,7 @@ class Nl2SqlService:
                     updated,
                     expected_etag=expected_etag or current.etag,
                 )
-            except IncrementalVersionConflict:
+            except (IncrementalVersionConflict, ProfileAssetsBusy):
                 raise
             except Exception as exc:
                 self._raise_incremental_repository_failure(
@@ -8165,6 +8178,11 @@ class Nl2SqlService:
         with self._lock:
             self.ensure_persistence_available()
             current = self._profiles[profile_id]
+            assert_profile_not_deleting(
+                self._refresh_job_repository.get_document(
+                    PROFILE_ASSETS_LOCK_COLLECTION, profile_id
+                )
+            )
             updated = self._canonical_profile_scope(
                 self._profile_with_sql_rules_absorbed(patcher(current)),
                 migrate_legacy_empty=False,
@@ -8258,8 +8276,113 @@ class Nl2SqlService:
         with self._lock:
             self.ensure_persistence_available()
             deleted = self._profiles.pop(profile_id)
+            self._refresh_job_repository.delete_document(PROFILE_ASSETS_LOCK_COLLECTION, profile_id)
             self._persist_state()
         return deleted
+
+    def reload_profile(self, profile_id: str, *, include_archived: bool = False) -> Nl2SqlProfile:
+        """cache を使わずに、保存先から読み直す。"""
+        self._profile_cache.discard(profile_id)
+        return self.get_profile(profile_id, include_archived=include_archived)
+
+    @contextmanager
+    def profile_assets_lock(
+        self,
+        profile_id: str,
+        operation: ProfileAssetsOperation,
+        *,
+        expected_etag: str | None = None,
+        wait_seconds: float = 0.0,
+    ) -> Iterator[None]:
+        """同じ業務プロファイルの Oracle の資産を書く実行を、1 つずつ動かす（#7610・#7611）。
+
+        ほかの実行が終わるのを `wait_seconds` まで待ち、空かなければ `ProfileAssetsBusy`。
+        印は保存先にあるので、別の process の worker とも重ならない。
+        """
+        owner = uuid.uuid4().hex
+        documents = self._incremental_repository or self._refresh_job_repository
+        give_up_at = time.monotonic() + wait_seconds
+        while True:
+            try:
+                self._claim_profile_assets(
+                    profile_id, owner=owner, operation=operation, expected_etag=expected_etag
+                )
+                break
+            except ProfileAssetsBusy:
+                if time.monotonic() >= give_up_at:
+                    raise
+                time.sleep(_PROFILE_ASSETS_POLL_SECONDS)
+        # cache は、別の process の保存を最長 5 秒見ない。古い内容で書かないように読み直す。
+        self._profile_cache.discard(profile_id)
+
+        def set_expiry(expires_at: str) -> None:
+            try:
+                documents.patch_document_if_current(
+                    PROFILE_ASSETS_LOCK_COLLECTION,
+                    profile_id,
+                    {"expires_at": expires_at},
+                    expected={"owner": owner},
+                )
+            except Exception:
+                # 次の間隔で延ばし直す。外せなかった印は、期限の後に次の実行が置き換える。
+                logger.warning("nl2sql_profile_assets_lock_update_failed", exc_info=True)
+
+        stopped = threading.Event()
+
+        def beat() -> None:
+            while not stopped.wait(PROFILE_ASSETS_LEASE_SECONDS / 4):
+                set_expiry(profile_assets_lock_expiry())
+
+        heartbeat = threading.Thread(
+            target=contextvars.copy_context().run,
+            args=(beat,),
+            name="nl2sql-profile-assets-lock",
+            daemon=True,
+        )
+        heartbeat.start()
+        try:
+            yield
+        finally:
+            stopped.set()
+            heartbeat.join()
+            set_expiry("")
+
+    def _claim_profile_assets(
+        self,
+        profile_id: str,
+        *,
+        owner: str,
+        operation: ProfileAssetsOperation,
+        expected_etag: str | None,
+    ) -> None:
+        repository = self._incremental_repository
+        if repository is None:
+            with self._lock:
+                if profile_id not in self._profiles:
+                    raise ProfileNotFoundError(profile_id)
+                self._refresh_job_repository.update_document(
+                    PROFILE_ASSETS_LOCK_COLLECTION,
+                    profile_id,
+                    lambda lock: claimed_profile_assets_lock(
+                        lock, owner=owner, operation=operation
+                    ),
+                )
+            return
+        try:
+            repository.claim_profile_assets(
+                profile_id, owner=owner, operation=operation, expected_etag=expected_etag
+            )
+        except KeyError as exc:
+            self._profile_cache.discard(profile_id)
+            raise ProfileNotFoundError(profile_id) from exc
+        except (IncrementalVersionConflict, ProfileAssetsBusy):
+            raise
+        except Exception as exc:
+            self._raise_incremental_repository_failure(
+                operation="profile_assets_lock",
+                exc=exc,
+                operation_error_code="profile_save_failed",
+            )
 
     def delete_profile_with_oracle_cleanup(
         self,
@@ -8267,25 +8390,54 @@ class Nl2SqlService:
         *,
         expected_etag: str | None = None,
     ) -> ProfileDeleteData:
-        """業務 profile 削除前に紐づく Oracle Select AI profile を削除する。"""
+        """業務 profile 削除前に紐づく Oracle Select AI profile を削除する。
+
+        資産の削除は元に戻せない。版の照合と「削除中」の印を 1 つの行 lock の中で済ませてから
+        資産を消し、その間の保存と反映を断る（#7611）。
+        """
+        if expected_etag is None:
+            return self._delete_profile_exclusively(profile_id, None)
+        before = self.reload_profile(profile_id, include_archived=True)
         try:
+            return self._delete_profile_exclusively(profile_id, expected_etag)
+        except IncrementalVersionConflict:
+            # 待つ間に終わった反映が、旧名の印を消して版を進めただけなら、内容は利用者が見た
+            # ものと同じなので、削除を続ける。
+            after = self.reload_profile(profile_id, include_archived=True)
+            same = self._edited_content(before) == self._edited_content(after)
+            if before.etag != expected_etag or not same:
+                raise
+            return self._delete_profile_exclusively(profile_id, after.etag)
+
+    @staticmethod
+    def _edited_content(profile: Nl2SqlProfile) -> dict[str, Any]:
+        """業務プロファイルのうち、利用者が編集する内容（版と旧名の印を除く）。"""
+        return profile.model_dump(
+            exclude={
+                "etag": True,
+                "version": True,
+                "updated_at": True,
+                "select_ai_config": {"previous_profile_name"},
+            }
+        )
+
+    def _delete_profile_exclusively(
+        self, profile_id: str, expected_etag: str | None
+    ) -> ProfileDeleteData:
+        with self.profile_assets_lock(
+            profile_id,
+            "delete",
+            expected_etag=expected_etag,
+            wait_seconds=_PROFILE_DELETE_WAIT_SECONDS,
+        ):
             current = self.get_profile(profile_id, include_archived=True)
-        except ValueError as exc:
-            raise KeyError(profile_id) from exc
-        if (
-            self._incremental_repository is not None
-            and expected_etag is not None
-            and expected_etag != current.etag
-        ):
-            raise IncrementalVersionConflict(current.etag)
+            oracle_cleanup = self._cleanup_profile_oracle_assets_for_delete(current)
+            if self._use_oracle_runtime() and any(
+                item.status != "cleaned" or not item.executed for item in oracle_cleanup
+            ):
+                raise ProfileOracleCleanupFailed(oracle_cleanup)
 
-        oracle_cleanup = self._cleanup_profile_oracle_assets_for_delete(current)
-        if self._use_oracle_runtime() and any(
-            item.status != "cleaned" or not item.executed for item in oracle_cleanup
-        ):
-            raise ProfileOracleCleanupFailed(oracle_cleanup)
-
-        deleted = self.delete_profile(profile_id, expected_etag=expected_etag)
+            deleted = self.delete_profile(profile_id, expected_etag=expected_etag or current.etag)
         return ProfileDeleteData(profile=deleted, oracle_cleanup=oracle_cleanup)
 
     def import_profile_learning_material(
@@ -17637,7 +17789,15 @@ class Nl2SqlService:
                 )
             ]
         profile = self._cleanup_profile_target(profile_id)
-        cleaned = [self._cleanup_select_ai_profile_for_profile(profile)]
+        try:
+            self.get_profile(profile.id, include_archived=True)
+        except ValueError:
+            # 業務プロファイルが無い資産の片付け。ほかの実行と重ならない。
+            lock: AbstractContextManager[None] = nullcontext()
+        else:
+            lock = self.profile_assets_lock(profile.id, "sync")
+        with lock:
+            cleaned = [self._cleanup_select_ai_profile_for_profile(profile)]
         self._record_asset_cleanup_audit(
             "select_ai_assets_cleanup", profile, cleaned, reason=reason
         )

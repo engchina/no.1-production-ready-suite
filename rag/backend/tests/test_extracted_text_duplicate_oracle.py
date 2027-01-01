@@ -96,7 +96,7 @@ async def test_later_or_superseded_or_duplicate_documents_are_not_canonical() ->
         await client.record_extracted_text_hash(new_version, text_hash, judge_duplicate=True)
         is None
     )
-    # 後から登録された文書は正本にしない(先に解析が終わっても、先の文書を重複にしない)。
+    # 後から登録され、取り込みが進んでいない文書は正本にしない(hash の記録だけでは足りない)。
     assert await client.record_extracted_text_hash(later, text_hash, judge_duplicate=False) is None
     assert (
         await client.record_extracted_text_hash(earlier, text_hash, judge_duplicate=True)

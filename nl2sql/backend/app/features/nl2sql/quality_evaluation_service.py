@@ -426,6 +426,8 @@ class QualityEvaluationService:
         self._readiness_provider = readiness_provider
         self._dispatch_lock = threading.Lock()
         self._active_threads: dict[str, threading.Thread] = {}
+        # inprocess の job は、配備の worker と同じく 1 件ずつ動かす（#7613）。
+        self._run_lock = threading.Lock()
         # job の記録の読み書き（読んで書き戻す）を、並行の試行の thread の間で直列にする（#2059）。
         # 別の worker との競合は worker の fence（worker_id・attempt_no）が防ぐ。
         self._record_lock = threading.RLock()
@@ -721,7 +723,8 @@ class QualityEvaluationService:
 
     def _run_dispatched_job(self, *, job_id: str) -> None:
         try:
-            self.run_job(job_id=job_id)
+            with self._run_lock:
+                self.run_job(job_id=job_id)
         finally:
             current_thread = threading.current_thread()
             with self._dispatch_lock:

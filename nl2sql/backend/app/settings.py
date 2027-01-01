@@ -227,7 +227,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     # 上限つきの並行の実行器）。SQL の生成と判定の呼び出しは 1 つの実行器を共有し、429 を受けたら
     # 全体で待って並行の数を下げる（最小 1）。結果はケース・繰り返しの位置に書く。
     # 1 は 1 件ずつ。
-    # Select AI の試行は DB の接続を使うため、接続の pool の上限より小さくする。
+    # Select AI の試行は、pool ではなく単発の DB の接続を 1 本ずつ開く。
     nl2sql_quality_evaluation_concurrency: int = Field(default=2, ge=1, le=8)
     # Ontology worker。typo(例: "in-process")だと job が誰にも処理されず
     # queued のまま沈黙するため、起動時に Literal で検証する。
@@ -253,7 +253,7 @@ class Settings(ModelSecretStateMixin, BaseServiceSettings):
     nl2sql_metadata_sql_concurrency: int = Field(default=4, ge=1, le=16)
     # Embedding の要求（96 件ずつ。オントロジーの埋め込み）。
     nl2sql_embedding_concurrency: int = Field(default=2, ge=1, le=8)
-    # 公開前の下書きの確認は自動再送せず、待機時間を含む期限を永続化する。
+    # 公開前の下書きの確認は自動再送せず、期限を永続化する（external は待つ時間を含む）。
     nl2sql_ontology_preparation_timeout_seconds: float = Field(default=600.0, gt=0)
     nl2sql_ontology_worker_poll_seconds: float = 1.0
     nl2sql_ontology_worker_claim_timeout_seconds: float = 3900.0

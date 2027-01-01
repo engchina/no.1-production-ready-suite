@@ -15,9 +15,9 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, suppress
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from importlib import import_module
-from typing import Any, Protocol, cast
+from typing import Any, Literal, Protocol, cast
 
 from pr_backend_core.api import (
     InvalidCursorError,
@@ -73,6 +73,11 @@ PROFILE_NAMESPACE = "profiles"
 SCHEMA_NAMESPACE = "schema"
 MANAGEMENT_SAMPLE_COLLECTION = "management_table_samples"
 STATE_NAMESPACE = "state"
+# 業務プロファイルの Oracle の資産（DBMS_CLOUD_AI のプロファイル）を書く実行の印（#7610・#7611）。
+# 動いている process が期限を延ばすので、落ちたら期限の後に次が動く。
+PROFILE_ASSETS_LOCK_COLLECTION = "profile_assets_lock"
+PROFILE_ASSETS_LEASE_SECONDS = 60.0
+ProfileAssetsOperation = Literal["sync", "delete"]
 REQUIRED_MIGRATION_VERSIONS = (3, 5, 6)
 # schema snapshot（NL2SQL_SCHEMA_OBJECTS）から業務の object だけを読む条件（#1710）。
 _VISIBLE_SNAPSHOT_OBJECT_SQL = user_visible_object_sql_predicate(
@@ -104,6 +109,49 @@ class IncrementalVersionConflict(IncrementalStoreError):
     def __init__(self, current_etag: str = "") -> None:
         super().__init__("保存対象が別のリクエストで更新されています。")
         self.current_etag = current_etag
+
+
+class ProfileAssetsBusy(IncrementalStoreError):
+    """同じ業務プロファイルの Oracle の資産を、別の実行が書いている（#7610・#7611）。"""
+
+    def __init__(self, operation: ProfileAssetsOperation) -> None:
+        deleting = operation == "delete"
+        super().__init__(
+            "この業務プロファイルは削除中です。一覧で削除の結果を確かめてください。"
+            if deleting
+            else "この業務プロファイルは Oracle へ反映中です。完了後にもう一度実行してください。"
+        )
+        self.operation = operation
+        self.code = "PROFILE_DELETING" if deleting else "PROFILE_SYNC_RUNNING"
+
+
+def assert_profile_not_deleting(lock: Mapping[str, Any] | None) -> None:
+    """削除中の業務プロファイルへの保存を断る（反映中の保存はできる）。"""
+    if _live_profile_assets_operation(lock) == "delete":
+        raise ProfileAssetsBusy("delete")
+
+
+def claimed_profile_assets_lock(
+    lock: Mapping[str, Any] | None, *, owner: str, operation: ProfileAssetsOperation
+) -> dict[str, Any]:
+    """空いていれば、反映か削除の実行の印を返す。行 lock の中で呼ぶ。"""
+    running = _live_profile_assets_operation(lock)
+    if running is not None:
+        raise ProfileAssetsBusy(running)
+    return {"owner": owner, "operation": operation, "expires_at": profile_assets_lock_expiry()}
+
+
+def profile_assets_lock_expiry() -> str:
+    return (datetime.now(UTC) + timedelta(seconds=PROFILE_ASSETS_LEASE_SECONDS)).isoformat()
+
+
+def _live_profile_assets_operation(
+    lock: Mapping[str, Any] | None,
+) -> ProfileAssetsOperation | None:
+    expires_at = str((lock or {}).get("expires_at") or "")
+    if lock is None or not expires_at or datetime.fromisoformat(expires_at) <= datetime.now(UTC):
+        return None
+    return "delete" if lock.get("operation") == "delete" else "sync"
 
 
 def management_sample_id(owner: str, object_name: str) -> str:
@@ -921,6 +969,15 @@ class IncrementalNl2SqlRepository(Protocol):
 
     def delete_profile(self, profile_id: str, *, expected_etag: str | None) -> None: ...
 
+    def claim_profile_assets(
+        self,
+        profile_id: str,
+        *,
+        owner: str,
+        operation: ProfileAssetsOperation,
+        expected_etag: str | None = None,
+    ) -> None: ...
+
     def get_catalog_head(self) -> SchemaCatalogHead: ...
 
     def load_catalog(self) -> SchemaCatalog: ...
@@ -1240,6 +1297,9 @@ class MemoryIncrementalNl2SqlRepository:
                 raise IncrementalVersionConflict(current.etag)
             if current is None and expected_etag:
                 raise IncrementalVersionConflict("")
+            assert_profile_not_deleting(
+                self.get_document(PROFILE_ASSETS_LOCK_COLLECTION, profile.id)
+            )
             version = (current.version + 1) if current else 1
             updated_at = _utc_now()
             payload = _profile_payload(profile)
@@ -1261,7 +1321,28 @@ class MemoryIncrementalNl2SqlRepository:
             if expected_etag != current.etag:
                 raise IncrementalVersionConflict(current.etag)
             del self._profiles[profile_id]
+            self.delete_document(PROFILE_ASSETS_LOCK_COLLECTION, profile_id)
             self._tokens[PROFILE_NAMESPACE] += 1
+
+    def claim_profile_assets(
+        self,
+        profile_id: str,
+        *,
+        owner: str,
+        operation: ProfileAssetsOperation,
+        expected_etag: str | None = None,
+    ) -> None:
+        with self._lock:
+            current = self._profiles.get(profile_id)
+            if current is None:
+                raise KeyError(profile_id)
+            if expected_etag is not None and expected_etag != current.etag:
+                raise IncrementalVersionConflict(current.etag)
+            self.update_document(
+                PROFILE_ASSETS_LOCK_COLLECTION,
+                profile_id,
+                lambda lock: claimed_profile_assets_lock(lock, owner=owner, operation=operation),
+            )
 
     def get_catalog_head(self) -> SchemaCatalogHead:
         with self._lock:
@@ -2117,6 +2198,8 @@ class OracleIncrementalNl2SqlRepository:
                     raise IncrementalVersionConflict(str(current[1]))
                 if not current and expected_etag:
                     raise IncrementalVersionConflict("")
+                # 印を書く側も同じ行を lock するので、確認と保存の間に削除は始まらない。
+                assert_profile_not_deleting(self._profile_assets_lock(cursor, profile.id))
                 version = int(current[0]) + 1 if current else 1
                 etag = _etag(payload, version)
                 updated_at = _utc_now()
@@ -2166,6 +2249,11 @@ class OracleIncrementalNl2SqlRepository:
                     "DELETE FROM NL2SQL_PROFILES WHERE PROFILE_ID = :profile_id",
                     {"profile_id": profile_id},
                 )
+                cursor.execute(
+                    "DELETE FROM NL2SQL_STATE_DOCUMENTS "
+                    "WHERE COLLECTION = :collection AND ENTITY_ID = :entity_id",
+                    {"collection": PROFILE_ASSETS_LOCK_COLLECTION, "entity_id": profile_id},
+                )
                 # オントロジーの構築の checkpoint・下書き・公開前の確認などの成果物と、終わった
                 # ジョブの記録を同じ transaction で消す（この業務プロファイルの分と、前に削除した
                 # 業務プロファイルの残り。#1743・#1758）。
@@ -2177,6 +2265,47 @@ class OracleIncrementalNl2SqlRepository:
                 if callable(rollback):
                     rollback()
                 raise
+
+    def claim_profile_assets(
+        self,
+        profile_id: str,
+        *,
+        owner: str,
+        operation: ProfileAssetsOperation,
+        expected_etag: str | None = None,
+    ) -> None:
+        """Oracle の資産を書く実行の印を付ける。版と、動いている実行を、行 lock の中で確かめる。"""
+        with self._connection_factory() as connection, connection.cursor() as cursor:
+            try:
+                cursor.execute(
+                    "SELECT ETAG FROM NL2SQL_PROFILES WHERE PROFILE_ID = :profile_id FOR UPDATE",
+                    {"profile_id": profile_id},
+                )
+                current = cursor.fetchone()
+                if not current:
+                    raise KeyError(profile_id)
+                if expected_etag is not None and expected_etag != str(current[0]):
+                    raise IncrementalVersionConflict(str(current[0]))
+                lock = claimed_profile_assets_lock(
+                    self._profile_assets_lock(cursor, profile_id), owner=owner, operation=operation
+                )
+                _write_state_document(
+                    cursor, PROFILE_ASSETS_LOCK_COLLECTION, profile_id, lock, profile_id, operation
+                )
+                self._bump_token_and_commit(connection, cursor, STATE_NAMESPACE)
+            except Exception:
+                connection.rollback()
+                raise
+
+    @staticmethod
+    def _profile_assets_lock(cursor: Any, profile_id: str) -> dict[str, Any] | None:
+        cursor.execute(
+            "SELECT PAYLOAD_JSON FROM NL2SQL_STATE_DOCUMENTS "
+            "WHERE COLLECTION = :collection AND ENTITY_ID = :entity_id",
+            {"collection": PROFILE_ASSETS_LOCK_COLLECTION, "entity_id": profile_id},
+        )
+        row = cursor.fetchone()
+        return json.loads(_read_lob(row[0])) if row else None
 
     def get_catalog_head(self) -> SchemaCatalogHead:
         with self._connection_factory() as connection, connection.cursor() as cursor:
