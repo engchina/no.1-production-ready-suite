@@ -143,8 +143,8 @@ class FaqOracle(SavingOracle):
         self.get_search_answer_profile_knowledge = (
             self.knowledge.get_search_answer_profile_knowledge
         )
-        self.save_search_answer_profile_knowledge = (
-            self.knowledge.save_search_answer_profile_knowledge
+        self.update_search_answer_profile_knowledge = (
+            self.knowledge.update_search_answer_profile_knowledge
         )
 
 
