@@ -849,10 +849,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/settings/file-type-defaults"): _any(MENU_SETTINGS_FILE_TYPE_DEFAULTS),
     ("PATCH", "/settings/file-type-defaults"): _any(MENU_SETTINGS_FILE_TYPE_DEFAULTS),
     # プロファイルの上書きの欄は `/search-answer-profiles/inherited-language-pack` を読む（#7637）。
-    # SEARCH_ANSWER_PROFILES_MANAGE は #2181 からの許可で、今は使う画面が無い（#7637 で確認）。
-    ("GET", "/settings/language-pack"): _any(
-        MENU_SETTINGS_LANGUAGE_PACK, SEARCH_ANSWER_PROFILES_MANAGE
-    ),
+    ("GET", "/settings/language-pack"): _any(MENU_SETTINGS_LANGUAGE_PACK),
     ("GET", "/settings/language-pack/draft"): _any(MENU_SETTINGS_LANGUAGE_PACK),
     ("GET", "/settings/language-pack/draft/comparison"): _any(MENU_SETTINGS_LANGUAGE_PACK),
     ("PUT", "/settings/language-pack/draft"): _any(MENU_SETTINGS_LANGUAGE_PACK),
@@ -872,6 +869,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/settings/answering"): _any(MENU_SETTINGS_RETRIEVAL),
     ("GET", "/settings/answer-records"): _any(MENU_SETTINGS_RETRIEVAL, MENU_SEARCH, MENU_CHAT),
     ("PATCH", "/settings/answer-records"): _any(MENU_SETTINGS_RETRIEVAL),
+    # 「回答プロンプト」の画面の切り替え。ほかの回答の設定はこの権限に見せない(#7643)。
+    ("GET", "/settings/answer-terms"): _any(MENU_SETTINGS_PROMPTS),
+    ("PATCH", "/settings/answer-terms"): _any(MENU_SETTINGS_PROMPTS),
     # 編集できるプロンプトは回答プロンプト・文書解析・文書分割の
     # 画面で編集する。検索方法では検索関連の指示を読む。変更（PUT / DELETE）は、
     # route の中で `ANSWER_PROMPT_EDIT_PERMISSIONS` の key ごとの権限も確かめる。

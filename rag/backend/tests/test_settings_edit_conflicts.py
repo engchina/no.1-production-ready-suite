@@ -133,7 +133,7 @@ def test_sections_of_the_parser_screen_do_not_conflict_with_each_other() -> None
 def test_single_answering_switch_neither_needs_nor_changes_the_version() -> None:
     """「登録した用語を回答に使う」は 1 つの値だけの別の画面。互いに断らない。"""
     opened = _read("answering")["etag"]
-    switched = client.patch(f"{SETTINGS}/answering", json={"runtime_terms_answer_enabled": True})
+    switched = client.patch(f"{SETTINGS}/answer-terms", json={"runtime_terms_answer_enabled": True})
     assert switched.status_code == 200
     assert _read("answering")["etag"] == opened
 

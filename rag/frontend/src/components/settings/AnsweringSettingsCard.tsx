@@ -60,7 +60,7 @@ function countOptions(choices: number[], current: number, label: (value: number)
 
 type AnsweringDraft = Omit<
   AnsweringSettingsData,
-  "etag" | "config_source" | "runtime_terms_answer_enabled"
+  "etag" | "config_source"
 >;
 
 function formFromSettings(settings: AnsweringSettingsData): AnsweringDraft {

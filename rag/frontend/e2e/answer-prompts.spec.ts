@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "./fixtures/test";
 import { mockEditableStage } from "./_feature-prompt-helpers";
 import { DEFAULT_STAGES, type StageFixture } from "./_prompt-stage-fixtures";
-import { expectEditConflict, editVersion, expectNoPageOverflow, mockLocalAuth, openSidebarNav } from "./_helpers";
+import { apiEnvelope, expectEditConflict, editVersion, expectNoPageOverflow, mockAuthUser, mockLocalAuth, openSidebarNav } from "./_helpers";
 
 // 回答プロンプトの画面（#595）。回答の各工程の指示を出す。編集できるのは生成の「役割と回答の書き方」と
 // 登録済み Q&A の指示だけで、固定の部分と内部の段は読み取り専用（#4782）。
@@ -297,4 +297,38 @@ test("ほかの人が先に保存していたら、役割の文を上書きせ�
     kept: () => expect(editor).toHaveValue("## Step 1: 合成の後の人の文"),
     reloaded: () => expect(editor).toHaveValue("## Step 1: 合成の先の人の文"),
   });
+});
+
+test("回答プロンプトの権限だけの利用者が、画面を開いて用語の使用とプロンプトを保存できる (#7643)", { tag: "@responsive" }, async ({ page }) => {
+  await mockAuthUser(page, { permissions: ["menu.settings_prompts"] });
+  // ほかの設定の API は、それぞれの設定の権限が無ければ 403（backend の `ROUTE_PERMISSIONS`）。
+  const forbidden: string[] = [];
+  await page.route("**/api/settings/**", (route) => {
+    forbidden.push(new URL(route.request().url()).pathname);
+    return route.fulfill({
+      status: 403,
+      json: { data: null, error_messages: ["この機能を利用する権限がありません。"], warning_messages: [], error_code: "SECURITY_ROUTE_FORBIDDEN" },
+    });
+  });
+  let terms = { runtime_terms_answer_enabled: false };
+  await page.route("**/api/settings/answer-terms", (route) => {
+    if (route.request().method() === "PATCH") terms = route.request().postDataJSON() as typeof terms;
+    return route.fulfill({ json: apiEnvelope(terms) });
+  });
+  let role = DEFAULT_ROLE;
+  await page.route("**/api/settings/answer-prompts**", (route) => {
+    if (route.request().method() === "PUT") role = (route.request().postDataJSON() as { content: string }).content;
+    return route.fulfill({ json: answerPromptsEnvelope(role, role !== DEFAULT_ROLE) });
+  });
+
+  await page.goto("/settings/prompts");
+  await page.getByRole("switch", { name: "回答生成での用語・同義語の使用", exact: true }).click();
+  await page.getByRole("button", { name: "用語・同義語の使用を保存", exact: true }).click();
+  await expect.poll(() => terms.runtime_terms_answer_enabled).toBe(true);
+  await (await openRoleField(page)).fill("## Step 1: 合成の変更");
+  await page.getByRole("button", { name: "プロンプトを保存", exact: true }).click();
+  await expect.poll(() => role).toBe("## Step 1: 合成の変更");
+  await expect(page).toHaveURL(/\/settings\/prompts$/);
+  expect(forbidden).toEqual([]);
+  await expectNoPageOverflow(page);
 });
