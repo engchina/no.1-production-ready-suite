@@ -335,7 +335,9 @@ test("実行中・結果を確認できない実行は、その文か「すべ�
   );
   assert.equal(lost.runAll?.status, "failed");
   assert.equal(lost.runAll?.active, "unconfirmed");
-  assert.equal(lost.statements[1]?.status, "done");
+  // どの文まで進んだか分からないので、文ごとの「実行」の近くにも出す。
+  assert.equal(lost.statements[1]?.active, "unconfirmed");
+  assert.equal(lost.statements[2]?.active, "unconfirmed");
   // ほかの文を実行した後も、文ごとの最後の実行として残る。
   const [first, ...rest] = savedTurn().statement_executions;
   const kept = dbAdminChatSavedExecutions(
