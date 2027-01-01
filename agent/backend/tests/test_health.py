@@ -18,7 +18,7 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
-from edit_version_support import edit_headers
+from edit_version_support import edit_headers, latest_version
 
 os.environ["AGENT_CORS_ORIGINS"] = '["http://localhost:3002"]'
 
@@ -2568,7 +2568,11 @@ def test_cancelled_run_cancels_pending_approvals_and_blocks_late_approval() -> N
 
 def test_tool_policy_settings_can_force_read_tool_approval() -> None:
     try:
-        patch = client.patch("/api/settings/tool-policy", json={"ask": ["echo"]})
+        patch = client.patch(
+            "/api/settings/tool-policy",
+            headers=latest_version(client, "/api/settings/tool-policy"),
+            json={"ask": ["echo"]},
+        )
         assert patch.status_code == 200
         assert patch.json()["data"]["ask"] == ["echo"]
 
@@ -2586,7 +2590,11 @@ def test_tool_policy_settings_can_force_read_tool_approval() -> None:
         assert callable(gate)
         assert anyio.run(gate, cast(Any, None), {"x": 1}, "call-echo") is True
 
-        denied = client.patch("/api/settings/tool-policy", json={"ask": [], "deny": ["echo"]})
+        denied = client.patch(
+            "/api/settings/tool-policy",
+            headers=latest_version(client, "/api/settings/tool-policy"),
+            json={"ask": [], "deny": ["echo"]},
+        )
         assert denied.status_code == 200
         assert build_function_tools("run_policy_deny", ["echo"]) == []
     finally:
@@ -2595,7 +2603,11 @@ def test_tool_policy_settings_can_force_read_tool_approval() -> None:
 
 def test_tool_policy_settings_reject_unknown_tools() -> None:
     try:
-        resp = client.patch("/api/settings/tool-policy", json={"deny": ["missing-tool"]})
+        resp = client.patch(
+            "/api/settings/tool-policy",
+            headers=latest_version(client, "/api/settings/tool-policy"),
+            json={"deny": ["missing-tool"]},
+        )
 
         assert resp.status_code == 400
         assert "unknown tool" in resp.json()["error_messages"][0]
@@ -2996,6 +3008,7 @@ def test_mcp_connections_api_crud_and_builtin_protection(monkeypatch: MonkeyPatc
     # 署名鍵が無いサービストークンの接続は使えない（URL があっても configured にしない）。
     patched_rag = client.patch(
         "/api/settings/mcp-connections/rag",
+        headers=latest_version(client, "/api/settings/mcp-connections/rag"),
         json={"base_url": "http://rag.example.test/api/mcp", "timeout_seconds": 3},
     )
     assert patched_rag.status_code == 200
@@ -3027,9 +3040,20 @@ def test_mcp_connections_api_crud_and_builtin_protection(monkeypatch: MonkeyPatc
         client.post("/api/settings/mcp-connections", json={"server_id": "erp"}).status_code == 409
     )
 
-    switched = client.patch("/api/settings/mcp-connections/erp", json={"auth_mode": "none"})
+    switched = client.patch(
+        "/api/settings/mcp-connections/erp",
+        headers=latest_version(client, "/api/settings/mcp-connections/erp"),
+        json={"auth_mode": "none"},
+    )
     assert switched.json()["data"]["auth_mode"] == "none"
-    assert client.patch("/api/settings/mcp-connections/missing", json={}).status_code == 404
+    assert (
+        client.patch(
+            "/api/settings/mcp-connections/missing",
+            headers=latest_version(client, "/api/settings/mcp-connections/missing"),
+            json={},
+        ).status_code
+        == 404
+    )
 
     deleted = client.request("DELETE", "/api/settings/mcp-connections/erp")
     assert deleted.status_code == 200
@@ -3042,10 +3066,16 @@ def test_mcp_connections_api_crud_and_builtin_protection(monkeypatch: MonkeyPatc
 def test_tool_policy_accepts_mcp_connection_tool_names() -> None:
     try:
         accepted = client.patch(
-            "/api/settings/tool-policy", json={"allow": ["nl2sql__nl2sql_query"]}
+            "/api/settings/tool-policy",
+            headers=latest_version(client, "/api/settings/tool-policy"),
+            json={"allow": ["nl2sql__nl2sql_query"]},
         )
         assert accepted.status_code == 200, accepted.text
-        rejected = client.patch("/api/settings/tool-policy", json={"allow": ["unknown__tool"]})
+        rejected = client.patch(
+            "/api/settings/tool-policy",
+            headers=latest_version(client, "/api/settings/tool-policy"),
+            json={"allow": ["unknown__tool"]},
+        )
         assert rejected.status_code == 400
     finally:
         _reset_tool_policy()
@@ -3122,10 +3152,21 @@ def test_skill_runtime_crud_and_builtin_protection() -> None:
     assert client.post("/api/skills", json={"id": "custom_x", "name": "x"}).status_code == 409
     assert client.post("/api/skills", json={"id": "rag-chat", "name": "x"}).status_code == 409
     # builtin は patch/delete 不可
-    assert client.patch("/api/skills/rag-chat", json={"name": "x"}).status_code == 400
+    assert (
+        client.patch(
+            "/api/skills/rag-chat",
+            headers=latest_version(client, "/api/skills/rag-chat"),
+            json={"name": "x"},
+        ).status_code
+        == 400
+    )
     assert client.request("DELETE", "/api/skills/rag-chat").status_code == 400
 
-    patched = client.patch("/api/skills/custom_x", json={"enabled": False})
+    patched = client.patch(
+        "/api/skills/custom_x",
+        headers=latest_version(client, "/api/skills/custom_x"),
+        json={"enabled": False},
+    )
     assert patched.status_code == 200
     assert patched.json()["data"]["enabled"] is False
 

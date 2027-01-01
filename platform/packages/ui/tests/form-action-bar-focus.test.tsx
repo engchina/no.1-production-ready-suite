@@ -57,4 +57,21 @@ describe("FormActionBar: 押せなくなってもフォーカスを残す（#631
     expect(save().matches(":disabled")).toBe(true);
     expect(save().hasAttribute("aria-disabled")).toBe(false);
   });
+
+  it("保存の途中（loading）に変更が無くなっても、フォーカスを残す（#7588）", () => {
+    const render = (loading: boolean, disabled: boolean) =>
+      act(() =>
+        root.render(
+          <FormActionBar ariaLabel="操作" primaryActions={[{ id: "save", label: "保存", loading, disabled, onClick: () => {} }]} />
+        )
+      );
+    render(true, false);
+    act(() => save().focus());
+    for (const loading of [true, false]) {
+      render(loading, true);
+      expect(document.activeElement).toBe(save());
+      expect(save().matches(":disabled")).toBe(false);
+      expect(save().getAttribute("aria-disabled")).toBe("true");
+    }
+  });
 });

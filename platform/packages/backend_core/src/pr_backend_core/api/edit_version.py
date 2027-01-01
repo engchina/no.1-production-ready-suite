@@ -11,7 +11,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from starlette.exceptions import HTTPException
+from fastapi import HTTPException
 
 EDIT_CONFLICT_CODE = "EDIT_CONFLICT"
 EDIT_CONFLICT_MESSAGE = "ほかの操作で変更されています。最新の内容を読み込んでください。"
@@ -20,11 +20,13 @@ EDIT_VERSION_REQUIRED_MESSAGE = (
 )
 
 
-class EditConflictError(Exception):
-    """編集を始めた後に、ほかの操作で対象が変わっている。"""
+class EditConflictError(HTTPException):
+    """編集を始めた後に、ほかの操作で対象が変わっている（409。捕まえなければそのまま応答になる）。"""
 
     def __init__(self) -> None:
-        super().__init__(EDIT_CONFLICT_MESSAGE)
+        super().__init__(
+            status_code=409, detail={"code": EDIT_CONFLICT_CODE, "message": EDIT_CONFLICT_MESSAGE}
+        )
 
 
 def edit_etag(values: Mapping[str, Any]) -> str:

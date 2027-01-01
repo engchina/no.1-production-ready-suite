@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: 通知・エラー・読み込み中"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # 共有 UI の部品の参照: 通知・エラー・読み込み中
@@ -509,9 +509,10 @@ type SaveErrorBannerProps = {
 | 決めたこと | 理由 |
 |---|---|
 | 競合のときは「最新の内容を読み込む」を Banner の中に出し、確認してから入力を置き換える。読めなければ入力を残し、同じ Banner で知らせる（[D-7584](../../../docs/decisions/D-7584-refuse-stale-edits.md)） | 利用者が控えを取る前に入力を失わない。次にすることが保存ボタンの近くで分かる |
+| 複数の項目をまとめて保存するフォームの入力・基準・版は `useEditableForm({ saved, version })` で持ち、`onReloadLatest` には `reloadOnConflict` を渡す（#7588） | 変更が無い間だけ最新に従う。変更がある間は、取り直しが届いても入力を消さず、版も進めない |
 | 見た目は danger の `Banner`（アイコン付き・`role="alert"`）。閉じる × は付けない | 状態を色だけで示さない。次の保存まで残し、失敗を消して保存し直したように見せない |
 | 失敗が出たら `scrollIntoView({ block: "center" })` で画面に入れる。フォーカスは動かさない | 長いフォームの途中から（入力欄の Enter などで）保存すると、フォームの末尾の Banner は画面の外にある。中央へ寄せると Banner とその直下の確定の行が並んで見え、上端に貼り付く `PageHeader` にも隠れない |
 | Toast・フォームの下の `FormStatus` と併用しない | 同じ失敗が 2 か所に出ていた（検索・回答プロファイルなど） |
 
 - 単体テストは `packages/ui/tests/save-error-banner.test.tsx`（空のときは描かない・`role="alert"`・失敗と再試行のときだけ画面に入れる）。
-- 使う画面: system-settings（ユーザー・ロール・権限管理）、RAG（検索・回答プロファイル・ナレッジベースのエディタ）、Agent（Agent・Skill・MCP 接続・評価セット・自動実行）。NL2SQL の業務プロファイルは保存ボタンが確認語の欄と並ぶので、ボタンの直下の `FormStatus`（§3.3）。
+- 使う画面: system-settings（ユーザー・ロール・権限管理）、RAG（検索・回答プロファイル・ナレッジベースのエディタ）、Agent（Agent・Skill・MCP 接続・評価セット・自動実行・ツール権限・Sandbox）。NL2SQL の業務プロファイルは保存ボタンが確認語の欄と並ぶので、ボタンの直下の `FormStatus`（§3.3）。

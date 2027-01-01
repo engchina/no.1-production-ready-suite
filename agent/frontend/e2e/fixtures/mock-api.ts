@@ -941,6 +941,59 @@ class HttpError extends Error {
   }
 }
 
+// ---- 編集の版（backend の `edit_etag` / `ensure_edit_version`。#7584・#7588）----
+// 画面で編集できる項目の内容だけの hash。保存は、画面が編集を始めたときに見ていた版を求める。
+
+const EDIT_FIELDS = {
+  skill: ["name", "description", "instructions", "tags", "enabled", "mcp_requirements"],
+  automation: ["agent_id", "name", "goal", "enabled", "schedule"],
+  evaluationSet: ["name", "description", "cases"],
+  mcpConnection: [
+    "label",
+    "protocol",
+    "base_url",
+    "agent_card_url",
+    "auth_mode",
+    "service_audience",
+    "timeout_seconds",
+    "trust_tool_annotations",
+  ],
+  toolPolicy: ["default_mode", "allow", "ask", "deny"],
+  sandbox: ["enabled", "project_ocid", "region"],
+} as const;
+
+function editEtag(fields: readonly string[], item: Json): string {
+  return createHash("sha256").update(JSON.stringify(fields.map((field) => item[field] ?? null))).digest("hex");
+}
+
+function requireEditVersion(fields: readonly string[], item: Json, ifMatch: string | undefined) {
+  if (!ifMatch) throw new HttpError(428, "編集を始めたときの版（If-Match）がありません。画面を再読み込みしてください。");
+  if (ifMatch !== `"${editEtag(fields, item)}"`) {
+    throw new HttpError(409, "ほかの操作で変更されています。最新の内容を読み込んでください。", "EDIT_CONFLICT");
+  }
+}
+
+/** 6 つの設定・登録の応答（1 件・一覧・詳細）に、編集の版を足す。 */
+function withEditVersion(path: string, data: unknown): unknown {
+  const target = (
+    [
+      [/^\/api\/skills(\/[^/]+)?$/, "skill", "skills"],
+      [/^\/api\/automations(\/[^/]+)?$/, "automation", "automations"],
+      [/^\/api\/evaluation-sets(\/[^/]+(\/cases)?)?$/, "evaluationSet", "sets"],
+      [/^\/api\/settings\/mcp-connections(\/[^/]+)?$/, "mcpConnection", "connections"],
+      [/^\/api\/settings\/tool-policy$/, "toolPolicy", ""],
+      [/^\/api\/runtime\/sandbox$/, "sandbox", ""],
+    ] as const
+  ).find(([pattern]) => pattern.test(path));
+  if (!target || !data || typeof data !== "object") return data;
+  const [, kind, listKey] = target;
+  const versioned = (item: Json): Json => ({ ...item, etag: editEtag(EDIT_FIELDS[kind], item) });
+  const body = data as Json;
+  if (Array.isArray(body[listKey])) return { ...body, [listKey]: (body[listKey] as Json[]).map(versioned) };
+  if (body.automation) return { ...body, automation: versioned(body.automation as Json) };
+  return versioned(body);
+}
+
 // ---- backend の権限の判定（#1113）----
 // mock は backend と同じく、API の権限 manifest（`app/security/permissions.py` の `ROUTE_PERMISSIONS`）と、
 // router の capability の判定（`Depends(require_*)`）で 403 を返す。定義は backend のソースから読み、
@@ -1178,6 +1231,9 @@ function mcpConnection(payload: Json, current?: Json): Json {
     configured: Boolean(baseUrl) && ready,
     api_key_configured: apiKeyConfigured,
     oauth_configured: oauthConfigured,
+    oauth_token_url: merged.oauth_token_url || null,
+    oauth_client_id: merged.oauth_client_id || null,
+    oauth_scope: merged.oauth_scope || null,
     session_configured: Boolean(payload.session_id) || Boolean(current?.session_configured),
     service_token_configured: Boolean(merged.service_token_configured),
     // OCI 署名は「システム設定 › OCI 認証」の API キーを読めるか（接続ごとの値ではない。#5932）。
@@ -1800,6 +1856,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
   if (method === "GET" && at("runtime", "storage")) return state.runtimeStorage;
   if (method === "GET" && at("runtime", "sandbox")) return state.runtimeSandbox;
   if (method === "PUT" && at("runtime", "sandbox")) {
+    requireEditVersion(EDIT_FIELDS.sandbox, state.runtimeSandbox as Json, ifMatch);
     state.runtimeSandbox = {
       ...(state.runtimeSandbox as object),
       ...(body as object),
@@ -2418,6 +2475,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     }
     if (method === "PUT" && at("evaluation-sets", "*")) {
       if (body.agent_id !== item.agent_id) throw new HttpError(422, "評価セットの業務 Agent は変えられません。");
+      requireEditVersion(EDIT_FIELDS.evaluationSet, item, ifMatch);
       Object.assign(item, normalizedSet(body), { updated_at: MOCK_NOW });
       return item;
     }
@@ -2610,6 +2668,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     if (method === "PUT" && at("automations", "*")) {
       // 業務 Agent を変えるときと有効のまま保存するときだけ確かめる（無効にする保存は通す）。
       if (body.agent_id !== item.agent_id || body.enabled) requireRunnableAgent(body.agent_id);
+      requireEditVersion(EDIT_FIELDS.automation, item, ifMatch);
       Object.assign(item, automationFields(body), { updated_at: MOCK_NOW });
       return item;
     }
@@ -2670,16 +2729,8 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       }
     };
     // 下書きの編集の版（backend の AgentProfile.etag）。保存・公開は、画面が見ていた版を求める（#7584）。
-    const agentEtag = (agent: Json) =>
-      createHash("sha256").update(JSON.stringify(VERSIONED.map((field) => agent[field] ?? null))).digest("hex");
-    const withEtag = (agent: Json) => ({ ...agent, etag: agentEtag(agent) });
-    const requireCurrentVersion = (agent: Json) => {
-      const version = ifMatch;
-      if (!version) throw new HttpError(428, "編集を始めたときの版（If-Match）がありません。画面を再読み込みしてください。");
-      if (version !== `"${agentEtag(agent)}"`) {
-        throw new HttpError(409, "ほかの操作で変更されています。最新の内容を読み込んでください。", "EDIT_CONFLICT");
-      }
-    };
+    const withEtag = (agent: Json) => ({ ...agent, etag: editEtag(VERSIONED, agent) });
+    const requireCurrentVersion = (agent: Json) => requireEditVersion(VERSIONED, agent, ifMatch);
     const requireKnownSkills = (skillIds: unknown) => {
       const known = new Set(state.skills.map((skill) => String(skill.id)));
       const unknown = [...new Set(((skillIds as string[] | undefined) ?? []).filter((id) => !known.has(id)))].sort();
@@ -2994,6 +3045,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       }
       if (method === "GET") return skill;
       if (method === "PATCH") {
+        requireEditVersion(EDIT_FIELDS.skill, skill, ifMatch);
         Object.assign(skill, skillFromPayload(body, "runtime", skill));
         return skill;
       }
@@ -3045,6 +3097,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       const key = patchable[second];
       if (method === "GET") return state[key];
       if (method === "PATCH") {
+        if (key === "toolPolicy") requireEditVersion(EDIT_FIELDS.toolPolicy, state.toolPolicy as Json, ifMatch);
         Object.assign(state[key] as Json, body);
         return state[key];
       }
@@ -3151,6 +3204,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
               `この接続の URL は配備（${envName}）で設定しているため、画面・API では変えられません。変えるときは配備の設定を変えて再起動してください。`
             );
           }
+          requireEditVersion(EDIT_FIELDS.mcpConnection, publicMcpConnection(connection), ifMatch);
           Object.assign(connection, mcpConnection({ ...body, server_id: third }, connection));
           return publicMcpConnection(connection);
         }
@@ -3472,7 +3526,7 @@ export async function installMockApi(page: Page): Promise<MockApi> {
         });
         return;
       }
-      await fulfillJson(route, 200, { data: withRunProgress(data), error_messages: [], warning_messages: [] });
+      await fulfillJson(route, 200, { data: withEditVersion(url.pathname, withRunProgress(data)), error_messages: [], warning_messages: [] });
     } catch (error) {
       if (error instanceof HttpError) {
         await fulfillHttpError(route, error);

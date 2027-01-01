@@ -950,12 +950,12 @@ test.describe("Agent Runtime settings", () => {
     await expectNoHorizontalOverflow(page);
   });
 
-  // 保存の失敗は保存ボタンの上の Banner ではなく、操作の行の FormStatus に出す（messaging.md §10.2。#725）。
+  // 保存の失敗は操作の行の直上の Banner に出す（ほかの人の変更を読み直す操作を置くため。#7588）。
   for (const viewport of [
     { name: "desktop", width: 1280, height: 800 },
     { name: "mobile", width: 375, height: 812 },
   ]) {
-    test(`設定の保存の失敗は操作の行に出す (${viewport.name})`, async ({ page }) => {
+    test(`設定の保存の失敗は操作の行の直上に出す (${viewport.name})`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.goto("/settings/tool-policy");
       await expect(page.getByRole("heading", { name: "ツール権限", level: 1 })).toBeVisible();
@@ -971,8 +971,8 @@ test.describe("Agent Runtime settings", () => {
       await chooseSelectFieldOption(page.locator("#tool-policy-default-mode"), "deny");
       await page.getByRole("button", { name: "保存", exact: true }).click();
 
-      const actions = page.getByRole("group", { name: "ツール権限 の保存" });
-      await expect(actions.getByRole("alert")).toHaveText("保存できませんでした。設定ファイルに書き込めません。");
+      const failure = page.getByTestId("tool-policy-save-error");
+      await expect(failure.getByRole("alert")).toHaveText("設定ファイルに書き込めません。");
       await expect(page.getByRole("alert")).toHaveCount(1);
       await expectNoHorizontalOverflow(page);
 
@@ -984,7 +984,7 @@ test.describe("Agent Runtime settings", () => {
           : route.fallback()
       );
       await page.getByRole("button", { name: "保存", exact: true }).click();
-      await expect(actions.getByRole("alert")).toHaveText("保存できませんでした。時間をおいてもう一度実行してください。");
+      await expect(failure.getByRole("alert")).toHaveText("保存できませんでした。時間をおいてもう一度実行してください。");
       await expectNoHorizontalOverflow(page);
     });
   }

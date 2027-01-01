@@ -103,7 +103,8 @@ function VisibleAction({
   // 押した後に押せなくなる操作（保存して変更が無くなった「保存」、押した「変更を破棄」）は、フォーカスを持つ間は
   // ネイティブの disabled にせず aria-disabled で止め、フォーカスをボタンに残す（body へ外さない。buttons.md §8・#355。
   // #6313）。フォーカスが離れたら disabled に戻り、Tab の順から外れる。
-  const holdFocus = Boolean(action.disabled) && !action.loading && focused;
+  // 保存の完了の直前に変更が無くなることもあるので、loading の間も同じにする（#7588）。
+  const holdFocus = Boolean(action.disabled) && focused;
 
   if (action.href) {
     const enabled = actionEnabled(action);

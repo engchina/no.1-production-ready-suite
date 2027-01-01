@@ -17,14 +17,15 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar, Token
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
 from typing import Any
 
-from pydantic import BaseModel, Field, model_validator
+from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version
+from pydantic import BaseModel, Field, computed_field, model_validator
 
 from app.features.agent.profile_name_migration import migrate_tool_name
 
@@ -245,7 +246,31 @@ def pin_skill(skill: AgentSkillDefinition) -> PinnedSkill:
     )
 
 
-class AgentSkillListItem(AgentSkillDefinition):
+# 「スキル」の編集画面で変えられる項目（編集の版の対象。#7588）。
+_SKILL_EDITABLE_FIELDS = {
+    "name",
+    "description",
+    "instructions",
+    "mcp_requirements",
+    "enabled",
+    "tags",
+}
+
+
+def skill_etag(skill: AgentSkillDefinition) -> str:
+    """スキルの編集の版（#7588）。"""
+    return edit_etag(skill.model_dump(mode="json", include=_SKILL_EDITABLE_FIELDS))
+
+
+class AgentSkillView(AgentSkillDefinition):
+    """画面・API に返すスキル（保存する定義に、編集の版を足す）。"""
+
+    @computed_field
+    def etag(self) -> str:
+        return skill_etag(self)
+
+
+class AgentSkillListItem(AgentSkillView):
     """スキルの一覧の 1 件（業務 Agent の編集が使う判定を足す）。
 
     `grounding` は、根拠・データのツール（RAG・NL2SQL・登録した MCP 接続のツール。一覧・推薦を
@@ -377,12 +402,23 @@ class SkillRegistry:
                     continue
                 self._skills[skill.id] = skill.model_copy(deep=True, update={"source": source})
 
-    def upsert_custom(self, skill: AgentSkillDefinition) -> AgentSkillDefinition:
-        """runtime(UI/API)層へ追加・更新する。builtin id は拒否。"""
+    def upsert_custom(
+        self,
+        skill: AgentSkillDefinition,
+        *,
+        expected_etag: str | None = None,
+        persist: Callable[[AgentSkillDefinition], None] | None = None,
+    ) -> AgentSkillDefinition:
+        """runtime(UI/API)層へ追加・更新する。builtin id は拒否。
+
+        `expected_etag` が今の版と違えば保存せずに `EditConflictError`（#7588）。`persist` は
+        保存先への書き込みで、失敗したら今のスキルを変えない。
+        """
         with self._lock:
             if skill.id in self._builtin_ids:
                 raise ValueError("組み込みのスキルと同じ ID は使えません。")
             current = self._skills.get(skill.id)
+            ensure_edit_version(expected_etag, skill_etag(current) if current else "")
             candidate = skill.model_copy(deep=True, update={"source": "runtime"})
             if current is not None:
                 candidate.created_at = current.created_at
@@ -391,6 +427,8 @@ class SkillRegistry:
                 if candidate == current:
                     return current.model_copy(deep=True)
             candidate.updated_at = _now()
+            if persist is not None:
+                persist(candidate)
             self._skills[candidate.id] = candidate
             return candidate.model_copy(deep=True)
 

@@ -240,7 +240,7 @@ test.describe("外部接続（MCP / A2A）", () => {
     await expect(page.getByText("外部接続を追加しました")).toBeVisible();
     expect(mockApi.lastRequest("POST", "/api/settings/mcp-connections")?.body).toEqual({
       server_id: "agent-c",
-      label: null,
+      label: "",
       protocol: "a2a",
       base_url: AIDP_ENDPOINT,
       auth_mode: "oci_signature",

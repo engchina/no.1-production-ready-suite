@@ -26,6 +26,7 @@ import {
   type EntityAction,
   apiErrorMessage,
   ListToolbar,
+  useEditableForm,
 } from "@production-ready/ui";
 import { FileDropzone } from "@production-ready/system-settings";
 import { downloadBlob } from "@production-ready/system-settings/agent-chat";
@@ -60,7 +61,7 @@ import {
   type EvaluationTarget,
 } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { sameDraft, useEditorLeaveGuard } from "@/lib/leave-guard";
+import { useEditorLeaveGuard } from "@/lib/leave-guard";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 import { listTotal } from "@/components/ListFilters";
 
@@ -244,22 +245,27 @@ export function EvaluationSetEditor({
 }) {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
-  const [baseline, setBaseline] = useState<SetDraft>(() => draftOf(evaluationSet, defaultAgentId));
-  const [draft, setDraft] = useState<SetDraft>(baseline);
+  const edit = useEditableForm<SetDraft>({
+    saved: draftOf(evaluationSet, defaultAgentId),
+    version: evaluationSet?.etag ?? "",
+    same: (left, right) => JSON.stringify(comparable(left)) === JSON.stringify(comparable(right)),
+  });
+  const { form: draft, setForm: setDraft, dirty } = edit;
   const [submitted, setSubmitted] = useState(false);
-  const dirty = !sameDraft(comparable(draft), comparable(baseline));
   // 評価する版（#810。実行の意思なので保存しない）。
   const [versionChoice, setVersionChoice] = useState<EvaluationTarget | null>(null);
   // 評価する業務 Agent（#1845。既定は評価セットの業務 Agent。実行の意思なので保存しない）。
   const [evaluatedAgentId, setEvaluatedAgentId] = useState<string | null>(null);
 
   const save = useMutation({
-    mutationFn: (payload: EvaluationSetInput) =>
-      evaluationSet ? agentApi.updateEvaluationSet(evaluationSet.id, payload) : agentApi.createEvaluationSet(payload),
-    onSuccess: async (saved) => {
-      const next = draftOf(saved, saved.agent_id);
-      setBaseline(next);
-      setDraft(next);
+    mutationFn: (current: SetDraft) => {
+      const payload = toPayload(current, outputFieldsOf(agents, evaluatedAgentId ?? current.agentId));
+      return evaluationSet
+        ? agentApi.updateEvaluationSet(evaluationSet.id, edit.version, payload)
+        : agentApi.createEvaluationSet(payload);
+    },
+    onSuccess: async (saved, current) => {
+      edit.markSaved(draftOf(saved, saved.agent_id), saved.etag, current);
       setSubmitted(false);
       toast.success(evaluationSet ? t("evaluation.set.saved") : t("evaluation.set.created"));
       await queryClient.invalidateQueries({ queryKey: ["evaluation-sets"] });
@@ -311,7 +317,7 @@ export function EvaluationSetEditor({
   }
 
   function discard() {
-    setDraft(baseline);
+    edit.discard();
     setSubmitted(false);
   }
 
@@ -322,7 +328,7 @@ export function EvaluationSetEditor({
     if (firstInvalid >= 0) casesRef.current?.children[firstInvalid]?.scrollIntoView({ block: "center" });
     const invalid = !draft.name.trim() || draft.cases.length === 0 || tooMany || firstInvalid >= 0;
     if (invalid) return;
-    save.mutate(toPayload(draft, outputFieldsOf(agents, evaluatedAgentId ?? draft.agentId)));
+    save.mutate(draft);
   }
 
   async function onFile(file: File) {
@@ -678,6 +684,14 @@ export function EvaluationSetEditor({
           message={save.error ? apiErrorMessage(save.error, t("common.error.save")) : null}
           attemptKey={save.submittedAt}
           testId="evaluation-set-save-error"
+          onReloadLatest={edit.reloadOnConflict(save.error, async () => {
+            const id = evaluationSet?.id ?? "";
+            const latest = await agentApi.getEvaluationSet(id);
+            queryClient.setQueryData(["evaluation-set", id], latest);
+            save.reset();
+            setSubmitted(false);
+            return { saved: draftOf(latest, latest.agent_id), version: latest.etag };
+          })}
         />
         {/* 確定はフォームの末尾の左（作成・保存 → 変更を破棄）。最後のカードの下に置き、画面の下端に貼り付けない（#1786 / #2715）。 */}
         <FormActionBar

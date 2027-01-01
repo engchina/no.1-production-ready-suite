@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from edit_version_support import latest_version
 from mcp_support import fake_product_mcp
 from pytest import MonkeyPatch
 from security_support import client
@@ -219,22 +220,32 @@ def test_trust_tool_annotations_is_saved_per_connection(
         assert created.json()["data"]["trust_tool_annotations"] is False
         assert runtime_config_store.get_mcp("wiki1875").annotations_trusted() is False
         patched = client.patch(
-            "/api/settings/mcp-connections/wiki1875", json={"trust_tool_annotations": True}
+            "/api/settings/mcp-connections/wiki1875",
+            headers=latest_version(client, "/api/settings/mcp-connections/wiki1875"),
+            json={"trust_tool_annotations": True},
         )
         assert patched.status_code == 200, patched.text
         assert patched.json()["data"]["trust_tool_annotations"] is True
         assert runtime_config_store.get_mcp("wiki1875").annotations_trusted() is True
         # ほかの項目だけの変更では、保存した信頼を変えない。
-        relabeled = client.patch("/api/settings/mcp-connections/wiki1875", json={"label": "Wiki"})
+        relabeled = client.patch(
+            "/api/settings/mcp-connections/wiki1875",
+            headers=latest_version(client, "/api/settings/mcp-connections/wiki1875"),
+            json={"label": "Wiki"},
+        )
         assert relabeled.json()["data"]["trust_tool_annotations"] is True
         turned_off = client.patch(
-            "/api/settings/mcp-connections/wiki1875", json={"trust_tool_annotations": False}
+            "/api/settings/mcp-connections/wiki1875",
+            headers=latest_version(client, "/api/settings/mcp-connections/wiki1875"),
+            json={"trust_tool_annotations": False},
         )
         assert turned_off.json()["data"]["trust_tool_annotations"] is False
         assert runtime_config_store.get_mcp("wiki1875").annotations_trusted() is False
 
         builtin = client.patch(
-            "/api/settings/mcp-connections/nl2sql", json={"trust_tool_annotations": False}
+            "/api/settings/mcp-connections/nl2sql",
+            headers=latest_version(client, "/api/settings/mcp-connections/nl2sql"),
+            json={"trust_tool_annotations": False},
         )
         assert builtin.status_code == 400
         listed = client.get("/api/settings/mcp-connections").json()["data"]["connections"]
