@@ -300,6 +300,7 @@ UNSCOPED_SQL = [
     "clients/entity_store.py:_chunks_by_id",
     "clients/entity_store.py:chunk_set_source_chunks",
     "clients/oracle.py:_record_extracted_text_hash",
+    "clients/oracle.py:_serialize_duplicate_check",
     "clients/oracle.py:_save_index_with_oracle",
     "clients/oracle.py:_select_document_membership_knowledge_base_ids",
     "clients/oracle.py:_switch_active_chunk_set",

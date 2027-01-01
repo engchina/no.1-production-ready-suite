@@ -2372,9 +2372,13 @@ class OracleClient:
         knowledge_base_ids: Sequence[str] | None = None,
         classification: DocumentClassification | None = None,
         personal_limits: PersonalDocumentLimits | None = None,
+        detect_duplicate: bool = False,
     ) -> DocumentDetail:
         """ドキュメント行を作成する。分類と有効期間は同じ transaction で保存する(#5464)。
 
+        ``detect_duplicate`` を渡すと、``content_sha256`` が同じ登録済みの文書を登録と同じ
+        transaction で探し、あれば重複として登録する(#7607)。結果は戻り値の
+        ``duplicate_of_document_id`` で分かる。
         ``personal_limits`` を渡すと、今の利用者の個人用の資料として登録する(#7274)。
         """
         return await self._create_document_with_oracle(
@@ -2384,6 +2388,7 @@ class OracleClient:
             file_size_bytes=file_size_bytes,
             content_sha256=content_sha256,
             duplicate_of_document_id=duplicate_of_document_id,
+            detect_duplicate=detect_duplicate,
             knowledge_base_ids=knowledge_base_ids,
             classification=classification,
             personal_limits=personal_limits,
@@ -5443,17 +5448,15 @@ class OracleClient:
         )
         return str(rows[0]["document_id"]) if rows else None
 
-    async def find_document_by_content_hash(self, content_sha256: str) -> DocumentSummary | None:
-        """同一 content hash の既存ドキュメントを返す。"""
-        return await self._find_document_by_content_hash_with_oracle(content_sha256)
-
     async def record_extracted_text_hash(
-        self, document_id: str, extracted_text_sha256: str, *, judge_duplicate: bool
+        self, document_id: str, extracted_text_sha256: str | None, *, judge_duplicate: bool
     ) -> str | None:
         """既定のレシピの抽出の本文の hash を記録し、重複にしたら正本の文書 ID を返す(#5313)。
 
-        ``judge_duplicate`` のときだけ、同じナレッジベースに所属する先に登録された正本の文書
-        (重複でも旧版でもない)に同じ hash があれば ``duplicate_of_document_id`` を付ける。
+        ``extracted_text_sha256`` が None なら、記録済みの hash で判定だけをやり直す(#7607)。
+        ``judge_duplicate`` のときだけ、同じナレッジベースに所属する正本の文書(重複でも旧版でも
+        ない)に同じ hash があれば ``duplicate_of_document_id`` を付ける。正本にするのは、先に
+        登録された文書と、後の登録でも先に確認を終えて取り込みが進んでいる文書(#7607)。
         """
 
         def operation(connection: OracleConnectionProtocol) -> str | None:
@@ -5464,7 +5467,7 @@ class OracleClient:
                 judge_duplicate=judge_duplicate,
             )
 
-        return await self._run_transaction(operation)
+        return await self._run_transaction(operation, retry_deadlocks=True)
 
     async def document_language_pack_uses(
         self,
@@ -8212,6 +8215,7 @@ class OracleClient:
         file_size_bytes: int | None,
         content_sha256: str | None,
         duplicate_of_document_id: str | None,
+        detect_duplicate: bool,
         knowledge_base_ids: Sequence[str] | None,
         classification: DocumentClassification | None = None,
         personal_limits: PersonalDocumentLimits | None = None,
@@ -8224,7 +8228,7 @@ class OracleClient:
                 raise ValueError("個人用の資料の持ち主が分かりません。")
         document_id = uuid4().hex
         uploaded_at = datetime.now(UTC)
-        document = StoredDocument(
+        new_document = StoredDocument(
             id=document_id,
             file_name=file_name,
             status=FileStatus.UPLOADED,
@@ -8260,6 +8264,15 @@ class OracleClient:
                 knowledge_bases = [
                     _ensure_default_knowledge_base(connection, DEFAULT_KNOWLEDGE_BASE_NAME)
                 ]
+            document = new_document
+            if detect_duplicate and content_sha256 is not None:
+                _serialize_duplicate_check(connection, content_sha256)
+                document = replace(
+                    new_document,
+                    duplicate_of_document_id=_document_id_by_content_hash(
+                        connection, content_sha256
+                    ),
+                )
             _execute(
                 connection,
                 """
@@ -8328,7 +8341,7 @@ class OracleClient:
                 }
             )
 
-        return await self._run_transaction(operation)
+        return await self._run_transaction(operation, retry_deadlocks=detect_duplicate)
 
     async def _create_knowledge_base_with_oracle(
         self,
@@ -10681,51 +10694,6 @@ class OracleClient:
 
         return await self._run_transaction(operation)
 
-    async def _find_document_by_content_hash_with_oracle(
-        self, content_sha256: str
-    ) -> DocumentSummary | None:
-        """Oracle document table から content hash で既存文書を取得する。"""
-        where_sql, binds = _oracle_document_where()
-        binds["content_sha256"] = content_sha256
-        rows = await self._fetch_all(
-            _render_sql(
-                """
-            SELECT *
-            FROM (
-                SELECT
-                    document_id,
-                    file_name,
-                    status,
-                    tenant_id_hash,
-                    category_name,
-                    object_storage_path,
-                    content_type,
-                    file_size_bytes,
-                    content_sha256,
-                    duplicate_of_document_id,
-                    error_message,
-                    uploaded_at,
-                    indexed_at
-                FROM rag_documents
-                WHERE {where_sql}
-                  AND content_sha256 = :content_sha256
-                ORDER BY
-                    CASE WHEN duplicate_of_document_id IS NULL THEN 0 ELSE 1 END,
-                    uploaded_at ASC
-            )
-            WHERE ROWNUM <= 1
-            """,
-                where_sql=where_sql,
-            ),
-            binds,
-        )
-        if not rows:
-            return None
-        summaries = await self._attach_knowledge_base_refs_to_documents(
-            [_to_document_summary(_stored_document_from_row(rows[0]))]
-        )
-        return summaries[0]
-
     async def _list_documents_with_oracle(
         self,
         status: FileStatus | None,
@@ -12023,18 +11991,82 @@ def insert_chunk_rows(
         )
 
 
+def _serialize_duplicate_check(connection: OracleConnectionProtocol, sha256: str) -> None:
+    """同じ hash の重複の確認を、transaction の終わりまで 1 つずつにする(#7607)。
+
+    まだ無い文書は行の lock で待てない。同じ主キーの行を入れると、先に入れた transaction が
+    終わるまで Oracle が待たせるので、hash を ID にした行を入れてすぐ消す(行は誰にも見えず、
+    残らない)。文書の ID は 32 文字の uuid なので、64 文字の hash とは重ならない。
+    文書の行を lock する前に呼ぶ(順を逆にすると互いに待つ)。
+    """
+    _execute(
+        connection,
+        """
+        INSERT INTO rag_documents (document_id, file_name, status)
+        VALUES (:lock_id, 'duplicate-check-lock', 'UPLOADED')
+        """,
+        {"lock_id": sha256},
+    )
+    _execute(
+        connection, "DELETE FROM rag_documents WHERE document_id = :lock_id", {"lock_id": sha256}
+    )
+
+
+def _document_id_by_content_hash(
+    connection: OracleConnectionProtocol, content_sha256: str
+) -> str | None:
+    """利用者の見える範囲で、同じ content hash の登録済みの文書の ID を返す(正本を優先)。"""
+    where_sql, binds = _oracle_document_where()
+    row = _fetch_one(
+        connection,
+        _render_sql(
+            """
+        SELECT document_id
+        FROM rag_documents
+        WHERE {where_sql}
+          AND content_sha256 = :content_sha256
+        ORDER BY
+            CASE WHEN duplicate_of_document_id IS NULL THEN 0 ELSE 1 END,
+            uploaded_at ASC
+        FETCH FIRST 1 ROWS ONLY
+        """,
+            where_sql=where_sql,
+        ),
+        {**binds, "content_sha256": content_sha256},
+    )
+    return None if row is None else str(row["document_id"])
+
+
 def _record_extracted_text_hash(
     connection: OracleConnectionProtocol,
     *,
     document_id: str,
-    extracted_text_sha256: str,
+    extracted_text_sha256: str | None,
     judge_duplicate: bool,
 ) -> str | None:
     """``OracleClient.record_extracted_text_hash`` の本体(呼び出し側の transaction の中)。"""
+    if extracted_text_sha256 is None:
+        recorded = _fetch_one(
+            connection,
+            _render_sql(
+                """
+            SELECT extracted_text_sha256
+            FROM rag_documents
+            WHERE document_id = :document_id
+              AND {tenant_sql}
+            """,
+                tenant_sql=_oracle_tenant_predicate(),
+            ),
+            _with_tenant_bind({"document_id": document_id}),
+        )
+        extracted_text_sha256 = _optional_str((recorded or {}).get("extracted_text_sha256"))
+        if extracted_text_sha256 is None:
+            return None
     binds = _with_tenant_bind(
         {"document_id": document_id, "extracted_text_sha256": extracted_text_sha256}
     )
     tenant_sql = _oracle_tenant_predicate()
+    _serialize_duplicate_check(connection, extracted_text_sha256)
     locked = _fetch_all(
         connection,
         _render_sql(
@@ -12066,7 +12098,9 @@ def _record_extracted_text_hash(
     )
     if not judge_duplicate or locked[0].get("duplicate_of_document_id") is not None:
         return None
-    # 正本は先に登録された文書だけにする(同時に取り込んだ 2 件が互いを正本にしない)。
+    # 正本は先に登録された文書。後の登録でも、先に確認を終えて取り込みが進んでいる・索引のある
+    # 文書は正本にする(両方を索引しない。#7607)。失敗・取り消しで止まった後の文書は正本にせず、
+    # 既にほかの文書の正本になっている文書は、後の文書の重複にしない(重複の重複を作らない)。
     # ナレッジベースを共にする文書に限り、利用者の見えない範囲の文書を正本にしない。
     rows = _fetch_all(
         connection,
@@ -12085,6 +12119,29 @@ def _record_extracted_text_hash(
               OR (
                   canonical.uploaded_at = target.uploaded_at
                   AND canonical.document_id < target.document_id
+              )
+              OR (
+                  EXISTS (
+                      SELECT 1
+                      FROM rag_document_recipes canonical_recipe
+                      WHERE canonical_recipe.document_id = canonical.document_id
+                        AND canonical_recipe.slot_no = 1
+                        AND (
+                            canonical_recipe.status NOT IN ('UPLOADED', 'PREPROCESSED', 'ERROR')
+                            OR EXISTS (
+                                SELECT 1
+                                FROM rag_chunk_sets canonical_index
+                                WHERE canonical_index.document_id = canonical.document_id
+                                  AND canonical_index.recipe_id = canonical_recipe.recipe_id
+                                  AND canonical_index.is_active = 1
+                            )
+                        )
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM rag_documents dependent
+                      WHERE dependent.duplicate_of_document_id = target.document_id
+                  )
               )
           )
           AND {canonical_tenant_sql}

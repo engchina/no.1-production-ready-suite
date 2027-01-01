@@ -121,12 +121,6 @@ class FakeWorkspaceOracle:
         # 文書の削除の後始末の記録（#2452）。
         self.cleanup_store = FakeDocumentCleanupStore(self)
 
-    async def find_document_by_content_hash(self, content_sha256: str) -> DocumentSummary | None:
-        for detail in self.documents.values():
-            if detail.content_sha256 == content_sha256:
-                return DocumentSummary.model_validate(detail.model_dump())
-        return None
-
     async def create_document(
         self,
         *,
@@ -135,10 +129,19 @@ class FakeWorkspaceOracle:
         content_type: str | None,
         file_size_bytes: int | None,
         content_sha256: str | None,
-        duplicate_of_document_id: str | None,
+        detect_duplicate: bool,
         knowledge_base_ids: list[str] | None = None,
         classification: DocumentClassification | None = None,
+        personal_limits: object = None,
     ) -> DocumentDetail:
+        duplicate_of_document_id = next(
+            (
+                detail.id
+                for detail in self.documents.values()
+                if detect_duplicate and detail.content_sha256 == content_sha256
+            ),
+            None,
+        )
         document_id = uuid4().hex
         knowledge_bases = [
             KnowledgeBaseRef(id=knowledge_base_id, name=f"KB {knowledge_base_id}")
