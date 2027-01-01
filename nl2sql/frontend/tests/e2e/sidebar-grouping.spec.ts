@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "./_helpers/test";
+import { expect, test, type Locator, type Page } from "./_helpers/test";
 import { openSidebarNav } from "./_helpers/sidebar-nav";
 import { expectNoPageHorizontalOverflow } from "./_helpers/page-overflow";
 import type { CurrentUser } from "../../src/features/security/types";
@@ -18,6 +18,24 @@ const SYSTEM_ADMIN_USER: CurrentUser = {
   debug_mode: false,
   password_change_allowed: true,
 };
+
+/**
+ * ナビの見出しと項目の名前を、上から並ぶ順（DOM の順）で 1 回で読む。
+ * 位置を 1 つずつ測ると、間に開閉の動きや自動の送りでナビが動き、順番が逆に見えることがある（#7599）。
+ */
+const navLabels = (sidebar: Locator) =>
+  sidebar
+    .locator("nav")
+    .locator("button, a")
+    .evaluateAll((elements) => elements.map((element) => element.textContent?.trim() ?? ""));
+
+/** `expected` の見出し・項目が見えていて、1 つずつこの順に並ぶ（間にほかの項目があってもよい）。 */
+async function expectNavOrder(sidebar: Locator, expected: string[]) {
+  for (const label of expected) {
+    await expect(sidebar.locator("nav").getByText(label, { exact: true })).toBeVisible();
+  }
+  expect((await navLabels(sidebar)).filter((label) => expected.includes(label))).toEqual(expected);
+}
 
 async function mockApi(page: Page, currentUser: CurrentUser = SYSTEM_ADMIN_USER) {
   await page.route("**/api/**", async (route) => {
@@ -126,20 +144,9 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
     await expect(sidebar.getByText(section, { exact: true })).toBeVisible();
   }
 
-  const aiUseBox = await sidebar.getByText("AI 活用", { exact: true }).boundingBox();
-  const dataPrepareBox = await sidebar.getByText("データ準備", { exact: true }).boundingBox();
-  const securityBox = await sidebar.getByText("セキュリティ設定", { exact: true }).boundingBox();
-  const operationsBox = await sidebar.getByText("運用設定", { exact: true }).boundingBox();
-  const userRolesBox = await sidebar.getByText("ユーザーとロール", { exact: true }).boundingBox();
-  const settingsBox = await sidebar.getByText("システム設定", { exact: true }).boundingBox();
-  if (!aiUseBox || !dataPrepareBox || !securityBox || !operationsBox || !userRolesBox || !settingsBox) {
-    throw new Error("セクション見出しの位置を取得できませんでした。");
-  }
-  expect(aiUseBox.y).toBeLessThan(dataPrepareBox.y);
+  await expectNavOrder(sidebar, ["AI 活用", "データ準備"]);
   // 下部は 3 製品で同じ「セキュリティ設定 → ユーザーとロール → 運用設定 → システム設定」（#81 / #206 / #658）。
-  expect(securityBox.y).toBeLessThan(userRolesBox.y);
-  expect(userRolesBox.y).toBeLessThan(operationsBox.y);
-  expect(operationsBox.y).toBeLessThan(settingsBox.y);
+  await expectNavOrder(sidebar, ["セキュリティ設定", "ユーザーとロール", "運用設定", "システム設定"]);
 
   for (const section of ["データ準備", "改善・運用", "セキュリティ設定", "ユーザーとロール", "運用設定", "システム設定"]) {
     await sidebar.getByRole("button", { name: `${section} を展開` }).click();
@@ -161,29 +168,11 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
     await expect(sidebar.getByText(label, { exact: true })).toBeVisible();
   }
 
-  const aiUseLabels = ["チャット", "SQL 生成", "SELECT SQL を実行", "SQL から質問を生成", "質問テンプレート", "実行履歴"];
-  const aiUseItemBoxes = await Promise.all(
-    aiUseLabels.map(async (label) => {
-      const item = sidebar.getByText(label, { exact: true });
-      await expect(item).toBeVisible();
-      return item.boundingBox();
-    })
-  );
-  if (aiUseItemBoxes.some((box) => box === null)) {
-    throw new Error("AI 活用のメニュー位置を取得できませんでした。");
-  }
   // AI 活用はチャットを先頭に置く（#871）。
-  for (let index = 1; index < aiUseItemBoxes.length; index += 1) {
-    expect(aiUseItemBoxes[index - 1]!.y).toBeLessThan(aiUseItemBoxes[index]!.y);
-  }
+  await expectNavOrder(sidebar, ["チャット", "SQL 生成", "SELECT SQL を実行", "SQL から質問を生成", "質問テンプレート", "実行履歴"]);
   await expect(sidebar.getByText("SQL 確認・修復", { exact: true })).toHaveCount(0);
 
-  const adminSqlBox = await sidebar.getByText("管理 SQL を実行", { exact: true }).boundingBox();
-  const tableManagementBox = await sidebar.getByText("テーブルの管理", { exact: true }).boundingBox();
-  if (!adminSqlBox || !tableManagementBox) {
-    throw new Error("管理 SQL とテーブル管理メニューの位置を取得できませんでした。");
-  }
-  expect(adminSqlBox.y).toBeLessThan(tableManagementBox.y);
+  await expectNavOrder(sidebar, ["管理 SQL を実行", "テーブルの管理"]);
 
   for (const label of ["フィードバック管理", "品質評価"]) {
     await expect(sidebar.getByText(label, { exact: true })).toBeVisible();
@@ -199,36 +188,12 @@ test("サイドバーを producer / consumer 思想のユーザー向け 5 セ�
     await expect(sidebar.getByText(label, { exact: true })).toBeVisible();
   }
   // 運用設定は「システムテーブル → 監査ログ → 軌跡の記録 → 回答の注意書き → Select AI Credential」（#658・#2449）。
-  const systemTablesBox = await sidebar.getByText("システムテーブル", { exact: true }).boundingBox();
-  const auditLogsBox = await sidebar.getByText("監査ログ", { exact: true }).boundingBox();
-  const traceRecordingBox = await sidebar.getByText("軌跡の記録", { exact: true }).boundingBox();
-  const answerNoticeBox = await sidebar.getByText("回答の注意書き", { exact: true }).boundingBox();
-  const credentialBox = await sidebar.getByText("Select AI Credential", { exact: true }).boundingBox();
-  if (!systemTablesBox || !auditLogsBox || !traceRecordingBox || !answerNoticeBox || !credentialBox) {
-    throw new Error("運用設定のメニュー位置を取得できませんでした。");
-  }
-  expect(systemTablesBox.y).toBeLessThan(auditLogsBox.y);
-  expect(auditLogsBox.y).toBeLessThan(traceRecordingBox.y);
-  expect(traceRecordingBox.y).toBeLessThan(answerNoticeBox.y);
-  expect(answerNoticeBox.y).toBeLessThan(credentialBox.y);
+  await expectNavOrder(sidebar, ["システムテーブル", "監査ログ", "軌跡の記録", "回答の注意書き", "Select AI Credential"]);
 
   // 「API キー」（全員のキーの管理。RAG / NL2SQL だけ。#1805）はユーザーとロールの末尾。アカウント欄の
-  // 「API キー」（自分のキー。ボタン）と区別するため、ナビのリンクで探す。
+  // 「API キー」（自分のキー。ボタン）と区別するため、ナビの中だけで探す。
   // 安全チェックは 3 製品で共通の設定で、権限管理の下（#5063）。
-  const securityLabels = ["権限管理", "安全チェック", "Deep Data Security", "ユーザー管理", "ロール管理", "API キー"];
-  const securityItemBoxes = await Promise.all(
-    securityLabels.map(async (label) => {
-      const item = sidebar.getByRole("link", { name: label, exact: true });
-      await expect(item).toBeVisible();
-      return item.boundingBox();
-    })
-  );
-  if (securityItemBoxes.some((box) => box === null)) {
-    throw new Error("セキュリティとユーザー・ロールのメニュー位置を取得できませんでした。");
-  }
-  for (let index = 1; index < securityItemBoxes.length; index += 1) {
-    expect(securityItemBoxes[index - 1]!.y).toBeLessThan(securityItemBoxes[index]!.y);
-  }
+  await expectNavOrder(sidebar, ["権限管理", "安全チェック", "Deep Data Security", "ユーザー管理", "ロール管理", "API キー"]);
 });
 
 test("削除済みの安全境界 URL は専用 API を呼ばず、既存の全体 fallback へ移動する", { tag: "@responsive" }, async ({ page }) => {
@@ -337,13 +302,10 @@ test("共通ルールは用語・同義語の直下に独立メニューとし�
 
   const sidebar = page.getByRole("complementary", { name: "サイドナビゲーション" });
   await sidebar.getByRole("button", { name: "データ準備 を展開" }).click();
-  const glossaryBox = await sidebar.getByText("用語・同義語", { exact: true }).boundingBox();
-  const globalRulesBox = await sidebar.getByText("共通ルール", { exact: true }).boundingBox();
-  if (!glossaryBox || !globalRulesBox) {
-    throw new Error("メニュー項目の位置を取得できませんでした。");
-  }
-  // 用語・同義語 の「下」に並ぶ（= 中のタブではなく独立メニュー）。
-  expect(globalRulesBox.y).toBeGreaterThan(glossaryBox.y);
+  await expectNavOrder(sidebar, ["用語・同義語", "共通ルール"]);
+  // 用語・同義語 の直下に並ぶ（= 中のタブではなく独立メニュー。間にほかの項目が無い）。
+  const labels = await navLabels(sidebar);
+  expect(labels[labels.indexOf("用語・同義語") + 1]).toBe("共通ルール");
 
   await sidebar.getByRole("link", { name: "共通ルール" }).click();
   await expect(page).toHaveURL(/\/global-rules$/);
