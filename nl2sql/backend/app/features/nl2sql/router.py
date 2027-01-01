@@ -1163,9 +1163,9 @@ def upsert_profile_select_ai_profile(
     """業務 profile から Oracle DBMS_CLOUD_AI profile を作成する。"""
     _assert_profile_access(request, profile_id)
     try:
-        return ApiResponse(
-            data=_audited(nl2sql_service.upsert_profile_select_ai_profile(profile_id, req))
-        )
+        with nl2sql_service.profile_assets_lock(profile_id, "sync"):
+            result = nl2sql_service.upsert_profile_select_ai_profile(profile_id, req)
+        return ApiResponse(data=_audited(result))
     except KeyError as exc:
         raise HTTPException(
             status_code=404, detail="指定された業務プロファイルが見つかりません。"
@@ -1293,7 +1293,9 @@ def refresh_select_ai_profile(
     _assert_profile_access(request, profile_id, default_profile=True)
     _assert_select_ai_credential_ready()
     try:
-        return ApiResponse(data=_audited(nl2sql_service.refresh_select_ai_profile(profile_id)))
+        with nl2sql_service.profile_assets_lock(profile_id or "default", "sync"):
+            result = nl2sql_service.refresh_select_ai_profile(profile_id)
+        return ApiResponse(data=_audited(result))
     except KeyError as exc:
         raise HTTPException(
             status_code=404, detail="指定された業務プロファイルが見つかりません。"
