@@ -664,16 +664,6 @@ async def _store_uploaded_document(
     storage = ObjectStorageClient()
     oracle = OracleClient()
     content_sha256 = _sha256_hex(data)
-    duplicate = await oracle.find_document_by_content_hash(content_sha256)
-    source_profile = build_source_profile(
-        original_file_name=original_file_name,
-        sanitized_file_name=file_name,
-        content_type=content_type,
-        file_size_bytes=len(data),
-        content_sha256=content_sha256,
-        duplicate_of_document_id=duplicate.id if duplicate is not None else None,
-        data=data,
-    )
     key = (
         f"uploaded/{uuid4().hex}/{file_name}"
         if personal_limits is None
@@ -704,10 +694,10 @@ async def _store_uploaded_document(
             content_type=content_type,
             file_size_bytes=len(data),
             content_sha256=content_sha256,
-            duplicate_of_document_id=duplicate.id if duplicate is not None else None,
+            detect_duplicate=True,
             knowledge_base_ids=selected_knowledge_base_ids or None,
             classification=classification,
-            **({} if personal_limits is None else {"personal_limits": personal_limits}),
+            personal_limits=personal_limits,
         )
     except Exception as exc:
         # 文書行を作れなかった原本は、どの文書からも参照されず保存先に残り続ける。
@@ -718,6 +708,16 @@ async def _store_uploaded_document(
         if isinstance(exc, ValueError):
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         raise
+    source_profile = build_source_profile(
+        original_file_name=original_file_name,
+        sanitized_file_name=file_name,
+        content_type=content_type,
+        file_size_bytes=len(data),
+        content_sha256=content_sha256,
+        # 重複かは登録の transaction の中で決まる(#7607)。
+        duplicate_of_document_id=detail.duplicate_of_document_id,
+        data=data,
+    )
     return UploadResult(
         id=detail.id,
         file_name=detail.file_name,
@@ -3439,6 +3439,13 @@ async def _materialize_experiment_candidate(
         job_fence=job_fence,
     )
     extraction_recipe_id = compute_extraction_recipe_id(detail.content_sha256, candidate_settings)
+    # 解析後の本文が正本の文書と同じなら、重複として止める(#5313)。
+    duplicate_gate = extracted_text_duplicate_gate(
+        oracle,
+        document_id=job.document_id,
+        recipe=recipe_at_start,
+        duplicate_of_document_id=detail.duplicate_of_document_id,
+    )
     if job.phase in {
         IngestionJobPhase.CHUNK,
         IngestionJobPhase.INDEX,
@@ -3460,6 +3467,9 @@ async def _materialize_experiment_candidate(
                 raise IngestionUserError(
                     "抽出結果の言語資源を再利用できません。文書解析から再処理してください。"
                 )
+        if duplicate_gate is not None:
+            # 分割・索引で失敗して止まっている間に、同じ本文の別の文書が索引まで進んだことがある。
+            await duplicate_gate(None)
 
     if job.phase == IngestionJobPhase.INDEX:
         pending = await oracle.get_latest_recipe_chunk_set(
@@ -3611,13 +3621,7 @@ async def _materialize_experiment_candidate(
             # 処理後ファイルを読む工程でも、監査には文書に記録済みの原本の hash とサイズを使う。
             source_sha256=detail.content_sha256,
             source_size=detail.file_size_bytes,
-            # 解析後の本文が先に登録された文書と同じなら、重複として止める(#5313)。
-            extracted_text_gate=extracted_text_duplicate_gate(
-                oracle,
-                document_id=job.document_id,
-                recipe=recipe_at_start,
-                duplicate_of_document_id=detail.duplicate_of_document_id,
-            ),
+            extracted_text_gate=duplicate_gate,
         )
         recipe_row = await oracle.get_document_recipe(job.document_id, recipe_id)
         recipe_status = (
@@ -6240,7 +6244,7 @@ async def _run_pinned_ingestion_job(
             extra={"job_id": job_id, "document_id": job.document_id, "recipe_id": job.recipe_id},
         )
     except ExtractedTextDuplicateError as exc:
-        # 解析後の本文が先に登録された文書と同じ。アップロードの時の重複と同じく SKIPPED にする
+        # 解析後の本文が正本の文書と同じ。アップロードの時の重複と同じく SKIPPED にする
         # (文書には重複の正本を記録済み。重複を無視して取り込む操作で続けられる。#5313)。
         await _skip_ingestion_job(
             oracle, job, skip_reason=DUPLICATE_CONTENT_SKIP_REASON, lease_owner=lease_owner

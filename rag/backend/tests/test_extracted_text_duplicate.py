@@ -37,7 +37,7 @@ from tests.test_ingestion_strategy import (
     _stub_parser_service,  # noqa: F401  (fixture)
     isolated_preprocess_save,  # noqa: F401  (fixture)
 )
-from tests.test_oracle_adapter import FakeOraclePool, _oci_settings, _run_inline
+from tests.test_oracle_adapter import FakeOraclePool, SqlCall, _oci_settings, _run_inline
 from tests.test_recipe_activation_baseline import _LeaseOracle
 
 _RECORDS = [
@@ -91,10 +91,10 @@ def test_body_that_differs_by_one_character_has_another_hash(changed: str) -> No
 class _HashStore:
     def __init__(self, canonical: str | None = None) -> None:
         self.canonical = canonical
-        self.calls: list[tuple[str, str, bool]] = []
+        self.calls: list[tuple[str, str | None, bool]] = []
 
     async def record_extracted_text_hash(
-        self, document_id: str, extracted_text_sha256: str, *, judge_duplicate: bool
+        self, document_id: str, extracted_text_sha256: str | None, *, judge_duplicate: bool
     ) -> str | None:
         self.calls.append((document_id, extracted_text_sha256, judge_duplicate))
         return self.canonical if judge_duplicate else None
@@ -180,7 +180,8 @@ async def test_duplicate_gate_stops_before_saving_extraction_and_index() -> None
     storage = FakeObjectStorage()
     seen: list[str] = []
 
-    async def gate(text: str) -> None:
+    async def gate(text: str | None) -> None:
+        assert text is not None
         seen.append(text)
         raise ExtractedTextDuplicateError("doc-source")
 
@@ -209,7 +210,8 @@ async def test_passing_gate_lets_ingestion_continue_to_index() -> None:
     storage = FakeObjectStorage()
     seen: list[str] = []
 
-    async def gate(text: str) -> None:
+    async def gate(text: str | None) -> None:
+        assert text is not None
         seen.append(text)
 
     detail = await _pipeline(oracle, storage).ingest(
@@ -235,7 +237,7 @@ class _DuplicateOracle(_LeaseOracle):
         super().__init__(active=None)
         self.canonical = canonical
         self.duplicate_of = duplicate_of
-        self.hash_calls: list[tuple[str, str, bool]] = []
+        self.hash_calls: list[tuple[str, str | None, bool]] = []
 
     async def get_document(self, document_id: str) -> DocumentDetail:
         detail = await super().get_document(document_id)
@@ -246,7 +248,7 @@ class _DuplicateOracle(_LeaseOracle):
         return {**row, "slot_no": 1}
 
     async def record_extracted_text_hash(
-        self, document_id: str, extracted_text_sha256: str, *, judge_duplicate: bool
+        self, document_id: str, extracted_text_sha256: str | None, *, judge_duplicate: bool
     ) -> str | None:
         self.hash_calls.append((document_id, extracted_text_sha256, judge_duplicate))
         if self.canonical is not None and judge_duplicate:
@@ -338,6 +340,15 @@ def _client(pool: FakeOraclePool) -> OracleClient:
     return OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
 
 
+def _after_lock(pool: FakeOraclePool) -> list[SqlCall]:
+    """同じ本文の確認を 1 つずつにする 2 文(#7607)が最初にあることを確かめ、その後の文を返す。"""
+    lock, unlock, *rest = pool.connection.calls
+    assert lock.statement.split()[:3] == ["INSERT", "INTO", "rag_documents"]
+    assert unlock.statement.split()[:3] == ["DELETE", "FROM", "rag_documents"]
+    assert lock.parameters == unlock.parameters == {"lock_id": "b" * 64}
+    return rest
+
+
 async def test_record_without_judgement_only_writes_the_hash() -> None:
     pool = FakeOraclePool(execute_results=[[{"document_id": "doc-1"}]])
 
@@ -346,14 +357,14 @@ async def test_record_without_judgement_only_writes_the_hash() -> None:
         is None
     )
 
-    statements = [" ".join(call.statement.split()) for call in pool.connection.calls]
+    statements = [" ".join(call.statement.split()) for call in _after_lock(pool)]
     assert len(statements) == 2
     assert statements[0].startswith("SELECT document_id, duplicate_of_document_id")
     assert statements[0].endswith("FOR UPDATE")
     assert statements[1].startswith(
         "UPDATE rag_documents SET extracted_text_sha256 = :extracted_text_sha256"
     )
-    assert pool.connection.calls[1].parameters["extracted_text_sha256"] == "b" * 64
+    assert _after_lock(pool)[1].parameters["extracted_text_sha256"] == "b" * 64
 
 
 async def test_record_with_judgement_points_to_earlier_canonical_in_shared_kb() -> None:
@@ -366,7 +377,7 @@ async def test_record_with_judgement_points_to_earlier_canonical_in_shared_kb() 
     )
 
     assert canonical == "doc-source"
-    statements = [" ".join(call.statement.split()) for call in pool.connection.calls]
+    statements = [" ".join(call.statement.split()) for call in _after_lock(pool)]
     assert len(statements) == 4
     query = statements[2]
     assert "canonical.extracted_text_sha256 = :extracted_text_sha256" in query
@@ -378,8 +389,8 @@ async def test_record_with_judgement_points_to_earlier_canonical_in_shared_kb() 
     assert statements[3].startswith(
         "UPDATE rag_documents SET duplicate_of_document_id = :duplicate_of_document_id"
     )
-    assert "duplicate_of_document_id IS NULL" in statements[3]
-    assert pool.connection.calls[3].parameters["duplicate_of_document_id"] == "doc-source"
+    assert "OR duplicate_of_document_id = :document_id" in statements[3]
+    assert _after_lock(pool)[3].parameters["duplicate_of_document_id"] == "doc-source"
 
 
 async def test_record_does_not_judge_document_already_marked_duplicate() -> None:
@@ -391,7 +402,7 @@ async def test_record_does_not_judge_document_already_marked_duplicate() -> None
         await _client(pool).record_extracted_text_hash("doc-1", "b" * 64, judge_duplicate=True)
         is None
     )
-    assert len(pool.connection.calls) == 2
+    assert len(_after_lock(pool)) == 2
 
 
 async def test_record_for_missing_document_writes_nothing() -> None:
@@ -401,7 +412,7 @@ async def test_record_for_missing_document_writes_nothing() -> None:
         await _client(pool).record_extracted_text_hash("doc-1", "b" * 64, judge_duplicate=True)
         is None
     )
-    assert len(pool.connection.calls) == 1
+    assert len(_after_lock(pool)) == 1
 
 
 async def test_same_extracted_text_documents_groups_other_documents_by_hash() -> None:

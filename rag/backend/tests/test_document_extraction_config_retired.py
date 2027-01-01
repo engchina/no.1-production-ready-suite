@@ -74,7 +74,7 @@ async def test_get_document_does_not_select_document_extraction(
     "function",
     [
         oracle_module._select_document,
-        OracleClient._find_document_by_content_hash_with_oracle,
+        oracle_module._document_id_by_content_hash,
         OracleClient._get_document_with_oracle,
         OracleClient._update_document_status_with_oracle,
     ],
