@@ -5546,7 +5546,12 @@ async def _create_ingestion_job_record(
     if recipe_id is None:
         ensure_recipe = getattr(oracle, "ensure_default_document_recipe", None)
         if callable(ensure_recipe):
-            recipe = await ensure_recipe(document_id)
+            try:
+                recipe = await ensure_recipe(document_id)
+            except KeyError as exc:
+                raise HTTPException(
+                    status_code=404, detail="ドキュメントが見つかりません。"
+                ) from exc
             recipe_id = str(recipe["recipe_id"])
             recipe_revision = int(str(recipe.get("config_revision") or 1))
     release = active_release()
@@ -5582,6 +5587,11 @@ async def _create_ingestion_job_record(
             expected_current_release_id=expected_language_pack_release_id,
             clear_segment_checkpoints=clear_segment_checkpoints,
         )
+    except KeyError as exc:
+        # 登録の前に文書かレシピが削除された(#7605)。
+        raise HTTPException(
+            status_code=404, detail="ドキュメントまたはレシピが見つかりません。"
+        ) from exc
     except ValueError as exc:
         # 同じレシピの待機中・実行中 job がある / レシピ設定が更新された、は競合(409)として返す。
         # 以前は文書単位の投入経路で 500 になっていた(#281)。

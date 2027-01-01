@@ -316,7 +316,7 @@ async def test_enqueue_and_document_deletion_recover_from_a_deadlock(
 ) -> None:
     """文書の削除（区間 → レシピ）と投入（レシピ → 区間）が互いに待っても、deadlock で失敗しない。
 
-    どちらが先に終わっても文書は消え、投入は登録できるか「無い」と断られるかのどちらかになる。
+    どちらが先に終わっても文書は消え、投入は登録できるか 404 になるかのどちらかになる。
     """
     client = OracleClient()
     document_id = await _document(client)
@@ -356,7 +356,7 @@ async def test_enqueue_and_document_deletion_recover_from_a_deadlock(
 
     assert await deleting
     assert deadlocks
-    assert isinstance(enqueued, IngestionJob | KeyError | HTTPException), repr(enqueued)
+    assert isinstance(enqueued, IngestionJob | HTTPException), repr(enqueued)
     if isinstance(enqueued, HTTPException):
         assert enqueued.status_code == 404
     assert await client.get_document(document_id) is None
