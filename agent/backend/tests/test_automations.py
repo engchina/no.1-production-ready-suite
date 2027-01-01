@@ -5,7 +5,8 @@ from __future__ import annotations
 import contextlib
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from app.features.agent.automations import (
     AutomationSchedule,
     ScheduleFrequency,
     automation_store,
+    fire,
     next_run_after,
     scheduler_tick,
 )
@@ -170,6 +172,70 @@ def test_scheduled_automation_creates_runs_and_skips_while_the_previous_runs(sto
     assert [item["run_id"] for item in detail["runs"]] == [again.run_id, run.id]
     assert detail["runs"][1]["status"] == RunStatus.CANCELLED
     assert detail["runs_total"] == 2
+
+
+@pytest.mark.parametrize("first_trigger", ["manual", "schedule"])
+def test_overlapping_starts_create_one_run(
+    store: Path, monkeypatch: MonkeyPatch, first_trigger: str
+) -> None:
+    """Run を作っている途中に重なった回は飛ばす。別の自動実行は待たせない（#7602）。"""
+    del store
+    automation_id, other_id = (
+        client.post("/api/automations", json=BODY).json()["data"]["id"] for _ in range(2)
+    )
+    entered, release = threading.Event(), threading.Event()
+    create = runtime_repository.create_builtin_run
+    held = threading.Lock()
+
+    def slow_create(*args: Any, **kwargs: Any) -> Any:
+        if held.acquire(blocking=False):  # 最初の 1 回だけ、作る直前で止める
+            entered.set()
+            assert release.wait(10)
+        return create(*args, **kwargs)
+
+    monkeypatch.setattr(runtime_repository, "create_builtin_run", slow_create)
+    if first_trigger == "schedule":
+        _due(automation_id)
+    first: Callable[[], Any] = (
+        (lambda: scheduler_tick()[0])
+        if first_trigger == "schedule"
+        else (lambda: fire(automation_id, trigger="manual"))
+    )
+    with ThreadPoolExecutor(1) as pool:
+        started = pool.submit(first)
+        try:
+            assert entered.wait(10)
+            overlapped = client.post(f"/api/automations/{automation_id}/run").json()["data"]
+            other = fire(other_id, trigger="manual")
+        finally:
+            release.set()
+        created = started.result(10)
+
+    assert (overlapped["result"], overlapped["run_id"]) == ("skipped", None)
+    assert (created.result, other.result) == ("created", "created")
+    runs = [
+        run.id
+        for run in runtime_repository.list_runs()
+        if run.metadata.get("automation_id") == automation_id
+    ]
+    assert runs == [created.run_id]
+    assert automation_store.get(automation_id).last_run_id == created.run_id
+
+
+def test_start_can_be_retried_after_an_error(store: Path, monkeypatch: MonkeyPatch) -> None:
+    """Run を作る途中で失敗しても、次の回は実行できる（作成中の印を残さない。#7602）。"""
+    del store
+    automation_id = client.post("/api/automations", json=BODY).json()["data"]["id"]
+    with monkeypatch.context() as patch:
+
+        def broken(*_args: Any, **_kwargs: Any) -> Any:
+            raise RuntimeError("保存先の失敗")
+
+        patch.setattr(runtime_repository, "create_builtin_run", broken)
+        with pytest.raises(RuntimeError, match="保存先の失敗"):
+            fire(automation_id, trigger="manual")
+
+    assert fire(automation_id, trigger="manual").result == "created"
 
 
 def _set_run_status(run_id: str, status: RunStatus) -> None:
