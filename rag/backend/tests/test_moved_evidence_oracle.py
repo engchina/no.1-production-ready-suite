@@ -84,14 +84,18 @@ class Move:
     async def assign(
         self, *ids: str, actor: str = "all", status: int = 200, doc: str | None = None
     ) -> None:
+        path = f"documents/{doc or self.moved.doc}/knowledge-bases"
+        opened = await self.http.get(path, headers={"actor": actor})
+        # 文書が見えない利用者は版も読めない。保存も同じ 404 で断られる。
+        version = opened.json()["data"]["etag"] if opened.status_code == 200 else "unreadable"
         reply = await self.http.put(
-            f"documents/{doc or self.moved.doc}/knowledge-bases",
+            path,
             json={"knowledge_base_ids": ids},
-            headers={"actor": actor},
+            headers={"actor": actor, "If-Match": version},
         )
         assert reply.status_code == status, reply.text[:160]
         if status == 200:
-            assert {row["id"] for row in reply.json()["data"]} == set(ids)
+            assert {row["id"] for row in reply.json()["data"]["knowledge_bases"]} == set(ids)
 
     async def read(self, path: str, actor: str, status: int = 200) -> httpx.Response:
         reply = await self.http.get(path, headers={"actor": actor})
@@ -264,7 +268,8 @@ async def test_shared_membership_does_not_duplicate_source(move: Move) -> None:
     await move.visible(move.run, "all", move.moved, move.fixed)
     await move.visible(move.run, "b", move.moved)
     assert [
-        item["id"] for item in (await move.read(move.moved.membership, "b")).json()["data"]
+        item["id"]
+        for item in (await move.read(move.moved.membership, "b")).json()["data"]["knowledge_bases"]
     ] == [move.b]
 
 
@@ -272,7 +277,7 @@ async def test_limited_manager_preserves_other_membership(move: Move) -> None:
     await move.assign(move.a, move.b)
     await move.assign(move.a, actor="a")
     remaining = await move.read(move.moved.membership, "all")
-    assert {row["id"] for row in remaining.json()["data"]} == {move.a, move.b}
+    assert {row["id"] for row in remaining.json()["data"]["knowledge_bases"]} == {move.a, move.b}
     await move.visible(move.answer, "b", move.moved)
 
 
@@ -287,7 +292,7 @@ async def test_archived_destination_preserves_old_source(move: Move) -> None:
     await OracleClient().archive_knowledge_base(move.b)
     await move.assign(move.b, status=409)
     memberships = await move.read(move.moved.membership, "all")
-    assert [row["id"] for row in memberships.json()["data"]] == [move.a]
+    assert [row["id"] for row in memberships.json()["data"]["knowledge_bases"]] == [move.a]
     await move.read(move.moved.source, "a")
 
 

@@ -29,10 +29,10 @@ async function render(get: () => Promise<GuardrailSettingsData>, update = vi.fn(
   return { host, update, cleanup: () => { act(() => root.unmount()); host.remove(); } };
 }
 
-const off: GuardrailSettingsData = { input_enabled: false, output_enabled: false, oci_configured: true, oci_warning_code: null };
+const off: GuardrailSettingsData = { etag: "v1", input_enabled: false, output_enabled: false, oci_configured: true, oci_warning_code: null };
 
 it("既定は両方とも未選択で、入力だけを選んで保存できる", async () => {
-  const update = vi.fn(async (payload: { input_enabled: boolean; output_enabled: boolean }) => ({ ...off, ...payload }));
+  const update = vi.fn(async (_version: string, payload: { input_enabled: boolean; output_enabled: boolean }) => ({ ...off, ...payload }));
   const { host, cleanup } = await render(async () => off, update);
   try {
     const input = host.querySelector<HTMLInputElement>('input[aria-label="入力を検査する"]')!;
@@ -43,7 +43,7 @@ it("既定は両方とも未選択で、入力だけを選んで保存できる"
     const save = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("保存"))!;
     await act(async () => save.click());
     await flush();
-    expect(update).toHaveBeenCalledWith({ input_enabled: true, output_enabled: false });
+    expect(update).toHaveBeenCalledWith("v1", { input_enabled: true, output_enabled: false });
   } finally { cleanup(); }
 });
 

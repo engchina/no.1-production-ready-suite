@@ -320,8 +320,9 @@ def _check(conn: OracleConnectionProtocol) -> None:
         with pytest.raises(BuildConflict):
             store.enqueue(confirm.model_copy(update={"generation": 1}), available=True)
         retry = confirm.model_copy(update={"request_key": "b"})
-        with pytest.raises(BuildConflict):
+        with pytest.raises(BuildConflict) as busy:
             store.enqueue(retry, available=True)
+        assert busy.value.reason == "BUSY"
         with pytest.raises(KeyError):
             GraphJobs(conn, other, write=True).cancel(job)
         assert GraphJobs(conn, other).history(10, 0).total == 0

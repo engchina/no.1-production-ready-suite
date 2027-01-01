@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
 
 import { expectedSearchablePopoverWidth, findEscapedAbsoluteElements, measureSearchablePanels } from "../../../platform/packages/ui/e2e/layout-checks";
 
@@ -661,4 +661,81 @@ export function inspectorLayout(details: Locator) {
       gap: Math.round((el.getBoundingClientRect().left - surface.right) / rem * 100) / 100,
     };
   });
+}
+
+/** 合成の応答に付ける編集の版（同じ内容なら同じ版。#7588）。 */
+export const editVersion = (value: unknown) => encodeURIComponent(JSON.stringify(value));
+
+/** `GET` / `PUT /api/documents/{id}/knowledge-bases` の応答。 */
+export const documentKnowledgeBases = (refs: { id: string; name: string }[]) => ({
+  etag: editVersion(refs.map(({ id }) => id).sort()),
+  knowledge_bases: refs,
+});
+
+/** 保存の `If-Match` が今の版と違えば、backend と同じ競合の応答を返す（返したら true。#7588）。 */
+export const refusedAsStale = (route: Route, current: unknown) => refusedAsStaleVersion(route, editVersion(current));
+
+/** `refusedAsStale` と同じ。今の版をそのまま渡す。 */
+export async function refusedAsStaleVersion(route: Route, version: string): Promise<boolean> {
+  if (route.request().headers()["if-match"] === `"${version}"`) return false;
+  await route.fulfill({
+    status: 409,
+    json: {
+      data: null,
+      error_code: "EDIT_CONFLICT",
+      error_messages: ["ほかの操作で変更されています。最新の内容を読み込んでください。"],
+      warning_messages: [],
+    },
+  });
+  return true;
+}
+
+/** 画面に戻ったときの、裏の取り直しを起こす。 */
+export const refetchInBackground = (page: Page) =>
+  page.evaluate(() => void window.dispatchEvent(new Event("visibilitychange")));
+
+/** 競合の知らせが出ていることを確かめ、最新の内容を読み込む。 */
+export async function reloadAfterEditConflict(page: Page, testId: string): Promise<void> {
+  const banner = page.getByTestId(testId);
+  await expect(banner.getByRole("alert")).toContainText("ほかの操作で変更されています。");
+  await expectNoPageOverflow(page);
+  await banner.getByRole("button", { name: "最新の内容を読み込む" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "破棄して読み込む" }).click();
+  await expect(banner).toHaveCount(0);
+}
+
+/**
+ * 入力の途中でほかの人が保存したときの共通の確認（#7588）: 裏の取り直しで入力を消さず、保存は断って知らせ、
+ * 「最新の内容を読み込む」で最新の値にそろえる。`latest` は、ほかの人が保存した後の応答。
+ */
+export async function expectEditConflict(
+  page: Page,
+  options: {
+    url: string;
+    latest: unknown;
+    version: string;
+    save: Locator;
+    testId: string;
+    /** 自分の入力が残っていること。 */
+    kept: () => Promise<void>;
+    /** 最新の値になっていること。 */
+    reloaded: () => Promise<void>;
+  },
+): Promise<void> {
+  await page.route(options.url, async (route) => {
+    if (route.request().method() !== "GET") {
+      if (!(await refusedAsStaleVersion(route, options.version))) throw new Error("古い版で保存していません。");
+      return;
+    }
+    await route.fulfill({ json: options.latest });
+  });
+  const refetched = page.waitForResponse(options.url);
+  await refetchInBackground(page);
+  await refetched;
+  await options.kept();
+  await options.save.click();
+  await expect(page.getByTestId(options.testId)).toBeVisible();
+  await options.kept();
+  await reloadAfterEditConflict(page, options.testId);
+  await options.reloaded();
 }

@@ -43,6 +43,7 @@ function recipe(
   status: DocumentRecipeView["status"] = "UPLOADED"
 ): DocumentRecipeView {
   return {
+    etag: "v1",
     recipe_id: recipeId,
     document_id: "doc-1",
     slot_no: slotNo,

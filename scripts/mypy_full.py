@@ -15,6 +15,7 @@ PARSERS = Path("rag/services/parsers")
 PACKAGES = Path("platform/packages")
 # 独立したスクリプトと、利用先で有効になる任意依存だけを検査環境に追加する。
 EXTRAS = {
+    Path("docs/manuals/tools"): ("pillow==13.0.0",),
     Path("platform/deploy"): ("oracledb==4.0.2",),
     Path("terraform/stack/paf"): ("oracledb==3.3.0",),
     ENGINE: ("anthropic==2.18.0",),

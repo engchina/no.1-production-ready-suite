@@ -357,7 +357,7 @@ class EnvFieldReloader:
         別の行の変更で、`.env` の古い値へ戻してしまう。読めなければ `settings` の値を基準にする。
         """
         with self._lock:
-            self._loaded = self._signature()
+            signature = self._signature()
             source: BaseSettings = settings
             try:
                 source = self._settings_cls(_env_file=tuple(self._env_files()))
@@ -366,6 +366,7 @@ class EnvFieldReloader:
                     "env_settings_reload_failed", extra={"error_type": type(exc).__name__}
                 )
             self._snapshot = {field: getattr(source, field) for field in self._fields}
+            self._loaded = signature
 
     def reset(self) -> None:
         """テストや Settings の作り直しのために、基準を忘れる。"""
@@ -374,7 +375,11 @@ class EnvFieldReloader:
             self._snapshot = None
 
     def reload_if_changed(self, settings: BaseSettings) -> list[str]:
-        """`.env` が変わっていれば読み直し、反映した項目の名前を返す。"""
+        """`.env` が変わっていれば読み直し、反映した項目の名前を返す。
+
+        `_loaded` は反映が終わってから更新する。先に更新すると、同時に呼んだ別の thread が古い
+        Settings のまま「読み直し済み」と判断し、その値で編集の版を比べてしまう（#7588）。
+        """
         signature = self._signature()
         if signature == self._loaded:
             return []
@@ -382,13 +387,13 @@ class EnvFieldReloader:
             if signature == self._loaded:
                 return []
             previous_signature, previous_snapshot = self._loaded, self._snapshot
-            self._loaded = signature
             try:
                 fresh = self._settings_cls(_env_file=tuple(self._env_files()))
             except Exception as exc:  # noqa: BLE001 - 読み直しの失敗でリクエストを止めない
                 logger.warning(
                     "env_settings_reload_failed", extra={"error_type": type(exc).__name__}
                 )
+                self._loaded = signature
                 return []
             snapshot = {field: getattr(fresh, field) for field in self._fields}
             self._snapshot = snapshot
@@ -396,6 +401,7 @@ class EnvFieldReloader:
                 path for path, _, _ in previous_signature
             ] == [path for path, _, _ in signature]
             if previous_snapshot is None or not same_files:
+                self._loaded = signature
                 return []
             environ = {name.upper() for name in os.environ}
             changed: list[str] = []
@@ -405,4 +411,5 @@ class EnvFieldReloader:
                 if snapshot[field] != previous_snapshot.get(field):
                     setattr(settings, field, snapshot[field])
                     changed.append(field)
+            self._loaded = signature
             return changed

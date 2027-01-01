@@ -173,13 +173,21 @@ def test_retrieval_where_always_applies_effective_period_with_today() -> None:
     assert binds["filter_as_of"] == settings_today().isoformat()
 
 
+ANY_VERSION = {"If-Match": '"any"'}
+
+
 class FakeDocumentOracle:
     def __init__(self) -> None:
         self.saved: DocumentClassification | None = None
 
     async def save_document_classification(
-        self, document_id: str, classification: DocumentClassification
+        self,
+        document_id: str,
+        classification: DocumentClassification,
+        *,
+        expected_etag: str | None = None,
     ) -> DocumentDetail:
+        assert expected_etag == "any"
         if document_id != "doc-1":
             raise KeyError(document_id)
         self.saved = classification
@@ -199,6 +207,7 @@ def test_put_classification_saves_and_returns_detail(monkeypatch: pytest.MonkeyP
     response = client.put(
         "/api/documents/doc-1/classification",
         json={"large_category": "経理", "effective_from": "2026-04-01"},
+        headers=ANY_VERSION,
     )
 
     assert response.status_code == 200
@@ -218,8 +227,13 @@ def test_put_classification_validates_and_returns_404(monkeypatch: pytest.Monkey
     invalid = client.put(
         "/api/documents/doc-1/classification",
         json={"effective_from": "2026-05-01", "effective_to": "2026-04-01"},
+        headers=ANY_VERSION,
     )
-    missing = client.put("/api/documents/doc-x/classification", json={"large_category": "経理"})
+    missing = client.put(
+        "/api/documents/doc-x/classification",
+        json={"large_category": "経理"},
+        headers=ANY_VERSION,
+    )
 
     assert invalid.status_code == 422
     assert missing.status_code == 404

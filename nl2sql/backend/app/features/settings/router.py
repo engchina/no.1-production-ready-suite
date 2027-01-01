@@ -147,7 +147,7 @@ router.include_router(
 router.include_router(
     build_answer_notice_router(
         load=lambda: get_security_service().load_answer_notice(),
-        save=lambda record: get_security_service().save_answer_notice(record),
+        save=lambda record, etag: get_security_service().save_answer_notice(record, etag),
     )
 )
 # 安全チェック（OCI Guardrails）の有効化は3製品で1つの設定（platform/.env。#5061・#5063）。

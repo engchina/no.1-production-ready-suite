@@ -967,8 +967,12 @@ function editEtag(fields: readonly string[], item: Json): string {
 }
 
 function requireEditVersion(fields: readonly string[], item: Json, ifMatch: string | undefined) {
+  requireVersion(editEtag(fields, item), ifMatch);
+}
+
+function requireVersion(version: string, ifMatch: string | undefined) {
   if (!ifMatch) throw new HttpError(428, "編集を始めたときの版（If-Match）がありません。画面を再読み込みしてください。");
-  if (ifMatch !== `"${editEtag(fields, item)}"`) {
+  if (ifMatch !== `"${version}"`) {
     throw new HttpError(409, "ほかの操作で変更されています。最新の内容を読み込んでください。", "EDIT_CONFLICT");
   }
 }
@@ -2293,6 +2297,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     // 管理者の評価（#774）。本人の評価とは別に残す。
     if (method === "PUT" && at("runs", "*", "admin-review")) {
       if (run.status !== "completed") throw new HttpError(409, "回答が出た Run にだけ評価を付けられます。");
+      requireVersion(String((run.admin_review as Json | null)?.etag ?? "unrated"), ifMatch);
       const helpful = body.rating === "helpful";
       if (!helpful && !body.reason) throw new HttpError(422, "解決しなかった理由を選んでください。");
       run.admin_review = {
@@ -2301,6 +2306,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
         comment: helpful ? "" : String(body.comment ?? "").trim(),
         user_uuid: "local",
         updated_at: MOCK_NOW,
+        etag: editEtag(["rating", "reason", "comment"], body),
       };
       return run;
     }

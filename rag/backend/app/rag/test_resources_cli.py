@@ -72,8 +72,9 @@ class ManagementApi:
         self.client = client
         self.base = base.rstrip("/")
 
-    def call(self, method: str, path: str, **kwargs: Any) -> Any:
-        headers: dict[str, str] = {}
+    def call(self, method: str, path: str, *, version: str | None = None, **kwargs: Any) -> Any:
+        """`version` は、読んだときの編集の版（更新の API が `If-Match` で求める。#7588）。"""
+        headers: dict[str, str] = {} if version is None else {"If-Match": version}
         for cookie in self.client.cookies.jar:
             if "csrf" in cookie.name.lower() and cookie.value:
                 headers["X-CSRF-Token"] = cookie.value
@@ -203,7 +204,10 @@ class Rebuilder:
         jobs = self.rag.call("GET", jobs_path)
         if not jobs and found["status"] == "UPLOADED":
             current = self.rag.call(
-                "PUT", f"{path}/{document_id}/recipes/{current['recipe_id']}", json=recipe
+                "PUT",
+                f"{path}/{document_id}/recipes/{current['recipe_id']}",
+                version=current["etag"],
+                json=recipe,
             )
         elif not _matches(current["effective_processing_config"], recipe):
             raise RebuildError("既存文書の処理設定が異なります。上書きせず停止します。")

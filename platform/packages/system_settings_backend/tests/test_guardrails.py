@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from pr_system_settings import guardrails
+from pr_system_settings.edit_version_coverage import latest_settings_headers
 from pr_system_settings.guardrails import (
     GuardrailInspection,
     GuardrailPolicy,
@@ -349,7 +350,9 @@ def test_router_saves_platform_env_after_readiness(
     env_file = tmp_path / "platform.env"
     client = _router_client(settings, env_file)
     response = client.patch(
-        "/settings/guardrail", json={"input_enabled": True, "output_enabled": False}
+        "/settings/guardrail",
+        headers=latest_settings_headers(client, "/settings/guardrail"),
+        json={"input_enabled": True, "output_enabled": False},
     )
     assert response.status_code == 200
     assert response.json()["data"]["input_enabled"] is True
@@ -368,7 +371,9 @@ def test_router_rejects_enabling_without_compartment(tmp_path: Any) -> None:
     body = client.get("/settings/guardrail").json()["data"]
     assert body["oci_warning_code"] == "oci_guardrails_compartment_missing"
     response = client.patch(
-        "/settings/guardrail", json={"input_enabled": False, "output_enabled": True}
+        "/settings/guardrail",
+        headers={"If-Match": body["etag"]},
+        json={"input_enabled": False, "output_enabled": True},
     )
     assert response.status_code == 422
     assert settings.guardrails_output_enabled is False

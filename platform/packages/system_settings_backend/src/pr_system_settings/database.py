@@ -30,13 +30,14 @@ from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
-from fastapi import APIRouter, File, HTTPException, Response, UploadFile, params
+from fastapi import APIRouter, File, Header, HTTPException, Response, UploadFile, params
 from fastapi.concurrency import run_in_threadpool
+from pr_backend_core.api.edit_version import edit_etag, require_if_match
 from pr_backend_core.schemas import ApiResponse
 from pydantic import BaseModel, Field, field_validator
 
 from .aidp import AidpIntegrationData, RunOnConnection, aidp_configured, load_aidp_integration
-from .env_file import write_env_values
+from .env_file import versioned_env_update, write_env_values
 from .oci import oci_config_file, oci_profile, read_runtime_oci_config
 from .oci_auth import pem_file_is_encrypted, resolve_oci_key_file
 from .oci_database import AutonomousDatabaseInfo, OciDatabaseClient, WalletDownloadTooLargeError
@@ -94,6 +95,11 @@ class DatabaseSettingsData(BaseModel):
     # Oracle AI Data Platform の OCID が設定されているか（画面が区画を出すかを決める。#5931）。
     aidp_configured: bool = False
     config_source: Literal["runtime"]
+    # 編集の版。保存のときに `If-Match` で送る（D-7584・#7588）。
+    # 秘密の値（パスワード）は含めない。
+    etag: str
+    # ADB の設定（OCID・リージョン）の版。接続の設定とは別に保存する。
+    adb_etag: str
 
 
 class DatabasePasswordRevealData(BaseModel):
@@ -135,6 +141,8 @@ class AdbInfoData(BaseModel):
     cpu_core_count: int | None = None
     data_storage_size_in_tbs: float | None = None
     region: str | None = None
+    # 設定を保存したときだけ、保存した後の編集の版（`DatabaseSettingsData.adb_etag`）を返す。
+    settings_etag: str | None = None
 
 
 class DatabaseSettingsUpdate(BaseModel):
@@ -231,6 +239,30 @@ def secret_value(*, current: str, update: str | None, clear: bool) -> str:
 ExtraReadiness = Callable[[Any], str | None]
 
 
+def _connection_security_value(settings: Any) -> DatabaseConnectionSecurity:
+    return "walletless_tls" if connection_security(settings) == "walletless_tls" else "wallet_mtls"
+
+
+def _database_etag(settings: Any) -> str:
+    """接続の設定の編集の版（画面に見せる値だけ。パスワードは含めない）。"""
+    return edit_etag(
+        {
+            "user": _s(settings, "oracle_user"),
+            "dsn": _s(settings, "oracle_dsn"),
+            "connection_security": _connection_security_value(settings),
+        }
+    )
+
+
+def _adb_settings_etag(settings: Any) -> str:
+    return edit_etag(
+        {
+            "adb_ocid": _s(settings, "oracle_adb_ocid"),
+            "region": _s(settings, "resolved_oracle_adb_region"),
+        }
+    )
+
+
 def database_settings_data(
     settings: Any, extra_readiness: ExtraReadiness | None = None
 ) -> DatabaseSettingsData:
@@ -247,9 +279,7 @@ def database_settings_data(
         user=_s(settings, "oracle_user"),
         dsn=_s(settings, "oracle_dsn"),
         driver_mode="thick" if driver_mode(settings) == "thick" else "thin",
-        connection_security=(
-            "walletless_tls" if connection_security(settings) == "walletless_tls" else "wallet_mtls"
-        ),
+        connection_security=_connection_security_value(settings),
         client_lib_dir=_s(settings, "oracle_client_lib_dir"),
         wallet_dir=wallet_dir,
         wallet_uploaded=wallet_configured,
@@ -265,6 +295,8 @@ def database_settings_data(
         region=_s(settings, "resolved_oracle_adb_region"),
         aidp_configured=aidp_configured(settings),
         config_source="runtime",
+        etag=_database_etag(settings),
+        adb_etag=_adb_settings_etag(settings),
     )
 
 
@@ -1392,15 +1424,20 @@ def build_database_router(
     @router.patch("/database", response_model=ApiResponse[DatabaseSettingsData], dependencies=write)
     def update_database_settings(
         payload: DatabaseSettingsUpdate,
+        if_match: Annotated[str | None, Header(alias="If-Match")] = None,
     ) -> ApiResponse[DatabaseSettingsData]:
-        settings = get_settings()
-        # 保存に成功してから runtime へ反映する。
-        candidate = database_settings_candidate(
-            settings, payload, connection_security_enabled=connection_security_enabled
-        )
-        fields = _updated_database_fields(payload)
-        _persist_database_settings(candidate, env_file(), fields)
-        _apply_database_settings(settings, candidate, fields)
+        expected = require_if_match(if_match)
+        env_path = env_file()
+        with versioned_env_update(
+            env_path, get_settings=get_settings, version_of=_database_etag, expected=expected
+        ) as settings:
+            # 保存に成功してから runtime へ反映する。
+            candidate = database_settings_candidate(
+                settings, payload, connection_security_enabled=connection_security_enabled
+            )
+            fields = _updated_database_fields(payload)
+            _persist_database_settings(candidate, env_path, fields)
+            _apply_database_settings(settings, candidate, fields)
         saved(settings)
         return ApiResponse(data=data(settings))
 
@@ -1615,13 +1652,28 @@ def build_database_router(
     @router.post(
         "/database/adb/settings", response_model=ApiResponse[AdbInfoData], dependencies=write
     )
-    async def update_adb_settings(payload: AdbSettingsUpdate) -> ApiResponse[AdbInfoData]:
-        settings = get_settings()
-        candidate = settings.model_copy(deep=True)
-        _apply_adb_settings(candidate, payload)
-        await run_in_threadpool(_persist_adb_settings, candidate, env_file())
-        _apply_adb_settings(settings, payload)
-        info = await load_adb_info(settings)
+    async def update_adb_settings(
+        payload: AdbSettingsUpdate,
+        if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+    ) -> ApiResponse[AdbInfoData]:
+        expected = require_if_match(if_match)
+        env_path = env_file()
+
+        def save_settings() -> Any:
+            with versioned_env_update(
+                env_path,
+                get_settings=get_settings,
+                version_of=_adb_settings_etag,
+                expected=expected,
+            ) as current:
+                candidate = current.model_copy(deep=True)
+                _apply_adb_settings(candidate, payload)
+                _persist_adb_settings(candidate, env_path)
+                _apply_adb_settings(current, payload)
+                return current, _adb_settings_etag(current)
+
+        settings, settings_etag = await run_in_threadpool(save_settings)
+        info = (await load_adb_info(settings)).model_copy(update={"settings_etag": settings_etag})
         if info.status == "success":
             # 操作履歴には押した操作（保存）が分かる文を出す（読み取りの文のままにしない。#6454）。
             info = info.model_copy(

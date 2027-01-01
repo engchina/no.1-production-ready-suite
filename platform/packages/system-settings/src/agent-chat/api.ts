@@ -495,6 +495,8 @@ export interface RunFeedback {
   undelivered?: ("rag" | "nl2sql")[];
   user_uuid: string | null;
   updated_at: string;
+  /** 管理者の評価の編集の版。保存のときに `If-Match` で送る（#7588。評価が無いときは `unrated`）。 */
+  etag?: string;
 }
 
 export interface RunFeedbackPayload {
@@ -891,9 +893,10 @@ export const agentApi = {
       body: JSON.stringify(payload),
     }),
   /** 管理者の評価（#774。Agent 管理の権限）。 */
-  putRunAdminReview: (runId: string, payload: RunFeedbackPayload) =>
+  putRunAdminReview: (runId: string, version: string, payload: RunFeedbackPayload) =>
     requestRun(`/api/runs/${encodeURIComponent(runId)}/admin-review`, {
       method: "PUT",
+      headers: { "If-Match": `"${version}"` },
       body: JSON.stringify(payload),
     }),
   /** 会話（Run の一覧）。チャットは取り直しの `signal`（中止・待ち時間の上限）を渡す（#1160）。 */

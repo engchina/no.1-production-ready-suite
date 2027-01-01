@@ -163,7 +163,7 @@ async function data(page: Page, options: Partial<Controls> = {}) {
   await page.route("**/api/knowledge-bases**", (r) => r.fulfill({ json: ok(paged([kbDetail])) }));
   await page.route("**/api/knowledge-bases/kb-1", (r) => r.fulfill({ json: ok(kbDetail) }));
   await page.route("**/api/knowledge-bases/kb-1/extraction-fields", (r) =>
-    r.fulfill({ json: ok({ inherits_default: true, fields: [] }) }),
+    r.fulfill({ json: ok({ etag: "v1", inherits_default: true, fields: [] }) }),
   );
   await page.route(/\/api\/knowledge-bases\/kb-1\/wiki(?:\?.*)?$/, (r) =>
     r.fulfill({ json: ok({ counts: { READY: files.length }, documents: paged([]) }) }),

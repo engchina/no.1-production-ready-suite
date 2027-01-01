@@ -4,12 +4,13 @@ import type { ExternalParserConnectionData } from "@/lib/api";
 
 import {
   connectionFormFromSettings,
-  connectionFormIsDirty,
   connectionUpdatePayload,
+  sameConnectionForm,
   validateConnectionForm,
 } from "./ExternalConnectionSheet.logic";
 
 const saved: ExternalParserConnectionData = {
+  etag: "v1",
   backend: "dots_ocr",
   protocol: "openai_chat_completions",
   endpoint: "https://parser.example.com/v1",
@@ -32,21 +33,21 @@ describe("外部 GPU 解析エンジンの接続の編集", () => {
   it("未設定は既定の Model を初期値にし、未編集なら変更なしと判定する", () => {
     const form = connectionFormFromSettings("dots_ocr", undefined);
     expect(form.model).toBe("rednote-hilab/dots.mocr");
-    expect(connectionFormIsDirty("dots_ocr", form, undefined)).toBe(false);
+    expect(sameConnectionForm(form, connectionFormFromSettings("dots_ocr", undefined))).toBe(true);
   });
 
   it("前後の空白だけの違いは変更に数えない", () => {
     const form = { ...connectionFormFromSettings("dots_ocr", saved), endpoint: " https://parser.example.com/v1 " };
-    expect(connectionFormIsDirty("dots_ocr", form, saved)).toBe(false);
+    expect(sameConnectionForm(form, connectionFormFromSettings("dots_ocr", saved))).toBe(true);
   });
 
   it("欄の値・新しい API key・保存済みのキーの削除を変更と判定する", () => {
     const base = connectionFormFromSettings("dots_ocr", saved);
-    expect(connectionFormIsDirty("dots_ocr", base, saved)).toBe(false);
-    expect(connectionFormIsDirty("dots_ocr", { ...base, endpoint: "https://other.example.com" }, saved)).toBe(true);
-    expect(connectionFormIsDirty("dots_ocr", { ...base, model: "other" }, saved)).toBe(true);
-    expect(connectionFormIsDirty("dots_ocr", { ...base, api_key: "synthetic" }, saved)).toBe(true);
-    expect(connectionFormIsDirty("dots_ocr", { ...base, clear_api_key: true }, saved)).toBe(true);
+    expect(sameConnectionForm(base, connectionFormFromSettings("dots_ocr", saved))).toBe(true);
+    expect(sameConnectionForm({ ...base, endpoint: "https://other.example.com" }, connectionFormFromSettings("dots_ocr", saved))).toBe(false);
+    expect(sameConnectionForm({ ...base, model: "other" }, connectionFormFromSettings("dots_ocr", saved))).toBe(false);
+    expect(sameConnectionForm({ ...base, api_key: "synthetic" }, connectionFormFromSettings("dots_ocr", saved))).toBe(false);
+    expect(sameConnectionForm({ ...base, clear_api_key: true }, connectionFormFromSettings("dots_ocr", saved))).toBe(false);
   });
 
   it("API key は入力したときだけ送り、削除は明示したときだけ送る", () => {
