@@ -10,7 +10,6 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import re
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -67,44 +66,6 @@ def test_select_document_does_not_read_document_preprocess_artifact() -> None:
     source = inspect.getsource(oracle_module._select_document)
 
     assert "preprocess_artifact" not in source
-
-
-def test_reset_document_ingestion_outputs_has_no_preprocess_artifact_option() -> None:
-    """再取込の初期化は文書の行の preprocess_artifact を消す引数を持たない（読み手が無い）。"""
-    for function in (
-        OracleClient.reset_document_ingestion_outputs,
-        OracleClient._reset_document_ingestion_outputs_with_oracle,
-    ):
-        assert "clear_preprocess_artifact" not in inspect.signature(function).parameters
-    source = inspect.getsource(OracleClient._reset_document_ingestion_outputs_with_oracle)
-    assert "preprocess_artifact" not in source
-
-
-async def test_reset_document_ingestion_outputs_update_does_not_touch_preprocess_artifact(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """初期化の UPDATE rag_documents は preprocess_artifact を書かない。"""
-    pool = FakeOraclePool()
-    client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
-    document = StoredDocument(
-        id="doc-a",
-        file_name="a.txt",
-        status=FileStatus.INDEXED,
-        uploaded_at=datetime(2026, 1, 1, tzinfo=UTC),
-    )
-    monkeypatch.setattr(oracle_module, "_select_document_state", lambda *_: document)
-    monkeypatch.setattr(oracle_module, "_lock_document_with_served_output", lambda *_: False)
-    monkeypatch.setattr(oracle_module, "_document_detail_in_transaction", lambda *_: object())
-
-    await client.reset_document_ingestion_outputs("doc-a")
-
-    updates = [
-        _normalized(call.statement)
-        for call in pool.connection.calls
-        if "UPDATE rag_documents" in _normalized(call.statement)
-    ]
-    assert updates, "文書の行の状態は戻す"
-    assert all("preprocess_artifact" not in statement for statement in updates)
 
 
 class _CapturingOracle:

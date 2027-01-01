@@ -108,17 +108,14 @@ async def test_real_enqueue_stops_missing_recipe_before_reset_or_dispatch(
             quality_warnings=[],
         ),
     )
-    # 設定解決は別の責務。実ensureを通るEXTRACT/served分岐までの前提だけ固定する。
+    # 設定解決は別の責務。実ensureを通るEXTRACT/servedの確認・job の作成までの前提だけ固定する。
     monkeypatch.setattr(routes, "_default_recipe_settings", AsyncMock(return_value=object()))
     monkeypatch.setattr(routes, "_raise_if_parser_source_blocked", AsyncMock())
-    monkeypatch.setattr(routes, "_has_served_output", AsyncMock(return_value=True))
-    reset, create, dispatch = AsyncMock(), AsyncMock(), AsyncMock()
-    monkeypatch.setattr(routes, "_reset_document_outputs_for_extract", reset)
-    monkeypatch.setattr(routes, "_create_ingestion_job_record", create)
+    create, dispatch = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(OracleClient, "create_ingestion_job", create)
     monkeypatch.setattr(routes, "_dispatch_ingestion_job", dispatch)
     with pytest.raises(KeyError, match="既定の処理レシピが見つかりません"):
         await routes._enqueue_ingestion_job_for_document("doc-1", force=True, phase=phase)
-    reset.assert_not_called()
     create.assert_not_called()
     dispatch.assert_not_called()
     assert len(_statements(pool)) == 1 and _write_statements(pool) == []

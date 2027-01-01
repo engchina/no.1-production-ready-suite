@@ -1,10 +1,10 @@
 ---
 title: "RAG アーキテクチャ"
-version: 3.0.0
+version: 3.0.1
 status: approved
 owner: rag
 created: 2026-06-14
-updated: 2026-12-28
+updated: 2027-01-01
 ---
 
 # RAG アーキテクチャ
@@ -38,15 +38,15 @@ updated: 2026-12-28
 
 2. 解析（本文の抽出）と索引
    - API: `POST /api/documents/{document_id}/ingestion-jobs`（文書の既定レシピ）/ `POST /api/documents/{document_id}/recipes/{recipe_id}/ingestion-jobs`（レシピ単位）で取込 job を投入する。確認待ちの工程は `POST /api/documents/{document_id}/recipes/{recipe_id}/approve` で次の工程へ進める。
-   - 一括の投入（#2674）: `POST /api/documents/ingestion-jobs/bulk`（`{"document_ids": [...]}`。1 回に最大 10,000 件）は、文書ごとに 受付済み（`accepted`）/ 既に処理中（`already_active`）/ スキップ（`skipped`）/ 受付不可（`rejected`）と理由を判定し、受け付けた文書のレシピ1の job（QUEUED）を永続化してから結果を返す（`app/rag/bulk_ingestion.py`・`app/clients/oracle_bulk_ingestion_store.py`）。一度も取り込んでいない文書は状態の読み込みと job の登録をまとめて行い（IN と `executemany`。500 件ごとの transaction でレシピの行を lock して待機中・実行中の job を確かめ直す）、前回の出力の初期化が要る文書は 1 件の投入と同じ処理を並行数 4 で行う。流量制限（`ingest`）は要求 1 回として数え、高コストの処理の並行数は取込 worker が制御する。同じレシピに待機中・実行中の job があれば作らないため、通信断の後の再送で二重に登録しない。画面の「条件に一致する文書をすべて選ぶ」は `GET /api/documents/ids`（一覧と同じ条件の ID）で対象を読む。
+   - 一括の投入（#2674）: `POST /api/documents/ingestion-jobs/bulk`（`{"document_ids": [...]}`。1 回に最大 10,000 件）は、文書ごとに 受付済み（`accepted`）/ 既に処理中（`already_active`）/ スキップ（`skipped`）/ 受付不可（`rejected`）と理由を判定し、受け付けた文書のレシピ1の job（QUEUED）を永続化してから結果を返す（`app/rag/bulk_ingestion.py`・`app/clients/oracle_bulk_ingestion_store.py`）。一度も取り込んでいない文書は状態の読み込みと job の登録をまとめて行い（IN と `executemany`。500 件ごとの transaction でレシピの行を lock して待機中・実行中の job を確かめ直す）、一度取り込んだ文書は 1 件の投入と同じ処理を並行数 4 で行う。流量制限（`ingest`）は要求 1 回として数え、高コストの処理の並行数は取込 worker が制御する。同じレシピに待機中・実行中の job があれば作らないため、通信断の後の再送で二重に登録しない。画面の「条件に一致する文書をすべて選ぶ」は `GET /api/documents/ids`（一覧と同じ条件の ID）で対象を読む。
    - 解析は parser のサービス（`rag/services/parsers/*`）へ HTTP で委ねる（backend の process の中では解析しない。サービスに届かないときに別の解析へ切り替えない）。解析エンジン（取込・検索・回答設定 > 文書解析。文書レシピで上書きできる）は Docling（既定。PDF と画像）・Unstructured・構造化レコード（`structured_records_jsonl`）・XML の木（`xml_tree_json`）。Dots.OCR は準備中で、まだ選べない（#3374。OCI Document Understanding は #6263 で削除した）。Office・Excel・CSV は前処理（`rag/services/preprocess/*`）で PDF / JSONL にしてから解析する。VLM に文書全体を読ませる解析は持たない（#2042・#270）。図と画像入りの表の説明は、解析の後に既定の Vision モデルで作る（`RAG_VISION_ENABLED`。[rag-engine.md の設定一覧](./rag-engine.md#設定一覧)）。LLM / Vision のモデルは「モデル設定」の接続（既定は OCI Enterprise AI）を使う。
    - Object Storage から取得した原本 bytes は、保存済み `file_size_bytes` / `content_sha256` と照合してから解析へ渡す。
    - サイズまたは SHA-256 が一致しない場合は `ERROR` にし、409 で拒否する。
    - 解析の結果は `StructuredExtraction` で Pydantic 検証してから保存する。`raw_text` に加えて `elements`（`title` / `text` / `list` / `table` / `figure` / `header` / `footer` 等）を持ち、page number、bbox、section path、confidence、parser metadata を保存できる。
    - `elements` の無い抽出結果は `raw_text` から要素を推定し、`raw_text` の無い構造化結果は検索可能な element から本文を合成する。
    - `GET /api/documents/{document_id}/recipes/{recipe_id}/extraction-export?format=json|markdown|html|chunks` で、レシピの保存済み `StructuredExtraction` を JSON / Markdown / escaped HTML / 非 embedding chunk view として監査できる。文書の詳細の「エクスポート」タブで Markdown / HTML / JSON とチャンクの JSON をダウンロード・コピーできる（`download=true` で添付として返す。内容の確認は「本文」「要素」「チャンク」「要約」タブが担う。#561）。HTML は `tables[].cells` を safe `<table>` として再構成し、row / col / bbox lineage を保持する。保存済みの抽出結果から作り、再解析や外部の LLM / vector DB の呼び出しは行わない。
-   - 実行中の文書（`PREPROCESSING` / `INGESTING` / `CHUNKING` / `INDEXING`）と、同じレシピに待機中・実行中の job がある文書への投入は 409 にする。
-   - `INDEXED` の文書は、`force` なしなら job を `already_indexed` の SKIPPED にする。`force=true` は `INDEXED` の再取込に使える。再取込の間、検索に出している版（chunk・索引・抽出結果）は新しい版へ切り替わるまで残す（#4115）。
+   - 実行中の文書（`PREPROCESSING` / `INGESTING` / `CHUNKING` / `INDEXING`）と、同じレシピに待機中・実行中の job がある文書への投入は 409 にする。断った投入は何も消さない（レシピの行の lock の中で job の有無を確かめてから登録する。#7605）。
+   - `INDEXED` の文書は、`force` なしなら job を `already_indexed` の SKIPPED にする。`force=true` は `INDEXED` の再取込に使える。再取込の間、前の結果（chunk・索引・抽出結果）は新しい版へ切り替わるまで残す（検索に出している版は #4115、確認待ちなどで検索に出していない結果も #7605）。投入で消すのは、job を登録するレシピの区間の checkpoint だけで、解析は最初からやり直す。
    - **工程と止める場所**: 取込は 前処理（PREPROCESS）→ 解析（EXTRACT）→ 分割（CHUNK）→ 索引（INDEX）の工程で進む。既定では工程の間で止めずに続ける（`RAG_AUTO_PARSE_AFTER_PREPROCESS_ENABLED`・`RAG_AUTO_CHUNK_AFTER_EXTRACT_ENABLED`・`RAG_AUTO_INDEX_AFTER_CHUNK_ENABLED`。既定はすべて true）。false にした工程の後は `PREPROCESSED` / `REVIEW`（解析の結果の確認待ち）/ `CHUNKED` で止まり、文書の詳細で結果を確かめてから approve の API で次の工程へ進める。後の工程は保存済みの `StructuredExtraction` を使い、解析し直さない。
    - `INDEXED` は chunk、embedding、Oracle 保存、chunk_set、extraction artifact が揃った文書だけに付与する。検索の対象は `INDEXED` の文書の有効な chunk_set だけで、ナレッジベースの範囲は文書の所属（`rag_document_knowledge_bases`）で決める。
 

@@ -317,64 +317,16 @@ class FakeWorkspaceOracle:
         self.documents[document_id] = updated
         return updated
 
-    async def reset_document_ingestion_outputs(
+    async def create_ingestion_job(
         self,
-        document_id: str,
+        job: IngestionJob,
         *,
-        status: FileStatus = FileStatus.UPLOADED,
-        error_message: str | None = None,
-    ) -> DocumentDetail:
-        detail = self.documents[document_id]
-        updated = detail.model_copy(
-            update={
-                "status": status,
-                "error_message": error_message,
-                "indexed_at": None,
-            }
-        )
-        self.documents[document_id] = updated
-        self.chunks.pop(document_id, None)
-        self.ingestion_segments.pop(document_id, None)
-        return updated
-
-    async def reset_document_chunk_outputs(
-        self,
-        document_id: str,
-        *,
-        status: FileStatus = FileStatus.REVIEW,
-        error_message: str | None = None,
-    ) -> DocumentDetail:
-        detail = self.documents[document_id]
-        updated = detail.model_copy(
-            update={
-                "status": status,
-                "error_message": error_message,
-                "indexed_at": None,
-            }
-        )
-        self.documents[document_id] = updated
-        self.chunks.pop(document_id, None)
-        return updated
-
-    async def reset_document_index_outputs(
-        self,
-        document_id: str,
-        *,
-        status: FileStatus = FileStatus.CHUNKED,
-        error_message: str | None = None,
-    ) -> DocumentDetail:
-        detail = self.documents[document_id]
-        updated = detail.model_copy(
-            update={
-                "status": status,
-                "error_message": error_message,
-                "indexed_at": None,
-            }
-        )
-        self.documents[document_id] = updated
-        return updated
-
-    async def create_ingestion_job(self, job: IngestionJob) -> IngestionJob:
+        expected_current_release_id: str | None = None,
+        clear_segment_checkpoints: bool = False,
+    ) -> IngestionJob:
+        _ = expected_current_release_id
+        if clear_segment_checkpoints:
+            self.ingestion_segments.pop(job.document_id, None)
         self.ingestion_jobs[job.id] = job
         return job
 
@@ -1812,10 +1764,10 @@ def test_document_processing_config_resolves_preprocess_profile_and_auto_advance
     assert effective.auto_index_after_chunk_enabled is True
 
 
-def test_document_chunk_reprocess_resets_downstream_only(
+def test_document_chunk_reprocess_keeps_previous_result(
     fake_document_dependencies: FakeWorkspaceOracle,
 ) -> None:
-    """CHUNK から再処理すると抽出は保持し、chunk 以降だけ削除する。"""
+    """CHUNK から再処理しても、投入では文書の状態と前の chunk を変えない（#7605）。"""
     document_id = _upload("chunk-reprocess.txt", b"chunk source", "text/plain")
     detail = fake_document_dependencies.documents[document_id]
     fake_document_dependencies.documents[document_id] = detail.model_copy(
@@ -1841,16 +1793,14 @@ def test_document_chunk_reprocess_resets_downstream_only(
     assert resp.status_code == 200
     job = resp.json()["data"]
     assert job["phase"] == "CHUNK"
-    reset = fake_document_dependencies.documents[document_id]
-    assert reset.status == FileStatus.REVIEW
-    assert reset.indexed_at is None
-    assert fake_document_dependencies.chunks.get(document_id) is None
+    assert fake_document_dependencies.documents[document_id].status == FileStatus.INDEXED
+    assert len(fake_document_dependencies.chunks[document_id]) == 1
 
 
 def test_document_index_reprocess_keeps_chunks(
     fake_document_dependencies: FakeWorkspaceOracle,
 ) -> None:
-    """INDEX から再処理すると chunk は保持し、索引状態だけ戻す。"""
+    """INDEX から再処理しても、投入では文書の状態と前の chunk を変えない（#7605）。"""
     document_id = _upload("index-reprocess.txt", b"index source", "text/plain")
     detail = fake_document_dependencies.documents[document_id]
     fake_document_dependencies.documents[document_id] = detail.model_copy(
@@ -1877,68 +1827,8 @@ def test_document_index_reprocess_keeps_chunks(
     assert resp.status_code == 200
     job = resp.json()["data"]
     assert job["phase"] == "INDEX"
-    reset = fake_document_dependencies.documents[document_id]
-    assert reset.status == FileStatus.CHUNKED
-    assert reset.indexed_at is None
+    assert fake_document_dependencies.documents[document_id].status == FileStatus.INDEXED
     assert fake_document_dependencies.chunks[document_id] == chunks
-
-
-def test_document_ingestion_job_endpoint_clears_previous_outputs_on_force_reingest(
-    fake_document_dependencies: FakeWorkspaceOracle,
-) -> None:
-    """force 再取込は旧 extraction/chunk/checkpoint を入隊時点で消す。"""
-    document_id = _upload(
-        "reingest-policy.pdf",
-        b"%PDF-1.4\nold processing state",
-        "application/pdf",
-    )
-    detail = fake_document_dependencies.documents[document_id]
-    fake_document_dependencies.documents[document_id] = detail.model_copy(
-        update={
-            "status": FileStatus.INDEXED,
-            "indexed_at": datetime.now(UTC),
-            "error_message": "前回の状態",
-        }
-    )
-    fake_document_dependencies.chunks[document_id] = [
-        DocumentChunkView(
-            document_id=document_id,
-            chunk_id=f"{document_id}:old",
-            chunk_index=0,
-            text="前回の chunk",
-        )
-    ]
-    fake_document_dependencies.ingestion_segments[document_id] = [
-        IngestionSegment(
-            segment_id=f"{document_id}:old-p1-3",
-            document_id=document_id,
-            status="SUCCEEDED",
-            parser_backend="enterprise_ai",
-            parser_profile="enterprise_ai_pdf_layout",
-            page_start=1,
-            page_end=3,
-        )
-    ]
-
-    resp = client.post(
-        f"/api/documents/{document_id}/ingestion-jobs",
-        params={"force": "true"},
-    )
-
-    assert resp.status_code == 200
-    job = resp.json()["data"]
-    assert job["status"] == "QUEUED"
-    cleared = fake_document_dependencies.documents[document_id]
-    assert cleared.status == FileStatus.UPLOADED
-    assert cleared.indexed_at is None
-    assert cleared.error_message is None
-    assert fake_document_dependencies.chunks.get(document_id) is None
-    assert fake_document_dependencies.ingestion_segments.get(document_id) is None
-
-    # checkpoint が出来るまでは segment を返さない（消した抽出から組み立てない。#4185）。
-    segments = client.get(f"/api/documents/{document_id}/ingestion-segments")
-    assert segments.status_code == 200
-    assert segments.json()["data"] == []
 
 
 @pytest.mark.usefixtures("upload_input_gate_open")
@@ -2448,38 +2338,6 @@ def test_retry_ingestion_job_creates_new_job_for_failed_document(
     assert original_job.json()["data"]["status"] == "FAILED"
 
 
-def test_preprocess_reprocess_clears_document_outputs(
-    fake_document_dependencies: FakeWorkspaceOracle,
-) -> None:
-    """PREPROCESS 再処理は抽出/Chunk を削除して原本からやり直す（処理後ファイルはレシピの層）。"""
-    document_id = _upload("policy.txt", b"original-body", "text/plain")
-    detail = fake_document_dependencies.documents[document_id]
-    fake_document_dependencies.documents[document_id] = detail.model_copy(
-        update={
-            "status": FileStatus.INDEXED,
-            "indexed_at": datetime.now(UTC),
-        }
-    )
-    fake_document_dependencies.chunks[document_id] = [
-        DocumentChunkView(
-            document_id=document_id,
-            chunk_id="chunk-old",
-            chunk_index=0,
-            text="old",
-        )
-    ]
-
-    resp = client.post(
-        f"/api/documents/{document_id}/ingestion-jobs",
-        params={"force": "true", "phase": "PREPROCESS"},
-    )
-
-    assert resp.status_code == 200
-    job = resp.json()["data"]
-    assert job["phase"] == "PREPROCESS"
-    assert document_id not in fake_document_dependencies.chunks
-
-
 def test_extract_reprocess_keeps_existing_prepared_artifact(
     fake_document_dependencies: FakeWorkspaceOracle,
     monkeypatch: pytest.MonkeyPatch,
@@ -2579,7 +2437,6 @@ def test_retry_failed_chunk_job_requeues_from_error(
     retry_job = resp.json()["data"]
     assert retry_job["phase"] == "CHUNK"
     assert retry_job["status"] == "QUEUED"
-    assert fake_document_dependencies.documents[document_id].status == FileStatus.REVIEW
 
 
 def test_retry_ingestion_job_rejects_running_job(
@@ -4400,14 +4257,8 @@ def test_document_ingestion_job_endpoint_rejects_second_enqueue_while_queued(
     first = client.post(f"/api/documents/{document_id}/ingestion-jobs")
     assert first.status_code == 200
     assert first.json()["data"]["status"] == "QUEUED"
-    reset_calls: list[str] = []
-    original_reset = fake_document_dependencies.reset_document_ingestion_outputs
-
-    async def tracking_reset(document_id: str, **kwargs: object) -> DocumentDetail:
-        reset_calls.append(document_id)
-        return await original_reset(document_id, **kwargs)  # type: ignore[arg-type]
-
-    fake_document_dependencies.reset_document_ingestion_outputs = tracking_reset  # type: ignore[method-assign]
+    segments = [IngestionSegment(segment_id="s1", document_id=document_id, status="RUNNING")]
+    fake_document_dependencies.ingestion_segments[document_id] = segments
 
     second = client.post(f"/api/documents/{document_id}/ingestion-jobs")
 
@@ -4415,7 +4266,7 @@ def test_document_ingestion_job_endpoint_rejects_second_enqueue_while_queued(
     assert second.json()["error_messages"] == [
         "このドキュメントは取込待ちまたは取込中です。完了してから再実行してください。"
     ]
-    assert reset_calls == []
+    assert fake_document_dependencies.ingestion_segments[document_id] == segments
     jobs = [
         job
         for job in fake_document_dependencies.ingestion_jobs.values()
@@ -4450,7 +4301,7 @@ def test_document_ingestion_job_endpoint_maps_recipe_conflict_to_409(
     """Oracle の job 作成が同じレシピの競合(ValueError)を返したら 500 ではなく 409 にする。"""
     document_id = _upload("race.txt", b"race", "text/plain")
 
-    async def conflicting_create(job: IngestionJob) -> IngestionJob:
+    async def conflicting_create(job: IngestionJob, **_: object) -> IngestionJob:
         raise ValueError("このレシピは処理中または待機中です。")
 
     fake_document_dependencies.create_ingestion_job = conflicting_create  # type: ignore[method-assign]
@@ -4543,28 +4394,16 @@ def test_partial_element_review_preserves_unseen_text() -> None:
         _reviewed_extraction_with_edits(extraction, stale)
 
 
-def test_force_reingest_keeps_served_output_and_clears_only_recipe_checkpoints(
+def test_force_reingest_clears_checkpoints_and_keeps_previous_chunks(
     fake_document_dependencies: FakeWorkspaceOracle,
 ) -> None:
-    """#4115: 検索に出している版がある文書の再取込は、旧版を消さず解析の checkpoint だけ消す。"""
+    """#4115・#7605: 再取込の投入は、前の結果を消さず、解析の checkpoint だけを消す。"""
     document_id = _upload("reingest.txt", b"reingest", "text/plain")
-    reset_calls: list[str] = []
-    checkpoint_calls: list[tuple[str, str]] = []
-
-    async def tracking_reset(document_id: str, **kwargs: object) -> DocumentDetail:
-        reset_calls.append(document_id)
-        raise AssertionError("検索に出している版を消さない")
-
-    async def served(_document_id: str) -> bool:
-        return True
-
-    async def clear_checkpoints(document_id: str, recipe_id: str) -> None:
-        checkpoint_calls.append((document_id, recipe_id))
-
     fake = fake_document_dependencies
-    fake.reset_document_ingestion_outputs = tracking_reset  # type: ignore[method-assign]
-    fake.document_has_served_output = served  # type: ignore[attr-defined]
-    fake.delete_recipe_segment_checkpoints = clear_checkpoints  # type: ignore[attr-defined]
+    fake.ingestion_segments[document_id] = [
+        IngestionSegment(segment_id="s1", document_id=document_id, status="SUCCEEDED")
+    ]
+    fake.chunks[document_id] = []
 
     fake.recipes["recipe-default"] = {
         "recipe_id": "recipe-default",
@@ -4577,8 +4416,8 @@ def test_force_reingest_keeps_served_output_and_clears_only_recipe_checkpoints(
     resp = client.post(f"/api/documents/{document_id}/ingestion-jobs", params={"force": "true"})
 
     assert resp.status_code == 200
-    assert reset_calls == []
-    assert checkpoint_calls == [(document_id, "recipe-default")]
+    assert document_id not in fake.ingestion_segments
+    assert document_id in fake.chunks
 
 
 def test_ingestion_segments_after_served_reingest_do_not_show_previous_extraction(
@@ -4604,15 +4443,6 @@ def test_ingestion_segments_after_served_reingest_do_not_show_previous_extractio
         )
     ]
 
-    async def served(_document_id: str) -> bool:
-        return True
-
-    async def clear_checkpoints(document_id: str, recipe_id: str) -> None:
-        _ = recipe_id
-        fake.ingestion_segments.pop(document_id, None)
-
-    fake.document_has_served_output = served  # type: ignore[attr-defined]
-    fake.delete_recipe_segment_checkpoints = clear_checkpoints  # type: ignore[attr-defined]
     fake.recipes["recipe-default"] = {
         "recipe_id": "recipe-default",
         "document_id": document_id,
@@ -4628,31 +4458,6 @@ def test_ingestion_segments_after_served_reingest_do_not_show_previous_extractio
 
     assert resp.status_code == 200
     assert resp.json()["data"] == []
-
-
-def test_first_ingest_without_served_output_still_resets_outputs(
-    fake_document_dependencies: FakeWorkspaceOracle,
-) -> None:
-    """#4115: 検索に出している版が無ければ、今までどおり出力を初期化する。"""
-    document_id = _upload("first.txt", b"first", "text/plain")
-    reset_calls: list[str] = []
-    original_reset = fake_document_dependencies.reset_document_ingestion_outputs
-
-    async def tracking_reset(document_id: str, **kwargs: object) -> DocumentDetail:
-        reset_calls.append(document_id)
-        return await original_reset(document_id, **kwargs)  # type: ignore[arg-type]
-
-    async def served(_document_id: str) -> bool:
-        return False
-
-    fake = fake_document_dependencies
-    fake.reset_document_ingestion_outputs = tracking_reset  # type: ignore[method-assign]
-    fake.document_has_served_output = served  # type: ignore[attr-defined]
-
-    resp = client.post(f"/api/documents/{document_id}/ingestion-jobs")
-
-    assert resp.status_code == 200
-    assert reset_calls == [document_id]
 
 
 def test_document_extract_accepts_default_recipe_prepared_file_without_document_copy(

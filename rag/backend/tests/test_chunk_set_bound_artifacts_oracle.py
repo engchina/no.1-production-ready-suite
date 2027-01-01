@@ -13,7 +13,6 @@ from app.rag.document_crop import VersionSourceUnknownError, chunk_set_prepared_
 from app.rag.ingestion import _extraction_with_source_derivation
 from app.rag.section_chunk_map import MapChunk, SectionChunkMap, build_section_chunk_map
 from app.rag.section_map_service import rebuild_document_section_map, section_outline
-from app.schemas.document import FileStatus
 from app.schemas.extraction import StructuredExtraction
 
 
@@ -197,52 +196,6 @@ async def test_chunk_set_removal_removes_its_section_rows() -> None:
     assert set(await _map_rows(client, document_id)) == {new_set, second_set}
     await client.delete_document_recipe(document_id, second_id)
     assert set(await _map_rows(client, document_id)) == {new_set}
-
-
-@pytest.mark.usefixtures("oracle_db")
-async def test_document_resets_do_not_delete_served_output() -> None:
-    """検索に出している版がある文書の初期化は何も消さない。無ければ章節の対応まで消す。"""
-    client = OracleClient()
-    document_id, recipe_id = await _new_document(client, "reset-guard")
-    suffix = uuid4().hex[:12]
-    served_set = f"served_{suffix}"
-    chunk_id = await _chunk_set(client, document_id, recipe_id, served_set, f"ex_{suffix}")
-    await client.activate_recipe_chunk_set(
-        recipe_id=recipe_id,
-        chunk_set_id=served_set,
-        expected_base_chunk_set_id=None,
-        extraction_recipe_id=f"ex_{suffix}",
-    )
-    await rebuild_document_section_map(document_id, oracle=client)
-    before = await _map_rows(client, document_id)
-
-    for reset in (
-        client.reset_document_ingestion_outputs,
-        client.reset_document_chunk_outputs,
-        client.reset_document_index_outputs,
-    ):
-        detail = await reset(document_id)
-        assert detail.status == FileStatus.INDEXED
-        assert await client.retrievable_chunk(document_id, chunk_id) is not None
-        assert await _map_rows(client, document_id) == before
-
-    # 検索に出している版が無い文書（候補だけ）は今までどおり初期化する。
-    other_id, other_recipe = await _new_document(client, "reset-candidate")
-    candidate = f"candidate_{suffix}"
-    candidate_chunk = await _chunk_set(client, other_id, other_recipe, candidate, f"ex_c_{suffix}")
-    store = SectionMapStore(client)
-    await store.replace_chunk_set_section_maps(other_id, [_map_of(candidate, candidate_chunk)])
-    assert set(await _map_rows(client, other_id)) == {candidate}
-    reset_detail = await client.reset_document_ingestion_outputs(other_id)
-    assert reset_detail.status == FileStatus.UPLOADED
-    assert await _map_rows(client, other_id) == {}
-    assert await client.list_chunk_set_chunks(candidate) == []
-    assert (
-        await client.get_document_extraction_artifact(
-            document_id=other_id, extraction_recipe_id=f"ex_c_{suffix}"
-        )
-        is None
-    )
 
 
 @pytest.mark.usefixtures("oracle_db")
