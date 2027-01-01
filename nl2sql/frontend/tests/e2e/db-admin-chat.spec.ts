@@ -1207,7 +1207,9 @@ test("結果を確認できない実行は自動でやり直さず、利用者�
   const notices = page.getByTestId("db-admin-chat-run-unconfirmed");
   // 止まった「すべて実行」は、どの文まで進んだか分からないので、各文の「実行」の近くにも出す。
   const lastTurn = page.getByTestId("db-admin-chat-turn").nth(1);
-  for (const statement of await lastTurn.getByTestId("db-admin-chat-statement").all()) {
+  await expect(lastTurn.getByTestId("db-admin-chat-statement")).toHaveCount(2);
+  for (const index of [0, 1]) {
+    const statement = lastTurn.getByTestId("db-admin-chat-statement").nth(index);
     await expect(statement.getByTestId("db-admin-chat-run-unconfirmed")).toContainText("結果を確認できません");
     await expect(statement.getByTestId("db-admin-chat-execute")).toHaveText("もう一度実行");
   }
@@ -1220,6 +1222,29 @@ test("結果を確認できない実行は自動でやり直さず、利用者�
   await page.getByTestId("db-admin-chat-statement").first().getByRole("button", { name: "もう一度実行" }).click();
   await expect(page.getByTestId("db-admin-chat-statement").first().getByTestId("db-admin-chat-result")).toBeVisible();
   await expect(notices).toHaveCount(3);
+});
+
+test("止まった「すべて実行」のやり直し中は前の案内を出さず、多くの文は畳んだままにする（#7609）", async ({ page }) => {
+  const turn = storedTurn("run-9", "件数を 12 回", generated(plan(Array.from({ length: 12 }, (_, i) => `SELECT ${i + 1} FROM DUAL`))));
+  turn.active_run = activeRun("unconfirmed", null);
+  await setup(page, { conversations: [savedConversation("run-9", "多くの文の会話", [turn])] });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/nl2sql/db-admin-chat/execute", async (route) => {
+    await held;
+    return route.fallback();
+  });
+  await page.goto("/db-admin-chat");
+  await openFromHistory(page, "多くの文の会話");
+  const notices = page.getByTestId("db-admin-chat-run-unconfirmed");
+  await expect(page.getByTestId("db-admin-chat-statement")).toHaveCount(10);
+  await expect(notices).toHaveCount(11);
+  await page.getByTestId("db-admin-chat-run-all").click();
+  await expect(page.getByTestId("db-admin-chat-run-all-running")).toBeVisible();
+  await expect(notices).toHaveCount(0);
+  release();
+  await expect(page.getByTestId("db-admin-chat-run-all-summary")).toBeVisible();
+  await expect(notices).toHaveCount(0);
 });
 
 /** 次の実行で backend が落ちたことにする。`recover` まで、会話の取得も `status` で失敗する（#7609）。 */

@@ -1,4 +1,4 @@
-import { MessageText, RunProgressCard, callBodyPath, CollapsedListToggle, useCollapsedList, CombinedBanner } from "@production-ready/ui";
+import { MessageText, RunProgressCard, callBodyPath, CollapsedListToggle, COLLAPSED_LIST_LIMIT, useCollapsedList, CombinedBanner } from "@production-ready/ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Check, ListChecks, Play, Sparkles } from "lucide-react";
@@ -661,13 +661,21 @@ function DbAdminChatTurn({
     Object.values(executions.statements).some((item) => item.status === "running");
   const total = plan.statements.length;
   // 貼り付けた SQL の文の数だけカードが並ぶので、会話の中で入れ子のスクロールにせず 10 件を超えたら畳む。
-  // 実行中・失敗した文は畳んでも出す（#4636）。
+  // 実行中・失敗した文は畳んでも出す（#4636）。「すべて実行」が止まると多くの文が「結果を確認できません」になるので、
+  // 畳む上限を超えたら特別扱いしない（畳んだ文は「実行」も隠れる。#7609）。
+  const unconfirmedCount = Object.values(executions.statements).filter((item) => item.active === "unconfirmed").length;
   const statementList = useCollapsedList(plan.statements, {
     pinned: (statement) => {
-      const status = executions.statements[statement.index]?.status;
-      return status === "running" || status === "failed";
+      const execution = executions.statements[statement.index];
+      if (execution?.active === "unconfirmed") return unconfirmedCount <= COLLAPSED_LIST_LIMIT;
+      return execution?.status === "running" || execution?.status === "failed";
     },
   });
+  /** 「すべて実行」をやり直している間は、前の「結果を確認できません」を出さない（今の実行が止まったように読める。#7609）。 */
+  const statementExecution = (index: number) => {
+    const execution = executions.statements[index] ?? null;
+    return runAll?.status === "running" && execution?.active === "unconfirmed" ? null : execution;
+  };
   const statementListId = useId();
   const hasSql = total > 0;
 
@@ -897,7 +905,7 @@ function DbAdminChatTurn({
               turn={turn}
               statement={statement}
               total={total}
-              execution={executions.statements[statement.index] ?? null}
+              execution={statementExecution(statement.index)}
               busy={running}
               readOnly={readOnly}
               modelId={modelId}
