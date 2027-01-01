@@ -313,6 +313,7 @@ from app.features.agent.runtime import (
     FeedbackRating,
     FeedbackReason,
     FileScopeError,
+    RunAlreadySubmittedError,
     RunCancellationView,
     RunCreateRequest,
     RunEvent,
@@ -2077,6 +2078,11 @@ async def create_run(
         # 旧エンジンの v1 の Run（`X-Agent-API-Version: 1`）は #756 で削除した。
         agent = _control_plane_agent(run_request.agent_id)
         set_audit_target(target_id=agent.id, name=agent.name)
+        # 応答が届かなかった送信の送り直しなら、前に受け付けた Run を返す（#7603）。添付は 1 回目の
+        # 送信で会話に結び付いていて、下の確かめを通らないので、先に見る。
+        await run_in_threadpool(
+            runtime_repository.check_not_submitted, run_request, _run_creator_user_uuid(request)
+        )
         if not agent.enabled:
             raise HTTPException(
                 status_code=409,
@@ -2116,6 +2122,9 @@ async def create_run(
         )
         _schedule_builtin_run(run)
         return ApiResponse(data=await _operation_run(request, run))
+    except RunAlreadySubmittedError as exc:
+        # 実行は 1 回目の送信が始めている。
+        return ApiResponse(data=await _operation_run(request, exc.run))
     except AgentNotPublishedError as exc:
         raise HTTPException(
             status_code=409,
