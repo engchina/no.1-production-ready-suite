@@ -52,7 +52,7 @@ class _Oracle:
         self.hold_first = False
         self.entered, self.release = threading.Event(), threading.Event()
         self.writes = self.running = self.most_running = 0
-        self.fail_drop = False
+        self.fail_drop: bool | str = False  # 名前を渡すと、その資産だけ失敗する
         self.before_drop: Callable[[], None] = lambda: None
         self.after_drop: Callable[[], None] = lambda: None
         self._lock = threading.Lock()
@@ -80,7 +80,7 @@ class _Oracle:
 
     def drop_select_ai_profile(self, *, profile_name: str) -> dict[str, Any]:
         self.before_drop()
-        if self.fail_drop:
+        if self.fail_drop is True or self.fail_drop == profile_name:
             raise OracleAdapterError("profile cleanup failed")
         self.profiles.pop(profile_name, None)
         self.after_drop()
@@ -97,12 +97,13 @@ class _Service(Nl2SqlService):
         super().__init__(store=MemoryNl2SqlStore())
         self._incremental_repository = repository
         vars(self)["_oracle_adapter"] = oracle
+        self.audits: list[dict[str, Any]] = []
 
     def _use_oracle_runtime(self) -> bool:
         return True
 
-    def _record_admin_audit(self, **_kwargs: Any) -> None:
-        return None
+    def _record_admin_audit(self, **kwargs: Any) -> None:
+        self.audits.append(kwargs)
 
     def _submit_select_ai_db_profile_list_refresh_after_mutation(
         self, **_kwargs: object
@@ -341,6 +342,73 @@ def test_profile_stays_usable_when_the_asset_cleanup_fails(suite: _Suite) -> Non
     suite.oracle.fail_drop = False
     suite.delete()
     assert suite.repository.get_profile(P1) is None
+
+
+def _rename_after_reflection(suite: _Suite) -> None:
+    """資産 PROFILE_A を反映した後、名前を PROFILE_B に変える（まだ反映しない）。"""
+    suite.start("a")
+    suite.worker().join(10)
+    assert suite.oracle.tables() == ["OLD_T"]
+    suite.save("APP.OLD_T", name="PROFILE_B")
+
+
+def _take_the_old_name(suite: _Suite) -> None:
+    """ほかの業務プロファイルが、空いた名前 PROFILE_A を使って反映する。"""
+    suite.api.create_profile(
+        Nl2SqlProfile(
+            id="p2",
+            name="PROFILE_A",
+            allowed_tables=["APP.OTHER_T"],
+            select_ai_config=ProfileSelectAiConfig(profile_name="PROFILE_A"),
+        )
+    )
+    suite.oracle.profiles["PROFILE_A"] = [{"owner": "APP", "name": "OTHER_T"}]
+
+
+def test_delete_before_the_reflection_of_a_rename_leaves_no_assets(suite: _Suite) -> None:
+    """名前を変えて反映の前に削除しても、前の名前の資産が残らない（#7623）。"""
+    _rename_after_reflection(suite)
+    suite.delete()
+
+    assert suite.oracle.profiles == {}
+    assert suite.repository.get_profile(P1) is None
+
+
+@pytest.mark.parametrize("failed", ["PROFILE_A", "PROFILE_B"])
+def test_profile_remains_when_one_of_the_renamed_assets_cannot_be_deleted(
+    suite: _Suite, failed: str
+) -> None:
+    """前と今の名前のどちらかの資産を消せなければ業務プロファイルを残し、やり直せる（#7623）。"""
+    _rename_after_reflection(suite)
+    suite.oracle.fail_drop = failed
+    with pytest.raises(ProfileOracleCleanupFailed):
+        suite.delete()
+    assert suite.repository.get_profile(P1) is not None
+    # 前の名前だけ消えたら、監査に一部の成功と失敗の内容を残す。
+    assert [
+        (item["detail"]["success_count"], item["detail"]["error_count"], item["error_message"])
+        for item in suite.api.audits
+    ] == ([(1, 1, "profile cleanup failed")] if failed == "PROFILE_B" else [])
+
+    suite.oracle.fail_drop = False
+    suite.delete()
+    assert suite.oracle.profiles == {} and suite.repository.get_profile(P1) is None
+
+
+@pytest.mark.parametrize("operation", ["delete", "reflect"])
+def test_old_name_used_by_another_profile_is_kept(suite: _Suite, operation: str) -> None:
+    """前の名前をほかの業務プロファイルが使っていたら、その資産を消さない（#7623）。"""
+    _rename_after_reflection(suite)
+    _take_the_old_name(suite)
+    if operation == "delete":
+        suite.delete()
+    else:
+        job = suite.start("b")
+        suite.worker().join(10)
+        assert suite.done(job).status.value == "succeeded"
+        assert suite.oracle.tables("PROFILE_B") == ["OLD_T"]
+
+    assert suite.oracle.tables("PROFILE_A") == ["OTHER_T"]
 
 
 def test_job_waiting_behind_a_delete_is_cancelled(suite: _Suite) -> None:
