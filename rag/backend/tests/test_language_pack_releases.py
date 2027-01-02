@@ -42,15 +42,12 @@ def changed_pack(*, ingest: bool) -> LanguagePack:
     return resolve(builtin_pack(), {spec.section: {spec.key: ["合成の語"]}})
 
 
-def test_release_reconstructs_only_complete_content_with_stored_hash() -> None:
+def test_release_reconstructs_only_complete_content_with_the_same_hash() -> None:
     original = release(changed_pack(ingest=True))
-    assert pack_from_release(original).to_dict() == original.effective
+    assert pack_from_release(original) == changed_pack(ingest=True)
     broken = original.model_copy(update={"effective": {"locale": "ja"}})
     with pytest.raises(ValueError):
         pack_from_release(broken)
-    # hash は公開版の値を使う(保存した内容との照合は保存先の読み取りが行う。#5476)。
-    stored = original.model_copy(update={"ingest_hash": "stored-ingest-hash"})
-    assert pack_from_release(stored).ingest_hash == "stored-ingest-hash"
 
 
 def test_version_number_does_not_determine_rebuild_requirement() -> None:

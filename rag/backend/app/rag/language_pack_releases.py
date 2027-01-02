@@ -3,7 +3,6 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import replace
 
 from rag_parser_core.language import (
     FIELD_SPECS,
@@ -52,10 +51,9 @@ _STAGE_ORDER = ("PREPROCESS", "EXTRACT", "CHUNK", "INDEX")
 
 
 def pack_from_release(release: LanguagePackRelease) -> LanguagePack:
-    """公開版の全項目の内容から言語資源を作る。hash は公開版の値(保存時の値)を使う。
+    """公開版の全項目の内容から言語資源を作る。hash も内容から計算する。
 
-    保存した内容と hash の照合は保存先の読み取り(language_pack_release_store._release)が行う。
-    そこで欠けた項目を組み込みの値で補うので、全項目から hash を計算し直すと保存時と違う(#5476)。
+    保存した hash との照合は保存先の読み取り(language_pack_release_store._release)が行う。
     """
     global _last_built
     last = _last_built
@@ -67,7 +65,6 @@ def pack_from_release(release: LanguagePackRelease) -> LanguagePack:
         raise LanguagePackSnapshotError("保存済み言語資源の項目が現在の契約に合いません。") from exc
     if pack.to_dict() != release.effective:
         raise LanguagePackSnapshotError("言語資源の公開版と保存した内容の照合に失敗しました。")
-    pack = replace(pack, hash=release.hash, ingest_hash=release.ingest_hash)
     _last_built = (release, pack)
     return pack
 
