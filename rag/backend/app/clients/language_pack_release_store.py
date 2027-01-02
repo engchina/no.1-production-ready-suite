@@ -13,6 +13,7 @@ from rag_parser_core.language import (
     build_pack,
 )
 
+from app.clients.oracle_read_stats import read_lobs_as_values
 from app.rag.language_pack_contract import (
     LanguagePackNotInitializedError,
     LanguagePackSnapshotError,
@@ -49,7 +50,10 @@ CREATE TABLE {RELEASE_TABLE} (
     published_by VARCHAR2(256),
     previous_id VARCHAR2(64),
     restored_from VARCHAR2(64),
+    -- #7795 より前の変更説明。読み書きしない(列を消す migration は承認が要る。D-619)。
     change_note VARCHAR2(2000),
+    -- 変更説明(2,000 字まで。日本語では VARCHAR2 の上限の 4,000 バイトを超えるので CLOB。#7795)。
+    change_note_text CLOB,
     CONSTRAINT rag_lang_release_version_ck CHECK (version >= 1),
     CONSTRAINT rag_lang_release_previous_fk FOREIGN KEY (previous_id)
         REFERENCES {RELEASE_TABLE} (release_id),
@@ -93,7 +97,7 @@ def _release_summary(row: dict[str, object]) -> LanguagePackReleaseSummary:
             "published_by": row.get("published_by"),
             "previous_id": row.get("previous_id"),
             "restored_from": row.get("restored_from"),
-            "change_note": row.get("change_note") or "",
+            "change_note": row.get("change_note_text") or "",
         }
     )
 
@@ -112,7 +116,7 @@ def _release(row: dict[str, object]) -> LanguagePackRelease:
             "published_by": row.get("published_by"),
             "previous_id": row.get("previous_id"),
             "restored_from": row.get("restored_from"),
-            "change_note": row.get("change_note") or "",
+            "change_note": row.get("change_note_text") or "",
         }
     )
     pack = stored_pack(release.effective)
@@ -214,7 +218,7 @@ def _insert(connection: OracleConnectionProtocol, release: LanguagePackRelease) 
         connection,
         f"""INSERT INTO {RELEASE_TABLE}
         (release_id,version,effective_json,content_hash,ingest_hash,published_at,published_by,
-         previous_id,restored_from,change_note)
+         previous_id,restored_from,change_note_text)
         VALUES (:id,:version,:effective,:hash,:ingest_hash,:published_at,:published_by,
                 :previous_id,:restored_from,:change_note)""",
         {**release.model_dump(exclude={"effective"}), "effective": _json_bind(release.effective)},
@@ -302,14 +306,16 @@ class LanguagePackReleaseStore:
             from app.clients.oracle import _fetch_all, _fetch_one
 
             row = _fetch_one(connection, f"SELECT COUNT(*) total FROM {RELEASE_TABLE}", {})
-            rows = _fetch_all(
-                connection,
-                f"SELECT release_id, version, content_hash, ingest_hash, published_at, "
-                f"published_by, previous_id, restored_from, change_note FROM {RELEASE_TABLE} "
-                "ORDER BY version DESC "
-                "OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY",
-                {"offset": offset, "limit": limit},
-            )
+            # 変更説明(CLOB)を、行ごとに往復せずに受け取る。
+            with read_lobs_as_values():
+                rows = _fetch_all(
+                    connection,
+                    f"SELECT release_id, version, content_hash, ingest_hash, published_at, "
+                    f"published_by, previous_id, restored_from, change_note_text "
+                    f"FROM {RELEASE_TABLE} ORDER BY version DESC "
+                    "OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY",
+                    {"offset": offset, "limit": limit},
+                )
             return LanguagePackReleaseList(
                 releases=[_release_summary(item) for item in rows],
                 total=int(str(row["total"])) if row else 0,

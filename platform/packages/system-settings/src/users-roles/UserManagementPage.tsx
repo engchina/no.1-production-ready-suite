@@ -75,6 +75,7 @@ import { PasswordIssueBar, canIssuePassword, usePasswordIssue } from "./Password
 import { UserImportView } from "./UserImportView";
 import { userAffiliation, userDisplayName } from "./userDisplayName";
 import {
+  DISPLAY_NAME_MAX_LENGTH,
   SECURITY_NEW_ENTITY_ID,
   SecurityDetailField,
   SecurityEditorFallback,
@@ -1066,6 +1067,7 @@ export function UserManagementPage({
                     label={t("security.users.displayName")}
                     required={!userFormReadOnly && !imported}
                     helper={imported && !userFormReadOnly ? t("security.users.importedReadonly") : undefined}
+                    maxLength={DISPLAY_NAME_MAX_LENGTH}
                     width="md"
                     disabled={inputReadOnly || imported}
                     error={fieldErrors.displayName}

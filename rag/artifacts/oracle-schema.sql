@@ -50,7 +50,10 @@ CREATE TABLE rag_language_pack_releases (
     published_by VARCHAR2(256),
     previous_id VARCHAR2(64),
     restored_from VARCHAR2(64),
+    -- #7795 より前の変更説明。読み書きしない(列を消す migration は承認が要る。D-619)。
     change_note VARCHAR2(2000),
+    -- 変更説明(2,000 字まで。日本語では VARCHAR2 の上限の 4,000 バイトを超えるので CLOB。#7795)。
+    change_note_text CLOB,
     CONSTRAINT rag_lang_release_version_ck CHECK (version >= 1),
     CONSTRAINT rag_lang_release_previous_fk FOREIGN KEY (previous_id)
         REFERENCES rag_language_pack_releases (release_id),
@@ -77,7 +80,7 @@ CREATE TABLE rag_documents (
     file_name                VARCHAR2(512) NOT NULL,
     status                   VARCHAR2(32) NOT NULL,
     tenant_id_hash           CHAR(64),
-    category_name            VARCHAR2(256),
+    category_name            VARCHAR2(256 CHAR),
     object_storage_path      VARCHAR2(1024),
     classification           JSON,
     content_type             VARCHAR2(255),
@@ -165,8 +168,11 @@ CREATE INDEX rag_document_recipes_status_idx
 CREATE TABLE rag_knowledge_bases (
     knowledge_base_id     VARCHAR2(64) PRIMARY KEY,
     tenant_id_hash        CHAR(64),
-    name                  VARCHAR2(256) NOT NULL,
+    name                  VARCHAR2(256 CHAR) NOT NULL,
+    -- #7795 より前の説明。読み書きしない(列を消す migration は承認が要る。D-619)。
     description           VARCHAR2(2000),
+    -- 説明(2,000 字まで。日本語では VARCHAR2 の上限の 4,000 バイトを超えるので CLOB。#7795)。
+    description_text      CLOB,
     status                VARCHAR2(32) DEFAULT 'ACTIVE' NOT NULL,
     default_search_mode   VARCHAR2(16) DEFAULT 'hybrid' NOT NULL,
     retrieval_config      JSON,
@@ -222,8 +228,11 @@ CREATE INDEX rag_document_knowledge_bases_tenant_kb_idx
 CREATE TABLE rag_search_answer_profiles (
     search_answer_profile_id   VARCHAR2(64) PRIMARY KEY,
     tenant_id_hash     CHAR(64),
-    name               VARCHAR2(256) NOT NULL,
+    name               VARCHAR2(256 CHAR) NOT NULL,
+    -- #7795 より前の説明。読み書きしない(列を消す migration は承認が要る。D-619)。
     description        VARCHAR2(2000),
+    -- 説明(2,000 字まで。日本語では VARCHAR2 の上限の 4,000 バイトを超えるので CLOB。#7795)。
+    description_text   CLOB,
     status             VARCHAR2(32) DEFAULT 'ACTIVE' NOT NULL,
     profile_config        JSON,
     created_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
@@ -371,7 +380,7 @@ CREATE TABLE rag_support_guides (
     guide_id                  VARCHAR2(64) PRIMARY KEY,
     search_answer_profile_id  VARCHAR2(64) NOT NULL,
     status                    VARCHAR2(16) DEFAULT 'active' NOT NULL,
-    title                     VARCHAR2(400) NOT NULL,
+    title                     VARCHAR2(400 CHAR) NOT NULL,
     draft_json                JSON NOT NULL,
     draft_sha256              CHAR(64) NOT NULL,
     draft_revision            NUMBER(19) DEFAULT 1 NOT NULL,
@@ -388,7 +397,7 @@ CREATE INDEX rag_support_guides_profile_idx ON rag_support_guides (search_answer
 CREATE TABLE rag_support_guide_revisions (
     guide_id        VARCHAR2(64) NOT NULL,
     revision        NUMBER(19) NOT NULL,
-    title           VARCHAR2(400) NOT NULL,
+    title           VARCHAR2(400 CHAR) NOT NULL,
     content_json    JSON NOT NULL,
     content_sha256  CHAR(64) NOT NULL,
     published_at    TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
@@ -1128,9 +1137,9 @@ CREATE TABLE rag_wiki_references (
     ordinal NUMBER NOT NULL,
     document_id VARCHAR2(64) NOT NULL,
     unit_id VARCHAR2(64) NOT NULL,
-    target_name VARCHAR2(400) NOT NULL,
-    target_key VARCHAR2(400) NOT NULL,
-    target_section VARCHAR2(400),
+    target_name VARCHAR2(400 CHAR) NOT NULL,
+    target_key VARCHAR2(400 CHAR) NOT NULL,
+    target_section VARCHAR2(400 CHAR),
     relation VARCHAR2(32) NOT NULL,
     CONSTRAINT rag_wiki_reference_pk PRIMARY KEY (page_id,ordinal)
 );

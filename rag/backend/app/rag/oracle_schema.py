@@ -693,7 +693,8 @@ END;
         OracleSchemaSection(
             name="20261028_001_language_pack_releases",
             table_name="rag_language_pack_releases",
-            sql=language_pack_release_statements(),
+            # 適用済みの checksum を変えないよう、当時の形に固定する（#7795 で列を足した）。
+            sql=_CHANGE_NOTE_TEXT_COLUMN.sub("", language_pack_release_statements()),
         )
     )
     sections.append(
@@ -1311,7 +1312,10 @@ END;
         OracleSchemaSection(
             name="20261124_5784_wiki_references",
             table_name="rag_wiki_references",
-            sql=_create_missing_objects_sql(REFERENCE_SCHEMA, "Wiki の参照"),
+            # 適用済みの checksum を変えないよう、当時の形（バイト数）に固定する（#7795）。
+            sql=_create_missing_objects_sql(
+                REFERENCE_SCHEMA.replace("(400 CHAR)", "(400)"), "Wiki の参照"
+            ),
             data_step=backfill_references,
             destructive_note=(
                 "Wiki の参照の派生索引を文書単位で作り直します（取込で取り出した参照と、生成した"
@@ -1750,7 +1754,103 @@ END;
             data_step=remove_retired_language_pack_fields,
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            name="20270102_7795_character_length_columns",
+            table_name="rag_knowledge_bases",
+            sql=character_length_columns_sql(),
+        )
+    )
     return sections
+
+
+# 言語資源の公開版の DDL のうち、#7795 で足した列とその説明。
+_CHANGE_NOTE_TEXT_COLUMN = re.compile(
+    r"    -- [^\n]*#7795[^\n]*\n(?:    change_note_text CLOB,\n)?"
+)
+# 入力の上限は文字数なのに、長さがバイト数だった列（#7795）。同じ数字の文字数に広げる。
+_CHARACTER_LENGTH_COLUMNS = (
+    ("RAG_DOCUMENTS", "CATEGORY_NAME"),
+    ("RAG_SUPPORT_GUIDES", "TITLE"),
+    ("RAG_SUPPORT_GUIDE_REVISIONS", "TITLE"),
+    ("RAG_WIKI_REFERENCES", "TARGET_NAME"),
+    ("RAG_WIKI_REFERENCES", "TARGET_KEY"),
+    ("RAG_WIKI_REFERENCES", "TARGET_SECTION"),
+)
+# 2,000 字までの文の列（表・これまでの列・新しい CLOB の列）。
+_LONG_TEXT_COLUMNS = (
+    ("rag_knowledge_bases", "description", "description_text"),
+    ("rag_search_answer_profiles", "description", "description_text"),
+    ("rag_language_pack_releases", "change_note", "change_note_text"),
+)
+
+
+def character_length_columns_sql() -> str:
+    """日本語を上限の字数まで保存できるよう、名前の列を文字数に、長い文の列を CLOB にする（#7795）。
+
+    - 名前・題・参照先: 長さを同じ数字の文字数に広げる。値は変えない。
+    - ナレッジベースと検索・回答プロファイルの名前: 一意の索引が式（``LOWER(name)``）なので、索引が
+      あると列を変えられない（ORA-30556）。索引を外し、列を広げ、同じ定義で作り直す。
+    - 説明と変更説明（2,000 字まで）: 日本語では 6,000 バイトになり、``MAX_STRING_SIZE`` が
+      ``STANDARD`` の DB では ``VARCHAR2`` の上限の 4,000 バイトを超える。CLOB の列を足して写す。
+      ``VARCHAR2`` の列は CLOB に変えられない（ORA-22858）。これまでの列は消さない（D-619）。
+
+    DDL は途中で commit されるので、どこで止まっても流し直せる形にする。
+    """
+    targets = ", ".join(f"('{table}', '{column}')" for table, column in _CHARACTER_LENGTH_COLUMNS)
+    blocks = [
+        f"""BEGIN
+    FOR target IN (
+        SELECT table_name, column_name, data_length
+        FROM user_tab_columns
+        WHERE char_used = 'B' AND (table_name, column_name) IN ({targets})
+    ) LOOP
+        EXECUTE IMMEDIATE 'ALTER TABLE ' || target.table_name || ' MODIFY ('
+            || target.column_name || ' VARCHAR2(' || target.data_length || ' CHAR))';
+    END LOOP;
+END;
+/"""
+    ]
+    for table in ("rag_knowledge_bases", "rag_search_answer_profiles"):
+        index = f"{table}_tenant_name_uidx"
+        blocks.append(
+            f"""DECLARE
+    v_bytes NUMBER;
+    v_index NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_bytes FROM user_tab_columns
+    WHERE table_name = '{table.upper()}' AND column_name = 'NAME' AND char_used = 'B';
+    SELECT COUNT(*) INTO v_index FROM user_indexes WHERE index_name = '{index.upper()}';
+    IF v_bytes > 0 THEN
+        IF v_index > 0 THEN
+            EXECUTE IMMEDIATE 'DROP INDEX {index}';
+            v_index := 0;
+        END IF;
+        EXECUTE IMMEDIATE 'ALTER TABLE {table} MODIFY (name VARCHAR2(256 CHAR))';
+    END IF;
+    IF v_index = 0 THEN
+        EXECUTE IMMEDIATE 'CREATE UNIQUE INDEX {index} ON {table} ('
+            || 'NVL(tenant_id_hash, ''__GLOBAL__''), LOWER(name))';
+    END IF;
+END;
+/"""
+        )
+    for table, source, target in _LONG_TEXT_COLUMNS:
+        blocks.append(
+            f"""DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tab_columns
+    WHERE table_name = '{table.upper()}' AND column_name = '{target.upper()}';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE {table} ADD ({target} CLOB)';
+    END IF;
+    EXECUTE IMMEDIATE 'UPDATE {table} SET {target} = {source} '
+        || 'WHERE {target} IS NULL AND {source} IS NOT NULL';
+END;
+/"""
+        )
+    return "\n\n".join(blocks)
 
 
 def evaluation_answer_model_sql() -> str:

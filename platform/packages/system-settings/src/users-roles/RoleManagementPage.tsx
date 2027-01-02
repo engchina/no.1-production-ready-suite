@@ -60,6 +60,8 @@ import { useRequestScope } from "../oci/useRequestScope";
 import { t } from "./messages";
 import { RoleNameRowTitleButton, roleDisplayName } from "./RoleNameBadges";
 import {
+  DISPLAY_NAME_MAX_LENGTH,
+  ROLE_DESCRIPTION_MAX_LENGTH,
   SECURITY_NEW_ENTITY_ID,
   SecurityEditorFallback,
   SecuritySearchField,
@@ -96,12 +98,13 @@ interface RoleDraftState {
   description: string;
 }
 
-type RoleFormField = "roleCode" | "displayName";
+type RoleFormField = "roleCode" | "displayName" | "description";
 type RoleFieldErrors = Partial<Record<RoleFormField, string>>;
 
 const ROLE_POINTER_TO_FIELD = {
   "/role_code": "roleCode",
   "/display_name": "displayName",
+  "/description": "description",
 } as const satisfies Readonly<Record<string, RoleFormField>>;
 
 const EMPTY_DRAFT: RoleDraftState = { roleCode: "", displayName: "", description: "" };
@@ -182,6 +185,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
   const formRef = useRef<HTMLFormElement | null>(null);
   const roleCodeRef = useRef<HTMLInputElement | null>(null);
   const displayNameRef = useRef<HTMLInputElement | null>(null);
+  const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
   const loadSequence = useRef(0);
   const { abortAll, run: runScopedRequest } = useRequestScope();
 
@@ -322,6 +326,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
     scheduleFocus(() => {
       if (errors.roleCode) roleCodeRef.current?.focus();
       else if (errors.displayName) displayNameRef.current?.focus();
+      else if (errors.description) descriptionRef.current?.focus();
     });
   };
 
@@ -724,6 +729,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
                     id="security-role-name"
                     label={t("security.roles.name")}
                     required={!readOnly}
+                    maxLength={DISPLAY_NAME_MAX_LENGTH}
                     width="md"
                     disabled={inputReadOnly}
                     error={fieldErrors.displayName}
@@ -735,15 +741,20 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
                     }}
                   />
                   <TextareaField
+                    ref={descriptionRef}
                     id="security-role-description"
                     label={t("security.roles.description")}
+                    maxLength={ROLE_DESCRIPTION_MAX_LENGTH}
+                    showCount={!inputReadOnly}
                     width="full"
                     className="col-span-full"
                     disabled={inputReadOnly}
+                    error={fieldErrors.description}
                     value={draft.description}
                     onValueChange={(value) => {
                       if (inputReadOnly) return;
                       setDraft((current) => ({ ...current, description: value }));
+                      clearFieldError("description");
                     }}
                   />
                 </FormGrid>

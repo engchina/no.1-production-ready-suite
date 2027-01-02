@@ -60,17 +60,21 @@ async def test_releases_are_atomic_immutable_and_complete(monkeypatch: pytest.Mo
         assert draft.draft_revision == first.draft_revision + 1
         assert (await store.current()).effective == initial
         results = await asyncio.gather(
-            store.publish(
-                expected_revision=draft.draft_revision, expected_current_id=first.current.id
-            ),
-            store.publish(
-                expected_revision=draft.draft_revision, expected_current_id=first.current.id
+            *(
+                store.publish(
+                    expected_revision=draft.draft_revision,
+                    expected_current_id=first.current.id,
+                    change_note="説" * 2000,  # 上限の字数（日本語で 6,000 バイト。#7795）
+                )
+                for _ in range(2)
             ),
             return_exceptions=True,
         )
         assert sum(isinstance(item, module.LanguagePackReleaseConflict) for item in results) == 1
         current = await store.state()
         assert current.current.version == 2
+        assert current.current.change_note == "説" * 2000
+        assert (await store.list()).releases[0].change_note == "説" * 2000
         assert current.current.effective == changed
         assert current.current.ingest_hash == first.current.ingest_hash
         assert current.current.hash != first.current.hash

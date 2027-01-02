@@ -29,6 +29,10 @@ import type { ApiErrorDetails, ApiFieldProblem, DescribeApiError } from "./types
 
 // 一覧の表示密度（表示行数・行の高さ・スクロール）は @production-ready/ui の INFORMATION_* を使う（#265 で一本化）。
 
+// 入力の上限の文字数。backend の `pr_system_settings.users_roles` と DB の列の長さに合わせる（#7795）。
+export const DISPLAY_NAME_MAX_LENGTH = 256;
+export const ROLE_DESCRIPTION_MAX_LENGTH = 1000;
+
 // ---- ID と表示名 ----
 
 function cleaned(value?: string | null) {

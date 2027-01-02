@@ -280,6 +280,7 @@ export function KnowledgeBaseEditor({
                   helper={t("knowledgeBases.field.descriptionHelper")}
                   error={descriptionError ?? undefined}
                   maxLength={DESCRIPTION_MAX_LENGTH}
+                  showCount={!isArchived}
                   textareaClassName={isArchived ? "cursor-default text-fg-muted" : undefined}
                 />
               </FormGrid>

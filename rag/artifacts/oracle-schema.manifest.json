@@ -10,13 +10,13 @@
     },
     {
       "name": "language_pack_releases",
-      "sha256": "e0905d83fd99c2240c5a8a32a485bed2d99faa9c6d8a732f7546d5c80cb987df",
+      "sha256": "b83ce7716a8ed86eb3322bc58972806dab16f5ffe56a5b628681ed542287f0c4",
       "statement_count": 5,
       "table_name": "rag_language_pack_releases"
     },
     {
       "name": "documents",
-      "sha256": "cacf67f3b2067c949f5aa2f6209286c29d7bb2296c0aca4c88668465c6358635",
+      "sha256": "ffab76eca4f0cfadfd14a62489aab2760317161a7bfc7b6d32a422b5648afa65",
       "statement_count": 7,
       "table_name": "rag_documents"
     },
@@ -28,13 +28,13 @@
     },
     {
       "name": "knowledge_bases",
-      "sha256": "1afa4bacfaf245fc52523e689967e0971b1bca7e2084cdf0c2a0425c3ef52ffc",
+      "sha256": "ad7cf82961b544d2538c12dac24f6db9e5c3ad023af3b276ca01db8bceb328ca",
       "statement_count": 7,
       "table_name": "rag_knowledge_bases"
     },
     {
       "name": "search_answer_profiles",
-      "sha256": "96ee2152101b127d80a263bf1cd969ec9cc5ee2ea8472bdddf4a3e9581d02b44",
+      "sha256": "de52cc00c13d4a161309b0fcc864386dd482950b23273651501f87342c812456",
       "statement_count": 3,
       "table_name": "rag_search_answer_profiles"
     },
@@ -76,13 +76,13 @@
     },
     {
       "name": "support_guides",
-      "sha256": "6af9d85af14293fa7417b236462a7758b1ed40741a52900346eae09b6a9b3e21",
+      "sha256": "8cb7b510cc3dde31e12c8c7da7cfaa9ec11b1a52f653f1596c2c9e1b075101b6",
       "statement_count": 2,
       "table_name": "rag_support_guides"
     },
     {
       "name": "support_guide_revisions",
-      "sha256": "a141be526cbae6ca43363b3e123e93e6a2413319251f78a7d8ce210a8fa1b93d",
+      "sha256": "9890cfbf9a2211cea64427486a9fcc7f26ea641babd5fa5d0b0006bbda5533c2",
       "statement_count": 1,
       "table_name": "rag_support_guide_revisions"
     },
@@ -190,7 +190,7 @@
     },
     {
       "name": "wiki_references",
-      "sha256": "6c8945e08e05a64f954ee1c1f9b8ce9f7f56551fa1f481186fddcdb8941d17fe",
+      "sha256": "907cb489a81363900ef683b730c4f0f90f8cc938d9a571cceda2576304465d32",
       "statement_count": 3,
       "table_name": "rag_wiki_references"
     },
@@ -261,7 +261,7 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "438470daebdfdcd3ebced0104293dcfc64f327491883d077078bca19f447fe01",
+  "sha256": "f0eeca87f03c6c16b2a92a265856226ef9a1bfc31255982c85d997175d972abe",
   "statement_count": 159,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {

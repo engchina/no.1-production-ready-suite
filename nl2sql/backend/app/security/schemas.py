@@ -325,6 +325,9 @@ class DataEntitlementInput(BaseModel):
         normalized = value.strip() or "*"
         if not normalized or any(ord(char) < 32 for char in normalized):
             raise ValueError("有効なデータ範囲を指定してください。")
+        # SCOPE_CODE は 256 バイトの列。超えた値を DB のエラー（500）にしない（#7795）。
+        if len(normalized.encode("utf-8")) > 256:
+            raise ValueError("長すぎます。256 バイト（日本語で 85 文字）以内にしてください。")
         return normalized
 
     @field_validator("target_owner", "target_object", "scope_column")
