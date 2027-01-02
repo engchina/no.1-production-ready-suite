@@ -69,7 +69,7 @@ import { SearchField } from "@production-ready/ui";
 | 畳んだ列の並べ替え | 狭い画面で並べ替えられるのは、見出しが見えている列だけ（#7461）。表の上に「並べ替え」の選択を置かない。広い画面で選んだ並びは幅を変えても残し、補足の基準の項目に向きの印を付ける | 表の上の選択（#6297 で置いた）: 見出しを押すのと別の操作が増え、一覧が下へ押される。利用者の決定で消した |
 | 検査 | 3 製品の e2e はテストの終わりに、狭い画面の列を畳む表（`data-narrow-layout="collapse"`）が横にあふれず、行の最後の列が画面の中にあることを確かめる（`findNarrowTableViolations`。`platform/packages/ui/e2e/narrow-table-fixture.ts`） | 画面ごとに test を書かずに、列の幅の指定の残り・畳み忘れを見つける |
 
-- 製品で `hidden md:table-cell` などの列の隠しと、補足の `md:hidden` の行を手書きしない（`narrow` で表す）。例外は、主な列が補足を自分で組み立てる一覧（Agent・NL2SQL・RAG のフィードバックの一覧、Agent のフィードバックの信号、RAG の評価の履歴・Wiki の検索の候補、NL2SQL の DB オブジェクトの選択と一覧の行の題名の補足）。畳む列を `narrow: "hidden"` にし、主な列の中の補足は製品が描き、`RowTitleButton` の `wideFrom` で、列を出し始める幅に合わせて隠す（#7673）。
+- 製品で `hidden md:table-cell` などの列の隠しと、補足の `md:hidden` の行を手書きしない（`narrow` で表す）。例外は、主な列が補足を自分で組み立てる一覧（Agent・NL2SQL・RAG のフィードバックの一覧、Agent のフィードバックの信号、RAG の評価の履歴・Wiki の検索の候補、NL2SQL の DB オブジェクトの選択と一覧の行の題名の補足）。畳む列を `narrow: "hidden"` にし、主な列の中の補足は製品が描く。`RowTitleButton` の `subtitle` の全体を隠すときは、列を出し始める幅に合わせた `wideFrom` を使う（#7673）。一部だけを隠すとき（RAG のフィードバック）と、ボタンの外に置く補足（DB オブジェクトの選択）は、`lg:hidden` などで隠す。
 - 補足は主な列の中（行の題名のボタンの外）に出す。行の題名のボタンの読み上げ名は変えない。
 - 列と補足は、今の画面の幅（`matchMedia`）で片方だけを描く。隠した側の複製を DOM に置かない（読み上げ・ページ内の検索・テストの locator が同じ値に 2 回当たる）。画面の幅が分からないサーバーの描画だけは両方を描き、CSS で片方を隠す。
 - 補足と行の題名（`RowTitleButton`）は語の途中でも折り返し（`[overflow-wrap:anywhere]`）、長い ID で列の最小の幅を広げない。`break-words` を併せて書くと、生成される CSS の順で `anywhere` が打ち消される。残っていた箇所（実行の履歴・詳細・軌跡、列で見る一覧、3 製品の 8 か所）は #6310 で 1 つにし、lint（`design-system/ui-tokens`）が同じ文字列の併記を止める。
