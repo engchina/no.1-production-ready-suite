@@ -1,10 +1,10 @@
 ---
 title: "ログインと権限（#215 / #750）"
-version: 2.0.0
+version: 2.1.0
 status: approved
 owner: agent
 created: 2026-09-27
-updated: 2026-12-27
+updated: 2027-01-02
 ---
 
 # ログインと権限（#215 / #750）
@@ -41,6 +41,8 @@ Agent 独自の header / JWT / 外部 policy の認可（旧 `AGENT_RBAC_*`）�
   1 つの製品でログインすればほかの製品でもログイン済みになります（構成管理者 `system_admin` の token も 3 製品で共通）。
   ログアウトは共有のセッションを失効させ、開いているほかの製品・タブは `BroadcastChannel` で知らせを受けてログイン画面へ移ります
   （受けなくても次の API の 401 で移る）。ログインし直すと、ブラウザが持っていた古いセッションは失効します。
+  期限切れの後のログインは元の画面（URL の `?` の後ろも含む）へ戻し、ログアウトの後と、その利用者が開けない画面のときは既定の画面を開きます
+  （#7708。3 製品で共通の `LoginPage`）。
   権限はこれまでどおり製品ごとで、ロールに Agent の権限が無ければ 403（権限が無いことの画面）です。
 - テーブルは 運用設定 > システムテーブル の「作成・更新」か、`cd agent/backend && uv run python -m app.cli.agent_system_schema --initialize` で作ります（`PLATFORM_ORACLE_*` で接続し、
   `PLATFORM_*` → `AGENT_ROLE_*` → 組み込み SYSTEM_ADMIN ロールの順に冪等に適用。ユーザーは作りません）。

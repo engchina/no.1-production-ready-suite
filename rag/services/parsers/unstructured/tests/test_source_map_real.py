@@ -127,13 +127,25 @@ def test_japanese_legacy_encoding_keeps_text_and_positions(
 
 def test_broken_paragraph_lines_join_to_one_element_at_paragraph_start() -> None:
     source = "\n\n".join(
-        f"段落 {i} の 1 行目 です よ と\n段落 {i} の 2 行目 です よ" for i in range(500)
+        f"Paragraph {i} of the synthetic note\ncontinues on the second line" for i in range(500)
     )
     extraction = _parse(source.encode(), "text/plain", ".txt")
     assert len(extraction.elements) == 500
     source_map = _assert_every_element_recorded(extraction, source.encode(), "text_char")
     last = source_map["elements"][extraction.elements[-1].element_id][0]
-    assert source[last["source_start"] :].startswith("段落 499 の 1 行目")
+    assert source[last["source_start"] :].startswith("Paragraph 499 of")
+
+
+def test_japanese_lines_with_spaces_record_each_line_position() -> None:
+    """日本語の段落の行を残しても、要素と原本の位置が 1 対 1 で対応する（#7662）。"""
+    source = "\n\n".join(
+        f"段落 {i} の 1 行目 です よ と\n段落 {i} の 2 行目 です よ" for i in range(500)
+    )
+    extraction = _parse(source.encode(), "text/plain", ".txt")
+    assert len(extraction.elements) == 1000
+    source_map = _assert_every_element_recorded(extraction, source.encode(), "text_char")
+    last = source_map["elements"][extraction.elements[-1].element_id][0]
+    assert source[last["source_start"] :] == "段落 499 の 2 行目 です よ"
 
 
 def test_markdown_records_block_lines_without_blank_separated_lists() -> None:

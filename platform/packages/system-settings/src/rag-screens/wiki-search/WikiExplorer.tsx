@@ -453,7 +453,8 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
               <RowTitleButton
                 title={row.node.label}
                 // 狭い画面では列を畳み、種類と所属の文書を名前の下に出す。
-                subtitle={<span className="md:hidden">{[kindLabel(row.node), row.node.kind === "document" ? "" : row.node.document_name].filter(Boolean).join(" · ")}</span>}
+                subtitle={[kindLabel(row.node), row.node.kind === "document" ? "" : row.node.document_name].filter(Boolean).join(" · ")}
+                wideFrom="md"
                 current={selection.includes(row.node.id)}
                 onClick={() => pick(row.node)}
               />

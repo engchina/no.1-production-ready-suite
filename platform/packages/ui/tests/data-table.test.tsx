@@ -26,6 +26,20 @@ const columns: DataTableColumn<Row>[] = [
   { key: "count", header: "件数", align: "right" },
 ];
 
+describe("DataTable の表頭の帯（#7667）", () => {
+  const scrollerClass = (props: Partial<Parameters<typeof DataTable<Row>>[0]>) =>
+    renderToStaticMarkup(
+      <DataTable columns={columns} rows={rows} getRowKey={(row) => row.id} scrollAriaLabel="一覧" {...props} />
+    ).match(/^<div[^>]*>/)?.[0] ?? "";
+
+  it("縦にスクロールして表頭を固定する表だけ、スクロール領域の上端に帯を塗る", () => {
+    expect(scrollerClass({ stickyHeader: true })).toContain("--table-header-height");
+    // 固定しない表頭は内容と一緒に動く。親がスクロールする表は溝を持たない。
+    expect(scrollerClass({})).not.toContain("--table-header-height");
+    expect(scrollerClass({ stickyHeader: true, scrollWithinParent: true })).not.toContain("--table-header-height");
+  });
+});
+
 describe("DataTable の既定出力", () => {
   it("新しい props を渡さなければ、スクロール領域・選択・sticky の属性を出さない", () => {
     const html = renderToStaticMarkup(<DataTable columns={columns} rows={rows} getRowKey={(row) => row.id} />);

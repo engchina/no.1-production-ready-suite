@@ -727,6 +727,30 @@ test("新しい版に置き換えた文書（旧版）に印を出す（#1248）
   await expectNoPageOverflow(page);
 });
 
+test("同じ内容の文書があるために取り込んでいない文書に「重複」の印を出す（#7669）", async ({ page }) => {
+  const source = documentSummary("doc-source", "manual.pdf", "INDEXED");
+  const stopped = {
+    ...documentSummary("doc-copy", "manual-copy.pdf", "UPLOADED"),
+    duplicate_of_document_id: source.id,
+  };
+  // 重複を無視して取り込んだ文書は自分の索引で検索できるので、印を出さない。
+  const forced = {
+    ...documentSummary("doc-forced", "manual-forced.pdf", "INDEXED"),
+    duplicate_of_document_id: source.id,
+  };
+  await mockFileListApi(page, [source, stopped, forced]);
+
+  await page.goto("/file-list");
+
+  const badge = page.getByTestId("file-list-duplicate-doc-copy");
+  await expect(badge).toContainText("重複");
+  await expect(badge.locator("svg")).toHaveCount(1);
+  await expect(badge).toHaveAttribute("title", /重複元は文書の詳細で確認できます/);
+  await expect(badge.locator("..")).toContainText("ファイル準備待ち");
+  await expect(page.getByTestId(/^file-list-duplicate-/)).toHaveCount(1);
+  await expectNoPageOverflow(page);
+});
+
 function documentSummary(id: string, fileName: string, status: FileStatus): DocumentSummary {
   return {
     id,

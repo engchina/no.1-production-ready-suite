@@ -49,6 +49,21 @@ describe("RowTitleButton の見た目と属性", () => {
     expect(html).toMatch(/<span[^>]* class="[^"]*text-xs[^"]*text-fg-muted[^"]*">kb-001<\/span>/);
   });
 
+  it("wideFrom の幅から補足を余白ごと隠し、読み上げ名の参照は外側に付ける（#7673）", () => {
+    const html = renderToStaticMarkup(
+      <RowTitleButton title="名前" subtitle="補足" wideFrom="lg" aria-label="開く" onClick={() => undefined} />
+    );
+    // 余白（pt-text）と同じ要素を隠す。隠れた要素を aria-labelledby で直接指すと名前に入るので、id は外側。
+    expect(html).toMatch(/<span id="[^"]+"><span class="[^"]*\bpt-text\b[^"]*\blg:hidden\b[^"]*">補足<\/span><\/span>/);
+  });
+
+  it("titleSize=\"inherit\" は題名の文字の大きさを置き場所に合わせる。既定は 14px（#7673）", () => {
+    const html = (titleSize?: "inherit") =>
+      renderToStaticMarkup(<RowTitleButton title="2026/11/09" titleSize={titleSize} onClick={() => undefined} />);
+    expect(html()).toMatch(/\btext-sm\b/);
+    expect(html("inherit")).not.toMatch(/\btext-(sm|xs)\b/);
+  });
+
   it("maxLines で行数を切り詰める", () => {
     const html = renderToStaticMarkup(<RowTitleButton title="長い題名" maxLines={2} onClick={() => undefined} />);
     expect(html).toContain("line-clamp-2");
