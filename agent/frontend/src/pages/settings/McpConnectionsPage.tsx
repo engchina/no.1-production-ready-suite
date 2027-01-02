@@ -413,6 +413,7 @@ function McpToolsList({
       render: (tool) => (
         <div className="min-w-0 space-y-text">
           <p className="break-words font-mono text-xs font-medium text-fg">{tool.name}</p>
+          {tool.title ? <p className="text-xs leading-5 text-fg [overflow-wrap:anywhere]">{tool.title}</p> : null}
           {tool.function_name ? (
             <p className="break-words font-mono text-xs text-fg-muted">{tool.function_name}</p>
           ) : null}
@@ -476,6 +477,7 @@ function McpToolsList({
               <p className="min-w-0 break-words font-mono text-xs font-medium text-fg">{tool.name}</p>
               <McpToolApprovalBadge tool={tool} trusted={trusted} protocol={protocol} />
             </div>
+            {tool.title ? <p className="text-xs leading-5 text-fg [overflow-wrap:anywhere]">{tool.title}</p> : null}
             {tool.description ? (
               <ToolDescription name={tool.name} text={tool.description} />
             ) : (

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
   EmptyState,
@@ -130,6 +131,7 @@ function ToolCard({ tool }: { tool: ToolDefinition }) {
       <CardHeader className="flex-row items-start justify-between gap-block">
         <div className="min-w-0 space-y-text">
           <CardTitle>{tool.name}</CardTitle>
+          {tool.title ? <CardDescription>{tool.title}</CardDescription> : null}
         </div>
         <StatusBadge {...permissionView(tool.permission_level)} icon={false} />
       </CardHeader>

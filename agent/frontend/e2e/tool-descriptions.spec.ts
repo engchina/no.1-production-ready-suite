@@ -21,7 +21,7 @@ function seed(mockApi: MockApi) {
     { ...first, name: "ping", title: null, description: SHORT },
   ];
   mockApi.state.mcpConnectionTools.rag = [
-    { name: "read_rows", description: LONG, input_schema: {}, output_schema: {}, read_only: true, metadata: {} },
+    { name: "read_rows", title: "表の行を読む", description: LONG, input_schema: {}, output_schema: {}, read_only: true, metadata: {} },
   ];
   const rag = mockApi.state.mcpConnections.connections.find((item) => item.server_id === "rag");
   Object.assign(rag!, { base_url: "http://mcp.example.test/api/mcp", configured: true });
@@ -57,6 +57,7 @@ test.describe("ツールの説明（#7681）", { tag: "@responsive" }, () => {
     await page.goto("/settings/mcp-connections?id=rag");
     await page.getByRole("button", { name: "ツールを取得" }).click();
     await expect(page.getByTestId("mcp-tools-result")).toHaveAttribute("data-tone", "success");
+    await expect(page.getByText("表の行を読む", { exact: true }).filter({ visible: true })).toBeVisible();
     await expectSummaryAndFull(page, page.locator("[data-tool-description]").filter({ visible: true }).first());
   });
 
@@ -67,6 +68,7 @@ test.describe("ツールの説明（#7681）", { tag: "@responsive" }, () => {
     const description = page.getByTestId("tool-description");
     await expect(description.getByRole("heading", { name: "Step 2: 列を選ぶ" })).toBeVisible();
     await expect(description).not.toContainText("##");
+    await expect(page.getByText("表の行を読む", { exact: true })).toBeVisible();
     await expectNoPageHorizontalOverflow(page);
   });
 });
