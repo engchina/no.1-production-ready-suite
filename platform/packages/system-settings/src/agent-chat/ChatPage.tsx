@@ -1169,8 +1169,9 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     turnId: lastRunId ?? null,
     disabled: stoppable || branchSwitch.isPending,
   });
+  // 出す設定が無ければ、lg 未満では「設定」を置かない。lg 以上は行を畳まないので、いつも渡す。
   const composerSettings =
-    agentInSettings || templatesAvailable || personalAvailable || modelSelection.options.length > 0 || modelSelection.unavailable
+    history.inline || agentInSettings || templatesAvailable || personalAvailable || modelSelection.options.length > 0 || modelSelection.unavailable
       ? {
           summary: chatModelSummary(modelSelection, defaultModelName),
           attention: modelSelection.unavailable,

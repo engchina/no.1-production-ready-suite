@@ -47,8 +47,8 @@ export function FieldActionRow({ children, actions, footer, fit = false, inline 
     >
       <div
         className={cn(
-          "flex min-w-0 max-w-[calc(100%_-_var(--field-row-extend,0px))] gap-action",
-          inline ? "items-end" : "flex-col sm:flex-row sm:items-end"
+          "flex min-w-0 max-w-[calc(100%_-_var(--field-row-extend,0px))]",
+          inline ? "items-end gap-action" : "flex-col gap-action sm:flex-row sm:items-end"
         )}
         data-field-action-row=""
       >
