@@ -30,6 +30,7 @@ class Window:
         self.user = uuid4().hex
         self.db = OracleLoginAttemptStore(connect_platform_oracle)
         self.attempts: list[LoginAttempt] = []
+        self.forgiven: list[str] = []
 
     def worker(self) -> LoginThrottle:
         return LoginThrottle(
@@ -78,7 +79,12 @@ def window() -> Iterator[Window]:
                     "DELETE FROM PLATFORM_LOGIN_ATTEMPTS WHERE ATTEMPT_ID=:1",
                     [(a.attempt_id,) for a in w.attempts],
                 )
-                conn.commit()
+            if w.forgiven:
+                cur.executemany(
+                    "DELETE FROM PLATFORM_LOGIN_ATTEMPTS WHERE KEY_HASH=:1",
+                    [(key,) for key in w.forgiven],
+                )
+            conn.commit()
 
 
 def test_other_worker_counts_pending_check(window: Window) -> None:
@@ -189,3 +195,20 @@ def test_new_worker_restores_persisted_limit_after_memory_reset(window: Window) 
     worker.record_failure(probe)
     worker.reset()
     assert window.start(login=1).retry_after_seconds
+
+
+def test_admin_release_reaches_other_workers_but_keeps_network_count(window: Window) -> None:
+    """管理者の解除は別の製品・worker にも効き、ほかの ID と送信元 IP の回数は戻さない（#7945）。"""
+    other = uuid4().hex
+    first = window.start(login=1)
+    window.start(user=other, login=1)
+    window.age(first, 60)
+    assert window.start(login=1).retry_after_seconds
+    window.worker().forgive([window.user.upper()])
+    window.forgiven.append(first.forgiven_key_hash)
+
+    assert window.start(login=1, network=3).retry_after_seconds is None
+    # 解除の後の試行は、また数える。
+    assert window.start(login=1, network=0).retry_after_seconds
+    assert window.start(user=other, login=1, network=0).retry_after_seconds
+    assert window.start(user=uuid4().hex, network=3).retry_after_seconds

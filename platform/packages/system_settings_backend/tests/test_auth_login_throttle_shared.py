@@ -464,3 +464,57 @@ def test_login_attempts_table_ddl_uses_platform_names() -> None:
     assert "CONSTRAINT PK_PLATFORM_LOGIN_ATTEMPTS PRIMARY KEY (KEY_HASH, ATTEMPT_ID)" in joined
     assert "CREATE INDEX IX_PLATFORM_LOGIN_ATTEMPTS_AT ON PLATFORM_LOGIN_ATTEMPTS" in joined
     assert LOGIN_ATTEMPTS_TABLE in PLATFORM_AUTH_TABLES
+
+
+# ---- 管理者の解除（#7945） ----
+
+
+def test_forgive_on_one_worker_is_seen_by_the_others(clock: _Clock, db: _FakeOracle) -> None:
+    """解除した製品・worker と、ログインする製品・worker が違っても効く。"""
+    worker_a, worker_b = _worker(clock, db), _worker(clock, db)
+    for _ in range(5):
+        assert _fail(worker_b) == 401
+    assert _retry_after(worker_b) == WINDOW_SECONDS
+
+    clock.now += 1
+    worker_a.login_throttle.forgive([" System_Admin "])
+    # 足すのは、ログイン ID を読めない鍵の 1 行だけ。今までの失敗の行は消さない。
+    assert len(db.rows) == 11
+    assert all(re.fullmatch("[0-9a-f]{64}", key) for key, _, _ in db.rows)
+    clock.now += 1
+    principal, _, _ = worker_b.login("system_admin", CONFIGURED_PASSWORD, client_ip=IP)
+    assert principal.is_system_admin
+
+
+def test_forgive_also_covers_failures_counted_while_db_was_down(
+    clock: _Clock, db: _FakeOracle
+) -> None:
+    worker_a, worker_b = _worker(clock, db), _worker(clock, db)
+    db.down = True
+    for _ in range(5):
+        assert _fail(worker_b) == 401
+    db.down = False
+    clock.now += RETRY_SECONDS
+    worker_a.login_throttle.forgive(["system_admin"])
+    clock.now += 1
+    worker_b.login("system_admin", CONFIGURED_PASSWORD, client_ip=IP)
+
+
+def test_forgive_works_in_process_while_db_is_down(clock: _Clock, db: _FakeOracle) -> None:
+    service = _worker(clock, db)
+    db.down = True
+    for _ in range(5):
+        assert _fail(service) == 401
+    clock.now += 1
+    service.login_throttle.forgive(["system_admin"])
+    clock.now += 1
+    service.login("system_admin", CONFIGURED_PASSWORD, client_ip=IP)
+
+
+def test_forgive_mark_is_purged_with_the_window(clock: _Clock, db: _FakeOracle) -> None:
+    service = _worker(clock, db)
+    service.login_throttle.forgive(["system_admin"])
+    assert len(db.rows) == 1
+    clock.now += WINDOW_SECONDS
+    assert _fail(service, "user9", ip=OTHER_IP) == 401
+    assert len(db.rows) == 2

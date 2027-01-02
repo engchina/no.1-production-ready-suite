@@ -888,6 +888,7 @@ class AuthService:
                 zip(passwords, pool.map(self._hash_password, passwords.values()), strict=True)
             )
         issued = self.store.issue_passwords(hashes) if hashes else set()
+        self.login_throttle.forgive([u.login_user_id for u in users if u.user_uuid in issued])
         return [(user, passwords[user.user_uuid]) for user in users if user.user_uuid in issued]
 
     def delete_expired_import_users(self) -> None:
@@ -951,6 +952,7 @@ class AuthService:
         password = temporary_password or generate_temporary_password()
         self._validate_new_password(password, user.login_user_id)
         self.store.set_password(user_uuid, self._hash_password(password), force_change=True)
+        self.login_throttle.forgive([user.login_user_id])
         self.store.revoke_user_sessions(user_uuid)
         updated = self.store.get_user(user_uuid)
         if updated is None:
@@ -965,6 +967,7 @@ class AuthService:
             raise SecurityApiError(404, "ユーザーが見つかりません。")
         self._assert_actor_can_manage_user(actor, user)
         self.store.record_login_success(user_uuid)
+        self.login_throttle.forgive([user.login_user_id])
         updated = self.store.get_user(user_uuid)
         if updated is None:
             raise SecurityApiError(404, "ユーザーが見つかりません。")
