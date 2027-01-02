@@ -82,7 +82,7 @@ from .object_visibility import (
 from .oracle_lob import (
     configure_clob_fetch_as_text,
     configure_connection_clob_fetch_as_text,
-    configure_time_zone_fetch_as_iso,
+    execute_query_keeping_time_zone,
 )
 from .sql_lexing import _tokens as sql_tokens
 from .sql_semantics import parses_as_query, parses_as_write
@@ -2014,13 +2014,9 @@ class OracleNl2SqlAdapter:
                 self._business_session_time_zone(conn, admin_control_plane=admin_control_plane),
                 conn.cursor() as cursor,
             ):
-                configure_time_zone_fetch_as_iso(cursor)
-                if scalar_binds:
-                    cursor.execute(sql, dict(scalar_binds))
-                else:
-                    cursor.execute(sql)
-                columns, rows, has_more = self._fetch_query_rows(cursor, max_rows)
-                column_metadata = self._query_column_metadata(cursor, columns)
+                description = execute_query_keeping_time_zone(cursor, sql, scalar_binds)
+                columns, rows, has_more = self._fetch_query_rows(cursor, description, max_rows)
+                column_metadata = self._query_column_metadata(description, columns)
             from app.security.request_actor import current_actor_context
 
             actor = current_actor_context()
@@ -2068,20 +2064,22 @@ class OracleNl2SqlAdapter:
         return local_session_time_zone(connection, session_time_zone_offset(self.settings))
 
     @staticmethod
-    def _query_column_metadata(cursor: Any, columns: list[str]) -> list[ResultColumnMetadata]:
+    def _query_column_metadata(
+        description: list[Any], columns: list[str]
+    ) -> list[ResultColumnMetadata]:
         return [
-            ResultColumnMetadata(name=name, data_type=_result_date_type(description))
-            for name, description in zip(columns, cursor.description or [], strict=True)
+            ResultColumnMetadata(name=name, data_type=_result_date_type(column))
+            for name, column in zip(columns, description, strict=True)
         ]
 
     def _fetch_query_rows(
-        self, cursor: Any, max_rows: int | None
+        self, cursor: Any, description: list[Any], max_rows: int | None
     ) -> tuple[list[str], list[dict[str, Any]], bool]:
         """実行した SELECT の cursor から列の名前（重名は `_2` を付ける）と行を読む。
 
         `max_rows` があればその行数まで（超えたら has_more）、無ければ安全上限で打ち切る。
         """
-        column_names = [description[0] for description in cursor.description or []]
+        column_names = [column[0] for column in description]
         # 既存の一意な名前を予約してから重名列へキーを割り当てる。
         reserved = set(column_names)
         used: set[str] = set()
@@ -2335,10 +2333,11 @@ class OracleNl2SqlAdapter:
         """
         from app.clients.oracle_statement_executor import oracle_statement_executor
 
-        def read_query(cursor: Any) -> tuple[int, QueryResults]:
-            columns, rows, has_more = self._fetch_query_rows(cursor, max_rows)
+        def read_query(cursor: Any, sql: str) -> tuple[int, QueryResults]:
+            description = execute_query_keeping_time_zone(cursor, sql)
+            columns, rows, has_more = self._fetch_query_rows(cursor, description, max_rows)
             return len(rows), QueryResults(
-                column_metadata=self._query_column_metadata(cursor, columns),
+                column_metadata=self._query_column_metadata(description, columns),
                 columns=columns,
                 rows=rows,
                 total=len(rows),

@@ -11,7 +11,7 @@ from fastapi import HTTPException
 
 from .object_identity import OracleObjectIdentity, parse_object_identity
 from .oracle_adapter import OracleNl2SqlAdapter, _coerce_result_value
-from .oracle_lob import configure_time_zone_fetch_as_iso
+from .oracle_lob import time_zone_as_iso_sql
 from .synthetic_models import SyntheticRun
 from .synthetic_oracle import session_ended
 
@@ -284,7 +284,9 @@ class SyntheticPreview:
                         )  # nosec B608
 
     @staticmethod
-    def select_sql(stage: dict[str, Any]) -> tuple[str, dict[str, str]]:
+    def select_sql(
+        stage: dict[str, Any], *, time_zone_as_text: bool = False
+    ) -> tuple[str, dict[str, str]]:
         # Seed rows guide the LLM but never appear in preview or get copied to the target.
         binds = {f"s{i}": value for i, value in enumerate(stage["seeds"])}
         where = (
@@ -292,7 +294,12 @@ class SyntheticPreview:
             if binds
             else ""
         )
-        columns = ",".join(quote(c[0]) for c in stage["metadata"]["columns"])
+        columns = ",".join(
+            time_zone_as_iso_sql(quote(c[0]))
+            if time_zone_as_text and _date_column_type(c[1]) == "TIMESTAMP WITH TIME ZONE"
+            else quote(c[0])
+            for c in stage["metadata"]["columns"]
+        )
         return f"SELECT {columns} FROM {qualified(stage['name'])}{where}", binds  # nosec B608
 
     @staticmethod
@@ -313,8 +320,7 @@ class SyntheticPreview:
         self, cur: Any, stage: dict[str, Any], limit: int = 0
     ) -> tuple[str, int, list[Any]]:
         self.check_identity(cur, stage["name"], stage["object_id"])
-        sql, binds = self.select_sql(stage)
-        configure_time_zone_fetch_as_iso(cur)
+        sql, binds = self.select_sql(stage, time_zone_as_text=True)
         cur.execute(sql + " ORDER BY ROWID", binds)
         checksum = hashlib.sha256()
         count = 0

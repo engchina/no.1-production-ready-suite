@@ -5,7 +5,6 @@ decided: 2027-01-02
 issue: 7694
 guards:
   - platform/packages/ui/tests/result-table.test.tsx
-  - platform/packages/backend_core/tests/test_oracle_session.py
   - nl2sql/backend/tests/test_result_date_types.py
   - nl2sql/backend/tests/test_result_date_types_oracle_live.py
   - nl2sql/backend/tests/test_nl2sql_db_admin_management.py
@@ -32,12 +31,15 @@ guards:
 
 - 日付の形の文字を正規表現で見つけて直す: 文字の列まで変わる。
 - 生成した SQL に `TO_CHAR` を足す: 利用者の SQL と値の型が変わる。
-- 時差つきの列を driver の値のまま使う: python-oracledb は時差の無い `datetime` を返し、時差が失われる。
+- 時差つきの列を driver の値のまま使う: python-oracledb は時差の無い `datetime` を返し、時差が失われる。地域名の時間帯（`Asia/Tokyo`）は DPY-3022 で読めない。
+- `outputtypehandler` で文字として受け取る: driver が元の型で受け取った後に文字にするので、上の 2 つとも直らない（4.0.2 の thin mode の実装と実 DB で確かめた）。
 
 ## AI への指示
 
 - 結果の表の日付を、画面の時刻の部品（`DISPLAY_DATE_TIME`・`parseApiDateTime`）で整形しない。DB の値の時間帯が変わって見える。
-- 時差つきの列は、DB に文字へ変換させて読む（`configure_time_zone_fetch_as_iso`）。書式は 3 製品に共通の接続の初期化 `SESSION_INIT_SQL` の `NLS_TIMESTAMP_TZ_FORMAT`。書式の無い `TO_CHAR(時差つきの列)` も同じ書式になる。
+- 利用者の SELECT は `execute_query_keeping_time_zone` で実行する。時差つきの列が返ったときだけ、外側の SELECT の `TO_CHAR` で DB に文字へ変換させて読み直す。画面・履歴に出す SQL は変えない。
+- 列の名前と型は、cursor の `description` ではなく、この関数が返す記述から作る（読み直した後の cursor の列は位置の名前と文字の型になる）。
+- **制約**: 副問い合わせに入れられない SELECT（`FOR UPDATE`・順序の `NEXTVAL` など）は、書かれたとおりに読む。時差つきの列の時差は付かず、地域名の時間帯は DPY-3022 の失敗のまま。
 
 ## 守るテスト
 

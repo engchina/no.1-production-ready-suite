@@ -10,6 +10,7 @@ import os
 
 import pytest
 
+from app.features.nl2sql.models import QueryResults
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
 from app.security.request_actor import actor_scope
 
@@ -17,55 +18,79 @@ pytestmark = pytest.mark.skipif(
     os.getenv("NL2SQL_RUN_ORACLE_INTEGRATION") != "1", reason="実 Oracle での結合検査のみ"
 )
 
-_SQL = """
-SELECT DATE '2026-11-05' AS D,
-       TIMESTAMP '2026-11-05 13:45:00' AS TS,
-       TIMESTAMP '2026-11-05 13:45:00 +09:00' AS TZ,
-       TIMESTAMP '2026-11-05 13:45:00.12 -05:30' AS TZ_FRACTION,
-       FROM_TZ(TIMESTAMP '2026-11-05 13:45:00', 'Asia/Tokyo') AS TZ_REGION,
-       CAST(TIMESTAMP '2026-11-05 13:45:00' AS TIMESTAMP WITH LOCAL TIME ZONE) AS LTZ,
-       CAST(NULL AS TIMESTAMP WITH TIME ZONE) AS TZ_NULL,
-       '2026-11-05' AS TEXT
-  FROM DUAL
-"""
-_TYPES = {
-    "D": "DATE",
-    "TS": "TIMESTAMP",
-    "TZ": "TIMESTAMP WITH TIME ZONE",
-    "TZ_FRACTION": "TIMESTAMP WITH TIME ZONE",
-    "TZ_REGION": "TIMESTAMP WITH TIME ZONE",
-    "LTZ": "TIMESTAMP WITH LOCAL TIME ZONE",
-    "TZ_NULL": "TIMESTAMP WITH TIME ZONE",
-    "TEXT": "",
+_AT = "TIMESTAMP '2026-11-05 13:45:00"
+_ZONED = "TIMESTAMP WITH TIME ZONE"
+# 列の式・型・値。1 列ずつ流し、読めない型を見分けられるようにする。
+_COLUMNS = {
+    "DATE": ("DATE '2026-11-05'", "DATE", "2026-11-05T00:00:00"),
+    "TIMESTAMP": (f"{_AT}'", "TIMESTAMP", "2026-11-05T13:45:00"),
+    "OFFSET": (f"{_AT} +09:00'", _ZONED, "2026-11-05T13:45:00+09:00"),
+    "FRACTION": (f"{_AT}.12 -05:30'", _ZONED, "2026-11-05T13:45:00.120000-05:30"),
+    "REGION": (f"FROM_TZ({_AT}', 'Asia/Tokyo')", _ZONED, "2026-11-05T13:45:00+09:00"),
+    "SUMMER": (
+        "FROM_TZ(TIMESTAMP '2026-07-01 12:00:00', 'America/New_York')",
+        _ZONED,
+        "2026-07-01T12:00:00-04:00",
+    ),
+    "ZONED_NULL": ("CAST(NULL AS TIMESTAMP WITH TIME ZONE)", _ZONED, None),
+    "TEXT": ("'2026-11-05'", "", "2026-11-05"),
 }
-_ROW = {
-    "D": "2026-11-05T00:00:00",
-    "TS": "2026-11-05T13:45:00",
-    "TZ": "2026-11-05T13:45:00+09:00",
-    "TZ_FRACTION": "2026-11-05T13:45:00.120000-05:30",
-    "TZ_REGION": "2026-11-05T13:45:00+09:00",
-    "LTZ": "2026-11-05T13:45:00",
-    "TZ_NULL": None,
-    "TEXT": "2026-11-05",
-}
+
+
+def _select(names: list[str]) -> str:
+    return (
+        "SELECT " + ", ".join(f"{_COLUMNS[name][0]} AS {name}_C" for name in names) + " FROM DUAL"
+    )
+
+
+def _check(results: QueryResults, names: list[str]) -> None:
+    assert {column.name: column.data_type for column in results.column_metadata} == {
+        f"{name}_C": _COLUMNS[name][1] for name in names
+    }
+    assert results.rows == [{f"{name}_C": _COLUMNS[name][2] for name in names}]
+
+
+@pytest.mark.parametrize("name", list(_COLUMNS))
+def test_each_date_column_keeps_type_and_offset(
+    live_catalog_adapter: OracleNl2SqlAdapter, name: str
+) -> None:
+    with actor_scope("reader", is_system_admin=True):
+        _check(live_catalog_adapter.execute_select(_select([name]), 10), [name])
 
 
 @pytest.mark.parametrize("admin_control_plane", [False, True], ids=["pool", "single"])
-def test_date_columns_keep_type_and_offset(
+def test_date_columns_keep_type_and_offset_together(
     live_catalog_adapter: OracleNl2SqlAdapter, admin_control_plane: bool
 ) -> None:
+    names = list(_COLUMNS)
     with actor_scope("reader", is_system_admin=True):
         results = live_catalog_adapter.execute_select(
-            _SQL, 10, admin_control_plane=admin_control_plane
+            _select(names), 10, admin_control_plane=admin_control_plane
         )
-    assert {column.name: column.data_type for column in results.column_metadata} == _TYPES
-    assert results.rows == [_ROW]
+    _check(results, names)
 
 
 def test_db_admin_script_keeps_type_and_offset(live_catalog_adapter: OracleNl2SqlAdapter) -> None:
+    names = list(_COLUMNS)
     [result] = live_catalog_adapter.execute_admin_script(
-        [_SQL], query_indexes=frozenset({1}), max_rows=10
+        [_select(names)], query_indexes=frozenset({1}), max_rows=10
     )
-    results = result["select_result"]
-    assert {column.name: column.data_type for column in results.column_metadata} == _TYPES
-    assert results.rows == [_ROW]
+    assert result["status"] == "success", result.get("error_message")
+    _check(result["select_result"], names)
+
+
+def test_written_query_shape_and_order_are_kept(
+    live_catalog_adapter: OracleNl2SqlAdapter,
+) -> None:
+    """重名・名前の無い式・WITH・並べ替え・末尾の注釈があっても、列と行の順を変えない。"""
+    sql = f"""
+WITH Q AS (
+  SELECT LEVEL AS N, {_COLUMNS["REGION"][0]} + NUMTODSINTERVAL(LEVEL, 'DAY') AS Z
+    FROM DUAL CONNECT BY LEVEL <= 30
+)
+SELECT N, Z, Z, 'a' || 'b' FROM Q ORDER BY N DESC -- 注釈"""
+    with actor_scope("reader", is_system_admin=True):
+        results = live_catalog_adapter.execute_select(sql, 30)
+    assert results.columns[:3] == ["N", "Z", "Z_2"]
+    assert [row["N"] for row in results.rows] == list(range(30, 0, -1))
+    assert results.rows[-1]["Z"] == results.rows[-1]["Z_2"] == "2026-11-06T13:45:00+09:00"

@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from typing import Any
 
-# 新しい接続ごとに 1 回の ALTER SESSION SET で次の 3 つを設定する（往復を増やさない）。
+# 新しい接続ごとに 1 回の ALTER SESSION SET で次の 2 つを設定する（往復を増やさない）。
 #
 # - RESULT_CACHE_MODE = MANUAL: ADB の既定は result_cache_mode=FORCE。行の外にある大きな
 #   JSON(OSON) 列を読む SELECT が result cache の内部エラー
@@ -22,13 +22,7 @@ from typing import Any
 #   Asia/Tokyo にすると、UTC の時刻を TIMESTAMP WITH TIME ZONE の列に書く・比べる箇所が
 #   9 時間ずれる。OS の時間帯に左右されないよう UTC に固定する。地域名('UTC')ではなく
 #   offset にする(名前の時間帯の値は thin mode で読めない: DPY-3022。#3241)。
-# - NLS_TIMESTAMP_TZ_FORMAT: 時差つきの列を、DB に ISO 8601 の文字にさせて読むため(#7694)。
-#   python-oracledb は TIMESTAMP WITH TIME ZONE を時差の無い datetime で返し、時差が失われる。
-SESSION_INIT_SQL = (
-    "ALTER SESSION SET RESULT_CACHE_MODE = MANUAL "
-    "NLS_TIMESTAMP_TZ_FORMAT = 'YYYY-MM-DD\"T\"HH24:MI:SS.FF6TZH:TZM' "
-    "TIME_ZONE = '+00:00'"
-)
+SESSION_INIT_SQL = "ALTER SESSION SET RESULT_CACHE_MODE = MANUAL TIME_ZONE = '+00:00'"
 # 並列 DML を使わない（#5314・#5595）。ADB の HIGH / MEDIUM のサービスは並列 DML が既定で有効で、
 # 自動の並列度で DML が並列になると、同じ transaction で同じ表を続けて変更・参照する文が
 # ORA-12838 で、並列の実行サーバーどうしの行ロックの待ち合いが ORA-12860 で失敗する（共通の span
