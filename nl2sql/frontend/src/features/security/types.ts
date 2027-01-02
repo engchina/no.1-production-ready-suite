@@ -122,23 +122,11 @@ export interface CurrentUser {
   password_change_allowed: boolean;
 }
 
-export interface SecurityUserDeleteResult {
-  deleted: boolean;
-  user_uuid: string;
-  login_user_id: string;
-}
-
 /** 共通のロール項目（platform）に、NL2SQL の権限・Data Grant・業務プロファイル利用権限を足す（#206）。 */
 export interface SecurityRole extends SharedSecurityRole {
   permissions: string[];
   data_entitlements: DataEntitlement[];
   allowed_profile_ids: string[];
-}
-
-export interface SecurityRoleDeleteResult {
-  deleted: boolean;
-  role_id: string;
-  role_code: string;
 }
 
 export interface ProfileAccessProfile {
@@ -192,14 +180,6 @@ export interface DeepSecDataEntitlementApplyResult {
   checksum: string;
   cleanup_count: number;
   applied_count: number;
-}
-
-export interface PermissionDefinition {
-  code: string;
-  group: string;
-  label: string;
-  description: string;
-  implies: string[];
 }
 
 export interface DeepSecStep {
