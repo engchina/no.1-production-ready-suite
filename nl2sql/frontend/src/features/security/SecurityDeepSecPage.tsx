@@ -127,9 +127,7 @@ const ADMIN_EXECUTE_CONFIRMATION = "ADMIN_EXECUTE";
 const TARGET_OBJECT_PAGE_SIZE = DEFAULT_PAGE_SIZE;
 
 function loadErrorMessage(cause: unknown) {
-  return cause instanceof Error && cause.message.trim()
-    ? cause.message
-    : t("security.common.loadError");
+  return apiErrorMessage(cause, t("security.common.loadError"));
 }
 
 function stepStatus(step: DeepSecStep) {

@@ -7,6 +7,7 @@ import {
   ApiTransportError,
   httpApiErrorPresentation,
   isAbortError,
+  parseSuccessEnvelope,
   toApiTransportError,
   type ApiErrorDetail,
   type ApiErrorDetailLabels,
@@ -1136,14 +1137,20 @@ export function runtimeApiTimeoutOverrideMs(): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-export async function parseEnvelope<T>(res: Response): Promise<ApiResponse<T>> {
+/** 応答の本文を envelope にする。成功の応答の読めない本文は投げ（#7961）、失敗の応答は状態コードの文に任せる。 */
+function envelopeFromText<T>(text: string, ok: boolean): ApiResponse<T> {
+  const empty: ApiResponse<T> = { data: null, error_messages: [], warning_messages: [] };
+  if (ok) return (parseSuccessEnvelope(text) as ApiResponse<T> | null) ?? empty;
   try {
-    return (await res.json()) as ApiResponse<T>;
-  } catch (cause) {
-    // 本文の読み取り中の中止・timeout・通信断は、空の成功にせず呼び出し側で失敗にする（#906）。
-    if (cause instanceof Error && cause.name !== "SyntaxError") throw cause;
-    return { data: null, error_messages: [], warning_messages: [] };
+    return JSON.parse(text) as ApiResponse<T>;
+  } catch {
+    return empty;
   }
+}
+
+/** 本文の読み取り中の中止・timeout・通信断は、空の成功にせず呼び出し側で失敗にする（#906）。 */
+export async function parseEnvelope<T>(res: Response): Promise<ApiResponse<T>> {
+  return envelopeFromText<T>(await res.text(), res.ok);
 }
 
 export interface RequestOptions {
@@ -1273,13 +1280,15 @@ export function requestUpload<T>(
       });
     }
     xhr.addEventListener("load", () => {
+      const ok = xhr.status >= 200 && xhr.status < 300;
       let envelope: ApiResponse<T>;
       try {
-        envelope = JSON.parse(xhr.responseText) as ApiResponse<T>;
-      } catch {
-        envelope = { data: null, error_messages: [], warning_messages: [] } as ApiResponse<T>;
+        envelope = envelopeFromText<T>(xhr.responseText, ok);
+      } catch (cause) {
+        reject(cause);
+        return;
       }
-      if (xhr.status < 200 || xhr.status >= 300) {
+      if (!ok) {
         const error = apiErrorFromEnvelope(
           xhr.status,
           envelope,

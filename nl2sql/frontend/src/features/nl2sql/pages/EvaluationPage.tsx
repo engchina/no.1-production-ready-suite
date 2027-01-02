@@ -1665,6 +1665,5 @@ function validationMessage(
 
 function qualityEvaluationStartErrorMessage(cause: unknown) {
   if (cause instanceof ApiError) return cause.messages.join(" ");
-  if (cause instanceof Error && cause.message) return cause.message;
-  return t("qualityEvaluation.error.start");
+  return apiErrorMessage(cause, t("qualityEvaluation.error.start"));
 }

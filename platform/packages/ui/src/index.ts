@@ -292,6 +292,7 @@ export {
   isTimeoutError,
   isSourceVersionStale,
   isTransportError,
+  parseSuccessEnvelope,
   presentApiError,
   SOURCE_VERSION_STALE_CODE,
   toApiTransportError,

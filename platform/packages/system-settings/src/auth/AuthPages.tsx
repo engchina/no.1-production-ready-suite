@@ -10,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
   Disclosure,
+  apiErrorMessage,
   TextField,
   toast,
   useDocumentTitle,
@@ -60,7 +61,7 @@ function AuthSurface({ brand, title, children }: { brand: AuthBrand; title: stri
 }
 
 function errorText(cause: unknown, fallback: string): string {
-  return cause instanceof Error && cause.message ? cause.message : fallback;
+  return apiErrorMessage(cause, fallback);
 }
 
 export interface LoginPageProps extends AuthPageProps {

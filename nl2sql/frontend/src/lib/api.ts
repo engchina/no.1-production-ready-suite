@@ -45,6 +45,7 @@ import {
 import {
   apiFetch,
   parseJson,
+  readSuccessEnvelope,
   type ApiRequestOptions,
   requestSignal,
   type ApiProblem,
@@ -386,9 +387,12 @@ export interface SchemaOwnersData {
 async function parseSettingsEnvelope<T>(
   response: Response,
 ): Promise<SettingsApiResponse<T>> {
+  type Payload = Partial<SettingsApiResponse<T>> & Partial<ApiEnvelope<T>> & { detail?: unknown };
+  // 成功の応答の読めない本文は、空の成功にせず失敗にする（#7961）。失敗の応答は状態コードの文に任せる。
+  const success = response.ok ? ((await readSuccessEnvelope(response)) as Payload | null) : null;
+  if (response.ok && !success) return { data: null, error_messages: [], warning_messages: [] };
   try {
-    const payload = (await response.json()) as Partial<SettingsApiResponse<T>> &
-      Partial<ApiEnvelope<T>> & { detail?: unknown };
+    const payload = success ?? ((await response.json()) as Payload);
     const errorMessages =
       payload.error_messages ??
       (payload.error

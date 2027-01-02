@@ -166,13 +166,34 @@ describe("api.request envelope", () => {
 
   it("本文の読み取り中に接続が切れたら、空の成功にせず通信断の ApiError にする（Issue 906）", async () => {
     const response = jsonResponse({ data: { status: "ok" } });
-    vi.spyOn(response, "json").mockRejectedValue(new TypeError("network error"));
+    vi.spyOn(response, "text").mockRejectedValue(new TypeError("network error"));
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
 
     await expect(api.getDatabaseStatus()).rejects.toMatchObject({
       status: 0,
       messages: [DEFAULT_API_TRANSPORT_MESSAGES.network + DEFAULT_API_TRANSPORT_MESSAGES.networkAction],
     });
+  });
+
+  it.each(['{"data":{"id":"x', "<html>maintenance</html>"])(
+    "成功の応答の本文が読めないときは、空の成功にせず失敗にする（Issue 7961）: %s",
+    async (body) => {
+      vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(body, { status: 200 })));
+
+      await expect(api.getDatabaseStatus()).rejects.toBeInstanceOf(SyntaxError);
+    }
+  );
+
+  it.each([204, 200])("本文が無い %s は今までどおり成功にする（Issue 7961）", async (status) => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(null, { status })));
+
+    await expect(api.getDatabaseStatus()).resolves.toBeNull();
+  });
+
+  it("失敗の応答が HTML のときは、状態コードの文の ApiError のままにする（Issue 7961）", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response("<html>502</html>", { status: 502 })));
+
+    await expect(api.getDatabaseStatus()).rejects.toMatchObject({ status: 502, isFallbackMessage: true });
   });
 
   it("利用者の中止（AbortError）は変換せずにそのまま投げる", async () => {
@@ -1460,6 +1481,15 @@ describe("文書アップロードの送信（XHR）", () => {
     lastXhr().respond(413, "<html>413 Request Entity Too Large</html>");
 
     await expect(pending).rejects.toMatchObject({ status: 413, message: "API エラー (413)" });
+  });
+
+  it("成功の応答の本文が途中で切れていたら、空の成功にせず失敗にする（Issue 7961）", async () => {
+    stubXhr();
+
+    const pending = api.uploadDocument(new File(["test"], "policy.txt"));
+    lastXhr().respond(200, '{"data":{"id":"doc');
+
+    await expect(pending).rejects.toBeInstanceOf(SyntaxError);
   });
 
   it("401 は共通の認証イベントを通知する", async () => {

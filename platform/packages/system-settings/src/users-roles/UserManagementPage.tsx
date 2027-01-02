@@ -478,10 +478,7 @@ export function UserManagementPage({
       if (isAbortError(cause)) {
         return;
       }
-      const nextError =
-        cause instanceof Error && cause.message.trim()
-          ? cause.message
-          : t("security.common.loadError");
+      const nextError = apiErrorMessage(cause, t("security.common.loadError"));
       if (sequence === loadSequence.current) setLoadError(nextError);
     } finally {
       if (sequence === loadSequence.current) setLoading(false);

@@ -52,6 +52,7 @@ import {
   INFORMATION_TABLE_VISIBLE_ROWS,
   TextareaField,
   TextField,
+  apiErrorMessage,
   matchesQuery,
 } from "@production-ready/ui";
 
@@ -289,10 +290,7 @@ export function RoleManagementPage<R extends SecurityRole = SecurityRole>({
       }
     } catch (cause) {
       if (isAbortError(cause)) return;
-      const nextError =
-        cause instanceof Error && cause.message.trim()
-          ? cause.message
-          : t("security.common.loadError");
+      const nextError = apiErrorMessage(cause, t("security.common.loadError"));
       if (sequence === loadSequence.current) setLoadError(nextError);
     } finally {
       if (sequence === loadSequence.current) setLoading(false);

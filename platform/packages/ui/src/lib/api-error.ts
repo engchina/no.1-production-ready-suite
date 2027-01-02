@@ -163,6 +163,18 @@ export function toApiTransportError(
   return null;
 }
 
+/**
+ * 成功（2xx）の応答の本文を読む（#7961）。本文が無い応答（204・空の 200）は null を返す。途中で切れた・JSON でない・
+ * API の応答の形でない（proxy の案内の JSON など）本文は `SyntaxError` を投げ、空の成功（「ありません」「作成しました」）に
+ * 見せない。失敗（4xx・5xx）の本文には使わない（HTML の 502 などは、状態コードの文で知らせる）。
+ */
+export function parseSuccessEnvelope(text: string): object | null {
+  if (!text.trim()) return null;
+  const body: unknown = JSON.parse(text);
+  if (body && typeof body === "object" && ("data" in body || "error_messages" in body)) return body;
+  throw new SyntaxError("The response is not an API envelope");
+}
+
 export interface ApiErrorDetail {
   label: string;
   value: string;

@@ -1,5 +1,5 @@
 import { expect, type Locator, type Route, test } from "./fixtures/test";
-import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
+import { apiEnvelope, expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 // Issue 906: 通信断（ブラウザの `TypeError: Failed to fetch`）・timeout のとき、英語の文をそのまま出さず、
 // 利用者向けの日本語の文（何が起きたか + 次の操作）を出し、元の文は「詳細」にだけ出す。
@@ -61,4 +61,35 @@ test("ナレッジベースの一覧の取得が画面の待ち時間の上限�
   await expect(failure.locator("details")).toContainText("1 秒");
   await expectNoPageOverflow(page);
   await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
+});
+
+// #7961: 200 でも本文が途中で切れている・proxy の HTML のときは、空の成功（0 件・「作成しました。」）にしない。
+const UNREADABLE = { status: 200, contentType: "application/json", body: '{"data":{"id":"x' };
+
+test("ナレッジベースの一覧の応答が途中で切れていたら、0 件ではなく失敗と再試行を出す（#7961）", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.route("**/api/knowledge-bases**", (route) => route.fulfill(UNREADABLE));
+
+  await page.goto("/knowledge-bases");
+
+  await expect(page.getByRole("button", { name: "再試行" })).toBeVisible(AFTER_RETRIES);
+  await expect(page.getByText("ナレッジベースがありません。", { exact: false })).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
+test("ナレッジベースの作成の応答が HTML なら、「作成しました。」を出さず入力を残す（#7961）", async ({ page }) => {
+  await page.route("**/api/knowledge-bases**", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 200, contentType: "text/html", body: "<title>maintenance</title>" })
+      : route.fulfill({ json: apiEnvelope({ items: [], total: 0, limit: 100, offset: 0, has_next: false }) })
+  );
+  await page.goto("/knowledge-bases");
+  await page.getByRole("button", { name: /ナレッジベースを作成/ }).first().click();
+  await page.getByRole("textbox", { name: "名前", exact: true }).fill("合成の資料");
+  await page.getByRole("textbox", { name: "説明", exact: true }).fill("合成の説明");
+  await page.getByRole("button", { name: "作成", exact: true }).click();
+
+  await expect(page.getByRole("alert")).toContainText("ナレッジベースの作成に失敗しました。");
+  await expect(page.getByText("ナレッジベースを作成しました。")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "名前", exact: true })).toHaveValue("合成の資料");
 });

@@ -20,6 +20,7 @@ import {
 } from "@production-ready/ui";
 
 import { apiFetch } from "../../../lib/api.ts";
+import { readSuccessEnvelope } from "@production-ready/system-settings/sql-screens/lib/api";
 import { API_TIMEOUT_MS } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 
 interface ApiEnvelope<T> {
@@ -124,11 +125,15 @@ async function request<T>(
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  let payload: ApiEnvelope<T>;
-  try {
-    payload = (await response.json()) as ApiEnvelope<T>;
-  } catch {
-    payload = {};
+  let payload: ApiEnvelope<T> = {};
+  // 成功の応答の読めない本文は、空の成功にせず失敗にする（#7961）。
+  if (response.ok) payload = ((await readSuccessEnvelope(response)) as ApiEnvelope<T> | null) ?? {};
+  else {
+    try {
+      payload = (await response.json()) as ApiEnvelope<T>;
+    } catch {
+      // 理由の無い失敗として、状態コードの文で知らせる。
+    }
   }
   if (!response.ok) {
     const message = payloadMessage(payload, response.status);

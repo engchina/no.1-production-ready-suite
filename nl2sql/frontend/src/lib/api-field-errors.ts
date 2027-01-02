@@ -1,3 +1,5 @@
+import { apiErrorMessage } from "@production-ready/ui";
+
 import { ApiError, type ApiFieldProblem } from "./api";
 
 export type ApiFieldErrorMap<FieldName extends string> = Partial<Record<FieldName, string>>;
@@ -35,7 +37,7 @@ export function unmappedApiErrorMessage<FieldName extends string>(
   fallback: string
 ): string {
   if (!(cause instanceof ApiError)) {
-    return cause instanceof Error && cause.message.trim() ? cause.message : fallback;
+    return apiErrorMessage(cause, fallback);
   }
   const hasFieldErrors = cause.fieldErrors.length > 0;
   const hasUnmappedField = cause.fieldErrors.some(

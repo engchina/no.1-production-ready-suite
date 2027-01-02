@@ -17,6 +17,7 @@ import {
   FormSkeleton,
   TimedLoadingState,
   cn,
+  apiErrorMessage,
   usePagination,
   useUrlSelection,
   type RowTitleButtonProps,
@@ -302,7 +303,7 @@ export function errorMessage(
   fallback: string,
 ): string {
   if (details?.message?.trim()) return details.message;
-  return cause instanceof Error && cause.message.trim() ? cause.message : fallback;
+  return apiErrorMessage(cause, fallback);
 }
 
 /**

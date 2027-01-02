@@ -17,6 +17,7 @@ import {
   httpApiErrorPresentation,
   isAbortError,
   isNetworkFailure,
+  parseSuccessEnvelope,
   isTimeoutError,
   type ApiErrorDetailLabels,
   type ApiErrorPresentable,
@@ -305,9 +306,9 @@ export async function apiFetch(
 
 
 /** 本文の読み取り中に待ち時間の上限を超えた・接続が切れたときも、利用者向けの失敗にする（#900）。 */
-async function readJsonBody(response: Response): Promise<unknown> {
+async function readBody<T>(response: Response, read: () => Promise<T>): Promise<T> {
   try {
-    return await response.json();
+    return await read();
   } catch (cause) {
     const request = responseRequests.get(response) ?? { method: "", path: "" };
     if (isTimeoutError(cause)) throw new ApiTransportError("timeout", request, cause);
@@ -317,8 +318,14 @@ async function readJsonBody(response: Response): Promise<unknown> {
 }
 
 
+/** 成功の応答の envelope。本文が無ければ null、読めない本文は投げる（空の成功にしない。#7961）。 */
+export function readSuccessEnvelope(response: Response): Promise<object | null> {
+  return readBody(response, async () => parseSuccessEnvelope(await response.text()));
+}
+
+
 export async function parseJson<T>(response: Response): Promise<T> {
-  const payload = (await readJsonBody(response)) as ApiEnvelope<T> & {
+  const payload = (await readBody(response, () => response.json())) as ApiEnvelope<T> & {
     error_messages?: unknown;
     detail?: unknown;
     error_details?: ApiErrorDetails;

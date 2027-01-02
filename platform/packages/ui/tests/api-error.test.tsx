@@ -16,6 +16,7 @@ import {
   toApiTransportError,
   transportErrorOf,
   type ApiErrorPresentable,
+  parseSuccessEnvelope,
 } from "../src";
 
 /** 製品の ApiError の形（RAG / Agent / NL2SQL は toApiErrorPresentation を実装する）。 */
@@ -195,6 +196,23 @@ describe("presentApiError", () => {
     );
     expect(apiErrorMessage(new SyntaxError("Unexpected token"), "既定")).toBe("既定");
     expect(apiErrorMessage(undefined, "既定")).toBe("既定");
+  });
+});
+
+describe("parseSuccessEnvelope（成功の応答の本文。#7961）", () => {
+  it("envelope をそのまま返し、本文が無い応答は null にする", () => {
+    expect(parseSuccessEnvelope('{"data":null,"error_messages":[]}')).toEqual({ data: null, error_messages: [] });
+    expect(parseSuccessEnvelope("")).toBeNull();
+    expect(parseSuccessEnvelope(" \n")).toBeNull();
+  });
+
+  it.each([
+    ["途中で切れた JSON", '{"data":{"id":"x'],
+    ["HTML", "<!doctype html><title>maintenance</title>"],
+    ["別の形の JSON", '{"status":"maintenance"}'],
+    ["オブジェクトでない JSON", "null"],
+  ])("%s は SyntaxError にする", (_label, text) => {
+    expect(() => parseSuccessEnvelope(text)).toThrow(SyntaxError);
   });
 });
 
