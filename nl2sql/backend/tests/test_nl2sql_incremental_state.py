@@ -29,6 +29,7 @@ from app.features.nl2sql.incremental_store import (
     OracleIncrementalNl2SqlRepository,
     VersionedTtlCache,
     _read_lob,
+    encode_keyset_cursor,
 )
 from app.features.nl2sql.models import (
     AdminFeedbackReviewRequest,
@@ -2117,6 +2118,60 @@ def test_db_admin_object_page_is_lightweight_filterable_and_etagged(
     assert next_page.data.counts_included is False
     assert isinstance(not_modified, Response)
     assert not_modified.status_code == 304
+
+
+@pytest.mark.parametrize("limit", [100, 2, 1])
+@pytest.mark.parametrize(
+    ("sort", "direction", "expected"),
+    [
+        ("name", "asc", ["A.T1", "A.t2", "A.T10", "B.T1", "B.T3"]),
+        ("name", "desc", ["B.T3", "B.T1", "A.T10", "A.t2", "A.T1"]),
+        ("owner", "asc", ["A.T1", "A.t2", "A.T10", "B.T1", "B.T3"]),
+        ("owner", "desc", ["B.T1", "B.T3", "A.T1", "A.t2", "A.T10"]),
+        # 行数が未取得の行は、どちらの向きでも末尾。同じ行数は名前の昇順。
+        ("row_count", "asc", ["A.T1", "B.T3", "A.t2", "B.T1", "A.T10"]),
+        ("row_count", "desc", ["A.t2", "B.T1", "A.T1", "B.T3", "A.T10"]),
+    ],
+)
+def test_db_admin_objects_are_sorted_across_all_pages(
+    monkeypatch: pytest.MonkeyPatch, sort: Any, direction: Any, expected: list[str], limit: int
+) -> None:
+    """並べ替えは全件で行い、ページを継いでも割り込みが無い（#7816）。引用付きの名前も同じ規則。"""
+    from app.features.nl2sql import router as nl2sql_router
+
+    counts = {"A.T1": 5, "A.t2": 30, "A.T10": None, "B.T1": 30, "B.T3": 5}
+    tables = [
+        _table(key[2:]).model_copy(update={"owner": key[0], "row_count": count})
+        for key, count in counts.items()
+    ]
+    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
+    manifest = {(table.owner, table.table_name): "v1" for table in tables}
+    repository.apply_schema_refresh(
+        catalog=SchemaCatalog(refreshed_at="now", tables=tables),
+        manifest=manifest,
+        changed_keys=set(manifest),
+        deleted_keys=set(),
+    )
+    monkeypatch.setattr(nl2sql_router, "nl2sql_service", _incremental_service(repository))
+    names: list[str] = []
+    cursor: str | None = None
+    while True:
+        page: Any = nl2sql_router.db_admin_objects(
+            Response(), CursorParams(cursor=cursor, limit=limit), sort=sort, direction=direction
+        )
+        names += [f"{item.owner}.{item.name}" for item in page.data.items]
+        cursor = page.data.next_cursor
+        if not cursor:
+            break
+    assert names == expected
+
+    # 並べ替えの違う cursor と、行数が数でない cursor は受け付けない。
+    for broken in (encode_keyset_cursor("A", "T1"), encode_keyset_cursor("x", "A", "T1")):
+        with pytest.raises(HTTPException) as error:
+            nl2sql_router.db_admin_objects(
+                Response(), CursorParams(cursor=broken, limit=limit), sort="row_count"
+            )
+        assert error.value.status_code == 422
 
 
 def test_schema_query_programming_error_does_not_close_persistence(

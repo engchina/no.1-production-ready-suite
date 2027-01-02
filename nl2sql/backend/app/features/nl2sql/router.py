@@ -2408,6 +2408,8 @@ def db_admin_objects(
     type: str = "all",  # noqa: A002 - public query parameter name
     row_state: str = "all",
     include_counts: bool = True,
+    sort: Literal["name", "owner", "row_count"] = "name",
+    direction: Literal["asc", "desc"] = "asc",
     if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
 ) -> ApiResponse[DbAdminObjectPage] | Response:
     """データ管理向け軽量 object page。全量 Catalog/CLOB は読み込まない。"""
@@ -2428,6 +2430,8 @@ def db_admin_objects(
             object_type=type,
             row_state=row_state,
             include_counts=include_counts,
+            sort_key=sort,
+            direction=direction,
         )
     except InvalidCursorError as exc:
         raise _invalid_cursor(exc) from exc
