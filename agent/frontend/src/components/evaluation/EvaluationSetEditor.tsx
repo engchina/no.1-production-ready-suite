@@ -562,7 +562,7 @@ export function EvaluationSetEditor({
                             </p>
                           ) : null}
                         </div>
-                        <div className="flex flex-wrap items-end gap-action">
+                        <div className="flex min-w-0 items-start gap-action">
                           <TextField
                             id={`${item.key}-id`}
                             label={t("evaluation.set.caseId")}
@@ -574,13 +574,17 @@ export function EvaluationSetEditor({
                             error={submitted && duplicateIds.has(item.key) ? t("evaluation.set.caseIdDuplicate") : undefined}
                             onValueChange={(value) => updateCase(item.key, { id: value })}
                           />
-                          <Button
-                            variant="ghost"
-                            iconOnly
-                            icon={Trash2}
-                            aria-label={t("evaluation.set.removeCase", { number })}
-                            onClick={() => removeCase(item.key)}
-                          />
+                          {/* 欄のラベルと同じ高さの空行を置き、ID のエラーが出ても入力欄の行にそろえる（エラーで欄の箱が広がるので折り返さない。#7704）。 */}
+                          <div className="shrink-0 space-y-action">
+                            <div aria-hidden className="text-sm font-medium">&nbsp;</div>
+                            <Button
+                              variant="ghost"
+                              iconOnly
+                              icon={Trash2}
+                              aria-label={t("evaluation.set.removeCase", { number })}
+                              onClick={() => removeCase(item.key)}
+                            />
+                          </div>
                         </div>
                       </div>
                       <FormGrid>

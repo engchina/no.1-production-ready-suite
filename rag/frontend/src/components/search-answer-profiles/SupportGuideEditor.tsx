@@ -662,7 +662,7 @@ function SupportGuideForm({
                               <p className="min-w-0 flex-1 break-words text-sm text-fg sm:self-center">
                                 {reference.title || reference.documentId}
                               </p>
-                              <div className="flex items-end gap-action">
+                              <div className="flex items-start gap-action">
                                 <TextField
                                   id={location}
                                   width={sheets ? "md" : "sm"}
@@ -682,21 +682,24 @@ function SupportGuideForm({
                                     }))
                                   }
                                 />
-                                <Button
-                                  variant="ghost"
-                                  tone="danger"
-                                  iconOnly
-                                  className="shrink-0"
-                                  icon={Trash2}
-                                  aria-label={t("supportGuides.row.remove", {
-                                    name: reference.title || reference.documentId,
-                                  })}
-                                  onClick={() =>
-                                    updateStep(row.key, (current) => ({
-                                      references: current.references.filter((item) => item.key !== reference.key),
-                                    }))
-                                  }
-                                />
+                                {/* 欄のラベルと同じ高さの空行を置き、位置のエラーが出ても入力欄の行にそろえる（#7704）。 */}
+                                <div className="shrink-0 space-y-action">
+                                  <div aria-hidden className="text-sm font-medium">&nbsp;</div>
+                                  <Button
+                                    variant="ghost"
+                                    tone="danger"
+                                    iconOnly
+                                    icon={Trash2}
+                                    aria-label={t("supportGuides.row.remove", {
+                                      name: reference.title || reference.documentId,
+                                    })}
+                                    onClick={() =>
+                                      updateStep(row.key, (current) => ({
+                                        references: current.references.filter((item) => item.key !== reference.key),
+                                      }))
+                                    }
+                                  />
+                                </div>
                               </div>
                             </div>
                           );
