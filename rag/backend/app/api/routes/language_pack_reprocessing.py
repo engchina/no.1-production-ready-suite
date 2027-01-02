@@ -4,7 +4,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Request
 
-from app.api.routes.documents import _enqueue_ingestion_job_for_recipe
+from app.api.routes.documents import _enqueue_ingestion_job_for_recipe, recipe_row_start_limit
 from app.clients.oracle import OracleClient
 from app.rag.language_pack_releases import index_relation
 from app.rag.published_language import initialized_release_store
@@ -39,7 +39,9 @@ async def reprocessing_targets(payload: ReprocessingSelection) -> ApiResponse[Re
     ids = list(dict.fromkeys(payload.document_ids))
     rows = await OracleClient().list_language_reprocessing_targets(ids)
     targets = [ReprocessingTarget.model_validate(row) for row in rows]
-    for target in targets:
+    for target, row in zip(targets, rows, strict=True):
+        limit = recipe_row_start_limit(row)
+        target.latest_start_phase, target.start_phase_reason = limit.phase, limit.reason
         target.relation = index_relation(
             used_release_id=target.used_release_id,
             used_ingest_hash=target.used_ingest_hash,
@@ -85,9 +87,12 @@ async def reprocessing_jobs(
             result.reason = (
                 "公開版・レシピの改訂・処理状態が変わりました。対象を確認し直してください。"
             )
-        except HTTPException:
+        except HTTPException as exc:
+            # 409 は、始められる工程など利用者が直せる理由を持つ(#7700)。
             result.reason = (
-                "指定した工程から処理できません。レシピの設定と成果物を確認してください。"
+                str(exc.detail)
+                if exc.status_code == 409
+                else "指定した工程から処理できません。レシピの設定と成果物を確認してください。"
             )
         except Exception:  # noqa: BLE001 - 受付済みの job と失敗を区別して返す。
             logger.exception("language_pack_reprocessing_enqueue_failed")

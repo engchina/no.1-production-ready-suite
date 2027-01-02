@@ -151,10 +151,12 @@ export function sectionErrors(
     for (const key of ["page_start", "page_end"] as const) {
       const page = section[key];
       if (page !== null && (page < 1 || (pageCount !== null && page > pageCount))) {
+        // 行の下にまとめて出すので、どの欄の誤りかを文に入れる。
+        const field = key === "page_start" ? "開始ページ" : "終了ページ";
         fieldErrors[key] =
           pageCount !== null
-            ? `1〜${pageCount} のページを入力してください。`
-            : "1 以上のページを入力してください。";
+            ? `${field}は 1〜${pageCount} で入力してください。`
+            : `${field}は 1 以上で入力してください。`;
       }
     }
     if (

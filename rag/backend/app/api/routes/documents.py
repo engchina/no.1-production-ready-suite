@@ -35,6 +35,7 @@ from pr_backend_core.api.edit_version import require_if_match
 from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.oracle_errors import oracle_error_codes
 from pydantic import Field, ValidationError
+from rag_parser_core.sheet_records import ExcelOptions
 from rag_parser_core.structured_records import (
     RecordBoundaryError,
     is_structured_records_content_type,
@@ -379,6 +380,15 @@ DOCUMENT_PROCESSING_OUTPUT_GROUPS: dict[str, tuple[str, ...]] = {
     ),
     "field_extraction_enabled": ("field_extraction_enabled",),
     "navigation_summary_enabled": ("navigation_summary_enabled",),
+}
+# 設定群の出力を作る工程と、利用者へ示す名前(#7700)。設定が変わったら、その工程から作り直す。
+_OUTPUT_GROUP_PHASES: dict[str, tuple[IngestionJobPhase, str]] = {
+    "preprocess_profile": (IngestionJobPhase.PREPROCESS, "ファイル準備"),
+    "parser_adapter_backend": (IngestionJobPhase.EXTRACT, "文書解析"),
+    "field_extraction_enabled": (IngestionJobPhase.EXTRACT, "項目抽出"),
+    "navigation_summary_enabled": (IngestionJobPhase.EXTRACT, "章節の要約"),
+    "chunking_strategy": (IngestionJobPhase.CHUNK, "文書分割"),
+    "entity_index_enabled": (IngestionJobPhase.INDEX, "実体・別名索引"),
 }
 
 
@@ -1322,6 +1332,12 @@ async def retry_failed_document_ingestion_segments(
     return ApiResponse(data=job)
 
 
+_START_PHASE_LABELS = {
+    IngestionJobPhase.PREPROCESS: "ファイル準備",
+    IngestionJobPhase.EXTRACT: "抽出",
+    IngestionJobPhase.CHUNK: "Chunk 作成",
+    IngestionJobPhase.INDEX: "Embedding / 索引",
+}
 _RECIPE_PHASES = (
     IngestionJobPhase.PREPROCESS,
     IngestionJobPhase.EXTRACT,
@@ -1581,8 +1597,14 @@ async def _document_recipe_view(
         # 既定が変わっていれば、使用中の版ではなく待っている版との差を示す。
         revision_changed = False
         changed_fields = _recipe_processing_defaults_drift(
-            {**row, "active_recipe_subset": row.get("candidate_recipe_subset")}, effective
+            {
+                **row,
+                "active_recipe_subset": row.get("candidate_recipe_subset"),
+                "active_extraction_subset": None,
+            },
+            effective,
         )
+    start_limit = recipe_start_limit(row, effective)
     return DocumentRecipeView(
         etag=document_recipe_etag(row.get("processing_config")),
         recipe_id=recipe_id,
@@ -1622,6 +1644,8 @@ async def _document_recipe_view(
         reprocessing_changed_fields=changed_fields,
         error_message=(str(row["error_message"]) if row.get("error_message") else None),
         review_warnings=_recipe_review_warnings(row),
+        latest_start_phase=start_limit.phase,
+        start_phase_reason=start_limit.reason,
         steps=_recipe_steps(
             row,
             jobs,
@@ -1785,9 +1809,10 @@ async def _enqueue_ingestion_job_for_recipe(
     ):
         raise ValueError("レシピの改訂が変わりました。対象を確認し直してください。")
     config = DocumentProcessingConfig.model_validate(row.get("processing_config") or {})
-    effective_settings, _ = _merge_document_processing_config(
+    effective_settings, effective = _merge_document_processing_config(
         config, file_type=_document_file_type(detail)
     )
+    _raise_if_start_phase_too_late(row, effective, phase)
     if staging_runtime is not None:
         effective_settings = apply_staging_runtime(
             effective_settings, {"staging_runtime": staging_runtime.model_dump(exclude_none=True)}
@@ -3437,6 +3462,16 @@ async def _materialize_experiment_candidate(
             recipe_id=recipe_id, status=FileStatus.INDEXED, job_fence=job_fence
         )
         return _RecipeJobResult(switched=False)
+    reused_config: dict[str, object] = {}
+    if recipe_at_start is not None:
+        # 受付の後に全体の既定が変わることがあるので、実行の始めにも確かめる(#7700)。
+        limit = recipe_start_limit(recipe_at_start, effective_candidate_config)
+        if not limit.allows(job.phase):
+            raise IngestionUserError(str(limit.reason))
+        reused_config = _reused_output_config(recipe_at_start, job.phase)
+    recipe_snapshot = _processing_recipe_snapshot(
+        candidate_config, effective_candidate_config, reused=reused_config
+    )
     if waiting:
         await ChunkSetVersionStore(oracle).resume_from_candidate(job.document_id, recipe_id)
     await _remove_discarded_candidate(oracle, recipe_at_start, starting_job_id=job.id)
@@ -3447,7 +3482,7 @@ async def _materialize_experiment_candidate(
             chunk_set_id=candidate_chunk_set_id,
             document_id=job.document_id,
             recipe_id=recipe_id,
-            recipe_subset=_processing_recipe_snapshot(candidate_config, effective_candidate_config),
+            recipe_subset=recipe_snapshot,
         )
     pipeline = IngestionPipeline(
         oracle=oracle,
@@ -3518,9 +3553,7 @@ async def _materialize_experiment_candidate(
                 document_id=job.document_id,
                 recipe_id=recipe_id,
                 extraction_recipe_id=extraction_recipe_id,
-                recipe_subset=_processing_recipe_snapshot(
-                    candidate_config, effective_candidate_config
-                ),
+                recipe_subset=recipe_snapshot,
                 status="CHUNKED",
             )
             await oracle.clone_recipe_chunk_set_chunks(
@@ -3545,9 +3578,7 @@ async def _materialize_experiment_candidate(
                     document_id=job.document_id,
                     recipe_id=recipe_id,
                     extraction_recipe_id=extraction_recipe_id,
-                    recipe_subset=_processing_recipe_snapshot(
-                        candidate_config, effective_candidate_config
-                    ),
+                    recipe_subset=recipe_snapshot,
                     status="CHUNKED",
                 )
                 await oracle.clone_recipe_chunk_set_chunks(
@@ -3579,7 +3610,7 @@ async def _materialize_experiment_candidate(
             document_id=job.document_id,
             recipe_id=recipe_id,
             extraction_recipe_id=extraction_recipe_id,
-            recipe_subset=_processing_recipe_snapshot(candidate_config, effective_candidate_config),
+            recipe_subset=recipe_snapshot,
             status="CHUNKED",
         )
         await oracle.mark_chunk_set_chunked(
@@ -3655,7 +3686,7 @@ async def _materialize_experiment_candidate(
         document_id=job.document_id,
         recipe_id=recipe_id,
         extraction_recipe_id=extraction_recipe_id,
-        recipe_subset=_processing_recipe_snapshot(candidate_config, effective_candidate_config),
+        recipe_subset=recipe_snapshot,
     )
     await oracle.mark_chunk_set_indexed(
         chunk_set_id=candidate_chunk_set_id, chunk_count=chunk_count, vector_count=chunk_count
@@ -4112,11 +4143,16 @@ def global_document_processing_config(
 def _processing_recipe_snapshot(
     config: DocumentProcessingConfig,
     effective: DocumentProcessingConfig,
+    *,
+    reused: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
-    """chunk_set に刻む文書レシピ。昇格時に継承/上書き状態も復元できる。"""
+    """chunk_set に刻む文書レシピ。昇格時に継承/上書き状態も復元できる。
+
+    ``reused`` は再利用した成果物を作ったときの設定。今の値で書かずに引き継ぐ(#7700)。
+    """
     return {
         "processing_config": config.model_dump(mode="json", exclude_none=True),
-        "effective_processing_config": effective.model_dump(mode="json"),
+        "effective_processing_config": {**effective.model_dump(mode="json"), **(reused or {})},
     }
 
 
@@ -4132,11 +4168,15 @@ def _processing_config_drift_groups(
     small_to_big_in_use = effective.get("chunking_strategy") == SMALL_TO_BIG_STRATEGY
     fixed_delimiter_in_use = effective.get("chunking_strategy") == FIXED_DELIMITER_STRATEGY
     separators_in_use = effective.get("chunking_strategy") in CHUNK_SEPARATOR_STRATEGIES
+    excel_options_in_use = effective.get("preprocess_profile") == "excel_to_jsonl"
+    parser_flag_in_use = f"parser_{effective.get('parser_adapter_backend')}_enabled"
 
     def _observed_value(field: str) -> object:
         value = observed.get(field)
         if value is None and field in SMALL_TO_BIG_PROCESSING_CONFIG_FIELDS:
             return Settings.model_fields[f"rag_{field}"].default
+        if field == "excel_options":
+            return _excel_options_value(value)
         if field == "chunk_delimiter":
             # 分割符をレシピに持つ前(#2457)の snapshot は、旧い既定の分割符で分割したものとする。
             return normalize_fixed_delimiters(
@@ -4151,13 +4191,187 @@ def _processing_config_drift_groups(
             if (small_to_big_in_use or field not in SMALL_TO_BIG_PROCESSING_CONFIG_FIELDS)
             and (fixed_delimiter_in_use or field != "chunk_delimiter")
             and (separators_in_use or field != "chunk_separators")
+            and (excel_options_in_use or field != "excel_options")
+            # 使わない解析エンジンの有効・無効は、解析の結果を変えない。
+            and (
+                not field.startswith("parser_")
+                or field in {"parser_adapter_backend", parser_flag_in_use}
+            )
         )
 
     return [
         group
         for group, fields in DOCUMENT_PROCESSING_OUTPUT_GROUPS.items()
-        if any(_observed_value(field) != effective.get(field) for field in _compared_fields(fields))
+        if any(
+            _observed_value(field)
+            != (
+                _excel_options_value(effective.get(field))
+                if field == "excel_options"
+                else effective.get(field)
+            )
+            for field in _compared_fields(fields)
+        )
     ]
+
+
+def _excel_options_value(value: object) -> dict[str, object]:
+    """Excel の読み方。既定と同じ指定と未指定を同じ値として比べる。"""
+    return ExcelOptions.model_validate(value or {}).model_dump(mode="json")
+
+
+@dataclass(frozen=True)
+class RecipeStartLimit:
+    """再処理を始められる最も遅い工程と、それより後から始められない理由(#7700)。"""
+
+    phase: IngestionJobPhase = IngestionJobPhase.INDEX
+    reason: str | None = None
+
+    def allows(self, phase: IngestionJobPhase) -> bool:
+        return _RECIPE_PHASES.index(phase) <= _RECIPE_PHASES.index(self.phase)
+
+
+def recipe_start_limit(
+    row: Mapping[str, object], effective: DocumentProcessingConfig
+) -> RecipeStartLimit:
+    """今の設定と、保存済みの各成果物を作った設定を比べ、始められる最も遅い工程を返す(#7700)。
+
+    処理後ファイル・抽出・Chunk の順に比べ、今の設定と違う最初の成果物を作る工程で止める。記録の
+    無い項目は違いとして扱わない(成果物が無いときは、各工程の検査が止める)。受付・実行の始め・
+    画面の表示はすべてこの値を使う。
+    """
+    current = effective.model_dump(mode="json")
+    prepared, extracted, chunked = _recipe_output_configs(row)
+    for phase, observed, covered in (
+        (IngestionJobPhase.PREPROCESS, prepared, {IngestionJobPhase.PREPROCESS}),
+        (
+            IngestionJobPhase.EXTRACT,
+            extracted,
+            {IngestionJobPhase.PREPROCESS, IngestionJobPhase.EXTRACT},
+        ),
+        (
+            IngestionJobPhase.CHUNK,
+            chunked,
+            {IngestionJobPhase.PREPROCESS, IngestionJobPhase.EXTRACT, IngestionJobPhase.CHUNK},
+        ),
+    ):
+        changed = [
+            _OUTPUT_GROUP_PHASES[group][1]
+            for group in _processing_config_drift_groups({**current, **observed}, current)
+            if _OUTPUT_GROUP_PHASES[group][0] in covered
+        ]
+        if changed:
+            return RecipeStartLimit(
+                phase,
+                f"{'・'.join(changed)}の設定が変わっています。"
+                f"{_START_PHASE_LABELS[phase]}から再処理してください。",
+            )
+    return RecipeStartLimit()
+
+
+def _recipe_row_effective_config(row: Mapping[str, object]) -> DocumentProcessingConfig:
+    """レシピの行の、今の実効設定(レシピ > 形式別の既定 > 全体の既定)。"""
+    config = DocumentProcessingConfig.model_validate(row.get("processing_config") or {})
+    return _merge_document_processing_config(config, file_type=_recipe_row_file_type(row))[1]
+
+
+def recipe_row_start_limit(row: Mapping[str, object]) -> RecipeStartLimit:
+    """レシピの行だけから求める ``recipe_start_limit``(一括の再処理の対象の一覧)。"""
+    return recipe_start_limit(row, _recipe_row_effective_config(row))
+
+
+def _raise_if_start_phase_too_late(
+    row: Mapping[str, object], effective: DocumentProcessingConfig, phase: IngestionJobPhase
+) -> None:
+    """前の設定の成果物を使う工程からの再処理を、始める工程を添えて 409 で断る。"""
+    limit = recipe_start_limit(row, effective)
+    if not limit.allows(phase):
+        raise HTTPException(status_code=409, detail=limit.reason)
+
+
+def _reused_output_config(row: Mapping[str, object], phase: IngestionJobPhase) -> dict[str, object]:
+    """``phase`` から始めるときに再利用する成果物を作った設定(記録のある項目だけ)。"""
+    prepared, extracted, chunked = _recipe_output_configs(row)
+    source = {
+        IngestionJobPhase.PREPROCESS: {},
+        IngestionJobPhase.EXTRACT: prepared,
+        IngestionJobPhase.CHUNK: extracted,
+        IngestionJobPhase.INDEX: chunked,
+    }[phase]
+    return {
+        field: source[field]
+        for group, fields in DOCUMENT_PROCESSING_OUTPUT_GROUPS.items()
+        if _RECIPE_PHASES.index(_OUTPUT_GROUP_PHASES[group][0]) < _RECIPE_PHASES.index(phase)
+        for field in fields
+        if field in source
+    }
+
+
+def _recipe_output_configs(
+    row: Mapping[str, object],
+) -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
+    """次の工程が読む処理後ファイル・抽出・Chunk を作ったときの設定(項目は文書レシピの名前)。
+
+    確認を待つ版(#4170)があれば、続きの工程はその版から作る。
+    """
+    hold = row.get("activation_hold")
+    hold = hold if isinstance(hold, Mapping) else {}
+    candidate = _snapshot_output_config(row.get("candidate_recipe_subset")) if hold else {}
+    resumes_candidate = bool(hold) and not hold.get("resumed")
+    extracted = (
+        candidate
+        if resumes_candidate
+        else _extraction_output_config(row.get("working_extraction_subset"))
+    )
+    raw_artifact = hold.get("preprocess_artifact") if resumes_candidate else None
+    raw_artifact = raw_artifact or row.get("preprocess_artifact")
+    prepared = {
+        field: extracted[field]
+        for field in DOCUMENT_PROCESSING_OUTPUT_GROUPS["preprocess_profile"]
+        if field in extracted
+    }
+    if isinstance(raw_artifact, Mapping):
+        if raw_artifact.get("profile"):
+            prepared["preprocess_profile"] = raw_artifact["profile"]
+        if raw_artifact.get("excel_options") is not None:
+            prepared["excel_options"] = raw_artifact["excel_options"]
+    if row.get("pending_chunk_set_id"):
+        chunked = _snapshot_output_config(row.get("pending_recipe_subset"))
+    elif hold:
+        chunked = candidate
+    else:
+        chunked = {
+            **_snapshot_output_config(row.get("active_recipe_subset")),
+            **_extraction_output_config(row.get("active_extraction_subset")),
+        }
+    return prepared, extracted, chunked
+
+
+def _snapshot_output_config(subset: object) -> dict[str, object]:
+    """chunk_set に刻んだ実効設定。値の無い項目は、その項目ができる前の記録なので含めない。"""
+    observed = subset.get("effective_processing_config") if isinstance(subset, Mapping) else None
+    if not isinstance(observed, Mapping):
+        return {}
+    return {str(field): value for field, value in observed.items() if value is not None}
+
+
+def _extraction_output_config(subset: object) -> dict[str, object]:
+    """抽出を作ったときの設定(``extraction_recipe_subset`` の記録)を、文書レシピの名前で返す。"""
+    if not isinstance(subset, Mapping) or not subset:
+        return {}
+    observed = {
+        field: subset[f"rag_{field}"]
+        for group, fields in DOCUMENT_PROCESSING_OUTPUT_GROUPS.items()
+        if _OUTPUT_GROUP_PHASES[group][0] == IngestionJobPhase.EXTRACT
+        for field in fields
+        if f"rag_{field}" in subset
+    }
+    if "rag_preprocess_profile" in subset:
+        observed["preprocess_profile"] = subset["rag_preprocess_profile"]
+    if "rag_preprocess_excel_options" in subset:
+        observed["excel_options"] = subset["rag_preprocess_excel_options"]
+    # 見出しの階層の推定は、有効のときだけ記録する。
+    observed.setdefault("heading_level_inference_enabled", False)
+    return observed
 
 
 def _recipe_processing_defaults_drift(
@@ -4168,7 +4382,8 @@ def _recipe_processing_defaults_drift(
 
     レシピの明示の変更は版の差（needs_reprocessing の revision の比較）で分かる。ここは全体の
     設定の変更で実効値がずれたことを見せる。比べるのは 3 項目（ファイル準備・解析エンジン・
-    分割方式）だけで、実効値を持たない旧い snapshot は比べない。
+    分割方式）だけで、実効値を持たない旧い snapshot は比べない。ファイル準備と解析エンジンは、
+    抽出に残る実際の値を使う（前の成果物を使ったのに今の設定で記録した版も見つける。#7700）。
     """
     if row.get("active_chunk_set_id") is None:
         return []
@@ -4177,10 +4392,9 @@ def _recipe_processing_defaults_drift(
     if not isinstance(observed, Mapping):
         return []
     current = effective.model_dump(mode="json")
+    actual = {**observed, **_extraction_output_config(row.get("active_extraction_subset"))}
     recorded = {
-        field: observed[field]
-        for field in _FILE_TYPE_LAYER_FIELDS
-        if observed.get(field) is not None
+        field: actual[field] for field in _FILE_TYPE_LAYER_FIELDS if actual.get(field) is not None
     }
     return _processing_config_drift_groups({**current, **recorded}, current)
 
@@ -5352,6 +5566,8 @@ async def _enqueue_existing_document(
             phase=phase,
         )
     recipe_settings = await _default_recipe_settings(oracle, document_id)
+    if phase != IngestionJobPhase.PREPROCESS:
+        await _raise_if_default_recipe_start_phase_too_late(oracle, document_id, phase)
     # 旧形式・マクロ付きの Office は、既定レシピのファイル準備が変換できる(Office→PDF など)なら
     # 原本の形式で飛ばさない(#2470)。
     if (
@@ -5409,6 +5625,16 @@ async def _enqueue_existing_document(
     )
     _dispatch_ingestion_job(job.id, force=force)
     return job
+
+
+async def _raise_if_default_recipe_start_phase_too_late(
+    oracle: OracleClient, document_id: str, phase: IngestionJobPhase
+) -> None:
+    """文書単位の投入(既定レシピ)も、レシピの投入と同じ判定で断る(#7700)。"""
+    recipe_id = str((await oracle.ensure_default_document_recipe(document_id))["recipe_id"])
+    row = await oracle.get_document_recipe(document_id, recipe_id)
+    if row is not None:
+        _raise_if_start_phase_too_late(row, _recipe_row_effective_config(row), phase)
 
 
 async def _default_recipe_failed(oracle: OracleClient, document_id: str) -> bool:

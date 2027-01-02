@@ -544,6 +544,9 @@ export interface LanguagePackReprocessingTarget {
   used_release_id: string | null;
   used_ingest_hash: string | null;
   relation: LanguagePackRelation;
+  /** 再処理を始められる最も遅い工程と、それより後から始められない理由（#7700）。 */
+  latest_start_phase?: IngestionJobPhase;
+  start_phase_reason?: string | null;
 }
 
 export interface LanguagePackReprocessingTargets {
