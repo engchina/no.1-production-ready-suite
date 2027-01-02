@@ -1,13 +1,9 @@
 import { t } from "@/lib/i18n";
+import {
+  EXCEL_HEADER_LOW_CONFIDENCE,
+  splitWarning,
+} from "@production-ready/system-settings/rag-screens/lib/excel-header-review";
 import { qualityCodeLabel } from "@production-ready/system-settings/rag-screens/lib/source-profile-labels";
-
-/** 表頭の推定の信頼度が低いシートの warning（rag_parser_core の EXCEL_HEADER_LOW_CONFIDENCE_WARNING。#1229）。 */
-const HEADER_LOW_CONFIDENCE = "excel_header_low_confidence";
-
-function splitWarning(warning: string): [string, string[]] {
-  const [code, ...args] = warning.split(":");
-  return [code.trim(), args];
-}
 
 /**
  * Excel の前処理の warning（`<code>:<シート名>[:<件数>]`）の日本語の説明。Excel の warning でなければ null。
@@ -16,7 +12,7 @@ function splitWarning(warning: string): [string, string[]] {
 export function excelWarningLabel(warning: string): string | null {
   const [code, args] = splitWarning(warning);
   switch (code) {
-    case HEADER_LOW_CONFIDENCE:
+    case EXCEL_HEADER_LOW_CONFIDENCE:
       return t("documents.excelWarning.headerLowConfidence", { sheet: args.join(":") });
     case "excel_formula_without_cached_value": {
       // `<シート>:<件数>:<先頭のセル,…>`（#6006）。シート名は「:」を含みうるので末尾から取る。
@@ -39,20 +35,9 @@ export function excelWarningLabel(warning: string): string | null {
   }
 }
 
-/** 表頭の推定の信頼度が低いシート（重複は除く）。文書レシピが確認（REVIEW）で止まった理由。 */
-export function lowConfidenceHeaderSheets(warnings: readonly string[]): string[] {
-  const sheets: string[] = [];
-  for (const warning of warnings) {
-    const [code, args] = splitWarning(warning);
-    const sheet = args.join(":");
-    if (code === HEADER_LOW_CONFIDENCE && sheet && !sheets.includes(sheet)) sheets.push(sheet);
-  }
-  return sheets;
-}
-
 /** 表頭の推定の信頼度が低いシートの warning か（文書詳細の先頭の確認の案内と同じ内容。#2034）。 */
 export function isHeaderLowConfidenceWarning(warning: string): boolean {
-  return splitWarning(warning)[0] === HEADER_LOW_CONFIDENCE;
+  return splitWarning(warning)[0] === EXCEL_HEADER_LOW_CONFIDENCE;
 }
 
 /** backend の warning のコード（`snake_case` と `:` の後の引数）。利用者の文ではない。 */

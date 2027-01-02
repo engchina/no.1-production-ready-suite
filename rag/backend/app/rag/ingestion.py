@@ -138,7 +138,7 @@ from app.rag.ingestion_prompts import (
     HEADING_LEVEL_PROMPT,
     NAVIGATION_SUMMARY_PROMPT,
 )
-from app.rag.ingestion_quality import build_ingestion_quality_report, requires_review
+from app.rag.ingestion_quality import build_ingestion_quality_report
 from app.rag.ingestion_segment_receipts import SEGMENT_RECEIPT_KEY, accepted_segment_receipt
 from app.rag.ingestion_slots import release_heavy_ingestion_slot
 from app.rag.ingestion_strategy import parser_profile_for_source
@@ -1385,8 +1385,6 @@ class IngestionPipeline:
         *,
         content_type: str = "application/octet-stream",
         source_profile: SourceProfile | None = None,
-        chunk_set_id: str | None = None,
-        record_outcome: bool = True,
         original_object_storage_path: str | None = None,
         prepared_artifact: DocumentPreprocessArtifact | None = None,
         manage_document_state: bool = True,
@@ -1395,7 +1393,7 @@ class IngestionPipeline:
         source_size: int | None = None,
         extracted_text_gate: ExtractedTextGate | None = None,
     ) -> DocumentDetail:
-        """1 ドキュメントを取込し、ベクトル索引まで行う(``_ingest``)。
+        """1 ドキュメントのファイル準備と抽出を行う(``_ingest``)。
 
         取込の 1 回の間、Vision の作業ディレクトリと実行器を共有する(#2002)。
         """
@@ -1405,8 +1403,6 @@ class IngestionPipeline:
                 image_bytes,
                 content_type=content_type,
                 source_profile=source_profile,
-                chunk_set_id=chunk_set_id,
-                record_outcome=record_outcome,
                 original_object_storage_path=original_object_storage_path,
                 prepared_artifact=prepared_artifact,
                 manage_document_state=manage_document_state,
@@ -1423,8 +1419,6 @@ class IngestionPipeline:
         *,
         content_type: str = "application/octet-stream",
         source_profile: SourceProfile | None = None,
-        chunk_set_id: str | None = None,
-        record_outcome: bool = True,
         original_object_storage_path: str | None = None,
         prepared_artifact: DocumentPreprocessArtifact | None = None,
         manage_document_state: bool = True,
@@ -1433,13 +1427,12 @@ class IngestionPipeline:
         source_size: int | None = None,
         extracted_text_gate: ExtractedTextGate | None = None,
     ) -> DocumentDetail:
-        """1 ドキュメントを取込し、ベクトル索引まで行う。
+        """1 ドキュメントのファイル準備と抽出を行い、レシピを REVIEW で止める。
 
-        ``manage_document_state=False``(candidate モード)では文書の status / preprocess
-        artifact / 配信を一切更新せず、失敗しても文書を ERROR にしない。レシピ実験で配信中の
-        文書を乱さず候補 chunk_set だけ materialize するために使う(REVIEW ゲートも無視して
-        必ず索引まで進める)。chunk_set の行確定・配信は呼び出し側が行う。
-        ``source_sha256`` / ``source_size`` を渡すと、成功・失敗の監査の原本の hash とサイズに
+        分割と索引は ``chunk_reviewed`` / ``index_chunked``。
+        ``manage_document_state=False``(レシピの job)では文書の status / 配信を一切更新せず、
+        失敗しても文書を ERROR にしない。
+        ``source_sha256`` / ``source_size`` を渡すと、失敗の監査の原本の hash とサイズに
         ``image_bytes`` ではなくそれを使う(処理後ファイルを読むレシピの job。#504)。
         ``extracted_text_gate`` は索引用の本文ができた後、抽出の保存の前に呼ぶ(解析後の本文の
         重複の確認。#5313)。``ExtractedTextDuplicateError`` を送ると、保存・分割・索引へ進まない。
@@ -1485,9 +1478,8 @@ class IngestionPipeline:
                 if (
                     manage_document_state or self._recipe_id is not None
                 ) and not self._settings.rag_auto_parse_after_preprocess_enabled:
-                    # ファイル準備ゲート: PREPROCESSED で停止し、人の承認(または KB/全体
-                    # 設定で自動進行)で EXTRACT ジョブを別途投入して parse へ進む。
-                    # candidate モードはゲートを無視して必ず索引まで進める。
+                    # ファイル準備ゲート: PREPROCESSED で停止し、人の承認で EXTRACT
+                    # ジョブを別途投入して parse へ進む。
                     if self._recipe_id is not None:
                         await self._update_recipe_status(
                             recipe_id=self._recipe_id,
@@ -1773,46 +1765,27 @@ class IngestionPipeline:
             await _raise_if_cancelled(cancel_checker)
             if extracted_text_gate is not None:
                 await extracted_text_gate(text)
-            # extraction 層(rag_document_extractions)へ正本として書く(両ゲート共通)。
+            recipe_id = self._recipe_id
+            if recipe_id is None:
+                raise IngestionUserError("抽出成果物の保存には正式な文書レシピが必要です。")
+            # extraction 層(rag_document_extractions)へ正本として書く。
             extraction_recipe_id = await self._persist_extraction_layer(
                 document_id, source_profile, extraction
             )
-            # レシピの無い取込は _persist_extraction_layer が拒否済みなので、ここではレシピがある。
-            recipe_id = self._recipe_id
-            if recipe_id is not None and (
-                self._settings.rag_review_gate_enabled or requires_review(quality_report)
-            ):
-                # REVIEW で止める前に抽出をレシピへ保存済み。プレビュー・後段 CHUNK で再利用する。
-                await _raise_if_cancelled(cancel_checker)
-                await self._update_recipe_status(
-                    recipe_id=recipe_id,
-                    status=FileStatus.REVIEW,
-                    active_extraction_recipe_id=extraction_recipe_id,
-                )
-                detail = await self._oracle.get_document(document_id)
-                if detail is None:
-                    raise IngestionUserError("ドキュメントが見つかりません。")
-                record_ingestion("review", 0)
-                return detail
-            return await self._run_index_phase(
-                trace_id=trace_id,
-                document_id=document_id,
-                extraction=extraction,
-                quality_report=quality_report,
-                parser_profile=parser_profile,
-                checkpoint_segments=checkpoint_segments,
-                source_bytes=image_bytes,
-                started_at=started_at,
-                chunk_set_id=chunk_set_id,
-                record_outcome=record_outcome,
-                manage_document_state=manage_document_state,
-                cancel_checker=cancel_checker,
-                document_title=(
-                    source_profile.original_file_name if source_profile is not None else ""
-                ),
-                source_sha256=source_sha256,
-                source_size=source_size,
+            # 抽出の後は必ず REVIEW にする。確認を待たずに Chunk 作成へ進むかは、job の側が
+            # 画面の設定と品質から決める(#7657・#7679)。
+            # REVIEW にする前に抽出をレシピへ保存済み。プレビュー・後段 CHUNK で再利用する。
+            await _raise_if_cancelled(cancel_checker)
+            await self._update_recipe_status(
+                recipe_id=recipe_id,
+                status=FileStatus.REVIEW,
+                active_extraction_recipe_id=extraction_recipe_id,
             )
+            detail = await self._oracle.get_document(document_id)
+            if detail is None:
+                raise IngestionUserError("ドキュメントが見つかりません。")
+            record_ingestion("review", 0)
+            return detail
         except IngestionCancelledError as exc:
             await self._mark_segments_cancelled(checkpoint_segments)
             record_ingestion("cancelled", 0)
@@ -2111,7 +2084,6 @@ class IngestionPipeline:
                 record_outcome=record_outcome,
                 manage_document_state=self._recipe_id is None,
                 cancel_checker=cancel_checker,
-                reuse_saved_chunks=True,
                 source_sha256=source_sha256,
                 source_size=source_size,
             )
@@ -2268,66 +2240,6 @@ class IngestionPipeline:
             chunk.metadata[LANGUAGE_PACK_HASH_KEY] = language_hash
         return _chunks_with_source_derivation(chunks, _source_derivation_id(extraction))
 
-    async def _run_index_phase(
-        self,
-        *,
-        trace_id: str,
-        document_id: str,
-        extraction: StructuredExtraction,
-        quality_report: IngestionQualityReport,
-        parser_profile: str,
-        checkpoint_segments: list[IngestionSegment],
-        source_bytes: bytes,
-        started_at: float,
-        chunk_set_id: str | None = None,
-        record_outcome: bool = True,
-        manage_document_state: bool = True,
-        cancel_checker: Callable[[], Awaitable[bool]] | None = None,
-        document_title: str = "",
-        source_sha256: str | None = None,
-        source_size: int | None = None,
-    ) -> DocumentDetail:
-        """抽出結果から chunk→embed→index を実行し INDEXED まで進める後段。
-
-        ``record_outcome=False`` のときは成功 metric / audit を出さない(複数 chunk_set を
-        materialize する loop で、1 文書 1 論理取込として記録を 1 回に集約するため)。
-        記録しなかった成功の内容は ``deferred_success_outcome`` に残る。
-        ``manage_document_state=False``(candidate モード)では文書 status を INDEXED へ
-        遷移させない(配信中文書を乱さない)。
-
-        例外はそのまま呼び出し側(ingest / chunk_reviewed)の except へ伝播させる。
-        """
-        chunks = await self._build_chunks_for_extraction(
-            trace_id=trace_id,
-            extraction=extraction,
-            quality_report=quality_report,
-            parser_profile=parser_profile,
-            cancel_checker=cancel_checker,
-            source_name=document_title,
-        )
-        chunks = _chunks_with_context_headers(
-            chunks,
-            document_title,
-            enabled=self._settings.rag_chunk_context_header_enabled,
-        )
-        return await self._run_embedding_index_phase(
-            trace_id=trace_id,
-            document_id=document_id,
-            extraction=extraction,
-            quality_report=quality_report,
-            chunks=chunks,
-            checkpoint_segments=checkpoint_segments,
-            source_bytes=source_bytes,
-            started_at=started_at,
-            chunk_set_id=chunk_set_id,
-            record_outcome=record_outcome,
-            manage_document_state=manage_document_state,
-            cancel_checker=cancel_checker,
-            reuse_saved_chunks=False,
-            source_sha256=source_sha256,
-            source_size=source_size,
-        )
-
     def _chunk_embedding_inputs(self, chunks: list[Chunk]) -> list[str]:
         """embedding へ渡す入力テキストを作る(Contextual chunk header の決定論版)。
 
@@ -2355,11 +2267,10 @@ class IngestionPipeline:
         checkpoint_segments: list[IngestionSegment],
         source_bytes: bytes,
         started_at: float,
-        chunk_set_id: str | None = None,
+        chunk_set_id: str,
         record_outcome: bool = True,
         manage_document_state: bool = True,
         cancel_checker: Callable[[], Awaitable[bool]] | None = None,
-        reuse_saved_chunks: bool,
         source_sha256: str | None = None,
         source_size: int | None = None,
     ) -> DocumentDetail:
@@ -2385,42 +2296,23 @@ class IngestionPipeline:
             result_attributes=lambda result: {"vector_count": len(result)},
         )
         await _raise_if_cancelled(cancel_checker)
-        if reuse_saved_chunks and chunk_set_id is not None:
-            await _observe_ingestion_stage(
+        await _observe_ingestion_stage(
+            trace_id,
+            "indexing",
+            self._save_embeddings_for_chunk_set(
                 trace_id,
-                "indexing",
-                self._save_embeddings_for_chunk_set(
-                    trace_id,
-                    document_id,
-                    extraction,
-                    chunks,
-                    vectors,
-                    chunk_set_id=chunk_set_id,
-                    cancel_checker=cancel_checker,
-                ),
-                attributes={
-                    "chunk_count": len(chunks),
-                    "vector_count": len(vectors),
-                },
-            )
-        else:
-            await _observe_ingestion_stage(
-                trace_id,
-                "indexing",
-                self._save_index(
-                    trace_id,
-                    document_id,
-                    extraction,
-                    chunks,
-                    vectors,
-                    chunk_set_id=chunk_set_id,
-                    cancel_checker=cancel_checker,
-                ),
-                attributes={
-                    "chunk_count": len(chunks),
-                    "vector_count": len(vectors),
-                },
-            )
+                document_id,
+                extraction,
+                chunks,
+                vectors,
+                chunk_set_id=chunk_set_id,
+                cancel_checker=cancel_checker,
+            ),
+            attributes={
+                "chunk_count": len(chunks),
+                "vector_count": len(vectors),
+            },
+        )
         await _raise_if_cancelled(cancel_checker)
         if manage_document_state:
             detail = await self._oracle.update_document_status(document_id, FileStatus.INDEXED)
@@ -3722,31 +3614,6 @@ class IngestionPipeline:
                 "ingestion_segment_checkpoint_update_skipped",
                 extra={"segment_id": segment_id, "error_type": type(exc).__name__},
             )
-
-    async def _save_index(
-        self,
-        trace_id: str,
-        document_id: str,
-        extraction: StructuredExtraction,
-        chunks: list[Chunk],
-        vectors: list[list[float]],
-        *,
-        chunk_set_id: str | None = None,
-        cancel_checker: Callable[[], Awaitable[bool]] | None = None,
-    ) -> None:
-        """抽出本文とチャンクを一貫した indexing stage として保存する。
-
-        chunk_set_id を渡すと、その chunk_set だけを置換・タグ付けする(複数 chunk_set 共存)。
-        None は文書の全 chunk を置換し未タグ保存(現行挙動)。
-        """
-        await _raise_if_cancelled(cancel_checker)
-        await self._oracle.save_index(
-            document_id, extraction, chunks, vectors, chunk_set_id=chunk_set_id
-        )
-        await _raise_if_cancelled(cancel_checker)
-        await self._save_entity_index_if_enabled(
-            trace_id, document_id, extraction, chunks, chunk_set_id=chunk_set_id
-        )
 
     async def _save_embeddings_for_chunk_set(
         self,

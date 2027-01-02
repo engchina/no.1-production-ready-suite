@@ -5,6 +5,7 @@ import { DocumentReadOnlyView } from "../documents/DocumentReadOnlyView";
 import { selectDocumentRecipe } from "../documents/select-document-recipe";
 import { EditorTargetState } from "../layout/EntityLayout";
 import { StatusBadge } from "../StatusBadge";
+import { lowConfidenceHeaderSheets } from "../lib/excel-header-review";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { t } from "../lib/i18n";
 import { useDocumentRecipes, usePersonalDocument } from "../lib/queries";
@@ -34,6 +35,9 @@ export function PersonalDocumentDetailPage({ documentId }: { documentId: string 
       />
     );
   }
+  const recipe = selectDocumentRecipe(recipesQuery.data, null);
+  // 個人用の資料は抽出の確認で止めずに検索できるまで進めるので、止める理由があったことを結果に出す（D-7274）。
+  const unreadHeaderSheets = lowConfidenceHeaderSheets(recipe?.review_warnings ?? []);
   return (
     <div>
       <PageHeader
@@ -57,10 +61,14 @@ export function PersonalDocumentDetailPage({ documentId }: { documentId: string 
       <PageBody>
         {doc.status === "ERROR" && doc.error_message ? (
           <Banner severity="danger" title={t("personalDocuments.detail.failed")}>{doc.error_message}{doc.owned ? ` ${t("personalDocuments.ingest.askAdmin")}` : ""}</Banner>
+        ) : unreadHeaderSheets.length > 0 ? (
+          <Banner severity="warning" title={t("personalDocuments.detail.headerUnread")}>
+            {t("personalDocuments.detail.headerUnreadBody", { sheets: unreadHeaderSheets.join("、") })}
+          </Banner>
         ) : null}
         <DocumentReadOnlyView
           document={doc}
-          recipe={selectDocumentRecipe(recipesQuery.data, null)}
+          recipe={recipe}
           recipesQuery={recipesQuery}
           focusPage={Number(searchParams.get("page")) || null}
         />

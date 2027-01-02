@@ -790,6 +790,8 @@ export interface DocumentRecipeView {
   needs_reprocessing: boolean;
   reprocessing_changed_fields?: string[];
   error_message: string | null;
+  /** 抽出の確認で止める理由になる品質の warning（表頭を推定できない Excel など。#7679）。 */
+  review_warnings?: string[];
   steps: DocumentRecipeStep[];
   created_at: string;
   updated_at: string;

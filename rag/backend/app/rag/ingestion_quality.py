@@ -224,9 +224,10 @@ def _risk_level(warnings: Sequence[str]) -> str:
     return "low"
 
 
-def requires_review(report: IngestionQualityReport | None) -> bool:
-    """取込の品質に、確認（REVIEW）で止める warning があるか。"""
-    if report is None:
-        return False
-    codes = {warning.partition(":")[0].strip() for warning in report.quality_warnings}
-    return bool(codes & REVIEW_REQUIRED_WARNING_CODES)
+def review_required_warnings(quality_warnings: Sequence[str]) -> list[str]:
+    """取込の品質の warning のうち、自動で先へ進めずに確認（REVIEW）で止めるもの。"""
+    return [
+        warning
+        for warning in quality_warnings
+        if warning.partition(":")[0].strip() in REVIEW_REQUIRED_WARNING_CODES
+    ]

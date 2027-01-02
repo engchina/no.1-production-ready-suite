@@ -72,7 +72,6 @@ class FakeOracle(UneditedPromptOracle):
     def __init__(self) -> None:
         self.saved_extraction: StructuredExtraction | None = None
         self.saved_chunk_count = 0
-        self.atomic_index_save_count = 0
         self.statuses: list[FileStatus] = []
         self.error_messages: list[str | None] = []
         self.segments: dict[str, IngestionSegment] = {}
@@ -105,22 +104,22 @@ class FakeOracle(UneditedPromptOracle):
             error_message=error_message,
         )
 
-    async def save_index(
+    async def save_chunk_preview(
         self,
         document_id: str,
         extraction: StructuredExtraction,
         chunks: list[Any],
-        vectors: list[list[float]],
         chunk_set_id: str | None = None,
     ) -> None:
-        _ = document_id, vectors, chunk_set_id
-        self.atomic_index_save_count += 1
-        self.saved_extraction = extraction
+        _ = document_id, extraction, chunk_set_id
         self.saved_chunk_count = len(chunks)
 
     async def upsert_document_extraction_artifact(self, **kwargs: object) -> None:
         extraction_recipe_id = str(kwargs["extraction_recipe_id"])
         self.extraction_artifacts[extraction_recipe_id] = dict(kwargs)
+        payload = kwargs["extraction"]
+        assert isinstance(payload, dict)
+        self.saved_extraction = ingestion_module._validate_structured_extraction_payload(payload)
 
     async def list_document_extraction_field_sets(self, document_id: str) -> list[object]:
         _ = document_id
@@ -209,6 +208,10 @@ def _formal_extraction_recipe_id(document_id: str) -> str:
     return f"synthetic-recipe:{document_id}"
 
 
+def _recipe_status(oracle: FakeOracle, document_id: str) -> object:
+    return oracle.recipe_rows[_formal_extraction_recipe_id(document_id)]["status"]
+
+
 def _formal_extraction_recipe(oracle: FakeOracle, document_id: str) -> str:
     """後段のfixtureも正式なrecipe行とrevisionへ結び付ける。"""
     recipe_id = _formal_extraction_recipe_id(document_id)
@@ -239,17 +242,10 @@ class FakeEmbeddingClient(OciGenAiClient):
         return [[1.0] + [0.0] * 1535 for _ in texts]
 
 
-class FailingEmbeddingClient(OciGenAiClient):
-    """抽出 artifact cache 後の後段失敗を作る embedding fake。"""
-
-    async def embed(
-        self,
-        texts: list[str],
-        *,
-        input_type: str = "SEARCH_DOCUMENT",
-    ) -> list[list[float]]:
-        _ = texts, input_type
-        raise RuntimeError("embedding failure")
+async def _fail_before_extraction_is_saved(*args: object, **kwargs: object) -> Any:
+    """解析の結果を artifact に残した後、抽出の正本の保存で失敗させる。"""
+    _ = args, kwargs
+    raise RuntimeError("extraction save failure")
 
 
 class FakeObjectStorage:
@@ -548,19 +544,18 @@ async def test_ingestion_pipeline_caches_extraction_artifact_and_segment_checkpo
             # 項目抽出は対象外(stub の VLM は応答しないため、有効なら取込が止まる。#2481)。
             rag_field_extraction_enabled=False,
             rag_parser_adapter_backend="local",
-            rag_review_gate_enabled=False,
             rag_auto_parse_after_preprocess_enabled=True,
         ),
     )
 
-    detail = await pipeline.ingest(
+    await pipeline.ingest(
         "doc-artifact",
         b"pdfdata",
         content_type="application/pdf",
         source_profile=_pdf_source_profile(file_size_bytes=7),
     )
 
-    assert detail.status == FileStatus.INDEXED
+    assert _recipe_status(oracle, "doc-artifact") == FileStatus.REVIEW.value
     assert storage.puts
     key, data, content_type = storage.puts[0]
     assert key.startswith("artifacts/extractions/doc-artifact/")
@@ -588,16 +583,16 @@ async def test_ingestion_pipeline_caches_extraction_artifact_and_segment_checkpo
     assert all(segment.artifact_path == artifact_path for segment in oracle.segments.values())
 
 
-async def test_low_confidence_excel_header_stops_at_review_even_when_gate_is_off(
+async def test_low_confidence_excel_header_is_saved_as_a_reason_to_review(
     monkeypatch: pytest.MonkeyPatch,
     isolated_preprocess_save: None,
 ) -> None:
-    """表頭の推定の信頼度が低いシートがあれば、全体のレビューの設定が off でも確認で止める。
+    """表頭の推定の信頼度が低いシートの warning を、確認で止める理由として抽出に残す（#1229）。
 
-    #1229。
+    次の工程へ進めるかの判定は job の側（``test_document_recipes.py``。#7679）。
     """
     from app.rag import ingestion as ingestion_module
-    from app.rag.ingestion_quality import build_ingestion_quality_report, requires_review
+    from app.rag.ingestion_quality import build_ingestion_quality_report, review_required_warnings
 
     def with_low_confidence_header(extraction: Any, **kwargs: Any) -> Any:
         # parser のサービスが返す抽出の warning（sheet_records_extraction）の代わり。
@@ -621,19 +616,17 @@ async def test_low_confidence_excel_header_stops_at_review_even_when_gate_is_off
             # 項目抽出は対象外(stub の VLM は応答しないため、有効なら取込が止まる。#2481)。
             rag_field_extraction_enabled=False,
             rag_parser_adapter_backend="local",
-            rag_review_gate_enabled=False,
             rag_auto_parse_after_preprocess_enabled=True,
         ),
     )
 
-    detail = await pipeline.ingest(
+    await pipeline.ingest(
         "doc-low-header",
         b"pdfdata",
         content_type="application/pdf",
         source_profile=_pdf_source_profile(file_size_bytes=7),
     )
 
-    assert detail.status == FileStatus.PREPROCESSING
     row = oracle.recipe_rows[_formal_extraction_recipe_id("doc-low-header")]
     assert row["status"] == FileStatus.REVIEW.value
     artifact = oracle.extraction_artifacts[str(row["active_extraction_recipe_id"])]
@@ -645,10 +638,7 @@ async def test_low_confidence_excel_header_stops_at_review_even_when_gate_is_off
     assert report is not None
     assert "excel_header_low_confidence:費目" in report.quality_warnings
     assert report.risk_level == "medium"
-    assert requires_review(report) is True
-    other = report.model_copy(update={"quality_warnings": ["long_document"]})
-    assert requires_review(other) is False
-    assert requires_review(None) is False
+    assert review_required_warnings(report.quality_warnings) == ["excel_header_low_confidence:費目"]
 
 
 async def test_ingestion_pipeline_stops_at_preprocessed_when_parse_gate_off() -> None:
@@ -768,19 +758,18 @@ async def test_ingestion_pipeline_reports_extraction_artifact_cache_failure(
             # 項目抽出は対象外(stub の VLM は応答しないため、有効なら取込が止まる。#2481)。
             rag_field_extraction_enabled=False,
             rag_parser_adapter_backend="local",
-            rag_review_gate_enabled=False,
             rag_auto_parse_after_preprocess_enabled=True,
         ),
     )
 
-    detail = await pipeline.ingest(
+    await pipeline.ingest(
         "doc-artifact-cache-failure",
         b"pdfdata",
         content_type="application/pdf",
         source_profile=_pdf_source_profile(file_size_bytes=7),
     )
 
-    assert detail.status == FileStatus.INDEXED
+    assert _recipe_status(oracle, "doc-artifact-cache-failure") == FileStatus.REVIEW.value
     assert storage.puts
     assert oracle.saved_extraction is not None
     assert oracle.saved_extraction.parser_artifacts["extraction_artifact_cache_failed"] is True
@@ -916,7 +905,8 @@ async def test_preprocess_artifact_without_recipe_refuses_before_legacy_io() -> 
         )
 
 
-async def test_ingestion_pipeline_reuses_full_extraction_artifact_after_embedding_failure(
+async def test_ingestion_pipeline_reuses_full_extraction_artifact_after_later_failure(
+    monkeypatch: pytest.MonkeyPatch,
     isolated_preprocess_save: None,
 ) -> None:
     """VLM 成功後の後段失敗は full extraction artifact から復旧し VLM を再実行しない。"""
@@ -924,7 +914,7 @@ async def test_ingestion_pipeline_reuses_full_extraction_artifact_after_embeddin
     storage = FakeObjectStorage()
     first_pipeline = IngestionPipeline(
         vlm=OciEnterpriseAiClient(),
-        genai=FailingEmbeddingClient(),
+        genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         recipe_id=_formal_extraction_recipe(oracle, "doc-full-artifact-retry"),
         recipe_revision=1,
@@ -933,12 +923,14 @@ async def test_ingestion_pipeline_reuses_full_extraction_artifact_after_embeddin
             # 項目抽出は対象外(stub の VLM は応答しないため、有効なら取込が止まる。#2481)。
             rag_field_extraction_enabled=False,
             rag_parser_adapter_backend="local",
-            rag_review_gate_enabled=False,
             rag_auto_parse_after_preprocess_enabled=True,
         ),
     )
 
-    with pytest.raises(RuntimeError, match="embedding failure"):
+    monkeypatch.setattr(
+        first_pipeline, "_persist_extraction_layer", _fail_before_extraction_is_saved
+    )
+    with pytest.raises(RuntimeError, match="extraction save failure"):
         await first_pipeline.ingest(
             "doc-full-artifact-retry",
             b"pdfdata",
@@ -972,28 +964,27 @@ async def test_ingestion_pipeline_reuses_full_extraction_artifact_after_embeddin
             # 項目抽出は対象外(stub の VLM は応答しないため、有効なら取込が止まる。#2481)。
             rag_field_extraction_enabled=False,
             rag_parser_adapter_backend="local",
-            rag_review_gate_enabled=False,
             rag_auto_parse_after_preprocess_enabled=True,
         ),
     )
 
-    detail = await second_pipeline.ingest(
+    await second_pipeline.ingest(
         "doc-full-artifact-retry",
         b"pdfdata",
         content_type="application/pdf",
         source_profile=_pdf_source_profile(file_size_bytes=7),
     )
 
-    assert detail.status == FileStatus.INDEXED
+    assert _recipe_status(oracle, "doc-full-artifact-retry") == FileStatus.REVIEW.value
     assert storage.gets == [source_segment.artifact_path]
     assert len(storage.puts) == 2
     assert oracle.saved_extraction is not None
     assert oracle.saved_extraction.parser_artifacts["extraction_artifact_reused"] is True
     assert "PDF 規程本文です。" in oracle.saved_extraction.raw_text
-    assert oracle.saved_chunk_count > 0
 
 
 async def test_ingestion_pipeline_does_not_reuse_full_extraction_for_other_parse_input(
+    monkeypatch: pytest.MonkeyPatch,
     isolated_preprocess_save: None,
 ) -> None:
     """前回の取込と解析に渡す内容が違えば(ファイル準備の出力の変化など)、保存した解析の結果を
@@ -1004,19 +995,21 @@ async def test_ingestion_pipeline_does_not_reuse_full_extraction_for_other_parse
         # 項目抽出は対象外(stub の VLM は応答しないため、有効なら取込が止まる。#2481)。
         rag_field_extraction_enabled=False,
         rag_parser_adapter_backend="local",
-        rag_review_gate_enabled=False,
         rag_auto_parse_after_preprocess_enabled=True,
     )
     first_pipeline = IngestionPipeline(
         vlm=OciEnterpriseAiClient(),
-        genai=FailingEmbeddingClient(),
+        genai=FakeEmbeddingClient(),
         oracle=cast(Any, oracle),
         recipe_id=_formal_extraction_recipe(oracle, "doc-full-artifact-changed"),
         recipe_revision=1,
         object_storage=cast(Any, storage),
         settings=settings,
     )
-    with pytest.raises(RuntimeError, match="embedding failure"):
+    monkeypatch.setattr(
+        first_pipeline, "_persist_extraction_layer", _fail_before_extraction_is_saved
+    )
+    with pytest.raises(RuntimeError, match="extraction save failure"):
         await first_pipeline.ingest(
             "doc-full-artifact-changed",
             b"pdfdata",
@@ -1036,14 +1029,14 @@ async def test_ingestion_pipeline_does_not_reuse_full_extraction_for_other_parse
         object_storage=cast(Any, storage),
         settings=settings,
     )
-    detail = await second_pipeline.ingest(
+    await second_pipeline.ingest(
         "doc-full-artifact-changed",
         b"pdfdata-changed",
         content_type="application/pdf",
         source_profile=_pdf_source_profile(file_size_bytes=15),
     )
 
-    assert detail.status == FileStatus.INDEXED
+    assert _recipe_status(oracle, "doc-full-artifact-changed") == FileStatus.REVIEW.value
     # 前回の artifact の結果を使わず、解析し直した(新しい artifact は今回の入力の鍵を持つ)。
     assert oracle.saved_extraction is not None
     artifacts = oracle.saved_extraction.parser_artifacts
@@ -1089,7 +1082,6 @@ async def test_ingestion_pipeline_cancel_after_extraction_does_not_save_index(
         oracle=cast(Any, oracle),
         settings=Settings(
             rag_parser_adapter_backend="local",
-            rag_review_gate_enabled=False,
             rag_auto_parse_after_preprocess_enabled=True,
         ),
     )
@@ -1112,7 +1104,6 @@ async def test_ingestion_pipeline_cancel_after_extraction_does_not_save_index(
         )
 
     assert oracle.statuses == [FileStatus.PREPROCESSING, FileStatus.INGESTING]
-    assert oracle.atomic_index_save_count == 0
     assert oracle.saved_extraction is None
     assert oracle.saved_chunk_count == 0
 
@@ -1128,7 +1119,6 @@ async def test_ingestion_pipeline_cancel_during_preprocess_does_not_write_later_
         oracle=cast(Any, oracle),
         settings=Settings(
             rag_parser_adapter_backend="local",
-            rag_review_gate_enabled=False,
             rag_auto_parse_after_preprocess_enabled=False,
         ),
     )
@@ -1175,7 +1165,6 @@ async def test_ingestion_pipeline_cancel_before_review_does_not_write_review(
             # 項目抽出は対象外(stub の VLM は応答しないため、有効なら取込が止まる。#2481)。
             rag_field_extraction_enabled=False,
             rag_parser_adapter_backend="local",
-            rag_review_gate_enabled=True,
             rag_auto_parse_after_preprocess_enabled=True,
         ),
         recipe_id=recipe_id,
@@ -1714,7 +1703,6 @@ async def test_ingest_audit_uses_given_document_source_instead_of_input_bytes(
         await pipeline.ingest(
             "doc-1",
             b"prepared bytes",
-            record_outcome=False,
             manage_document_state=False,
             cancel_checker=cancelled,
             source_sha256="b" * 64,
@@ -1744,7 +1732,6 @@ async def test_pipeline_releases_heavy_slot_after_parse_before_llm_stages(
         settings=Settings(
             rag_field_extraction_enabled=False,
             rag_parser_adapter_backend="local",
-            rag_review_gate_enabled=False,
             rag_auto_parse_after_preprocess_enabled=True,
         ),
     )
@@ -1761,14 +1748,14 @@ async def test_pipeline_releases_heavy_slot_after_parse_before_llm_stages(
         monkeypatch.setattr(pipeline, name, record(name, getattr(pipeline, name)))
 
     with heavy_slot_releaser(lambda: events.append("release")):
-        detail = await pipeline.ingest(
+        await pipeline.ingest(
             "doc-heavy-slot",
             b"pdfdata",
             content_type="application/pdf",
             source_profile=_pdf_source_profile(file_size_bytes=7),
         )
 
-    assert detail.status == FileStatus.INDEXED
+    assert _recipe_status(oracle, "doc-heavy-slot") == FileStatus.REVIEW.value
     assert events == [
         "_attach_vision",
         "release",
