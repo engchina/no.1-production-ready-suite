@@ -1,5 +1,5 @@
 import { Banner, PageBody, PageHeader, Skeleton } from "@production-ready/ui";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { DocumentReadOnlyView } from "../documents/DocumentReadOnlyView";
 import { selectDocumentRecipe } from "../documents/select-document-recipe";
@@ -10,6 +10,7 @@ import { formatBytes, formatDateTime } from "../lib/format";
 import { t } from "../lib/i18n";
 import { useDocumentRecipes, usePersonalDocument } from "../lib/queries";
 import { RAG_SCREEN_PATHS } from "../lib/screen-paths";
+import { isUningestedDuplicate } from "./uningested-duplicate";
 
 /** 個人用の資料 1 件（#7274）。見出しは文書の詳細と同じ構成、本文は「文書の閲覧」と同じ読み取りだけの表示。 */
 export function PersonalDocumentDetailPage({ documentId }: { documentId: string }) {
@@ -61,6 +62,17 @@ export function PersonalDocumentDetailPage({ documentId }: { documentId: string 
       <PageBody>
         {doc.status === "ERROR" && doc.error_message ? (
           <Banner severity="danger" title={t("personalDocuments.detail.failed")}>{doc.error_message}{doc.owned ? ` ${t("personalDocuments.ingest.askAdmin")}` : ""}</Banner>
+        ) : isUningestedDuplicate(doc) ? (
+          <Banner severity="warning" title={t("personalDocuments.detail.duplicate")}>
+            {doc.duplicate_source ? (
+              <>
+                {t("personalDocuments.detail.duplicateSource")}{" "}
+                <Link to={`${RAG_SCREEN_PATHS.personalDocuments}/${doc.duplicate_source.id}`} className="font-medium text-accent-fg [overflow-wrap:anywhere] hover:underline">
+                  {doc.duplicate_source.file_name}
+                </Link>
+              </>
+            ) : null}
+          </Banner>
         ) : unreadHeaderSheets.length > 0 ? (
           <Banner severity="warning" title={t("personalDocuments.detail.headerUnread")}>
             {t("personalDocuments.detail.headerUnreadBody", { sheets: unreadHeaderSheets.join("、") })}
