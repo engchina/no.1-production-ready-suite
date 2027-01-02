@@ -83,7 +83,7 @@ function templatePattern(template: string, values: Record<string, string>): stri
 }
 
 /** 回答エンジンの節の見出しの行か。 */
-export function isSectionTitle(line: string, format?: AnswerFormat): boolean {
+function sectionTitle(line: string, format?: AnswerFormat): boolean {
   if (SECTION_TITLE.test(line)) return true;
   if (!format) return false;
   if (Object.entries(format).some(([key, value]) => key.endsWith("_section") && value === line)) return true;
@@ -94,6 +94,13 @@ export function isSectionTitle(line: string, format?: AnswerFormat): boolean {
   ) || Boolean(format.subquestion_heading_template && new RegExp("^" + templatePattern(
     format.subquestion_heading_template, { label: ".+?", text: ".+" }
   ) + "$").test(line));
+}
+
+/** 段落の行に共通する字下げと前後の空行を除く（入れ子の箇条書き・コードの字下げの差は残す）。 */
+function dedent(lines: readonly string[]): string {
+  const widths = lines.filter((line) => line.trim()).map((line) => line.length - line.trimStart().length);
+  const width = Math.min(...widths);
+  return lines.map((line) => line.slice(width)).join("\n").trim();
 }
 
 function nextNonEmptyLine(lines: readonly string[], start: number): string | undefined {
@@ -108,7 +115,7 @@ export function parseAnswerText(text: string, format?: AnswerFormat): AnswerText
   const lines = text.split("\n");
   const citation = format?.citation_prefix ? new RegExp("^" + escapePattern(format.citation_prefix)) : CITATION;
   const bullet = format?.item_bullet ? new RegExp("^" + escapePattern(format.item_bullet)) : BULLET;
-  if (!lines.some((line) => isSectionTitle(line.trim(), format) || citation.test(line.trim()))) return null;
+  if (!lines.some((line) => sectionTitle(line.trim(), format) || citation.test(line.trim()))) return null;
   const blocks: AnswerTextBlock[] = [];
   let section: Extract<AnswerTextBlock, { kind: "section" }> | null = null;
   let paragraph: string[] = [];
@@ -118,7 +125,7 @@ export function parseAnswerText(text: string, format?: AnswerFormat): AnswerText
   let citationOrdinal = 0;
   const isApplication = () => Boolean(section && [format?.applications_section, "資料をもとに導いた結論", "質問の条件への当てはめ"].includes(section.title));
   const flushParagraph = () => {
-    const joined = paragraph.join("\n").trim();
+    const joined = dedent(paragraph);
     const cited = paragraphCitations;
     paragraph = [];
     paragraphCitations = [];
@@ -166,7 +173,7 @@ export function parseAnswerText(text: string, format?: AnswerFormat): AnswerText
       continue;
     }
     if (reasoning) {
-      if (!citation.test(line) && !isSectionTitle(line, format)) {
+      if (!citation.test(line) && !sectionTitle(line, format)) {
         reasoning.lines.push(raw.trimEnd());
         continue;
       }
@@ -183,7 +190,7 @@ export function parseAnswerText(text: string, format?: AnswerFormat): AnswerText
       continue;
     }
     if (citation.test(line)) citationOrdinal += 1;
-    if (isSectionTitle(line, format)) {
+    if (sectionTitle(line, format)) {
       flushParagraph();
       section = { kind: "section", title: line, ordered: true, entries: [] };
       blocks.push(section);

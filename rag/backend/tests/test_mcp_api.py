@@ -1567,7 +1567,8 @@ def test_answer_citation_lines_point_to_returned_evidence(
                     "answer_format": {
                         "citation_prefix": "根拠：",
                         "gaps_section": "確認できなかった事項",
-                        "neutral_summary": "画面が読まない語",
+                        "neutral_summary": "決まった文",
+                        "section_read_error": "画面が読まない語",
                     }
                 }
             ),
@@ -1590,6 +1591,7 @@ def test_answer_citation_lines_point_to_returned_evidence(
     assert body["answer_format"] == {
         "citation_prefix": "根拠：",
         "gaps_section": "確認できなかった事項",
+        "neutral_summary": "決まった文",
     }
 
 

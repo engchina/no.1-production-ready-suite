@@ -73,6 +73,15 @@ describe("RunAnswerText（RAG の回答）", () => {
     expect(body.textContent?.split(A)).toHaveLength(5);
   });
 
+  it.each([
+    ["空行の後", ["- 親", "", "   - 子 1", "   - 子 2", "   - 子 3"]],
+    ["根拠の行の後", ["- 親", A, "  - 子 1", "  - 子 2", "  - 子 3"]],
+  ])("字下げした箇条書きが%sに始まっても、並びの項目のまま出す", (_name, lines) => {
+    const lists = [...show([...lines, A], evidence([{ text: A, chunk_ids: ["a1"] }])).querySelectorAll("ul")];
+    expect(lists.map((list) => list.children.length)).toContain(3);
+    expect(lists.some((list) => list.querySelector("ul"))).toBe(false);
+  });
+
   it("Agent が書いた回答（書式の記録なし）は、「根拠：」の行があっても Markdown のまま描く", () => {
     const body = show(["一。", A], evidence([], { format: undefined }));
     expect(links(body)).toHaveLength(0);

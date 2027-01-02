@@ -495,6 +495,32 @@ def test_lines_with_the_same_text_are_hidden_when_one_source_is_hidden(world: _W
     assert evidence["citation_lines"] == [kept]
 
 
+@pytest.mark.parametrize("unreadable", [set(), {HIDDEN}])
+def test_line_without_saved_evidence_follows_the_unrecorded_source_rule(
+    world: _World, unreadable: set[str]
+) -> None:
+    """根拠を保存していない行（`chunk_ids` なし）は、資料を全部見られる人にだけ残す（#7758）。"""
+    line = f"根拠：{READABLE}.pdf p.9"
+    world.first.artifacts = [
+        Artifact(name="回答", kind="answer", content={"text": f"一。\n{line}"}),
+        Artifact(
+            name="回答の根拠",
+            kind="answer_evidence",
+            content={
+                "items": [_evidence(READABLE), _evidence(HIDDEN)],
+                "passages": [{"text": line}],
+                "citation_lines": [line],
+            },
+        ),
+    ]
+    world.share()
+    world.rag.unreadable_documents = unreadable
+    [shared] = world.data()["runs"]
+    answer, evidence = (item["content"] for item in shared["artifacts"])
+    assert answer["text"] == ("一。" if unreadable else f"一。\n{line}")
+    assert evidence["passages"] == ([] if unreadable else [{"text": line}])
+
+
 @pytest.mark.parametrize("heading", UNREAD_TITLES)
 def test_sections_that_list_unread_documents_are_not_shown(world: _World, heading: str) -> None:
     # RAG の回答をそのまま出した回答の節と、Agent が足す節（どちらも、資料と章節の名前を書く）。

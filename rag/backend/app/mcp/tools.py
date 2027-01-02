@@ -2711,7 +2711,9 @@ def mcp_evidence(
     return [chunk for chunk in citations if id(chunk) in keep], len(rest)
 
 
-# 画面の `answer-text.ts` が読む書式の語（節の見出し `*_section` のほか）。
+# 画面が読む書式の語: 節の見出し、画面の言語で描く決まった文（`AnswerText` の `fixedTexts`）と、
+# 行を分けて読む `answer-text.ts` の語。
+_ANSWER_FORMAT_SUFFIXES = ("_section", "_note", "_summary", "_guidance")
 _ANSWER_FORMAT_KEYS = frozenset(
     {
         "citation_prefix",
@@ -2783,7 +2785,8 @@ def _answer_format(result: SearchResponse) -> dict[str, str]:
     return {
         key: value
         for key, value in (labels.items() if isinstance(labels, Mapping) else ())
-        if isinstance(value, str) and (key.endswith("_section") or key in _ANSWER_FORMAT_KEYS)
+        if isinstance(value, str)
+        and (key.endswith(_ANSWER_FORMAT_SUFFIXES) or key in _ANSWER_FORMAT_KEYS)
     }
 
 

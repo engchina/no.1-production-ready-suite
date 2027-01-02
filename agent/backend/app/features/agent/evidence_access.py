@@ -185,11 +185,19 @@ def withhold_evidence_items(
     items = content.get("items")
     pruned = dict(content)
     hidden_chunks = set()
+    hidden_names: set[str] = set()
     if isinstance(items, list):
         hidden_chunks = {
             str(item.get("chunk_id"))
             for item in items
             if isinstance(item, Mapping) and hidden(item)
+        }
+        hidden_names = {
+            name
+            for item in items
+            if isinstance(item, Mapping)
+            and hidden(item)
+            and (name := str(item.get("file_name") or ""))
         }
         pruned["items"] = [
             item for item in items if not (isinstance(item, Mapping) and hidden(item))
@@ -200,13 +208,20 @@ def withhold_evidence_items(
             [item for item in value if item not in hidden_chunks] if isinstance(value, list) else []
         )
 
+    def unsaved_line_of_hidden_source(entry: Mapping[str, Any]) -> bool:
+        """保存していない根拠の行（`chunk_ids` が無い）が、見られない資料の名前を書いているか。"""
+        text = str(entry.get("text") or "")
+        return "chunk_ids" not in entry and any(name in text for name in hidden_names)
+
     for key in ("markers", "passages"):
         entries = pruned.get(key)
         if isinstance(entries, list):
             pruned[key] = [
                 {
                     **entry,
-                    # 組の無い項目（保存していない根拠の行）には足さない。空は「見られない」の意味。
+                    # 空は「見られない」の意味なので、保存していない根拠の行には、見られない資料の
+                    # 名前があるときだけ足す。
+                    **({"chunk_ids": []} if unsaved_line_of_hidden_source(entry) else {}),
                     **{
                         ids: visible_chunks(entry[ids])
                         for ids in ("chunk_ids", "unresolved_chunk_ids")
