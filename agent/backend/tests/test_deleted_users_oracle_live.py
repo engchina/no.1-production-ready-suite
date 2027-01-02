@@ -23,6 +23,7 @@ from app.oracle_connection import connect_platform_oracle
 from app.security.service import SecurityService
 from app.security.store import OracleSecurityStore
 from app.settings import Settings
+from app.system_schema import DEFAULT_DDL_LOCK_TIMEOUT_SECONDS
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("AGENT_RUN_ORACLE_INTEGRATION") != "1",
@@ -176,6 +177,11 @@ def test_migration_restores_names_from_the_audit_log(
 
     def migrate(_index: int) -> None:
         with connect_platform_oracle() as connection:
+            # 製品と同じだけ、ほかの接続の移行が終わるのを待つ（既定の 0 秒では ORA-00054。#7771）。
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"ALTER SESSION SET DDL_LOCK_TIMEOUT = {DEFAULT_DDL_LOCK_TIMEOUT_SECONDS}"
+                )
             migrations.apply_platform_auth_schema(connection)
 
     with ThreadPoolExecutor(3) as pool:
