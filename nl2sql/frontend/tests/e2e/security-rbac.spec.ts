@@ -6099,35 +6099,21 @@ test("DeepSec は版管理 SQL を読み取り専用で順次適用し、検証�
       passed: true,
       checked_at: "2026-07-19T00:00:00Z",
       checks: [
-        { key: "no_context", passed: true, detail: "context 未設定の取得行数: 0" },
-        { key: "limited_subject", passed: true, detail: "sensitive_masked=true" },
-        { key: "foundation", passed: true, detail: "Deep Data Security の基盤構成は適用済みです。" },
-        {
-          key: "predicate_table_grants",
-          passed: true,
-          detail: "Data Grant predicate 用 app table SELECT grants are applied.",
-        },
-        {
-          key: "vpd_policy:department",
-          passed: true,
-          detail: "ADMIN.DEPARTMENT: enabled VPD/RLS policies are not present.",
-        },
+        { key: "foundation", passed: true, detail: "Deep Data Security の基盤構成は適用済みです。", values: [] },
+        { key: "predicate_table_grants", passed: true, detail: "行の条件の判定に使う表を読む権限があります。", values: [] },
         // 一覧の高さ（10 行ぶん）を超えてスクロールする件数にする。
-        {
-          key: "vpd_policy:employee",
-          passed: true,
-          detail: "ADMIN.EMPLOYEE: enabled VPD/RLS policies are not present.",
-        },
-        {
-          key: "data_grant:department",
-          passed: true,
-          detail: "NL2SQL_DG_DEPARTMENT -> ADMIN.DEPARTMENT: rows=4, data_role_rows=4",
-        },
-        {
-          key: "data_grant:employee",
-          passed: true,
-          detail: "NL2SQL_DG_EMPLOYEE -> ADMIN.EMPLOYEE: rows=6, data_role_rows=6",
-        },
+        ...["DEPARTMENT", "EMPLOYEE", "PROJECT"].flatMap((name) => [
+          { key: `vpd_policy:${name}`, passed: true, detail: `ADMIN.${name}: 有効な VPD / RLS ポリシーはありません。`, values: [] },
+          {
+            key: `data_grant:${name}`,
+            passed: true,
+            detail: `ADMIN.${name}: 保存した設定のとおりに適用されています。`,
+            values: [
+              { label: "Data Grant", value: `NL2SQL_DG_${name}` },
+              { label: "DATA ROLE への付与", value: "1 件" },
+            ],
+          },
+        ]),
       ],
     })
   );
@@ -6201,9 +6187,14 @@ test("DeepSec は版管理 SQL を読み取り専用で順次適用し、検証�
   failVerify = false;
   await verifyButton.click();
   await page.getByRole("alertdialog").getByRole("button", { name: "実行" }).click();
-  await expect(verificationCard.getByText("no_context", { exact: true })).toBeVisible();
+  // 項目は表示名で出し、内部の key を出さない。値は「詳細」に畳む（#7707）。
+  await expect(verificationCard.getByText("行の条件の判定に使う表", { exact: true })).toBeVisible();
+  await expect(verificationCard).not.toContainText(/foundation|predicate_table_grants|vpd_policy|data_grant/u);
+  const grantName = verificationCard.getByText("NL2SQL_DG_DEPARTMENT", { exact: true });
+  await expect(grantName).toBeHidden();
+  await verificationCard.getByText("詳細", { exact: true }).first().click();
+  await expect(grantName).toBeVisible();
   await expect(verifyError).toHaveCount(0);
-  await expect(verificationCard.getByText("sensitive_masked=true", { exact: true })).toBeVisible();
   await expect(verificationCard.getByText(/2026\/07\/19/u)).toHaveCount(0);
   const verificationResults = verificationCard.getByTestId(
     "security-deepsec-verification-results"

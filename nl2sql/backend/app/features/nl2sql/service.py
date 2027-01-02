@@ -780,7 +780,7 @@ _PROFILE_REVALIDATION_REQUIRED_MESSAGE = (
 )
 _SQL_EXECUTION_FAILED_MESSAGE = (
     "生成した SQL の実行に失敗しました。"
-    "生成した SQL と「詳細」の Oracle のエラーを確認し、質問を言い換えて実行し直してください。"
+    "生成した SQL と「詳細」を確認し、質問を言い換えて実行し直してください。"
 )
 _JOB_FAILURE_DETAIL_MAX_LENGTH = 4000
 

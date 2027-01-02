@@ -239,5 +239,11 @@ export interface DeepSecVerification {
   version: string;
   passed: boolean;
   checked_at: string;
-  checks: Array<{ key: string; passed: boolean; detail: string }>;
+  /** key は `<種類>` か `<種類>:<Data Grant の設定の ID>`。values は「詳細」に畳んで出す。 */
+  checks: Array<{
+    key: string;
+    passed: boolean;
+    detail: string;
+    values: Array<{ label: string; value: string }>;
+  }>;
 }

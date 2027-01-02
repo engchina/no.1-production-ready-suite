@@ -70,6 +70,7 @@ from app.features.nl2sql.service import (
     SelectAiDbProfileListRefreshSync,
     _admin_statement_type,
     _db_admin_error,
+    _job_failure_error_code,
     _normalize_oracle_sql_text,
     _schema_refresh_targets_for_statements,
     _split_sql_statements,
@@ -1537,9 +1538,7 @@ def test_admin_sql_deepsec_select_error_fails_closed_without_control_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     adapter = _FakeAdminSqlAdapter(
-        select_error=OracleAdapterError(
-            "DeepSec データ接続には認証済み application user が必要です。"
-        )
+        select_error=OracleAdapterError("データベースに接続できません。管理者に連絡してください。")
     )
     service = _OracleRuntimeService(adapter)
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
@@ -1555,7 +1554,7 @@ def test_admin_sql_deepsec_select_error_fails_closed_without_control_fallback(
     assert result.execution_context == "deepsec_data_plane"
     assert result.vpd_context_enforced is True
     assert result.statements[0].status == "error"
-    assert "認証済み application user" in result.statements[0].error_message
+    assert "データベースに接続できません" in result.statements[0].error_message
 
 
 def test_admin_sql_mixed_select_and_dml_stays_blocked_control_plane() -> None:
@@ -2780,6 +2779,49 @@ def test_oracle_adapter_execute_select_normalizes_driver_error(
         adapter.execute_select('SELECT * FROM "MISSING_TABLE"', 100)
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        *(
+            (raw, "SELECT の実行に失敗しました。表またはビューが見つかりません: ORA-00942")
+            for raw in (
+                'ORA-00942: table or view "APP"."T1" does not exist\nHelp: https://example.com/',
+                "ORA-01031: insufficient privileges",
+                'ORA-41900: missing READ or SELECT privilege on "APP"."T1"',
+            )
+        ),
+        ('ORA-00904: "C1": invalid identifier', "SELECT の実行に失敗しました: ORA-00904"),
+        ("synthetic failure", "SELECT の実行に失敗しました。"),
+    ],
+)
+def test_data_plane_select_error_does_not_reveal_permissions(
+    monkeypatch: pytest.MonkeyPatch, raw: str, expected: str
+) -> None:
+    """読む権限が無い表は存在しない表と同じ文・コードにし、Oracle の原文を出さない（D-7707）。"""
+
+    @contextmanager
+    def failing_connection(**_kwargs: object) -> Iterator[None]:
+        raise RuntimeError(raw)
+        yield
+
+    adapter = OracleNl2SqlAdapter(get_settings())
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
+    monkeypatch.setattr(adapter, "user_data_connection", failing_connection)
+
+    with actor_scope("business-user-id"), pytest.raises(OracleAdapterError) as failure:
+        adapter.execute_select("SELECT C1 FROM T1", 100)
+    assert str(failure.value) == expected
+    job_code = _job_failure_error_code(failure.value, fallback="SQL_FAILED")
+    assert job_code == (expected[-9:] if "ORA-" in expected else "SQL_FAILED")
+
+    # system_admin は Deep Data Security の対象ではないので、今までどおり原文を受け取る。
+    with (
+        actor_scope("admin-id", is_system_admin=True),
+        pytest.raises(OracleAdapterError, match=raw[:9]),
+    ):
+        adapter.execute_select("SELECT C1 FROM T1", 100)
+
+
 def test_oracle_adapter_lists_quoted_catalog_objects(monkeypatch: pytest.MonkeyPatch) -> None:
     class _Cursor:
         def __enter__(self) -> _Cursor:
@@ -3138,7 +3180,7 @@ def test_oracle_adapter_deepsec_select_without_actor_fails_closed() -> None:
     settings = get_settings().model_copy(update={"oracle_deepsec_enabled": True})
     adapter = OracleNl2SqlAdapter(settings)
 
-    with pytest.raises(OracleAdapterError, match="認証済み application user"):
+    with pytest.raises(OracleAdapterError, match="^データベースに接続できません"):
         adapter.execute_select("SELECT ID FROM T1", 100)
 
 

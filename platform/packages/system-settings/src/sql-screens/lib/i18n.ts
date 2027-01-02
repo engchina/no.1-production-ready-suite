@@ -133,9 +133,7 @@ export const sqlScreensJa: Record<string, string> = {
   "queryResults.rowLimit.unlimited": "取得上限なし",
   "queryResults.rowLimit.error": "取得件数の上限は 1〜100000 の整数で指定してください。",
   "queryResults.rowLimit.helperDirectSql": "1〜100000 の整数。直接 SQL 実行では取得上限を明示してください。",
-  "queryResults.executionContext.deterministic": "Deterministic",
   "queryResults.executionContext.oracle_data_plane": "通常 DB 接続",
-  "queryResults.executionContext.deepsec_data_plane": "DeepSec data plane",
   "queryResults.executionContext.admin_control_plane": "管理接続",
 
   "nl2sql.workbench.title": "質問から SQL を生成して実行",
