@@ -130,6 +130,7 @@ def test_manifest_covers_every_core_create_and_excludes_preserved_tables() -> No
         32,
         33,
         34,
+        35,
     ]
     assert all("security" not in migration.filename for migration in MIGRATIONS)
     assert set(MANAGED_TABLES).isdisjoint(PRESERVED_TABLES)
@@ -758,6 +759,7 @@ class _IncrementalWorkflowManager(_WorkflowManager):
                 32,
                 33,
                 34,
+                35,
             ],
             missing_objects=[
                 ("NL2SQL_EVALUATION_JOBS", "TABLE"),
@@ -797,6 +799,7 @@ def test_incremental_update_reaches_ready_without_replaying_old_migrations() -> 
         32,
         33,
         34,
+        35,
     ]
     assert result["operation"] == "migrated"
     assert result["status"] == "ready"
@@ -1644,7 +1647,7 @@ class _UnapprovedManager(_WorkflowManager):
         note = {"name": "031_move_admin_audit_log", "description": "監査の行を移して消す"}
         return {
             **super()._status_on(connection),
-            "pending_versions": [] if self.ready else [31, 32, 33, 34],
+            "pending_versions": [] if self.ready else [31, 32, 33, 34, 35],
             "pending_destructive_migrations": [] if self.ready else [note],
         }
 
@@ -1658,7 +1661,7 @@ def test_initialize_stops_before_moving_the_audit_without_approval() -> None:
     assert error.value.status_code == 409
     assert manager.applied_migrations == []
     assert manager.initialize(allow_destructive=True)["status"] == "ready"
-    assert manager.applied_migrations == [31, 32, 33, 34]
+    assert manager.applied_migrations == [31, 32, 33, 34, 35]
 
 
 @pytest.mark.parametrize(
