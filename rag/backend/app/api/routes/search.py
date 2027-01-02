@@ -356,11 +356,14 @@ async def stream_search(
     # tream を始める前に行い、HTTP の status で返す。
     #
     flow = answer_flow(request.expanded)
+    # 合計の時間は質問の受付から数える（入口の業務ガイドの選択などを含める。#7671）。
+    started_at = perf_counter()
     resolved, query_guardrail = await _checked_query_context(request, get_settings(), flow=flow)
     return StreamingResponse(
         _stream_search_events_with_timeout(
             resolved,
             flow=flow,
+            started_at=started_at,
             query_guardrail=query_guardrail,
             run_recorder=_search_run_recorder(request),
         ),
@@ -877,6 +880,8 @@ async def _run_search_with_timeout(
     ``deadline`` は呼び出し元の通しの期限（event loop の時刻。MCP の rag_search・rag_chat は
     ツールの処理の全体を 1 つの期限に入れる。#5339）で、回答生成は期限の残りで打ち切る。
     """
+    # 合計の時間は質問の受付から数える（入口の業務ガイドの選択などを含める。#7671）。
+    started_at = perf_counter()
     (request, settings, applied_kb, applied_view), query_guardrail = await _checked_query_context(
         request,
         get_settings(),
@@ -884,7 +889,6 @@ async def _run_search_with_timeout(
         guide_preview=guide_preview,
         interactive=interactive,
     )
-    started_at = perf_counter()
     trace_id = new_trace_id()
     if guide_preview is not None:
         trace_id = GUIDE_PREVIEW_TRACE_PREFIX + trace_id
@@ -917,6 +921,7 @@ async def _run_search_with_timeout(
                 progress_callback=tracker,
                 query_guardrail_result=query_guardrail,
                 trace=trace,
+                started_at=started_at,
             ),
             settings,
             stages,
@@ -1106,6 +1111,7 @@ async def _stream_search_events_with_timeout(
     resolved: tuple[SearchRequest, Settings, str | None, str | None],
     *,
     flow: AnswerFlow,
+    started_at: float,
     query_guardrail: GuardrailResult | None = None,
     run_recorder: RunRecorder | None = None,
 ) -> AsyncIterator[str]:
@@ -1113,7 +1119,7 @@ async def _stream_search_events_with_timeout(
 
     `resolved` は `_resolve_query_context` の結
     果（有効 request・Settings・適用 KB・検索・回答プロファイル）。``flow`` は解決と同じ回答の経路
-    （#5332）。
+    （#5332）。``started_at`` は質問の受付の時刻（解決の前。#7671）。
 
     最初に実行の id（`run`。trace_id）を送る。処理の経過は配信では送らず、画面が実行の trace の
     API（`GET /search/runs/{trace_id}/trace`。共通の span の表の snapshot。#3226）で読む。実行履歴
@@ -1121,7 +1127,6 @@ async def _stream_search_events_with_timeout(
     ナレッジベースの検索テストの欄は #5455 で削除した）。
     """
     request, settings, applied_kb, applied_view = resolved
-    started_at = perf_counter()
     trace_id = new_trace_id()
     queue: asyncio.Queue[tuple[str, object] | None] = asyncio.Queue()
     queue.put_nowait(("run", {"trace_id": trace_id}))
@@ -1166,6 +1171,7 @@ async def _stream_search_events_with_timeout(
                     progress_callback=tracker,
                     query_guardrail_result=query_guardrail,
                     trace=trace,
+                    started_at=started_at,
                 ),
                 settings,
                 emit_progress,
