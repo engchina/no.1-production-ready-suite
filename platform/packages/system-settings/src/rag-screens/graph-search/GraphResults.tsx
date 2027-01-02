@@ -395,7 +395,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
                 growToViewport={!fill && !find}
                 columns={[
                   { key: "name", header: t("wiki.graph.name"), rowHeader: true, render: (item) => <RowTitleButton title={item.name}
-                    subtitle={<span className="md:hidden">{[item.kind, item.kb].join(" · ")}</span>}
+                    subtitle={[item.kind, item.kb].join(" · ")} wideFrom="md"
                     current={selected.includes(item.id)} onClick={() => choose([item.id])} /> },
                   { key: "kind", header: t("wiki.graph.kind"), narrow: "hidden", className: "[overflow-wrap:anywhere]", render: (item) => item.kind },
                   { key: "kb", header: t("wiki.search.kb"), narrow: "hidden", className: "[overflow-wrap:anywhere]", render: (item) => item.kb },

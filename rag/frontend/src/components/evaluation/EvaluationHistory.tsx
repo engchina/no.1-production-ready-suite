@@ -156,14 +156,16 @@ export function EvaluationHistory({
                         title={formatDisplayDateTime(job.created_at, DISPLAY_DATE_TIME)}
                         // 375px では列を畳み、プロファイル・モデル・状態・判定を日時の下にまとめる。
                         subtitle={
-                          <span className="lg:hidden">
+                          <>
                             {evaluationHistoryProfileLabel(job)}
                             {job.expanded ? ` · ${t("search.expanded.label")}` : ""}
                             {job.generate_answer ? "" : ` · ${t("evaluation.history.noAnswer")}`}
                             {job.answer_model_name ? ` · ${job.answer_model_name}` : ""} · {evaluationJobStatusLabel(job.status)}
                             {job.passed === null ? "" : ` · ${passedLabel(job.passed)}`}
-                          </span>
+                          </>
                         }
+                        wideFrom="lg"
+                        titleSize="inherit"
                         href={evaluationJobHref(job.job_id)}
                         current={job.job_id === selectedJobId}
                         aria-label={t("evaluation.history.open", {
