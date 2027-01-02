@@ -4,7 +4,7 @@
  * ログインの Cookie は 3 製品で共有する（1 台に配備した `/rag/`・`/nl2sql/`・`/agent/` は同じ origin）。
  * ある製品でログアウトしたら、開いているほかの製品・タブもログイン画面へ移し、ログインし直したら
  * 利用者を確かめ直す。`BroadcastChannel` は同じ origin にだけ届く。使えない環境では何もしない
- * （そのときも、次の API の 401 でログイン画面へ移る）。
+ * （そのときも、次の API の 401 でログイン画面を出す）。
  */
 export const AUTH_BROADCAST_CHANNEL = "production-ready-auth";
 
@@ -37,6 +37,6 @@ export function postAuthBroadcast(channel: BroadcastChannel | null, type: AuthBr
   try {
     channel.postMessage({ type } satisfies AuthBroadcastMessage);
   } catch {
-    /* 通知できなくても、ほかのタブは次の API の 401 でログイン画面へ移る */
+    /* 通知できなくても、ほかのタブは次の API の 401 でログイン画面を出す */
   }
 }

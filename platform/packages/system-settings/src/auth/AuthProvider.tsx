@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { focusManager, useQueryClient } from "@tanstack/react-query";
 import { setDisplayTimeZone } from "@production-ready/ui";
 
 import { bindListPagingOwner } from "../lists/listPaging";
@@ -22,11 +22,9 @@ export interface AuthContextValue<U extends BaseCurrentUser = BaseCurrentUser> {
   user: U | null;
   /** 直近の `me` の 401 以外の失敗（`status` が `error` のときの理由。成功すると null）。 */
   error: unknown;
-  /** 未認証になった理由がログアウトか（別のタブ・製品の知らせも含む）。期限切れなど、ほかの理由では false。 */
+  /** 未認証になった理由がログアウトか（パスワードの変更と、別のタブ・製品の知らせも含む）。ほかの理由では false。 */
   signedOut: boolean;
   hasPermission: HasPermission;
-  /** ログイン直後など、context にまだ反映されていないユーザーの権限を判定する。 */
-  permissionCheckFor: (user: U | null) => HasPermission;
   login: (loginUserId: string, password: string) => Promise<U>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -76,7 +74,9 @@ export interface AuthProviderProps<U extends BaseCurrentUser> {
 
 /**
  * Cookie セッションの認証状態を持つ（NL2SQL から移設。#220）。
- * 起動時に `me` で確認し、401 のイベント（`notifyAuthStatus`）で未認証に戻す。
+ * 起動時に `me` で確認し、401 のイベント（`notifyAuthStatus`）で、ログインした後なら期限切れ（`expired`）、
+ * そうでなければ未認証にする。期限切れの間は利用者・下書き・取得した内容を残し、同じ利用者がログインし直せば
+ * そのまま続けられる。別の利用者のログインとログアウトでは捨てる（#7944・#7708）。
  * ログインの Cookie は 3 製品で共有するため、ログイン・ログアウト・パスワード変更を
  * `BroadcastChannel` でほかの製品・タブへ知らせ、受けた側は利用者を確かめ直すか未認証に戻す（#1565）。
  */
@@ -121,35 +121,62 @@ export function AuthProvider<U extends BaseCurrentUser>({
   const [user, setUser] = useState<U | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [signedOut, setSignedOut] = useState(false);
+  /** パスワードを変えてセッションを自分で終えた。次の 401 は期限切れではなくログアウトとして扱う。 */
+  const sessionEnded = useRef(false);
+
+  const markUnauthenticated = useCallback(() => {
+    applyIdentity(null);
+    setUser(null);
+    setError(null);
+    setStatus("unauthenticated");
+  }, [applyIdentity]);
+
+  const markSignedOut = useCallback(() => {
+    setSignedOut(true);
+    markUnauthenticated();
+  }, [markUnauthenticated]);
+
+  const markUnauthorized = useCallback(() => {
+    if (sessionEnded.current) return markSignedOut();
+    if (!identity.current) return markUnauthenticated();
+    // 取得中のものは、失敗にせず始める前の状態に戻す（画面が失敗の表示に変わって入力が消えないように）。
+    void queryClient.cancelQueries();
+    setError(null);
+    setStatus("expired");
+  }, [markSignedOut, markUnauthenticated, queryClient]);
+
+  const markAuthenticated = useCallback(
+    (current: U) => {
+      sessionEnded.current = false;
+      applyIdentity(current);
+      setUser(current);
+      setError(null);
+      setSignedOut(false);
+      setStatus("authenticated");
+    },
+    [applyIdentity],
+  );
 
   // state は応答の callback の中だけで更新する（effect から同期的に setState しない）。
   const refresh = useCallback(
     (signal?: AbortSignal): Promise<void> =>
       optionsRef.current.api.me({ signal }).then(
         (current) => {
-          if (signal?.aborted) return;
-          applyIdentity(current);
-          setUser(current);
-          setError(null);
-          setSignedOut(false);
-          setStatus("authenticated");
+          if (!signal?.aborted) markAuthenticated(current);
         },
         (cause: unknown) => {
           if (isAbortError(cause)) return;
           if (isUnauthorizedError(cause)) {
-            applyIdentity(null);
-            setUser(null);
-            setError(null);
-            setStatus("unauthenticated");
+            markUnauthorized();
             return;
           }
           // 5xx・通信断・timeout はログイン済みかどうかが分からない。未認証と扱わず（ログイン画面へ移さず、
           // 作業状態を消さず）、ログイン済みと分かっていればそのまま、分からなければ error にする（#1061）。
           setError(cause);
-          setStatus((previous) => (previous === "authenticated" ? previous : "error"));
+          setStatus((previous) => (previous === "authenticated" || previous === "expired" ? previous : "error"));
         },
       ),
-    [applyIdentity],
+    [markAuthenticated, markUnauthorized],
   );
 
   // 確認の失敗（error）からの再試行は、確認している間を読み込み中の表示に戻す。
@@ -164,22 +191,22 @@ export function AuthProvider<U extends BaseCurrentUser>({
     return () => controller.abort();
   }, [refresh]);
 
-  const markUnauthenticated = useCallback(() => {
-    applyIdentity(null);
-    setUser(null);
-    setError(null);
-    setStatus("unauthenticated");
-  }, [applyIdentity]);
-
-  const markSignedOut = useCallback(() => {
-    setSignedOut(true);
-    markUnauthenticated();
-  }, [markUnauthenticated]);
-
   useEffect(() => {
-    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, markUnauthenticated);
-    return () => window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, markUnauthenticated);
-  }, [markUnauthenticated]);
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, markUnauthorized);
+    return () => window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, markUnauthorized);
+  }, [markUnauthorized]);
+
+  // 期限切れの間は、残した画面の定期的な取得を止める（401 を繰り返さない）。戻ったら、タブに戻ったときと同じ規則で
+  // 古いものを取り直し、取得できていないものも取り直す。
+  const expired = status === "expired";
+  useEffect(() => {
+    if (!expired) return undefined;
+    focusManager.setFocused(false);
+    return () => {
+      focusManager.setFocused(undefined);
+      void queryClient.invalidateQueries({ predicate: (query) => query.state.status !== "success" });
+    };
+  }, [expired, queryClient]);
 
   // ほかの製品・タブのログイン状態の変化を受ける（#1565）。送った自分の channel には届かない。
   const channel = useRef<BroadcastChannel | null>(null);
@@ -205,15 +232,11 @@ export function AuthProvider<U extends BaseCurrentUser>({
   const login = useCallback(
     async (loginUserId: string, password: string) => {
       const current = await optionsRef.current.api.login(loginUserId, password);
-      applyIdentity(current);
-      setUser(current);
-      setError(null);
-      setSignedOut(false);
-      setStatus("authenticated");
+      markAuthenticated(current);
       postAuthBroadcast(channel.current, "login");
       return current;
     },
-    [applyIdentity],
+    [markAuthenticated],
   );
 
   const logout = useCallback(async () => {
@@ -228,18 +251,11 @@ export function AuthProvider<U extends BaseCurrentUser>({
 
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
     const result = await optionsRef.current.api.changePassword(currentPassword, newPassword);
+    sessionEnded.current = true;
     // パスワードを変えるとセッションは失効し、Cookie も消える。ほかの製品・タブもログインし直す。
     postAuthBroadcast(channel.current, "logout");
     return result;
   }, []);
-
-  const permissionCheckFor = useCallback(
-    (target: U | null): HasPermission =>
-      target
-        ? (optionsRef.current.createPermissionCheck ?? defaultPermissionCheck)(target)
-        : () => false,
-    [],
-  );
 
   const value = useMemo<AuthContextValue<U>>(
     () => ({
@@ -251,10 +267,11 @@ export function AuthProvider<U extends BaseCurrentUser>({
       logout,
       refresh: recheck,
       changePassword,
-      permissionCheckFor,
-      hasPermission: permissionCheckFor(user),
+      hasPermission: user
+        ? (optionsRef.current.createPermissionCheck ?? defaultPermissionCheck)(user)
+        : () => false,
     }),
-    [changePassword, error, login, logout, permissionCheckFor, recheck, signedOut, status, user],
+    [changePassword, error, login, logout, recheck, signedOut, status, user],
   );
 
   return (

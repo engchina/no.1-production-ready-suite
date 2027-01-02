@@ -117,7 +117,7 @@ async function mount(api: AuthApi): Promise<Mounted> {
               <Route
                 path="/work"
                 element={
-                  <RequireAuth routes={routes}>
+                  <RequireAuth routes={routes} loginPage={<p>重ねたログイン</p>}>
                     <p>{"作業の画面"}</p>
                   </RequireAuth>
                 }

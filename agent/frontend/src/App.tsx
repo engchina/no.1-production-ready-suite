@@ -248,7 +248,7 @@ function EntryRedirect() {
  */
 function ProtectedLayout() {
   return (
-    <RequireAuth routes={AUTH_ROUTES}>
+    <RequireAuth routes={AUTH_ROUTES} loginPage={<LoginPage />}>
       <RoutePermissionGuard>
         <AuthorizedLayout />
       </RoutePermissionGuard>

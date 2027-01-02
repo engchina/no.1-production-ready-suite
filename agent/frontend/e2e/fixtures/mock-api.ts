@@ -1675,13 +1675,13 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
   // --- 認証（platform の共通認証。#215） ---
   if (head === "auth") {
     if (method === "GET" && at("auth", "me")) {
-      if (!state.auth.currentUser) throw new HttpError(401, "ログインが必要です。", "auth.unauthenticated");
+      if (!state.auth.currentUser) throw new HttpError(401, "ログインが必要です。", "SECURITY_AUTHENTICATION_REQUIRED");
       return state.auth.currentUser;
     }
     if (method === "POST" && at("auth", "login")) {
       const account = state.auth.accounts[String(body.login_user_id ?? "")];
       if (!account || account.password !== body.password) {
-        throw new HttpError(401, "ログインユーザー ID またはパスワードを確認してください。", "auth.invalid_credentials");
+        throw new HttpError(401, "ログインユーザー ID またはパスワードを確認してください。", "SECURITY_LOGIN_FAILED");
       }
       state.auth.currentUser = clone(account.user);
       return state.auth.currentUser;

@@ -10,11 +10,12 @@ import {
   expandSidebarSections,
   openSidebarNav,
 } from "./_helpers";
+import { expiredLoginState, loginAgain, ONLY_EXPIRED_LOGIN } from "../../../platform/packages/ui/e2e/session-expired-scenario";
 
 // 共通認証のログイン・パスワード変更・セッション切れ（#214）。
-// DB ユーザーでログインし、失敗・強制パスワード変更・401 でログインへ戻る流れを確かめる。
+// DB ユーザーでログインし、失敗・強制パスワード変更・401 で画面を残したままログインし直す流れ（#7944）を確かめる。
 
-const unauthorized = { data: null, error_messages: ["ログインが必要です。"], warning_messages: [] };
+const unauthorized = { data: null, error_messages: ["ログインしてください。"], warning_messages: [], error_code: "SECURITY_AUTHENTICATION_REQUIRED" };
 
 /** ログイン状態を持つ `/api/auth/*` の mock。null は未ログイン（me が 401）。 */
 async function mockAuthApi(page: Page, initial: CurrentUserPayload | null) {
@@ -57,7 +58,7 @@ async function mockAuthApi(page: Page, initial: CurrentUserPayload | null) {
             data: null,
             error_messages: ["ログインユーザー ID またはパスワードを確認してください。"],
             warning_messages: [],
-            error_code: "SECURITY_AUTHENTICATION_REQUIRED",
+            error_code: "SECURITY_LOGIN_FAILED",
           },
         });
         return;
@@ -254,7 +255,7 @@ test("ログインとパスワード変更の送信中はボタンの loading �
   await expect(page).toHaveURL(/\/login$/);
 });
 
-test("ログイン中に API が 401 を返したらログイン画面へ戻す", async ({ page }) => {
+test("ログイン中に API が 401 を返したら、URL を変えずにログイン画面を出し、ログインし直すと続きを開く（#7944）", async ({ page }) => {
   await mockAuthApi(page, loginTarget("admin.user"));
   let expired = false;
   await page.route("**/api/documents**", (route) =>
@@ -273,9 +274,67 @@ test("ログイン中に API が 401 を返したらログイン画面へ戻す"
   expired = true;
   await sidebar.getByRole("link", { name: "文書インデックス" }).click();
 
-  await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole("heading", { name: "システムにログイン" })).toBeVisible();
+  expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+  await expect(page).toHaveURL(/\/file-list$/);
+  expired = false;
+  await loginAgain(page, "admin.user", "CorrectPass!123");
+  // 401 で取得できなかった一覧を取り直す。
+  await expect(page.getByRole("heading", { name: "文書インデックス", level: 1 })).toBeVisible();
+  await expect(page.getByText("ログインの期限が切れたため、完了できませんでした。もう一度お試しください。")).toHaveCount(0);
 });
+
+for (const next of ["同じ利用者", "別の利用者"] as const) {
+  test(`ナレッジベースの作成中に期限が切れた後の${next}のログイン（#7944）`, { tag: "@responsive" }, async ({ page }) => {
+    await mockAuthApi(page, loginTarget("admin.user"));
+    let expired = false;
+    const created: unknown[] = [];
+    await page.route("**/api/knowledge-bases", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      if (expired) return route.fulfill({ status: 401, json: unauthorized });
+      created.push(route.request().postDataJSON());
+      await route.fulfill({ status: 201, json: apiEnvelope({ id: "kb-new", name: "合成の名前" }) });
+    });
+    await page.goto("/knowledge-bases?id=new");
+    const name = page.getByTestId("knowledge-base-form").locator("input").first();
+    const description = page.getByTestId("knowledge-base-form").locator("textarea").first();
+    await name.fill("合成の名前");
+    await description.fill("合成の説明");
+    const create = page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "作成", exact: true });
+
+    expired = true;
+    await create.click();
+    expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+    await expect(name).toBeHidden();
+    await expectNoPageOverflow(page);
+    await expect(page).toHaveURL(/\/knowledge-bases\?id=new$/);
+
+    expired = false;
+    if (next === "別の利用者") {
+      await page.route("**/api/auth/login", (route) =>
+        route.fulfill({ json: apiEnvelope({ ...loginTarget("other.user"), user_uuid: "other-user" }) })
+      );
+      await loginAgain(page, "other.user", "CorrectPass!123");
+      // 前の利用者の画面・URL・下書きを渡さない（#7708）。
+      await expect(page).not.toHaveURL(/knowledge-bases/);
+      await page.goto("/knowledge-bases?id=new");
+      await expect(name).toHaveValue("");
+      expect(created).toEqual([]);
+      return;
+    }
+    await loginAgain(page, "admin.user", "CorrectPass!123");
+    await expect(name).toBeVisible();
+    await expect(name).toHaveValue("合成の名前");
+    await expect(description).toHaveValue("合成の説明");
+    // 保存できなかった理由が、ログインし直した後の画面に残っても通じる文で出る。
+    await expect(page.getByText("ログインの期限が切れたため、完了できませんでした。もう一度お試しください。").first()).toBeVisible();
+    await expect(page.getByText(unauthorized.error_messages[0])).toHaveCount(0);
+    // 自動では送り直さない。押すと 1 回だけ保存する。
+    expect(created).toEqual([]);
+    await create.click();
+    await expect(page).toHaveURL(/\/knowledge-bases\/kb-new$/);
+    expect(created).toEqual([expect.objectContaining({ name: "合成の名前", description: "合成の説明" })]);
+  });
+}
 
 test("起動時のログインの確認が 503 ならログイン画面へ移さず、再試行で元の画面を開く（#1061）", { tag: "@responsive" }, async ({ page }) => {
   await mockAuthApi(page, loginTarget("admin.user"));

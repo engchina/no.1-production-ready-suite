@@ -69,6 +69,10 @@ async function confirmMaterialReplace(page: Page) {
 async function readActiveJobState(page: Page) {
   return page.evaluate((keys) => ({ jobId: sessionStorage.getItem(keys.id), startedAt: sessionStorage.getItem(keys.startedAt) }), jobSnapshotKeys);
 }
+/** 同じブラウザーの別のタブ・製品でのログアウト（#1565）。期限切れと違い、作業状態を消してログイン画面へ移る。 */
+async function logoutInAnotherTab(page: Page) {
+  await page.evaluate(() => new BroadcastChannel("production-ready-auth").postMessage({ type: "logout" }));
+}
 async function seedActiveJob(page: Page, jobId: string, ageMs = 0) {
   await page.addInitScript(({ keys, owner, ownerKey, jobId, ageMs }) => {
     sessionStorage.setItem(ownerKey, owner);
@@ -16140,7 +16144,7 @@ test("全 NL2SQL ルートのページヘッダーは 1440px / 375px で横方�
 }) => {
   test.setTimeout(120_000);
   // 未モック API を実バックエンド(proxy)へ漏らさないための fallback。実バックエンドが
-  // 起動していると 401 が返り、AuthProvider がログイン画面へ戻してしまう。
+  // 起動していると 401 が返り、ログイン画面が全面に出てしまう。
   // Playwright の route は後勝ちなので、この後に登録する具体 mock が優先される。
   await page.route("**/api/**", (route) =>
     route.fulfill({
@@ -16325,7 +16329,7 @@ test("workspace: DB context とアカウントを跨いで SQL 草稿と確認�
   await page.reload();
   await expect(adminSqlInput(page)).toHaveValue("");
   await adminSqlInput(page).fill("SELECT 3 FROM DUAL");
-  await page.evaluate(() => window.dispatchEvent(new Event("app-auth-unauthorized")));
+  await logoutInAnotherTab(page);
   await expect(page).toHaveURL(/\/login/);
   expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("production-ready-nl2sql.draft.v1:")))).toEqual([]);
 });
@@ -17730,7 +17734,7 @@ test("sql to question retains candidates through navigation, reload and failed r
   expect(mutations).toBe(1);
 });
 
-test("sql to question isolates candidate snapshots by DB and account and clears them on auth expiry", async ({ page }) => {
+test("sql to question isolates candidate snapshots by DB and account and clears them on logout", async ({ page }) => {
   await mockNl2SqlApi(page);
   let database = "question-db-a";
   let user = systemAdminMe;
@@ -17757,7 +17761,7 @@ test("sql to question isolates candidate snapshots by DB and account and clears 
   await page.getByRole("tab", { name: "SQL 入力・生成" }).click();
   await fillSqlAndGenerateQuestions(page, "SELECT TOTAL_AMOUNT FROM INVOICES");
   await expect(candidates).toContainText("請求金額を条件付きで一覧確認したい");
-  await page.evaluate(() => window.dispatchEvent(new Event("app-auth-unauthorized")));
+  await logoutInAnotherTab(page);
   await expect(page).toHaveURL(/\/login/);
   expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("production-ready-nl2sql.draft.v1:")))).toEqual([]);
 });
@@ -18284,7 +18288,7 @@ test.describe("query snapshot ownership", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("job 復元は DB・ユーザーを分離し認証失効時に消去する", async ({ page }) => {
+  test("job 復元は DB・ユーザーを分離しログアウトで消去する", async ({ page }) => {
     await mockNl2SqlApi(page);
     let database = "db-a";
     let user = systemAdminMe;
@@ -18316,7 +18320,7 @@ test.describe("query snapshot ownership", () => {
     await expectSelectFieldValue(page.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ }), "default");
     await expect(page.getByTestId("nl2sql-job-progress")).toHaveCount(0);
     await startJob(page);
-    await page.evaluate(() => window.dispatchEvent(new Event("app-auth-unauthorized")));
+    await logoutInAnotherTab(page);
     await expect(page).toHaveURL(/\/login/);
     expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.includes("nl2sql.activeJob")))).toEqual([]);
   });

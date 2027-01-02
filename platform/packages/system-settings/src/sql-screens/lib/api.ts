@@ -14,6 +14,8 @@ import {
 } from "./i18n";
 import {
   ApiTransportError,
+  LOGIN_REQUIRED_ERROR_CODE,
+  apiFailureMessages,
   httpApiErrorPresentation,
   isAbortError,
   isNetworkFailure,
@@ -431,7 +433,9 @@ export class ApiError extends Error implements ApiErrorPresentable {
     requestId?: string,
   ) {
     const isFallbackMessage = messages.length === 0;
-    const baseMessages = isFallbackMessage ? [`API エラー (${status})`] : messages;
+    const baseMessages = isFallbackMessage
+      ? [`API エラー (${status})`]
+      : apiFailureMessages(problem?.code ?? errorCode, messages);
     const displayMessages = errorMessagesWithRequestId(
       status,
       baseMessages,
@@ -517,8 +521,10 @@ function errorMessagesWithRequestId(
   requestId?: string | null,
   errorCode?: string,
 ): string[] {
+  // 期限切れは利用者がログインし直すだけなので、調査用の ID を文に付けない（「詳細」には出る。#7944）。
   if (
     !requestId ||
+    errorCode === LOGIN_REQUIRED_ERROR_CODE ||
     !(
       status === 401 ||
       status === 403 ||

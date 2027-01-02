@@ -178,6 +178,20 @@ export interface ApiErrorPresentation {
   details: ApiErrorDetail[];
 }
 
+/** ログインしていない・期限が切れた要求の `error_code`（共通認証の 401）。ログインの失敗と API キーの 401 は別の code。 */
+export const LOGIN_REQUIRED_ERROR_CODE = "SECURITY_AUTHENTICATION_REQUIRED";
+
+export const LOGIN_EXPIRED_MESSAGE =
+  "ログインの期限が切れたため、完了できませんでした。もう一度お試しください。";
+
+/**
+ * 製品の `ApiError` が持つ文。期限切れの 401 だけを、ログインし直した後の画面に残っても通じる文に替える（#7944）。
+ * 最初から未ログインのときは、ログインの画面へ移るので出ない。
+ */
+export function apiFailureMessages(errorCode: string | null | undefined, messages: string[]): string[] {
+  return errorCode === LOGIN_REQUIRED_ERROR_CODE ? [LOGIN_EXPIRED_MESSAGE] : messages;
+}
+
 /** 製品の `ApiError` が実装する口。要約（backend の利用者向けの文）と「詳細」を返す。 */
 export interface ApiErrorPresentable {
   toApiErrorPresentation(labels?: ApiErrorDetailLabels): ApiErrorPresentation;

@@ -209,6 +209,7 @@ export function SecretField({
         <input
           ref={ref}
           id={id}
+          data-secret-input=""
           type={visible ? "text" : "password"}
           value={value}
           disabled={inputDisabled}

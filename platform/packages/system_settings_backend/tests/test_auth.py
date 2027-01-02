@@ -152,6 +152,8 @@ def test_login_locks_after_failed_attempts() -> None:
         with pytest.raises(SecurityApiError) as exc:
             service.login("ADMIN", "WrongPassword!123")
         assert exc.value.status_code == 401
+        # 期限切れの 401 と見分ける code（画面が文を分ける。#7944）。
+        assert exc.value.code == "SECURITY_LOGIN_FAILED"
     user = store.get_user_by_login_user_id("admin")
     assert user is not None and user.locked_until is not None
     # ロック中は正しいパスワードでも拒否する。
@@ -260,6 +262,7 @@ def test_revoke_session_token_revokes_only_database_sessions() -> None:
     with pytest.raises(SecurityApiError) as exc:
         service.authenticate_session(token)
     assert exc.value.status_code == 401
+    assert exc.value.code == "SECURITY_AUTHENTICATION_REQUIRED"
     # 構成管理者の token・空・不明な token では何もしない（例外を出さない）。
     _, admin_token, _ = service.login("system_admin", CONFIGURED_PASSWORD)
     service.revoke_session_token(admin_token)

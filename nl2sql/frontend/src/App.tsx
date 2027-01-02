@@ -293,7 +293,11 @@ function AuthenticatedApplication() {
   const location = useLocation();
   // 確認中・未認証・強制パスワード変更・権限なしの振り分けは共通の RequireAuth（#220）。
   return (
-    <RequireAuth routes={AUTH_ROUTES} requiredPermission={ROUTE_PERMISSIONS[location.pathname]}>
+    <RequireAuth
+      routes={AUTH_ROUTES}
+      requiredPermission={ROUTE_PERMISSIONS[location.pathname]}
+      loginPage={<PublicRoute element={<LoginPage />} />}
+    >
       <AuthorizedApplication />
     </RequireAuth>
   );

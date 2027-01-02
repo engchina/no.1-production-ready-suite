@@ -43,8 +43,10 @@ export interface AuthApi<U extends BaseCurrentUser = BaseCurrentUser> {
 /**
  * 認証の状態。`error` は起動時の確認（`me`）が 401 以外（5xx・通信断・timeout）で失敗し、ログイン済みかどうかが
  * 分からない状態（未認証と扱ってログイン画面へ移したり、作業状態を消したりしない。#1061）。
+ * `expired` はログインした後に 401 を受けた状態。利用者（`user`）と作業状態は残し、`RequireAuth` が画面を隠して
+ * ログインし直してもらう（#7944）。
  */
-export type AuthStatus = "loading" | "authenticated" | "unauthenticated" | "error";
+export type AuthStatus = "loading" | "authenticated" | "expired" | "unauthenticated" | "error";
 
 export type HasPermission = (permission: string) => boolean;
 

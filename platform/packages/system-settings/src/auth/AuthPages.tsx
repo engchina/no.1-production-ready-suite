@@ -96,7 +96,6 @@ export function requestedPathFrom(state: unknown): string | null {
 export function LoginPage({ brand, routes, entryRoute, canOpenRoute, messages, describeLoginError }: LoginPageProps) {
   const m = { ...AUTH_MESSAGES, ...messages };
   const auth = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
   const [loginUserId, setLoginUserId] = useState("");
   const [password, setPassword] = useState("");
@@ -112,7 +111,7 @@ export function LoginPage({ brand, routes, entryRoute, canOpenRoute, messages, d
       ? requested
       : entryRoute(hasPermission);
   };
-  // ログインに成功すると、この再描画で移る。
+  // ログインに成功すると、この再描画で移る。期限切れのときは `RequireAuth` がこの画面を外し、残した画面に戻る（#7944）。
   if (auth.status === "authenticated") {
     return <Navigate to={destination(auth.user, auth.hasPermission)} replace />;
   }
@@ -126,8 +125,7 @@ export function LoginPage({ brand, routes, entryRoute, canOpenRoute, messages, d
     setBusy(true);
     setError("");
     try {
-      const current = await auth.login(loginUserId, password);
-      navigate(destination(current, auth.permissionCheckFor(current)), { replace: true });
+      await auth.login(loginUserId, password);
     } catch (cause) {
       // 認証失敗は利用者の入力ミスなので、調査用のリクエスト ID は表示しない
       setError(describeLoginError?.(cause) || errorText(cause, m.loginError));
@@ -144,7 +142,12 @@ export function LoginPage({ brand, routes, entryRoute, canOpenRoute, messages, d
         </CardHeader>
         <CardContent>
           <form className="space-y-block" onSubmit={handleSubmit} noValidate>
-            {error ? <Banner severity="danger">{error}</Banner> : null}
+            <CombinedBanner
+              items={[
+                { id: "error", severity: "danger", children: error },
+                { id: "expired", severity: "info", children: auth.status === "expired" ? m.loginExpired : null },
+              ]}
+            />
             {/* ログインは画面の唯一の作業なので、入力欄と送信を lg（40px、タッチ端末は 44px）にそろえる（#613）。
                 未入力は送信時に検証する（noValidate）。 */}
             <TextField
@@ -327,7 +330,7 @@ export function PasswordChangePage({ brand, routes, entryRoute, messages, descri
   const location = useLocation();
   const form = usePasswordChangeForm({ loginRoute: routes.login, messages, describeError });
 
-  if (auth.status === "unauthenticated") return <Navigate to={routes.login} replace />;
+  if (auth.status === "unauthenticated" || auth.status === "expired") return <Navigate to={routes.login} replace />;
   if (auth.user?.debug_mode) {
     return <Navigate to={entryRoute(auth.hasPermission)} replace />;
   }
