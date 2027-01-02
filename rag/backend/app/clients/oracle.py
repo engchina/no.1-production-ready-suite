@@ -13291,7 +13291,7 @@ _DOCUMENT_LIST_QUEUED_PHASE_SQL = """(
 
 
 def _document_list_status_predicate_sql(value_sql: str) -> str:
-    """一覧に出す状態が ``value_sql`` の文書の条件(FROM rag_documents を別名なしで読む SQL 用)。
+    """一覧に出す状態が ``value_sql`` の文書の条件(``rag_documents`` を別名なしで読む SQL 用)。
 
     順番待ちの行は「〈工程〉の順番待ち」と出るため、どの状態にも入れない(#2677)。一覧の絞り込み・
     件数と、ナレッジベースの「エラー n 件」(#7664)で同じ条件を使う。
