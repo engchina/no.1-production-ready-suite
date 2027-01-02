@@ -6628,12 +6628,43 @@ class Nl2SqlService:
         )
         return repository.save_refresh_job(renewed, expected_owner=job)
 
+    @staticmethod
+    def _save_failed_schema_refresh(
+        repository: IncrementalNl2SqlRepository,
+        job: SchemaRefreshJob | None,
+        error_code: str,
+        *,
+        requires_full_refresh: bool = False,
+    ) -> None:
+        """失敗を新しい接続で記録する。
+
+        失敗の原因が記録の大きさでも「実行中」を残さないよう、対象の一覧は落とす（#7793）。
+        """
+        if job is None:
+            return
+        with suppress(SchemaRefreshExecutionLost):
+            repository.save_refresh_job(
+                job.model_copy(
+                    update={
+                        "status": SchemaRefreshJobStatus.ERROR,
+                        "target_objects": [],
+                        "finished_at": _utc_now(),
+                        "heartbeat_at": _utc_now(),
+                        "lease_expires_at": None,
+                        "error_code": error_code,
+                        "requires_full_refresh": requires_full_refresh,
+                    }
+                ),
+                expected_owner=job,
+            )
+
     def _run_schema_refresh_job(self, job_id: str | None) -> bool:
         repository = self._refresh_job_repository
         if not self._schema_refresh_lock.acquire(blocking=False):
             return False
         claimed_job_id = job_id or ""
         job: SchemaRefreshJob | None = None
+        failed_keys: dict[tuple[str, str], str] = {}
         log_scopes = ExitStack()
         log_scopes.enter_context(bind_log_context(worker_id=self._schema_refresh_worker_id))
         try:
@@ -6841,7 +6872,12 @@ class Nl2SqlService:
                     deleted_keys=deleted_keys,
                     execution=job,
                     expected_version=initial_version,
+                    on_object_failed=lambda key, exc: failed_keys.update(
+                        {key: _safe_oracle_error_code(exc)}
+                    ),
                 )
+                changed_keys -= failed_keys.keys()
+                deleted_keys -= failed_keys.keys()
                 SCHEMA_REFRESH_PHASE_SECONDS.labels(phase="persisting").observe(
                     time.monotonic() - phase_started
                 )
@@ -6852,8 +6888,17 @@ class Nl2SqlService:
             repository.save_refresh_job(
                 job.model_copy(
                     update={
-                        "status": SchemaRefreshJobStatus.DONE,
+                        "status": (
+                            SchemaRefreshJobStatus.ERROR
+                            if failed_keys
+                            else SchemaRefreshJobStatus.DONE
+                        ),
                         "phase": SchemaRefreshPhase.DONE,
+                        "error_code": "schema_refresh_objects_failed" if failed_keys else "",
+                        "failed_objects": [
+                            SchemaRefreshTargetObject(owner=owner, object_name=name)
+                            for owner, name in sorted(failed_keys)
+                        ],
                         "finished_at": _utc_now(),
                         "heartbeat_at": _utc_now(),
                         "lease_expires_at": None,
@@ -6867,7 +6912,18 @@ class Nl2SqlService:
                 ),
                 expected_owner=job,
             )
-            refresh_state["status"] = "done"
+            if failed_keys:
+                SCHEMA_REFRESH_ERRORS.labels(error_code="schema_refresh_objects_failed").inc()
+                logger.warning(
+                    "schema_refresh_objects_failed",
+                    extra={
+                        "job_id": job.job_id,
+                        "failed_objects": len(failed_keys),
+                        "oracle_error_codes": sorted(set(failed_keys.values())),
+                    },
+                )
+            else:
+                refresh_state["status"] = "done"
             SCHEMA_REFRESH_PENDING_AGE_SECONDS.set(0)
             logger.info(
                 "schema_refresh_job_completed",
@@ -6903,22 +6959,9 @@ class Nl2SqlService:
                 },
             )
             SCHEMA_REFRESH_ERRORS.labels(error_code=exc.reason_code).inc()
-            failed = job
-            if failed is not None:
-                with suppress(SchemaRefreshExecutionLost):
-                    repository.save_refresh_job(
-                        failed.model_copy(
-                            update={
-                                "status": SchemaRefreshJobStatus.ERROR,
-                                "finished_at": _utc_now(),
-                                "heartbeat_at": _utc_now(),
-                                "lease_expires_at": None,
-                                "error_code": exc.reason_code,
-                                "requires_full_refresh": True,
-                            }
-                        ),
-                        expected_owner=failed,
-                    )
+            self._save_failed_schema_refresh(
+                repository, job, exc.reason_code, requires_full_refresh=True
+            )
             return False
         except Exception as exc:
             logger.exception(
@@ -6929,21 +6972,7 @@ class Nl2SqlService:
                 },
             )
             SCHEMA_REFRESH_ERRORS.labels(error_code="schema_refresh_failed").inc()
-            failed = job
-            if failed is not None:
-                with suppress(SchemaRefreshExecutionLost):
-                    repository.save_refresh_job(
-                        failed.model_copy(
-                            update={
-                                "status": SchemaRefreshJobStatus.ERROR,
-                                "finished_at": _utc_now(),
-                                "heartbeat_at": _utc_now(),
-                                "lease_expires_at": None,
-                                "error_code": "schema_refresh_failed",
-                            }
-                        ),
-                        expected_owner=failed,
-                    )
+            self._save_failed_schema_refresh(repository, job, "schema_refresh_failed")
             return False
         finally:
             log_scopes.close()
@@ -12027,9 +12056,14 @@ class Nl2SqlService:
                 "DB 構造の再取得が実行中のため、保存済みの情報を表示しています。"
                 "終わってから、もう一度「情報を取得」を押してください。"
             ]
+        if current.failed_objects:
+            self._schema_cache.clear()
+        names = ", ".join(
+            _display_qualified_name(item.owner, item.object_name) for item in current.failed_objects
+        )
         return [
             "選んだ表を取り直せませんでした（保存済みの情報を表示します）: "
-            + (current.error_code or str(current.status.value))
+            + (names or current.error_code or str(current.status.value))
         ]
 
     def _metadata_catalog_table(self, identity: OracleObjectIdentity) -> SchemaTable | None:

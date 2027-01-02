@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from "./_helpers/test";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 
 /**
- * 用語・同義語 / 共通ルールの読み込みと取込（#7781）。2 つの画面は同じ hook と部品を使うので、同じ操作を両方で確かめる。
+ * 用語・同義語 / 共通ルールの読み込み・取込・書き出し（#7781・#7791）。2 つの画面は同じ hook と部品を使うので、同じ操作を両方で確かめる。
  * 初回の取得の失敗・読込と取込の競合・書き出しの失敗は nl2sql-workflows.spec.ts、ページ送りは glossary-rules-paging.spec.ts。
  */
 
@@ -22,6 +22,7 @@ const SCREENS = [
     importPath: "terms",
     fileId: "glossary-rules-panel-heading-file-input",
     preview: "glossary-terms-preview",
+    exportLabel: "用語・同義語 Excel をダウンロード",
     skeleton: "glossary-terms-list-skeleton",
     operationError: "glossary-rules-operation-error",
     oldText: "旧用語",
@@ -37,6 +38,7 @@ const SCREENS = [
     importPath: "rules",
     fileId: "global-rules-file-input",
     preview: "global-rules-preview",
+    exportLabel: "共通ルール Excel をダウンロード",
     skeleton: "global-rules-list-skeleton",
     operationError: "global-rules-operation-error",
     oldText: "旧ルール",
@@ -176,5 +178,29 @@ for (const screen of SCREENS) {
     await success(held[1], NEW);
     await expect(page.getByTestId(screen.preview)).toContainText(screen.newText);
     expect(reads).toBe(3);
+  });
+
+  test(`${screen.path} の書き出しは、処理中も終わった後もフォーカスを押したボタンに残し、二重に送らない (#7791)`, async ({ page }) => {
+    await mockDatabaseGateReady(page);
+    await page.route(MATERIAL_URL, (route) => success(route, OLD));
+    const held: Route[] = [];
+    await page.route(`${MATERIAL_URL}/${screen.importPath}/export.xlsx`, (route) => {
+      held.push(route);
+    });
+    await page.goto(screen.path);
+    await expect(page.getByTestId(screen.preview)).toContainText(screen.oldText);
+
+    const button = page.getByRole("button", { name: screen.exportLabel, exact: true });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => held.length).toBe(1);
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect(button).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    await held[0].fulfill({ status: 200, contentType: WORKBOOK.mimeType, body: WORKBOOK.buffer });
+    await expect(page.getByText("ファイルをダウンロードしました。", { exact: true })).toBeVisible();
+    await expect(button).toBeFocused();
+    expect(held).toHaveLength(1);
   });
 }

@@ -163,6 +163,10 @@ export {
   type AnswerStyleData,
 } from "./answer-style/types";
 
+// 認証・ユーザー・ロール・API キー・監査ログ・質問テンプレートの API（製品の通信の関数から作る。#7779）
+export { jsonRequest, type ApiRequest } from "./api-request";
+export { createSecurityApis } from "./security-api";
+
 // モデル設定（#103）
 export { ModelSettingsPage, type ModelSettingsPageProps } from "./model/ModelSettingsPage";
 export { MODEL_MESSAGES, type ModelMessageKey } from "./model/messages";

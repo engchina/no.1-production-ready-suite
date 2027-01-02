@@ -1144,10 +1144,11 @@ def test_oracle_state_document_payload_uses_clob_bind(
     monkeypatch.setitem(sys.modules, "oracledb", SimpleNamespace(DB_TYPE_CLOB=clob_type))
     repository, connections = _oracle_repository([[], []])
 
-    repository.put_document("jobs", "job-1", {"id": "job-1", "payload": "値"})
+    long_text = "値" * 1400  # 1,400 字・4,200 バイト
+    repository.put_document("jobs", "job-1", {"id": "job-1", "payload": long_text})
 
     assert connections[0].input_sizes == [{"payload": clob_type}]
-    assert connections[0].executed[0][1]["payload"] == '{"id":"job-1","payload":"値"}'
+    assert connections[0].executed[0][1]["payload"] == f'{{"id":"job-1","payload":"{long_text}"}}'
 
 
 def test_oracle_profile_lobs_are_materialized_before_connection_closes() -> None:

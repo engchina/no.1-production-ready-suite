@@ -8,6 +8,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any
 
+from .oracle_lob import execute_with_clob
 from .synthetic_models import TERMINAL, SyntheticRun
 
 # 利用者向けの一覧が返す終端の run の数。未終了（実行中・結果未確認）の run は、この数に数えずに
@@ -140,7 +141,8 @@ class SyntheticStore:
         if self.connection:
             try:
                 with self.connection() as conn, conn.cursor() as cur:
-                    cur.execute(
+                    execute_with_clob(
+                        cur,
                         "INSERT INTO NL2SQL_SYNTHETIC_RUNS "
                         "(RUN_ID,ACTOR_ID,CONTEXT_ID,IDEMPOTENCY_KEY,STATUS,"
                         "VERSION_NO,CREATED_AT,PAYLOAD) "
@@ -179,7 +181,8 @@ class SyntheticStore:
         updated = run.model_copy(update={"version": run.version + 1}, deep=True)
         if self.connection:
             with self.connection() as conn, conn.cursor() as cur:
-                cur.execute(
+                execute_with_clob(
+                    cur,
                     "UPDATE NL2SQL_SYNTHETIC_RUNS SET PAYLOAD=:payload, STATUS=:status, "
                     "VERSION_NO=:next WHERE RUN_ID=:id AND VERSION_NO=:version",
                     {
@@ -221,7 +224,8 @@ class SyntheticStore:
                     run = self.decode(row[0])
                     action(conn, run)
                     run.version += 1
-                    cur.execute(
+                    execute_with_clob(
+                        cur,
                         "UPDATE NL2SQL_SYNTHETIC_RUNS SET PAYLOAD=:payload, VERSION_NO=:version "
                         "WHERE RUN_ID=:id",
                         {"payload": run.model_dump_json(), "version": run.version, "id": run_id},

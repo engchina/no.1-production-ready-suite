@@ -2,6 +2,7 @@
  * 質問テンプレートの API 契約（backend は `pr_system_settings.question_templates`。3 製品で共有。#7273）。
  * 通信（認証 cookie・CSRF・エラー形式）は製品の API client が持ち、この型を満たす `api` を部品へ渡す。
  */
+import { deleteRequest, jsonRequest, type ApiRequest } from "../api-request";
 import { QUESTION_TEMPLATE_MESSAGES as m } from "./messages";
 
 export const QUESTION_TEMPLATE_PRODUCTS = ["agent", "rag", "nl2sql"] as const;
@@ -56,6 +57,20 @@ export interface QuestionTemplatesApi {
   /** `version` は `If-Match` で送る。 */
   remove: (path: string, version: number) => Promise<unknown>;
   download: (path: string) => Promise<Blob>;
+}
+
+/** 製品の通信の関数から、質問テンプレートの API を作る。 */
+export function createQuestionTemplatesApi(
+  request: ApiRequest,
+  requestBlob: (path: string) => Promise<Blob>,
+): QuestionTemplatesApi {
+  return {
+    get: request,
+    create: (path, body) => request(path, jsonRequest("POST", body)),
+    update: (path, body) => request(path, jsonRequest("PATCH", body)),
+    remove: (path, version) => request(path, deleteRequest(version)),
+    download: requestBlob,
+  };
 }
 
 export const QUESTION_TEMPLATE_QUERY_KEY = ["platform", "question-templates"] as const;

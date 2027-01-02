@@ -40,11 +40,6 @@ export interface LearningMaterial<Row> {
   idPrefix: string;
   panelId: string;
   fileTestId: string;
-  /**
-   * 書き出し中の書き出しのボタンを、`loading` に加えて `disabled` にもする。フォーカスがボタンから外れる（buttons.md §8 と違う）が、
-   * 1 つにまとめる前の「用語・同義語」の動きをそのまま残している（#7781）。
-   */
-  disableExportWhileExporting?: boolean;
   text: {
     title: string;
     subtitle: string;
@@ -285,7 +280,7 @@ export function LearningMaterialPage<Row>({ material }: { material: LearningMate
                   size="sm"
                   icon={Download}
                   loading={busyAction === "export"}
-                  disabled={loading || busyAction === "import" || (busyAction === "export" && material.disableExportWhileExporting)}
+                  disabled={loading || busyAction === "import"}
                   onClick={() => void exportFile()}
                 >
                   {text.export}

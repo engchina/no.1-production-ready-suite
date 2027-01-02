@@ -22,7 +22,7 @@ from pr_backend_core.api import (
 from pr_backend_core.name_order import natural_name_key
 from pr_backend_core.oracle_name_order import natural_name_order_sql
 
-from .oracle_lob import configure_clob_fetch_as_text
+from .oracle_lob import configure_clob_fetch_as_text, execute_with_clob
 from .quality_evaluation_models import (
     QualityEvaluationJobRecord,
     QualityEvaluationListedJob,
@@ -439,7 +439,8 @@ class OracleQualityEvaluationRepository:
         binds = self._job_binds(job)
         with self._connection_factory() as connection, connection.cursor() as cursor:
             try:
-                cursor.execute(
+                execute_with_clob(
+                    cursor,
                     "MERGE INTO NL2SQL_EVALUATION_JOBS t USING (SELECT :job_id JOB_ID FROM DUAL) s "
                     "ON (t.JOB_ID = s.JOB_ID) WHEN MATCHED THEN UPDATE SET "
                     "t.STATUS = :status, t.PROFILE_ID = :profile_id, t.WORKER_ID = :worker_id, "
@@ -481,7 +482,8 @@ class OracleQualityEvaluationRepository:
         binds = self._job_binds(job)
         with self._connection_factory() as connection, connection.cursor() as cursor:
             try:
-                cursor.execute(
+                execute_with_clob(
+                    cursor,
                     "UPDATE NL2SQL_EVALUATION_JOBS SET STATUS = :status, "
                     "PROFILE_ID = :profile_id, WORKER_ID = :worker_id, "
                     "HEARTBEAT_AT = :heartbeat_at, LEASE_EXPIRES_AT = :lease_expires_at, "
@@ -510,7 +512,8 @@ class OracleQualityEvaluationRepository:
         }
         with self._connection_factory() as connection, connection.cursor() as cursor:
             try:
-                cursor.execute(
+                execute_with_clob(
+                    cursor,
                     "UPDATE NL2SQL_EVALUATION_JOBS SET STATUS = :status, "
                     "PROFILE_ID = :profile_id, WORKER_ID = :worker_id, "
                     "HEARTBEAT_AT = :heartbeat_at, LEASE_EXPIRES_AT = :lease_expires_at, "
@@ -543,7 +546,8 @@ class OracleQualityEvaluationRepository:
         # claim_job の cursor は 1 行ずつ読む設定なので、別の cursor で読む。
         with connection.cursor() as cursor:
             counted = _with_result_counts(job, self._select_results(cursor, job.job_id))
-            cursor.execute(
+            execute_with_clob(
+                cursor,
                 "UPDATE NL2SQL_EVALUATION_JOBS SET PAYLOAD_JSON = :payload WHERE JOB_ID = :job_id",
                 {
                     "payload": _canonical_json(counted.model_dump(mode="json")),
@@ -670,7 +674,8 @@ class OracleQualityEvaluationRepository:
                     if interrupted is None:
                         break
                     # 中断にした job は次の検索の対象から外れる（同じ job を繰り返さない）。
-                    cursor.execute(
+                    execute_with_clob(
+                        cursor,
                         "UPDATE NL2SQL_EVALUATION_JOBS SET STATUS = :status, "
                         "LEASE_EXPIRES_AT = NULL, PAYLOAD_JSON = :payload, "
                         "UPDATED_AT = SYSTIMESTAMP WHERE JOB_ID = :job_id",
@@ -694,7 +699,8 @@ class OracleQualityEvaluationRepository:
                     },
                     deep=True,
                 )
-                cursor.execute(
+                execute_with_clob(
+                    cursor,
                     "UPDATE NL2SQL_EVALUATION_JOBS SET STATUS = 'running', "
                     "WORKER_ID = :worker_id, HEARTBEAT_AT = :heartbeat_at, "
                     "LEASE_EXPIRES_AT = :lease_expires_at, ATTEMPT_NO = ATTEMPT_NO + 1, "
@@ -717,7 +723,8 @@ class OracleQualityEvaluationRepository:
         payload = _canonical_json(result.model_dump(mode="json"))
         with self._connection_factory() as connection, connection.cursor() as cursor:
             try:
-                cursor.execute(
+                execute_with_clob(
+                    cursor,
                     "INSERT INTO NL2SQL_EVALUATION_RESULTS "
                     "(RESULT_ID, JOB_ID, CASE_NO, REPETITION_NO, RESULT_STATUS, "
                     "VERDICT, PAYLOAD_JSON) VALUES (:result_id, :job_id, :case_no, "
@@ -755,7 +762,8 @@ class OracleQualityEvaluationRepository:
                     "SELECT 1 FROM NL2SQL_EVALUATION_JOBS WHERE JOB_ID = :job_id FOR UPDATE",
                     {"job_id": result.job_id},
                 )
-                cursor.execute(
+                execute_with_clob(
+                    cursor,
                     "INSERT INTO NL2SQL_EVALUATION_RESULTS "
                     "(RESULT_ID, JOB_ID, CASE_NO, REPETITION_NO, RESULT_STATUS, "
                     "VERDICT, PAYLOAD_JSON) SELECT :result_id, :job_id, :case_no, "

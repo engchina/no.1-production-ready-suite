@@ -74,5 +74,4 @@ export const navJa = {
   "nav.sidebar.expand": "サイドバーを展開",
   "nav.section.toggle.collapse": "{section} を折りたたむ",
   "nav.section.toggle.expand": "{section} を展開",
-  "nav.section.containsActive": "現在のページを含む",
 } as const;

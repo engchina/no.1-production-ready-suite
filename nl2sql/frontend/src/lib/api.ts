@@ -217,6 +217,19 @@ export async function apiDelete<T>(
 }
 
 
+/**
+ * `fetch` の形で受ける通信の関数（platform の `createSecurityApis` に渡す。#7779）。送る header は `apiPost` などと同じで、
+ * POST・PATCH・PUT には、本文が無くても（FormData は除く）JSON の `Content-Type` を付ける。
+ */
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (["POST", "PATCH", "PUT"].includes(init.method ?? "GET") && !(init.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
+  }
+  return parseJson<T>(await apiFetch(path, { ...init, headers }));
+}
+
+
 export type JsonValue =
   string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 

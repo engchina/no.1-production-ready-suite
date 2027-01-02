@@ -24,13 +24,12 @@ from dataclasses import field as dataclass_field
 from datetime import date, datetime, time
 from decimal import Decimal
 from enum import Enum
-from importlib import import_module
 from typing import Any, Literal, Protocol, cast
 from uuid import UUID
 
 from app.settings import get_settings
 
-from .oracle_lob import configure_clob_fetch_as_text
+from .oracle_lob import bind_as_clob, configure_clob_fetch_as_text, execute_with_clob
 
 OntologyCollection = Literal[
     "revisions",
@@ -1134,7 +1133,6 @@ class OracleOntologyStore(_ConvenienceMethods):
                 expected_etag=expected_etag,
             )
             try:
-                _set_payload_clob_input_size(cursor)
                 if current is None:
                     self._insert_document(cursor, spec, prepared)
                 else:
@@ -1188,7 +1186,6 @@ class OracleOntologyStore(_ConvenienceMethods):
                     )
                     pending_operations.append((prepared, current))
                     prepared_documents.append(prepared)
-                _set_payload_clob_input_size(cursor)
                 for prepared, current in pending_operations:
                     if current is None:
                         self._insert_document(cursor, spec, prepared)
@@ -1318,7 +1315,7 @@ class OracleOntologyStore(_ConvenienceMethods):
             f"INSERT INTO {spec.table_name} ({', '.join(columns)}) "  # nosec B608
             f"VALUES ({', '.join(bind_names)})"
         )
-        cursor.execute(sql, binds)
+        execute_with_clob(cursor, sql, binds)
 
     def _insert_documents(
         self,
@@ -1369,7 +1366,7 @@ class OracleOntologyStore(_ConvenienceMethods):
                 else:
                     # 大きい本文は従来の CLOB bind を維持する。分割しても commit は
                     # 呼出元で一度だけ行い、後続 batch の失敗時は全件 rollback する。
-                    _set_payload_clob_input_size(cursor)
+                    bind_as_clob(cursor, "payload_json")
             cursor.executemany(sql, batch)
 
     def _update_document(
@@ -1408,7 +1405,7 @@ class OracleOntologyStore(_ConvenienceMethods):
             f"UPDATE {spec.table_name} SET {', '.join(assignments)} "  # nosec B608
             f"WHERE {where_sql} AND ETAG = :current_etag"
         )
-        cursor.execute(sql, binds)
+        execute_with_clob(cursor, sql, binds)
         if getattr(cursor, "rowcount", 1) == 0:
             raise OntologyVersionConflict(
                 "The Ontology document was changed during the update.",
@@ -1479,15 +1476,3 @@ def _decode_row(row: Sequence[Any], *, has_embedding: bool) -> dict[str, Any]:
         embedding = row[3]
         document["embedding"] = list(embedding) if not isinstance(embedding, list) else embedding
     return document
-
-
-def _set_payload_clob_input_size(cursor: Any) -> None:
-    set_input_sizes = getattr(cursor, "setinputsizes", None)
-    if not callable(set_input_sizes):
-        return
-    try:
-        oracledb = import_module("oracledb")
-        db_type_clob = oracledb.DB_TYPE_CLOB
-    except Exception:  # pragma: no cover - defensive when driver is unavailable
-        return
-    set_input_sizes(payload_json=db_type_clob)

@@ -1,4 +1,5 @@
-"""python-oracledb の列の受け取り方（JSON CLOB を文字列で、時差つきの日時を ISO 8601 で）の補助。"""
+"""python-oracledb の列の受け取り方（JSON CLOB を文字列で、時差つきの日時を ISO 8601 で）と、
+長い文字列の渡し方（CLOB の bind）の補助。"""
 
 from __future__ import annotations
 
@@ -7,6 +8,33 @@ from importlib import import_module
 from typing import Any
 
 _TIME_ZONE_FORMAT = 'YYYY-MM-DD"T"HH24:MI:SS.FF6TZH:TZM'
+
+# 文字列の bind を CLOB で送る長さ（UTF-8 のバイト数。RAG の #2342 と同じ）。
+CLOB_BIND_BYTES = 4000
+
+
+def bind_as_clob(cursor: Any, *names: str) -> None:
+    """次の実行の bind の型を CLOB にする。"""
+
+    cursor.setinputsizes(**dict.fromkeys(names, import_module("oracledb").DB_TYPE_CLOB))
+
+
+def execute_with_clob(cursor: Any, sql: str, binds: Mapping[str, Any]) -> None:
+    """長い文字列を CLOB で bind して実行する。CLOB の列へ書く SQL は必ずこれを通す（#7793）。
+
+    python-oracledb（thin）は `str` を VARCHAR で送る。8,192 バイト以上の VARCHAR を CLOB の列へ
+    渡すと、同じ bind を 2 か所で使う `MERGE` は ORA-03146 になり、接続も壊れる。短い文字列は
+    そのまま送り、一時 LOB の往復を増やさない。VARCHAR2 の列へは DB が暗黙に変換する。
+    """
+
+    names = [
+        name
+        for name, value in binds.items()
+        if isinstance(value, str) and len(value.encode("utf-8")) >= CLOB_BIND_BYTES
+    ]
+    if names:
+        bind_as_clob(cursor, *names)
+    cursor.execute(sql, binds)
 
 
 def _clob_as_text_handler() -> Callable[[Any, Any], Any] | None:

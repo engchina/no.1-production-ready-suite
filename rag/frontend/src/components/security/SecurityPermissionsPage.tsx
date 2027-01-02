@@ -30,8 +30,6 @@ export function SecurityPermissionsPage() {
       messages={{
         title: t("nav.securityPermissions"),
         subtitle: t("security.permissions.subtitle"),
-        searchPlaceholder: t("security.permissions.searchPlaceholder"),
-        formHint: t("security.permissions.formHint"),
         permissionsHint: t("security.permissions.permissionsHint"),
       }}
     />

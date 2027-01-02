@@ -137,8 +137,7 @@ test("案内の中のボタンの進行は同じ案内の中に出し、ペー�
   assert.match(pageNotice, /export function RetryPageNotice/u);
   assert.match(pageNotice, /progress=\{progress\}/u);
   for (const path of [
-    "../src/features/nl2sql/pages/TableManagementPage.tsx",
-    "../src/features/nl2sql/pages/ViewManagementPage.tsx",
+    "../src/features/nl2sql/components/DbObjectManagementPage.tsx",
     "../src/features/nl2sql/pages/MetadataSqlManagementPage.tsx",
   ]) {
     const page = source(path);
