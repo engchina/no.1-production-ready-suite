@@ -47,6 +47,9 @@ logger = logging.getLogger(__name__)
 _PROGRESS_TIMEOUT_SECONDS = 3.0
 # 構造化レコードの JSONL を構造化レコード JSONL 以外の解析エンジンに渡したときの理由(#2457)。
 STRUCTURED_RECORDS_REQUIRES_JSONL_BACKEND_REASON = "structured_records_requires_jsonl_backend"
+# 入力の中身が解析エンジンの読む形でないときに、解析サービスが返す code(そのまま理由にする。#7661)。
+XML_TREE_JSON_UNSUPPORTED_REASON = "xml_tree_json_unsupported_tree"
+STRUCTURED_RECORDS_INVALID_REASON = "structured_records_invalid"
 # 解析サービスへ送る進捗の id(#1999)。``asyncio.to_thread`` の thread も context を引き継ぐ。
 _PARSE_PROGRESS_ID: ContextVar[str | None] = ContextVar("rag_parse_progress_id", default=None)
 
@@ -361,17 +364,7 @@ class ParserServiceClient:
                 ) from exc
             return _fallback(backend, f"{backend}_adapter_service_invalid_response")
         if fail_fast and result.extraction is None:
-            warning_code, error_detail = (
-                split_parser_warning(result.warnings[0]) if result.warnings else (None, None)
-            )
-            raise ParserServiceUnavailableError(
-                backend,
-                _parser_result_failure_reason(result),
-                service_url=url,
-                attempts=sent.count,
-                warning_code=warning_code,
-                error_detail=error_detail,
-            )
+            raise parser_result_failure(backend, result, service_url=url, attempts=sent.count)
         return result
 
     def _external_connection_url(self, backend: str) -> str | None:
@@ -498,11 +491,35 @@ def split_parser_warning(warning: str) -> tuple[str, str | None]:
     return code, normalized or None
 
 
+def parser_result_failure(
+    backend: str,
+    result: ParserRegistryResult,
+    *,
+    service_url: str | None = None,
+    attempts: int = 1,
+) -> ParserServiceUnavailableError:
+    """抽出の無い解析の結果を、利用者向けの文を持つエラーにする(取込の失敗の文はここだけで作る)。"""
+    warning_code, error_detail = (
+        split_parser_warning(result.warnings[0]) if result.warnings else (None, None)
+    )
+    return ParserServiceUnavailableError(
+        backend,
+        _parser_result_failure_reason(result),
+        service_url=service_url,
+        attempts=attempts,
+        warning_code=warning_code,
+        error_detail=error_detail,
+    )
+
+
 def _parser_result_failure_reason(result: ParserRegistryResult) -> str:
     """HTTP 200 でも parser が extraction を返せない理由を user-facing reason へ寄せる。"""
     warnings = tuple(split_parser_warning(warning)[0] for warning in result.warnings)
     if STRUCTURED_RECORDS_REQUIRES_JSONL_BACKEND_WARNING in warnings:
         return STRUCTURED_RECORDS_REQUIRES_JSONL_BACKEND_REASON
+    for reason in (XML_TREE_JSON_UNSUPPORTED_REASON, STRUCTURED_RECORDS_INVALID_REASON):
+        if reason in warnings:
+            return reason
     if any(warning.endswith("_adapter_package_missing") for warning in warnings):
         return "adapter_package_missing"
     if any(warning.endswith("_adapter_source_unsupported") for warning in warnings):
@@ -515,6 +532,8 @@ def _parser_result_failure_reason(result: ParserRegistryResult) -> str:
         return "invalid_response"
     if any(warning.endswith("_adapter_service_unreachable") for warning in warnings):
         return "unreachable"
+    if any(warning.endswith("_adapter_password_protected") for warning in warnings):
+        return "adapter_password_protected"
     if any(warning.endswith("_adapter_invalid_input") for warning in warnings):
         return "adapter_invalid_input"
     if any(warning.endswith("_adapter_failed") for warning in warnings):
@@ -570,6 +589,28 @@ def _service_unavailable_message(
         )
     if reason == STRUCTURED_RECORDS_REQUIRES_JSONL_BACKEND_REASON:
         return structured_records_requires_jsonl_backend_message(label) + warning_suffix
+    if reason == XML_TREE_JSON_UNSUPPORTED_REASON:
+        return (
+            f"選択した文書解析エンジン（{label}）は、XML の要素の木（tag / attr / children）の"
+            "形の JSON だけを解析できます。この JSON はその形ではないため、取込を止めました。"
+            "この文書の「処理レシピ」で「文書解析」を"
+            f" Unstructured などに変えてから再実行してください。{warning_suffix}"
+        )
+    if reason == STRUCTURED_RECORDS_INVALID_REASON:
+        # ``<理由>@line<n>`` は、利用者が原本の行を探す手がかりなので code に続けて出す。
+        detail = f":{error_detail}" if error_detail else ""
+        return (
+            f"選択した文書解析エンジン（{label}）は、ファイル準備の「CSV→JSONL」「Excel→JSONL」"
+            "「Word→JSONL」が作る構造化レコードの JSONL だけを解析できます。"
+            "このファイルはその形式に合わないか、1 件の記録が大きすぎるため、取込を止めました。"
+            "この文書の「処理レシピ」でファイル準備と文書解析の組み合わせを確認してから"
+            f"再実行してください。{warning_suffix}{detail}"
+        )
+    if reason == "adapter_password_protected":
+        return (
+            "この PDF はパスワードで保護されているため、取込を止めました。"
+            f"保護を外した PDF を登録し直してください。{warning_suffix}"
+        )
     if reason == "unconfigured":
         return (
             f"選択した文書解析エンジン（{label}）の接続先 URL が未設定です。"

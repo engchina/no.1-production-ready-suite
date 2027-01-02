@@ -16,6 +16,7 @@ from typing import Any, Literal, cast
 import httpx
 from pr_backend_core.internal_http import http_client_options
 from rag_parser_core.extraction import ExtractionMetadataValue, ExtractionPage
+from rag_parser_core.input_errors import input_error_code
 from rag_parser_core.result import ParserRegistryResult
 
 from app.clients.http_retry import RetryAttempts, request_with_retry, retry_config_from_settings
@@ -269,6 +270,11 @@ class ExternalParserClient:
         try:
             source = PdfSource(source_bytes)
         except SourceOpenError as exc:
+            if input_error_code(exc) == "password_protected":
+                raise ExternalParserCallError(
+                    "adapter_password_protected",
+                    warning_code="external_parser_pdf_password_protected",
+                ) from exc
             raise ExternalParserCallError(
                 "adapter_invalid_input", warning_code="external_parser_pdf_render_failed"
             ) from exc

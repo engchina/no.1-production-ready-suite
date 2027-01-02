@@ -48,6 +48,9 @@ _NDJSON_CONTENT_TYPES = frozenset(
     {"application/x-ndjson", "application/jsonl", "application/ndjson"}
 )
 
+# 日本語の文字(かな・漢字・半角カナ)。単語を空白で区切らないので、英語の折り返しの判定に掛けない。
+_JAPANESE = re.compile("[\u3005\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff66-\uff9f]")
+
 ElementRanges = tuple[str, dict[str, list[SourceRange]]]
 
 
@@ -93,25 +96,55 @@ def _element_text(item: object) -> str:
     return str(getattr(item, "text", "") or "")
 
 
+def _one_line_per_paragraph(text: str) -> bool:
+    """空行が少なく、1 行を 1 段落として読むテキストか（Unstructured の判定をそのまま使う）。"""
+    from unstructured.cleaners.core import auto_paragraph_grouper, new_line_grouper
+
+    return bool(auto_paragraph_grouper(text) == new_line_grouper(text))
+
+
+def _group_paragraph(paragraph: str) -> str:
+    """空行で区切った 1 段落の行をまとめる。日本語の文字を含む段落は行をそのまま残す（#7662）。
+
+    Unstructured の既定は英語の折り返しを直す処理で、半角空白で 5 語以上になる行が 1 行でもあると
+    段落の行を全部つなぐ。日本語では見出しと本文が 1 つの要素になる。
+    """
+    from unstructured.cleaners.core import group_broken_paragraphs, new_line_grouper
+
+    group = new_line_grouper if _JAPANESE.search(paragraph) else group_broken_paragraphs
+    return str(group(paragraph))
+
+
+def group_text_paragraphs(text: str) -> str:
+    """``partition_text`` の ``paragraph_grouper``。原本の位置の計算も同じ段落の処理を使う。"""
+    from unstructured.cleaners.core import new_line_grouper
+    from unstructured.nlp.patterns import DOUBLE_PARAGRAPH_PATTERN_RE
+
+    if "\n" not in text:
+        # 改行が CR だけのテキスト。既定の処理と同じく、先に LF にそろえる。
+        text = text.replace("\r", "\n")
+    if _one_line_per_paragraph(text):
+        return str(new_line_grouper(text))
+    return "\n\n".join(
+        _group_paragraph(text[start:end])
+        for start, end in iter_text_blocks(text, DOUBLE_PARAGRAPH_PATTERN_RE)
+    )
+
+
 def _text_ranges(
     text: str, items: Sequence[object], ids: Sequence[str]
 ) -> dict[str, list[SourceRange]]:
     """Unstructured と同じ段落の処理を、位置の分かる区切りごとに当てる。"""
-    from unstructured.cleaners.core import (
-        auto_paragraph_grouper,
-        clean_bullets,
-        group_broken_paragraphs,
-        new_line_grouper,
-    )
+    from unstructured.cleaners.core import clean_bullets, new_line_grouper
     from unstructured.nlp.patterns import (
         DOUBLE_PARAGRAPH_PATTERN_RE,
         PARAGRAPH_PATTERN,
         UNICODE_BULLETS_RE,
     )
 
-    line_mode = auto_paragraph_grouper(text) == new_line_grouper(text)
+    line_mode = _one_line_per_paragraph(text)
     separator = re.compile(r"\n") if line_mode else DOUBLE_PARAGRAPH_PATTERN_RE
-    group = new_line_grouper if line_mode else group_broken_paragraphs
+    group = new_line_grouper if line_mode else _group_paragraph
     lines = LineIndex(text)
     ranges: dict[str, list[SourceRange]] = {}
     ordinal = 0

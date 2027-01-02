@@ -2,6 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
+# 利用者が直せる入力の不正の種類。解析の warning の code(``<backend>_adapter_<種類>``)になる。
+InputErrorCode = Literal["invalid_input", "password_protected"]
+
+# PDFium の ``FPDF_ERR_PASSWORD``(pypdfium2 の ``PdfiumError.err_code``)。
+_PDFIUM_PASSWORD_ERROR = 4
+
 # 「入力ファイル自体が不正(破損・偽装拡張子・暗号化)」を示す例外の型名。
 # core は pypdfium2 / PIL 等の adapter 依存を import できない(adapter 未導入環境でも
 # registry は import される)ため、型そのものではなく型名でマッチする。
@@ -27,20 +35,26 @@ _INVALID_INPUT_MESSAGE_MARKERS = (
 )
 
 
-def is_invalid_input_error(exc: BaseException) -> bool:
-    """例外連鎖を辿り、入力データ不正(破損ファイル等)由来かを判定する。
+def input_error_code(exc: BaseException) -> InputErrorCode | None:
+    """例外連鎖を辿り、入力のファイル自体の不正の種類を返す。入力の不正でなければ None。
 
-    adapter の実行(``run_external_adapter``)と、解析サービスが自分で解析する経路
-    (``service_failure_warning``)の両方がこの 1 か所の判定を使う(#3217)。
+    パスワードで保護された PDF は、PDFium のエラーの番号で破損と分ける(#7661)。adapter の実行
+    (``run_external_adapter``)・解析サービスが自分で解析する経路(``service_failure_warning``)・
+    外部の解析 API に渡す PDF の描画が、この 1 か所の判定を使う(#3217)。
     """
+    invalid = False
     seen: set[int] = set()
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
-        if type(current).__name__ in _INVALID_INPUT_EXCEPTION_NAMES:
-            return True
+        name = type(current).__name__
+        if name == "PdfiumError" and getattr(current, "err_code", None) == _PDFIUM_PASSWORD_ERROR:
+            return "password_protected"
         message = str(current).casefold()
-        if any(marker in message for marker in _INVALID_INPUT_MESSAGE_MARKERS):
-            return True
+        invalid = (
+            invalid
+            or name in _INVALID_INPUT_EXCEPTION_NAMES
+            or any(marker in message for marker in _INVALID_INPUT_MESSAGE_MARKERS)
+        )
         current = current.__cause__ or current.__context__
-    return False
+    return "invalid_input" if invalid else None

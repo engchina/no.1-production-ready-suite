@@ -238,3 +238,20 @@ def test_service_failure_warning_reports_broken_input_as_invalid_input() -> None
     assert (
         service_failure_warning("docling", ImportError("x")) == "docling_unavailable: ImportError"
     )
+
+
+def test_service_failure_warning_separates_password_protected_pdf() -> None:
+    """PDFium のエラーの番号でパスワードの保護を破損と分け、文の語では決めない(#7661)。"""
+
+    class PdfiumError(Exception):
+        def __init__(self, message: str, err_code: int) -> None:
+            super().__init__(message)
+            self.err_code = err_code
+
+    locked = RuntimeError("conversion failed")
+    locked.__cause__ = PdfiumError("cannot open", 4)
+
+    assert service_failure_warning("docling", locked) == "docling_adapter_password_protected"
+    assert service_failure_warning("docling", PdfiumError("cannot open", 3)) == (
+        "docling_adapter_invalid_input"
+    )
