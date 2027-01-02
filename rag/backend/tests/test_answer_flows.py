@@ -9,6 +9,7 @@ RAG 検索（画面の `/api/search`・`/stream`・検索だけ）と品質評�
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
+from time import perf_counter
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -128,6 +129,49 @@ async def test_search_with_timeout_passes_the_flow_to_the_entry_and_the_pipeline
             SearchRequest(query=QUESTION), flow=flow, interactive=True
         )
         assert captured == [("resolve", flow), ("interactive", True), ("pipeline", flow)]
+
+
+@pytest.mark.parametrize("path", ["/api/search", "/api/search/stream"])
+def test_total_time_starts_before_the_guide_is_selected(
+    monkeypatch: MonkeyPatch, path: str
+) -> None:
+    """合計の時間は、業務ガイドの選択を含む入口の処理の前から数える（#7671）。"""
+    from app.main import app
+
+    clock = [100.0]
+    started: list[float | None] = []
+
+    async def fake_checked(request: SearchRequest, settings: Any, **_options: Any) -> Any:
+        clock[0] += 5.6
+        return (request, settings, None, None), None
+
+    class Pipeline:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def run(
+            self, *_args: Any, started_at: float | None = None, **_kwargs: Any
+        ) -> SearchResponse:
+            started.append(started_at)
+            return _response()
+
+    monkeypatch.setattr(search_route, "perf_counter", lambda: clock[0])
+    monkeypatch.setattr(search_route, "_checked_query_context", fake_checked)
+    monkeypatch.setattr(search_route, "RagPipeline", Pipeline)
+    response = AsgiTestClient(app).post(path, json={"query": QUESTION, "expanded": True})
+
+    assert response.status_code == 200
+    assert started == [100.0]
+
+
+async def test_pipeline_counts_the_total_time_from_the_given_start(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """応答の合計の時間は、渡した受付の時刻から数える（#7671）。"""
+    response, _steps, _llm, _oracle = await _run_with_progress(
+        monkeypatch, SearchRequest(query=QUESTION), started_at=perf_counter() - 60
+    )
+    assert response.elapsed_ms >= 60_000
 
 
 @pytest.mark.parametrize(
