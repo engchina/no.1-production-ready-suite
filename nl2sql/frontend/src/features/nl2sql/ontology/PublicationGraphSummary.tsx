@@ -27,7 +27,7 @@ export function PublicationGraphSummary({ definitions }: { definitions: Publicat
     {/* オブジェクトの数（≒表の数）だけ増えるので、高い行の一覧の高さで止める（件数は上の dl。#4636）。 */}
     {summary.objects.length > 0 && <ListScrollRegion size="card" label={listScrollLabel(t("markdownOntology.graph.objectList"))}><ul className="grid min-w-0 gap-action" aria-label={t("markdownOntology.graph.objectList")}>
       {summary.objects.map(object => <li key={object.apiName} className="min-w-0">
-        <Disclosure variant="plain" size="sm"
+        <Disclosure size="sm"
           summary={<span className="grid min-w-0 gap-text">
             <span className="break-words">{object.label}</span>
             {object.physical && <span className="break-all font-mono text-xs font-normal text-fg-muted">{object.physical}</span>}

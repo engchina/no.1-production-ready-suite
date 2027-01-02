@@ -3629,6 +3629,10 @@ test("公開前の確認は graph の構成と、初回は差分の 1 行だけ�
   const objects = graph.getByRole("list", { name: "業務概念の一覧", exact: true });
   await expect(objects.locator(":scope > li")).toHaveCount(3);
   await expect(objects.getByText("属性 1 件・結合 1 件", { exact: true })).toHaveCount(2);
+  // 開閉の印は、名前の長さに関係なく行の右端でそろう（#7691）。
+  const chevrons = await objects.locator("summary svg").evaluateAll(icons => icons.map(icon => Math.round(icon.getBoundingClientRect().right)));
+  expect(chevrons).toHaveLength(3);
+  expect(new Set(chevrons).size).toBe(1);
   const improvements = check.getByTestId("ontology-improvement-findings");
   await expect(improvements.getByText(identity)).toBeHidden();
   await improvements.locator("summary").first().press("Enter");
