@@ -413,7 +413,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
               <Button type="button" icon={Route} loading={!!searching?.paths} onClick={() => onSearch({ op: "paths", source_id: from, target_id: to, direction })}
                 disabled={(busy && !searching?.paths) || !byId.has(from) || !byId.has(to) || from === to}>{t("graph.findPath")}</Button>
             </div>
-            {!paths.length && !searching && <p className="text-sm text-fg-muted"><MessageText text={t("graph.emptyPaths")} /></p>}
+            {!paths.length && !searching && <p className="text-sm text-fg-muted"><MessageText text={t(pathRequest ? "graph.noPath" : "graph.emptyPaths")} /></p>}
             {!!paths.length && <ListScrollRegion className={region} label={t("graph.paths")}>
             {paths.map((p, i) => <div key={JSON.stringify([p.nodes, p.edges])} className="rounded-lg border border-border p-frame">
               <strong className="text-sm">{t("graph.path", { number: i + 1 })}</strong>

@@ -34,7 +34,7 @@ export const graphJa = {
   "graph.path": "経路 {number}",
   "graph.noPath": "表示できる経路がありません。",
   "graph.retryPathHint": "方向を変えて、同じ 2 点の経路を再検索できます。",
-  "graph.emptyPaths": "経路がありません。異なる 2 点を選んで検索してください。",
+  "graph.emptyPaths": "始点と終点を選んで検索してください。",
   "graph.relations": "関係",
   "graph.sources": "原文",
   "graph.evidence": "根拠の原文",

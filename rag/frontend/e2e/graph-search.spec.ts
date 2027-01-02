@@ -16,7 +16,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { sourceName: "", largeCircle: false, multiSource: false, many: false, manyKinds: false, empty: false, error: false, credential: false, partial: false, truncated: false, kbs };
+  const scenario = { sourceName: "", largeCircle: false, multiSource: false, many: false, manyKinds: false, empty: false, error: false, credential: false, partial: false, truncated: false, noPaths: false, kbs };
   await page.route("**/api/search/file-scope", (route) => route.fulfill({ json: apiEnvelope({ selection_limit: 50 }) }));
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
@@ -96,7 +96,7 @@ async function setupGraphSearch(page: Page) {
     const files = path.endsWith("/search") && !scenario.empty ? [...new Set(evidence.map((ref) => ref.document_id))].map((id) => (
       { id, name: id === "doc-A" ? "合成の手引き.md" : null, count: id === "doc-A" ? 6 : 2 })) : [];
     return ok({ source_labels, files, max_nodes: 1000, total: more ? nodes.length - (body.limit ? 1 : 0) : body.mode === "browse" ? nodes.length : null, next_limit: more && !body.limit ? 200 : null, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : edges, evidence: scenario.empty ? [] : evidence,
-      paths: scenario.empty ? [] : scenario.many ? Array.from({ length: 50 }, (_, i) =>
+      paths: scenario.empty || scenario.noPaths ? [] : scenario.many ? Array.from({ length: 50 }, (_, i) =>
         ({ nodes: ["n0", "n1", "n2"], edges: ["e0", "extra-" + i] })) : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: scenario.truncated,
       sources: body.mode === "question" && !scenario.empty ? evidence.map((ref) => ref.id) : [],
       strategy: path.endsWith("search") ? body.mode === "browse" ? "browse" : "graph" : "traversal" });
@@ -1666,6 +1666,29 @@ test.describe("図の画像比較", { tag: ["@responsive", "@visual"] }, () => {
   }
 });
 
+// #7697: 経路を検索する前に「ありません」と出していた。
+test("経路は、検索する前は選び方を、検索して無ければ無いことを出す", async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.noPaths = true;
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("合成の質問");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("tab", { name: "経路", exact: true }).click();
+  const panel = page.getByRole("tabpanel", { name: "経路" });
+  await expect(panel.getByText("始点と終点を選んで検索してください。")).toBeVisible();
+  await expect(panel.getByText(/経路がありません。/)).toHaveCount(0);
+  for (const [id, label] of [["graph-from", "企画部"], ["graph-to", "研修計画"]]) {
+    await page.locator("#" + id).click();
+    await page.getByRole("option", { name: new RegExp(label) }).first().click();
+  }
+  await panel.getByRole("button", { name: "経路を検索", exact: true }).click();
+  // 検索すると結果の最初のタブに戻る。
+  await page.getByRole("tab", { name: "経路", exact: true }).click();
+  await expect(panel.getByText("表示できる経路がありません。")).toBeVisible();
+  await expect(panel.getByText("始点と終点を選んで検索してください。")).toHaveCount(0);
+});
+
 test("経路の検索中も前の案内と「ありません」を残さず、動くスピナーは 1 つにする（#7059）", async ({ page }) => {
   const { scenario } = await setupGraphSearch(page);
   await page.goto("/graph-search");
@@ -1691,7 +1714,7 @@ test("経路の検索中も前の案内と「ありません」を残さず、�
   await run.click();
   await expect(searching).toContainText("経路を検索しています");
   await expect(notice).toHaveCount(0);
-  await expect(page.getByText(/^経路がありません。/)).toHaveCount(0);
+  await expect(page.getByText("始点と終点を選んで検索してください。")).toHaveCount(0);
   await expect(run).toBeFocused();
   await expect(run).toHaveAttribute("aria-disabled", "true");
   await expect(spinners).toHaveCount(1);
