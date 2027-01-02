@@ -12784,7 +12784,7 @@ test("data management CSV upload hides unmatched columns when Oracle reports non
   await page.goto("/data-management");
   await page.getByRole("tab", { name: "Excel/CSV アップロード(既存テーブル)" }).click();
   const csvPanel = page.locator("#data-management-panel-csv");
-  await expect(csvPanel.getByTestId("data-csv-table-list").getByText("APP.INVOICES", { exact: true })).toBeVisible();
+  await csvPanel.getByRole("button", { name: "APP.INVOICES を選択" }).click();
   await csvPanel.getByLabel("実行確認語").fill("APP.INVOICES");
   await dropFiles(page, page.getByTestId("data-csv-file-field-dropzone"), [
     {
@@ -15307,7 +15307,10 @@ test("table and view management show DROP failures in the confirmation dialog", 
   await expect.poll(() => api.dropTablePayload?.confirmation).toBe('APP."lower"');
   expect(api.dropTablePayload?.table_name).toBe('"lower"');
   expect(api.dropTablePayload?.owner).toBe("APP");
-  await expect(dropTableDialog.getByText(/ORA-02449/)).toBeVisible();
+  const dropFailure = dropTableDialog.getByRole("alert");
+  await expect(dropFailure).toContainText("テーブルを削除できませんでした。");
+  await expect(dropFailure).toContainText("参照しているテーブルを先に削除するか、外部キーを外してから");
+  await expect(dropFailure.getByText("ORA-02449", { exact: true })).toBeVisible();
   await expect(dropTableDialog).toBeVisible();
 
   await page.route("**/api/nl2sql/db-admin/drop-view", (route) => {
@@ -15344,7 +15347,9 @@ test("table and view management show DROP failures in the confirmation dialog", 
   await dropViewDialog.getByRole("button", { name: "Drop 実行" }).click();
 
   await expect.poll(() => api.dropViewPayload?.confirmation).toBe("APP.V_EMP_DEPT");
-  await expect(dropViewDialog.getByText(/ORA-04043/)).toBeVisible();
+  // 日本語の説明が無いコードは、DB の文を本文に残す。
+  await expect(dropViewDialog.getByRole("alert")).toContainText("ビューを削除できませんでした。");
+  await expect(dropViewDialog.getByText(/ORA-04043: /)).toBeVisible();
   await expect(dropViewDialog).toBeVisible();
 });
 
@@ -15404,7 +15409,7 @@ test("テーブル・ビューの削除のダイアログは、実行中は閉�
     await expect(dialog).toBeVisible();
 
     pending.shift()!();
-    await expect(dialog.getByText(/ORA-00054/)).toBeVisible();
+    await expect(dialog.getByText(/ORA-00054: /)).toBeVisible();
     await expect(close).toBeEnabled();
     await cancel.click();
     await expect(dialog).toHaveCount(0);
@@ -17022,7 +17027,7 @@ test("データの管理は CSV アップロードの失敗を danger の表示�
   await page.goto("/data-management");
   await page.getByRole("tab", { name: "Excel/CSV アップロード(既存テーブル)" }).click();
   const panel = page.locator("#data-management-panel-csv");
-  await expect(panel.getByTestId("data-csv-table-list").getByText("APP.INVOICES", { exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "APP.INVOICES を選択" }).click();
   await panel.getByTestId("data-csv-file-field-input").setInputFiles({
     name: "orders.csv",
     mimeType: "text/csv",
@@ -17084,8 +17089,14 @@ test("データの管理は切り詰めの Oracle のエラーの原因をダイ
   const dialog = page.getByRole("dialog", { name: "TRUNCATE TABLE の確認" });
   await dialog.getByLabel("実行確認語").fill("APP.INVOICES");
   await dialog.getByRole("button", { name: "データを空にする" }).click();
-  await expect(dialog.getByRole("alert")).toContainText(
-    "データを空にできませんでした。ORA-02266: 表には有効な外部キーによって参照される一意キー/主キーが含まれています"
+  // 見出しは操作の文、本文は日本語の原因と対処、DB の文は「詳細」（#7698）。
+  const failure = dialog.getByRole("alert");
+  await expect(failure).toContainText("データを空にできませんでした。");
+  await expect(failure).toContainText("ほかのテーブルから外部キーで参照されています。");
+  await expect(failure).toContainText("外部キーを無効にするか外してから");
+  await expect(failure.getByText("元のメッセージ")).toBeVisible();
+  await expect(failure).toContainText(
+    "ORA-02266: 表には有効な外部キーによって参照される一意キー/主キーが含まれています"
   );
   await expect(dialog.getByLabel("実行確認語")).toHaveValue("APP.INVOICES");
 });

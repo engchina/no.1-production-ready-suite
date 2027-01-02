@@ -78,6 +78,9 @@ import {
   QueryResultTable,
 } from "@production-ready/system-settings/sql-screens/components/QueryResultTable";
 import {
+  OperationErrorBanner,
+} from "@production-ready/system-settings/sql-screens/components/page-notice";
+import {
   dbAdminErrorRecovery,
 } from "../dbAdminErrorRecovery";
 import {
@@ -431,6 +434,12 @@ function oracleErrorGuidance(code: string | null) {
       actions: [t("dbAdmin.result.error.constraint.action.check")],
     };
   }
+  if (code === "ORA-02449" || code === "ORA-02266") {
+    return {
+      cause: t("dbAdmin.result.error.ora02449.cause"),
+      actions: [t(code === "ORA-02449" ? "dbAdmin.result.error.ora02449.action" : "dbAdmin.result.error.ora02266.action")],
+    };
+  }
   if (code === "ORA-00054") {
     return {
       cause: t("dbAdmin.result.error.ora00054.cause"),
@@ -591,6 +600,55 @@ export function dbAdminStatementFailure(
     errorCode: error.code,
     extraDetails: error.helpUrl ? [{ label: t("dbAdmin.result.error.help"), value: error.helpUrl }] : [],
   };
+}
+
+
+/** 1 つの対象への操作（削除・データを空にする）の失敗。API は実行の失敗を例外にせず、結果の中で返す。 */
+export type DbAdminOperationFailure = { result: DbAdminExecuteData } | { error: unknown };
+
+
+/**
+ * 1 つの対象への操作の失敗を、操作の文を見出しにした失敗のカードで出す（#7698）。利用者は SQL を書いていないので、
+ * コードから引ける日本語の原因があればそれを本文にし、DB の文は「詳細」に出す。
+ */
+export function DbAdminOperationFailureNotice({
+  failure,
+  operation,
+  testId,
+}: {
+  failure: DbAdminOperationFailure;
+  operation: string;
+  testId?: string;
+}) {
+  if ("error" in failure) {
+    return <OperationErrorBanner error={failure.error} operation={operation} testId={testId} />;
+  }
+  const { statements, warnings } = failure.result;
+  const { explanation, ...base } = dbAdminStatementFailure(
+    statements.find((statement) => statement.error_message.trim()) ?? {
+      error_message: warnings.find((warning) => warning.trim()) ?? "",
+      status: "error",
+    }
+  );
+  return (
+    <ProcessFailureNotice
+      failure={{
+        ...base,
+        summary: operation,
+        ...(explanation
+          ? {
+              cause: explanation,
+              extraDetails: [
+                { label: t("dbAdmin.result.error.original"), value: base.cause ?? "" },
+                ...(base.extraDetails ?? []),
+              ],
+            }
+          : { nextAction: null }),
+      }}
+      labels={{ details: t("failure.details"), errorCode: t("failure.errorCode") }}
+      testId={testId}
+    />
+  );
 }
 
 
