@@ -150,7 +150,7 @@ class FakeOracle:
         if any(key.startswith("graph_hit_ex") for key in binds):
             wanted = {v for k, v in binds.items() if k.startswith("graph_hit_ex")}
             return [
-                {"unit_id": uid, "excerpt": f"  {page.unit.title}\n\n{page.unit.text}  "}
+                {"unit_id": uid, "excerpt": f"  {page.unit.title}  A\n\n{page.unit.text}  "}
                 for uid, page in by_id.items()
                 if uid in wanted
             ]
@@ -758,8 +758,10 @@ async def test_hit_summaries_match_relations_total_and_normalize_excerpt() -> No
     for uid, summary in summaries.items():
         relations = await store.relations(KB, uid, 0, 500, grouped=True)
         assert summary["relation_count"] == relations["total"]
-        assert "\n" not in summary["excerpt"]
-        assert summary["excerpt"].endswith("合成の原文。")
+        # 表の行を画面で見分けるので改行は残し、空の行と続く空白だけをつめる（#7767）。
+        title, text = summary["excerpt"].split("\n")
+        assert title.endswith(" A") and "  " not in title
+        assert text.endswith("合成の原文。")
     assert await store.hit_summaries(KB, []) == {}
 
 

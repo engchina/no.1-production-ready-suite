@@ -175,6 +175,7 @@ npm run build
 `ExcerptContent` は、強調する範囲が無い本文の中の Markdown の表（区切りの行の無い `| A | B |` の行の並びを含む）も、前後の文と分けて `DataTable` で出す。見分け方は回答の本文と同じ `splitMarkdownTables`（`headerlessRows`）で、列の番号は足さず、列数の違う行のセルも捨てない（`sourceRows`）。根拠のカードの 3 行の抜粋は `excerptDisplayText` を使い、表を「セル / セル」の行にする。
 
 - 使う所: 根拠のカードとパネル、Wiki 検索の原文、Graph 検索の原文と根拠の原文（`SourceQuote`）、実行履歴の Graph の根拠、チャットの「参考情報」の表の引用。
+- Wiki 検索の一覧の抜粋（検索結果と「構成」）は `ListExcerpt` を使う（#7767）。抜粋は原文の先頭を文字数で切ったものなので、途中で切れた最後の行を閉じてから `excerptDisplayText` に渡す。表のある抜粋だけ 3 行で出す。
 - 原本の中の引用の位置を探す文字は `excerptPlainText` のままにする（表の記号を除くと、`.md` などの原本で当たらなくなる）。
 
 ```bash

@@ -10,6 +10,7 @@ import { ApiErrorState } from "../StateViews";
 import { WIKI_GRAPH_SETTINGS, WIKI_PAGE_SIZE_OPTIONS } from "./wiki-graph-settings";
 import { originalQuery, relationTarget, relationsQuery, treeNode } from "./wiki-graph-loaders";
 import type { WikiGraphEdge, WikiGraphNode } from "./wiki-graph-model";
+import { ListExcerpt } from "./ListExcerpt";
 import { wikiNodeTitle } from "./WikiGraphView";
 import {
   sourceLocation,
@@ -298,7 +299,7 @@ function WikiInspectorBody({ scope, node, remaining, expanded, focus, select, ex
                           <li key={item.id}>
                             <button type="button" className="grid w-full gap-text px-frame py-action text-left hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring" onClick={() => select(treeNode(item))}>
                               <span className="truncate text-sm">{title}</span>
-                              {item.excerpt && <span className="line-clamp-2 whitespace-normal text-xs text-fg-muted">{item.excerpt}</span>}
+                              {item.excerpt && <ListExcerpt text={item.excerpt} />}
                             </button>
                           </li>
                         );

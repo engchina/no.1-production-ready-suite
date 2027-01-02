@@ -79,6 +79,11 @@ _SCOPES: OrderedDict[tuple[object, ...], GraphScope] = OrderedDict()
 _LOADING: dict[tuple[object, ...], asyncio.Future[GraphScope]] = {}
 
 
+def _excerpt_lines(text: str) -> str:
+    """行の中の空白をつめ、空の行を除く。画面が表を見分けられるよう、改行は残す（#7767）。"""
+    return "\n".join(line for raw in text.splitlines() if (line := " ".join(raw.split())))
+
+
 def _finish_loading(key: tuple[object, ...], done: asyncio.Future[GraphScope]) -> None:
     if _LOADING.get(key) is done:
         del _LOADING[key]
@@ -444,7 +449,7 @@ class WikiGraphStore:
             self._direct_links(scope, ids),
         )
         excerpts = {
-            str(row["unit_id"]): " ".join(str(row.get("excerpt") or "").split())
+            str(row["unit_id"]): _excerpt_lines(str(row.get("excerpt") or ""))
             for row in excerpt_rows
         }
         return {
