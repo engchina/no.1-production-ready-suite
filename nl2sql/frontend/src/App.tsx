@@ -278,14 +278,14 @@ function FullPageRouteLoadingFallback() {
   return (
     // 画面の中央に浮かせず、本文の先頭に本文と同じ幅で出す（ほかの読み込み中と同じ。#2510）。
     <main className="min-h-screen bg-canvas">
-      <PageLoadingState label={t("app.route.loading")} operationKey="route-loading-full" testId="route-loading" />
+      <PageLoadingState operationKey="route-loading-full" testId="route-loading" />
     </main>
   );
 }
 
 function RouteLoadingFallback() {
   return (
-    <PageLoadingState label={t("app.route.loading")} operationKey="route-loading" testId="route-loading" />
+    <PageLoadingState operationKey="route-loading" testId="route-loading" />
   );
 }
 

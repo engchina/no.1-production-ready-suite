@@ -29,7 +29,7 @@ function render(collapsed = false, sections: SidebarProps["sections"] = []) {
         onSetSectionCollapsed={() => undefined}
         // 配備の router と同じく、製品の基点を前に付ける。
         linkComponent={({ to, children }) => <a href={`/rag${to}`}>{children}</a>}
-        labels={{ aria: "ナビ", expand: "展開", collapse: "折りたたむ", sectionContainsActive: "", sectionToggleExpand: String, sectionToggleCollapse: String }}
+        labels={{ aria: "ナビ", expand: "展開", collapse: "折りたたむ", sectionToggleExpand: String, sectionToggleCollapse: String }}
       />
     )
   );

@@ -49,7 +49,6 @@ export function AppSidebar() {
     aria: t("nav.sidebar.aria"),
     expand: t("nav.sidebar.expand"),
     collapse: t("nav.sidebar.collapse"),
-    sectionContainsActive: t("nav.section.containsActive"),
     sectionToggleExpand: (section) => t("nav.section.toggle.expand", { section }),
     sectionToggleCollapse: (section) => t("nav.section.toggle.collapse", { section }),
   };

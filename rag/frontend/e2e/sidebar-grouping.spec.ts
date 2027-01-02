@@ -146,7 +146,7 @@ test("閉じたセクションは、開き直しても閉じたままで、別�
   await page.goto("/settings/retrieval");
   const expandToggle = sidebar.getByRole("button", { name: /^取込・検索・回答設定 を展開/ });
   await expect(expandToggle).toHaveAttribute("aria-expanded", "false");
-  await expect(expandToggle).toHaveAccessibleName(/現在のページを含む/);
+  await expect(expandToggle).toHaveAccessibleName(/現在地を含む/);
 
   // 画面の中で別のセクションから移ると、保存状態に関わらず自動展開して現在地を表示する。
   const ociLink = sidebar.getByRole("link", { name: "OCI 認証", exact: false });

@@ -8,6 +8,7 @@ export const ROLE_PERMISSIONS_MESSAGES = {
   subtitle: "ロールごとに、使える画面（機能権限）と利用できる対象を設定します。",
   actionsLabel: "権限管理表示切替",
   listTitle: "ロール一覧",
+  // 375px の検索欄に収まる長さにする（#1891・#2282）。
   searchPlaceholder: "ロール・権限・対象で絞り込み",
   pagination: "ロール一覧のページ",
   // URL のロールが見つからないとき。
@@ -19,7 +20,7 @@ export const ROLE_PERMISSIONS_MESSAGES = {
   columnRole: "ロール",
   status: "状態",
   formTitle: "{role} の権限を編集",
-  formHint: "保存すると、このロールのユーザーへ次回リクエストから反映されます。",
+  formHint: "保存すると、このロールのユーザーに次の操作から反映されます。",
   permissions: "機能権限",
   permissionsHint:
     "メニュー権限は画面表示を許可します。一部の権限は、必要な参照権限を自動的に付与します。",

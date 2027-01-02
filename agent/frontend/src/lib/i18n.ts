@@ -7,7 +7,6 @@ const agentJa = {
   "app.title": "Production Ready Agent",
   "app.sidebarTitle.line1": "Production Ready",
   "app.sidebarTitle.line2": "Agent",
-  "app.route.loading": "画面を読み込んでいます",
   "settings.toolPolicy.search": "ツール名・説明・接続で絞り込み",
   "evaluation.summary.failedHint":
     "業務 Agent の公開状態とモデル設定を確認し、再評価してください。",
@@ -19,7 +18,6 @@ const agentJa = {
   "nav.sidebar.aria": "サイドナビゲーション",
   "nav.sidebar.expand": "サイドバーを展開",
   "nav.sidebar.collapse": "サイドバーを折りたたむ",
-  "nav.section.containsActive": "現在地を含む",
 
   // DB ゲート（3製品共通の部品。#325）。既定の文言は platform が持ち、製品名の入る文言だけを上書きする。
   "dbGate.notConfigured.message": "Agent を使うには、まずデータベースの接続情報を設定してください。設定すると、この画面は自動で使えるようになります。",
@@ -838,9 +836,6 @@ const agentJa = {
   "capability.admin": "Agent 管理の権限",
   "capability.buildAgents": "自分の業務 Agent の作成の権限",
   "security.permissions.subtitle": "ロールごとに画面と業務 Agent の利用権限を設定します。",
-  // 一覧の列（既定 20rem）の検索欄に収まる長さ（#1891 / #2282）。
-  "security.permissions.searchPlaceholder": "ロール・権限・対象で絞り込み",
-  "security.permissions.formHint": "保存すると、このロールのユーザーに次の操作から反映されます。",
   "security.permissions.permissionsHint": "参照・実行・管理の権限は、関連する画面のメニュー権限も自動で付与します。",
   "security.permissions.agents": "利用できる業務 Agent",
   "security.permissions.agentsHint": "何も選ばないと、このロールでは業務 Agent を使えません。",
