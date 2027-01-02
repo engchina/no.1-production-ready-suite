@@ -1,4 +1,4 @@
-import { WarningsBanner } from "@/components/WarningsBanner";
+import { WarningsBanner, warningsBannerItem } from "@/components/WarningsBanner";
 import { DbProfileListSyncNotice } from "../components/DbProfileListSyncNotice";
 import { useDbProfileListSync, type DbProfileListSync } from "../useDbProfileListSync";
 import { useWorkspaceActive, useWorkspaceState, useWorkspaceRevalidation, useResetExecutionConsent, useTransientDraftGuard, useWorkspaceUrlSelection } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
@@ -16,7 +16,11 @@ import {
   Button,
   ButtonLink,
   Banner,
+  CombinedBanner,
+  type CombinedBannerItem,
+  ActionResultRegion,
   EmptyState,
+  FormStatus,
   toast,
   StatusBadge,
   PageHeader,
@@ -24,6 +28,7 @@ import {
   ContentActionBar,
   ClearActionButton,
   ProcessingIndicator,
+  REFRESH_REVEAL_DELAY_MS,
   ObjectActionBar,
   type EntityAction,
   ListPicker,
@@ -58,13 +63,13 @@ import { t } from "@/lib/i18n";
 import { API_TIMEOUT_MS, requestTimeoutSeconds } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 import { APP_ROUTES } from "@/lib/routes";
 import { CORE_TABULAR_FILE_FORMATS } from "@/lib/tabular-file-formats";
-import { selectedVisibleStringKey } from "@/lib/visible-selection";
 import { searchableSelectLabels } from "@production-ready/system-settings/sql-screens/lib/searchable-select-labels";
 import {
   DbAdminErrorNotice,
   downloadBlob,
   fileToBase64,
   runtimeLabel,
+  type DbAdminOperationFailure,
 } from "../components/DbAdminShared";
 import { QueryResultTable } from "@production-ready/system-settings/sql-screens/components/QueryResultTable";
 import {
@@ -86,7 +91,6 @@ import {
   DbObjectSelectorToolbar,
   DbObjectStepIndicator,
   DbSingleObjectPickerList,
-  dbAdminExecuteFailureMessage,
   compareDbObjectSortValues,
   dbObjectSortValue,
   formatDbObjectName,
@@ -109,6 +113,7 @@ import {
   SchemaSyncNotice,
 } from "../components/SchemaRefreshFeedback";
 import { useMutationSchemaSync } from "../useMutationSchemaSync";
+import { csvUploadOutcome, type CsvUploadOutcome } from "../csvUploadOutcome";
 import {
   useDbAdminObjects,
 } from "../incrementalQueries";
@@ -245,7 +250,7 @@ export function DataManagementPage() {
   const [truncateTargetName, setTruncateTargetName] = useState("");
   const [truncateConfirmation, setTruncateConfirmation] = useState("");
   const [truncateLoading, setTruncateLoading] = useState(false);
-  const [truncateError, setTruncateError] = useState("");
+  const [truncateFailure, setTruncateFailure] = useState<DbAdminOperationFailure | null>(null);
   useResetExecutionConsent(() => { setCsvConfirmation(""); setSyntheticConfirmation(""); setTruncateConfirmation(""); setTruncateTargetName(""); }, JSON.stringify([csvTable, csvBase64, csvMode, syntheticProfileName, syntheticSelectedTables, syntheticPrompt, syntheticRows]));
   const [previewError, setPreviewError] = useState("");
   const [exportLoading, setExportLoading] = useState(false);
@@ -263,7 +268,6 @@ export function DataManagementPage() {
   const [syntheticError, setSyntheticError] = useState("");
   const [syntheticErrorOperation, setSyntheticErrorOperation] = useState<SyntheticLoading>("");
   const previewRequestSequence = useRef(0);
-  const csvTableManualSelection = useRef(false);
   // 検索語・所有者の接頭辞は SearchField が確定した値（入力が止まって 300ms・Enter・消去。IME の変換中は
   // 確定しない）なので、ここでは遅延させずにそのまま問い合わせに使う（#535）。
   const baseObjectsQuery = useDbAdminObjects("", "all", "all");
@@ -490,17 +494,6 @@ export function DataManagementPage() {
     }
   }
 
-  useEffect(() => {
-    const nextTable = selectedVisibleStringKey(csvTablePickerItems, csvTable, (item) => item.key, {
-      preserveSelected: csvTableManualSelection.current,
-    });
-    if (nextTable === csvTable) return;
-    csvTableManualSelection.current = false;
-    setCsvTable(nextTable);
-    setCsvUploadResult(null);
-    setCsvStep("file");
-  }, [csvTable, csvTablePickerItems]);
-
   // refetch は query の observer ごとに固定の関数なので、deps に入れても発火の条件は変わらない。
   const { refetch: refetchBaseObjects } = baseObjectsQuery;
   const { refetch: refetchCsvTables } = csvTablesQuery;
@@ -594,14 +587,14 @@ export function DataManagementPage() {
   const openTruncateDialog = (objectName: string) => {
     setTruncateTargetName(objectName);
     setTruncateConfirmation("");
-    setTruncateError("");
+    setTruncateFailure(null);
   };
 
   const closeTruncateDialog = () => {
     if (truncateLoading) return;
     setTruncateTargetName("");
     setTruncateConfirmation("");
-    setTruncateError("");
+    setTruncateFailure(null);
   };
 
   const truncateTableData = async () => {
@@ -609,7 +602,7 @@ export function DataManagementPage() {
     if (!tableName || truncateLoading) return;
     const target = parseDbAdminObjectTarget(tableName);
     setTruncateLoading(true);
-    setTruncateError("");
+    setTruncateFailure(null);
     try {
       const result = await apiPost<DbAdminExecuteData>(
         "/api/nl2sql/db-admin/truncate-table",
@@ -622,10 +615,7 @@ export function DataManagementPage() {
         { timeoutMs: API_TIMEOUT_MS.interactiveDetail }
       );
       if (!result.executed) {
-        // Oracle のエラーは warnings ではなく文の error_message に入る（部分成功の経路）。
-        // 1 文目に何が起きたか、続けて原因を出す（#936）。
-        const cause = dbAdminExecuteFailureMessage(result, "");
-        setTruncateError(cause ? `${t("dataMgmt.truncate.error")}${cause}` : t("dataMgmt.truncate.error"));
+        setTruncateFailure({ result });
         return;
       }
       setTruncateTargetName("");
@@ -635,7 +625,7 @@ export function DataManagementPage() {
       schemaSync.track(result, { scope: "page" });
       await showPreview(tableName);
     } catch (err) {
-      setTruncateError(apiErrorMessage(err, "dataMgmt.truncate.error"));
+      setTruncateFailure({ error: err });
     } finally {
       setTruncateLoading(false);
     }
@@ -729,6 +719,7 @@ export function DataManagementPage() {
     const target = parseDbAdminObjectTarget(csvTable);
     setCsvUploading(true);
     setCsvUploadError("");
+    setCsvUploadResult(null);
     try {
       const result = await apiPost<DbAdminCsvUploadData>("/api/nl2sql/db-admin/upload-csv", {
         table_name: target.name,
@@ -741,12 +732,12 @@ export function DataManagementPage() {
       }, { timeoutMs: API_TIMEOUT_MS.interactiveDetail });
       setCsvUploadResult(result);
       setCsvStep("execute");
-      if (result.executed) {
+      // 欠けたものがあるときは結果の案内だけで伝え、成功の通知を重ねない（#7690）。
+      if (csvUploadOutcome(result) === "success" && csvUploadNotices(result).length === 0) {
         toast.success(t("dataMgmt.csv.successToast"));
-        await baseObjectsQuery.refetch();
-        await csvTablesQuery.refetch();
-        await previewObjectsQuery.refetch();
       }
+      // 行数の取り直しを待つと、結果の表示（見える位置への移動）が遅れる。
+      if (result.success_count > 0) void refreshObjects();
     } catch (err) {
       setCsvUploadError(apiErrorMessage(err, "dataMgmt.error.csvUpload"));
     } finally {
@@ -1050,6 +1041,8 @@ export function DataManagementPage() {
             placement="workspace"
             testId="data-management-workspace-processing"
             activityIcon={manualRefresh.pending ? "none" : "spinner"}
+            // すぐ終わる取り直しで、下の内容（アップロードの結果など）を上下に動かさない。
+            revealDelayMs={REFRESH_REVEAL_DELAY_MS}
           />
         ) : null}
 
@@ -1201,7 +1194,6 @@ export function DataManagementPage() {
               onTableSearchChange={setCsvTableSearch}
               onTableSortChange={setCsvTableSort}
               onTableChange={(value) => {
-                csvTableManualSelection.current = true;
                 setCsvTable(value);
                 setCsvUploadResult(null);
                 setCsvStep("file");
@@ -1345,7 +1337,8 @@ export function DataManagementPage() {
           objectName={truncateTargetName}
           confirmation={truncateConfirmation}
           loading={truncateLoading}
-          error={truncateError}
+          failure={truncateFailure}
+          operation={t("dataMgmt.truncate.error")}
           labels={{
             title: t("dataMgmt.truncateDialog.title"),
             subtitle: t("dataMgmt.truncateDialog.subtitle"),
@@ -1358,7 +1351,7 @@ export function DataManagementPage() {
           }}
           onConfirmationChange={(value) => {
             setTruncateConfirmation(value);
-            if (truncateError) setTruncateError("");
+            if (truncateFailure) setTruncateFailure(null);
           }}
           onExecute={() => void truncateTableData()}
           onClose={closeTruncateDialog}
@@ -1751,6 +1744,9 @@ function CsvUploadWorkspace({
                   onLoadMore={onLoadMore}
                   onRetryLoadMore={onLoadMore}
                 />
+                {!table && tablePickerItems.length > 0 ? (
+                  <FormStatus tone="info" size="xs" message={t("dataMgmt.csv.tableUnselected")} />
+                ) : null}
               </>
             )}
           </div>
@@ -1798,14 +1794,19 @@ function CsvUploadWorkspace({
             value={confirmation}
             onChange={onConfirmationChange}
             confirmed={confirmed}
+            disabled={!table}
             placeholder={table}
             expectedLabel={table || "-"}
-            helper={t(
-              mode === "truncate_insert"
-                ? "dbAdmin.confirmation.helper.danger"
-                : "dbAdmin.confirmation.helper.execute",
-              { phrase: table || "-" }
-            )}
+            helper={
+              table
+                ? t(
+                    mode === "truncate_insert"
+                      ? "dbAdmin.confirmation.helper.danger"
+                      : "dbAdmin.confirmation.helper.execute",
+                    { phrase: table }
+                  )
+                : t("dataMgmt.csv.confirmationUnselected")
+            }
             actions={
               <>
                 <Button
@@ -1846,20 +1847,21 @@ function CsvUploadWorkspace({
           />
         </fieldset>
 
+        <ActionResultRegion loading={loading} operationKey="data-csv-upload">
         {result && (
           <section className="grid gap-block text-sm" aria-label={t("dataMgmt.csv.result")}>
             <div className="flex flex-wrap gap-action">
               {/* 実行の状態・runtime・モードは API の内部値を出さず、文言で出す（#936）。 */}
-              <StatusBadge
-                variant={result.executed ? "success" : "warning"}
-                label={t(result.executed ? "dbAdmin.result.summary.executed" : "dbAdmin.result.summary.notExecuted")}
-              />
+              <StatusBadge {...csvUploadBadge(csvUploadOutcome(result))} />
               <StatusBadge icon={false} variant="neutral" label={runtimeLabel(result.runtime)} />
               <StatusBadge icon={false} variant="neutral" label={csvModeLabel(result.mode)} />
               <StatusBadge icon={false} variant="info" label={t("tableMgmt.importWizard.rows", { count: result.row_count })} />
               {result.executed && (
                 <>
-                  <StatusBadge variant="success" label={`${t("dataMgmt.csv.success")} ${result.success_count}`} />
+                  <StatusBadge
+                    variant={result.success_count > 0 ? "success" : "neutral"}
+                    label={`${t("dataMgmt.csv.success")} ${result.success_count}`}
+                  />
                   <StatusBadge
                     variant={result.error_count > 0 ? "danger" : "neutral"}
                     label={`${t("dataMgmt.csv.failed")} ${result.error_count}`}
@@ -1874,7 +1876,7 @@ function CsvUploadWorkspace({
                 error={new Error(`${t("dataMgmt.csv.failedSummary")}${result.warnings.filter((warning) => warning.trim()).join(" ")}`)}
               />
             ) : (
-              <WarningsBanner warnings={result.warnings} />
+              <CombinedBanner items={csvUploadNotices(result)} testId="data-csv-upload-notice" />
             )}
             <p className="text-fg">
               {t("dataMgmt.csv.matched")}: <span className="font-mono text-xs">{result.matched_columns.join(", ") || "-"}</span>
@@ -1914,9 +1916,45 @@ function CsvUploadWorkspace({
             )}
           </section>
         )}
+        </ActionResultRegion>
       </div>
     </fieldset>
   );
+}
+
+function csvUploadBadge(outcome: CsvUploadOutcome): { variant: "success" | "warning" | "danger"; label: string } {
+  if (outcome === "success") return { variant: "success", label: t("dbAdmin.result.summary.executed") };
+  if (outcome === "partial") return { variant: "warning", label: t("dbAdmin.result.summary.partial") };
+  if (outcome === "failure") return { variant: "danger", label: t("dbAdmin.result.summary.error") };
+  return { variant: "warning", label: t("dbAdmin.result.summary.notExecuted") };
+}
+
+/** 実行した結果に欠けたもの（入らなかった行・取り込まなかった列・警告）があるときの案内。無ければ空。 */
+function csvUploadNotices(result: DbAdminCsvUploadData): CombinedBannerItem[] {
+  const outcome = csvUploadOutcome(result);
+  const items: Array<CombinedBannerItem | null> = [
+    outcome === "failure"
+      ? {
+          id: "rows",
+          severity: "danger",
+          title: t("dataMgmt.csv.failedSummary"),
+          children: t("dataMgmt.csv.unchanged"),
+        }
+      : null,
+    outcome === "partial"
+      ? {
+          id: "rows",
+          severity: "warning",
+          title: t("dataMgmt.csv.partialSummary"),
+          children: t("dataMgmt.csv.partialDetail", { success: result.success_count, failed: result.error_count }),
+        }
+      : null,
+    result.unmatched_csv_columns.length > 0
+      ? { id: "columns", severity: "warning", children: t("dataMgmt.csv.unmatchedSummary") }
+      : null,
+    warningsBannerItem(result.warnings),
+  ];
+  return items.filter((item) => item !== null);
 }
 
 function csvModeLabel(mode: string) {
