@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from "./_helpers/test";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
+import { dbAdminObjectPage } from "./_helpers/db-admin-objects";
 import { measureHorizontalOverflow } from "../../../../platform/packages/ui/e2e/layout-checks";
 
 // テーブルの管理・ビューの管理の全幅の一覧 → 全幅の詳細（共有 ListDetailLayout の layout="single" / listVariant="table"。
@@ -30,21 +31,6 @@ async function fulfillJson(route: Route, data: unknown) {
   await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data }) });
 }
 
-function objectPage(items: unknown[], tableCount: number, viewCount: number) {
-  return {
-    runtime: "oracle",
-    owner: "APP",
-    items,
-    total: items.length,
-    table_count: tableCount,
-    view_count: viewCount,
-    next_cursor: null,
-    refreshed_at: "2026-10-18T09:00:00.000Z",
-    catalog_version: 1,
-    warnings: [],
-  };
-}
-
 function detailColumns(columnCount?: number) {
   const types = columnCount
     ? Array.from({ length: columnCount }, (_, index) => COLUMN_TYPES[index % COLUMN_TYPES.length])
@@ -73,7 +59,7 @@ async function mockTableManagement(page: Page, options: { tableCount?: number; c
   const exactCountRequests: string[] = [];
   await mockDatabaseGateReady(page);
   await page.route("**/api/nl2sql/synthetic-data/runs", (route) => fulfillJson(route, []));
-  await page.route("**/api/nl2sql/db-admin/objects?*", (route) => fulfillJson(route, objectPage(tables, tables.length, 0)));
+  await page.route("**/api/nl2sql/db-admin/objects?*", (route) => fulfillJson(route, dbAdminObjectPage(route.request().url(), tables)));
   await page.route("**/api/nl2sql/db-admin/tables/*", (route) => {
     const url = new URL(route.request().url());
     const name = decodeURIComponent(url.pathname.split("/").pop() ?? "");
@@ -97,7 +83,7 @@ async function mockViewManagement(page: Page, options: { viewCount?: number } = 
   const extractRequests: string[] = [];
   await mockDatabaseGateReady(page);
   await page.route("**/api/nl2sql/synthetic-data/runs", (route) => fulfillJson(route, []));
-  await page.route("**/api/nl2sql/db-admin/objects?*", (route) => fulfillJson(route, objectPage(views, 0, views.length)));
+  await page.route("**/api/nl2sql/db-admin/objects?*", (route) => fulfillJson(route, dbAdminObjectPage(route.request().url(), views)));
   await page.route("**/api/nl2sql/db-admin/views/*", (route) => {
     const name = decodeURIComponent(new URL(route.request().url()).pathname.split("/").pop() ?? "");
     const view = views.find((item) => item.name === name) ?? views[0];
@@ -516,6 +502,37 @@ for (const screen of SCREENS) {
       await expect(page).toHaveURL(urlOf(11));
     });
 
+    test("101 件以上でも全件で並べ替え、続きを読んでも行が割り込まない (#7816)", async ({ page }) => {
+      // 大文字小文字の混ざる名前（画面では引用符が付く）も、同じ規則の位置に入る。
+      const objects = Array.from({ length: 200 }, (_, index) => {
+        const number = String(index + 1).padStart(3, "0");
+        const name = index === 150 ? `Uxt_${number}` : `UXT_${number}`;
+        return {
+          name,
+          owner: "APP",
+          qualified_name: index === 150 ? `APP."${name}"` : `APP.${name}`,
+          object_type: screen.kind,
+          row_count: index + 1,
+          comment: "合成の対象",
+        };
+      });
+      await mockDatabaseGateReady(page);
+      await page.route("**/api/nl2sql/db-admin/objects?*", (route) =>
+        fulfillJson(route, dbAdminObjectPage(route.request().url(), objects))
+      );
+      await page.goto(`/${pageId}`);
+      const grid = page.getByTestId(`${pageId}-grid`);
+      const names = grid.locator("tbody tr").getByRole("rowheader");
+      const numbers = async () => (await names.allTextContents()).map((text) => /UXT_(\d+)/iu.exec(text)?.[1]);
+      const range = (from: number, count: number, step: number) =>
+        Array.from({ length: count }, (_, index) => String(from + index * step).padStart(3, "0"));
+      await expect.poll(numbers).toEqual(range(1, 100, 1));
+      await grid.getByRole("columnheader").first().getByRole("button").click();
+      await expect.poll(numbers).toEqual(range(200, 100, -1));
+      await page.getByRole("button", { name: "さらに読み込む" }).click();
+      await expect.poll(numbers).toEqual(range(200, 200, -1));
+    });
+
     test("列情報の出力は、作成の間だけ進行を出し、フォーカスを押したボタンに残し、終わるとファイルを保存する", async ({ page }) => {
       await screen.mock(page);
       let release: () => void = () => undefined;
@@ -664,7 +681,7 @@ for (const screen of [
     await mockDatabaseGateReady(page);
     await page.route("**/api/nl2sql/synthetic-data/runs", (route) => fulfillJson(route, []));
     await page.route("**/api/nl2sql/db-admin/objects?*", (route) =>
-      fulfillJson(route, { ...objectPage([], 0, 0), catalog_version: version, refreshed_at: version ? "2026-10-18T09:00:00.000Z" : "" })
+      fulfillJson(route, { ...dbAdminObjectPage(route.request().url(), []), catalog_version: version, refreshed_at: version ? "2026-10-18T09:00:00.000Z" : "" })
     );
     await page.route("**/api/schema/refresh-jobs", (route) => {
       version = 1;

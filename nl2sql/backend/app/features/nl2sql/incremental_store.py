@@ -33,7 +33,6 @@ from pr_backend_core.api import (
 from pr_backend_core.name_order import natural_name_key
 from pr_backend_core.oracle_name_order import (
     names_keyset_after_sql,
-    names_order_by_sql,
     natural_name_order_sql,
 )
 from pr_backend_core.text_match import contains_match, match_contains_sql, match_key
@@ -41,6 +40,7 @@ from pr_backend_core.text_match import contains_match, match_contains_sql, match
 from .incremental_observability import record_cache, record_repository
 from .japanese_collation import japanese_collation_key
 from .models import (
+    DbAdminObjectPage,
     Nl2SqlProfile,
     ProfileSummary,
     ProfileSummaryPage,
@@ -740,6 +740,14 @@ def _etag(payload: Mapping[str, Any], version: int) -> str:
     return hashlib.sha256(_canonical_json(data).encode("utf-8")).hexdigest()
 
 
+def object_page_etag(page: SchemaObjectPage | DbAdminObjectPage) -> str:
+    """オブジェクトの一覧の ETag。返す中身から作る（#7803）。
+
+    カタログの版だけでは、業務プロファイルの対象や利用者の権限が変わっても同じ値になる。
+    """
+    return f'"{_etag(page.model_dump(mode="json"), page.catalog_version)}"'
+
+
 def encode_keyset_cursor(*parts: str) -> str:
     """keyset（並び順のキーの組）のカーソル。共通の codec（`encode_cursor`。#1266）で作る。"""
     return encode_cursor({"after": list(parts)})
@@ -771,6 +779,61 @@ def _schema_sort_key(
     """
 
     return natural_name_key(owner)[0], owner, natural_name_key(object_name)[0], object_name
+
+
+def _row_count_rank(row_count: int | None, direction: str) -> int:
+    """行数の並べ替えの値。未取得の行は、どちらの向きでも末尾に置く（#7461・#7816）。"""
+    if row_count is not None:
+        return row_count
+    return -1 if direction == "desc" else 10**18
+
+
+def _schema_object_order_sql(sort_key: str, direction: str) -> tuple[str, str]:
+    """オブジェクトの一覧の `ORDER BY` と、cursor より後ろの行の条件（#7816）。
+
+    `name` は owner → オブジェクト名。`owner` と `row_count` が同じ行は、向きに関わらず名前の昇順。
+    行数が未取得の行は、どちらの向きでも末尾。
+    """
+    descending = direction == "desc"
+    reversed_columns = {"owner": 1, "name": 2}.get(sort_key, 0) if descending else 0
+    order: list[str] = []
+    keyset: list[tuple[str, str]] = []
+    for index, (column, bind) in enumerate(
+        (("o.OWNER_NAME", ":after_owner"), ("o.OBJECT_NAME", ":after_name"))
+    ):
+        reverse = index < reversed_columns
+        suffix = " DESC" if reverse else ""
+        order.append(f"{natural_name_order_sql(column)}{suffix}, {column}{suffix}")
+        # 左右を入れ替えると、cursor より前の名前が「後ろ」になる。
+        keyset.append((bind, column) if reverse else (column, bind))
+    after = names_keyset_after_sql(keyset)
+    if sort_key == "row_count":
+        count = f"NVL(o.ROW_COUNT, {_row_count_rank(None, direction)})"
+        comparison = "<" if descending else ">"
+        order.insert(0, f"{count} DESC" if descending else count)
+        after = f"({count} {comparison} :after_count OR ({count} = :after_count AND {after}))"
+    return ", ".join(order), after
+
+
+def _decode_schema_object_cursor(
+    cursor: str | None, sort_key: str
+) -> tuple[int | None, str, str] | None:
+    """(行数, owner, オブジェクト名)。行数は `row_count` の並びのときだけ cursor に入る。"""
+    parts = decode_keyset_cursor(cursor, 3 if sort_key == "row_count" else 2)
+    if parts is None:
+        return None
+    try:
+        return int(parts[0]) if sort_key == "row_count" else None, parts[-2], parts[-1]
+    except ValueError as exc:
+        raise InvalidCursorError("cursor が不正です。") from exc
+
+
+def _encode_schema_object_cursor(
+    sort_key: str, direction: str, row_count: int | None, owner: str, object_name: str
+) -> str:
+    if sort_key != "row_count":
+        return encode_keyset_cursor(owner, object_name)
+    return encode_keyset_cursor(str(_row_count_rank(row_count, direction)), owner, object_name)
 
 
 def _allowed_schema_object_pairs(allowed_names: Iterable[str]) -> list[tuple[str, str]]:
@@ -984,6 +1047,8 @@ class IncrementalNl2SqlRepository(Protocol):
         allowed_names: set[str] | None,
         row_state: str = "",
         include_counts: bool = True,
+        sort_key: str = "name",
+        direction: str = "asc",
     ) -> SchemaObjectPage: ...
 
     def get_schema_object(self, owner: str, object_name: str) -> SchemaObjectDetail | None: ...
@@ -1365,8 +1430,10 @@ class MemoryIncrementalNl2SqlRepository:
         allowed_names: set[str] | None,
         row_state: str = "",
         include_counts: bool = True,
+        sort_key: str = "name",
+        direction: str = "asc",
     ) -> SchemaObjectPage:
-        after = decode_keyset_cursor(cursor, 2)
+        after = _decode_schema_object_cursor(cursor, sort_key)
         query_key = match_key(query)
         query_scope_key = query_scope.lower().strip()
         # owner は辞書ビュー上の名前（大文字小文字を保持、#563）。
@@ -1418,7 +1485,6 @@ class MemoryIncrementalNl2SqlRepository:
                     )
                 )
             ]
-            tables.sort(key=lambda item: _schema_sort_key(item.owner, item.table_name))
             total = len(tables) if include_counts else None
             table_count = (
                 sum(item.table_type.upper() not in {"VIEW", "MATERIALIZED VIEW"} for item in tables)
@@ -1426,20 +1492,32 @@ class MemoryIncrementalNl2SqlRepository:
                 else 0
             )
             view_count = (total - table_count) if total is not None else 0
+            # cursor の位置も 1 行として並べ、その後ろを次のページにする（同じ行より後ろに入る）。
+            rows: list[tuple[int | None, str, str, SchemaTable | None]] = [
+                (item.row_count, item.owner, item.table_name, item) for item in tables
+            ]
             if after:
-                after_key = _schema_sort_key(after[0], after[1])
-                tables = [
-                    item
-                    for item in tables
-                    if _schema_sort_key(item.owner, item.table_name) > after_key
-                ]
+                rows.append((*after, None))
+            descending = direction == "desc"
+            rows.sort(
+                key=lambda row: _schema_sort_key(row[1], row[2]),
+                reverse=descending and sort_key == "name",
+            )
+            if sort_key == "owner":
+                rows.sort(key=lambda row: _schema_sort_key(row[1], "")[:2], reverse=descending)
+            elif sort_key == "row_count":
+                rows.sort(key=lambda row: _row_count_rank(row[0], direction), reverse=descending)
+            start = next((i for i, row in enumerate(rows, start=1) if row[3] is None), 0)
+            tables = [row[3] for row in rows[start:] if row[3] is not None]
             selected = tables[: limit + 1]
             has_more = len(selected) > limit
             selected = selected[:limit]
             next_cursor = None
             if has_more and selected:
                 last = selected[-1]
-                next_cursor = encode_keyset_cursor(last.owner, last.table_name)
+                next_cursor = _encode_schema_object_cursor(
+                    sort_key, direction, last.row_count, last.owner, last.table_name
+                )
             return SchemaObjectPage(
                 items=[self._schema_summary(table) for table in selected],
                 next_cursor=next_cursor,
@@ -2441,8 +2519,10 @@ class OracleIncrementalNl2SqlRepository:
         allowed_names: set[str] | None,
         row_state: str = "",
         include_counts: bool = True,
+        sort_key: str = "name",
+        direction: str = "asc",
     ) -> SchemaObjectPage:
-        after = decode_keyset_cursor(cursor, 2)
+        after = _decode_schema_object_cursor(cursor, sort_key)
         # システムテーブルと Oracle の内部 object はページ・件数の SQL で最初から除く（#1710）。
         where = list(
             user_visible_object_sql_filters(
@@ -2490,14 +2570,13 @@ class OracleIncrementalNl2SqlRepository:
             where.append("o.ROW_COUNT = 0")
         elif normalized_row_state == "unknown_rows":
             where.append("o.ROW_COUNT IS NULL")
-        after_clause = ""
+        order_by, after_clause = _schema_object_order_sql(sort_key, direction)
         if after:
             # owner → オブジェクト名の自然順（同じ自然順なら元の名前）の keyset（#2765）。
-            after_clause = names_keyset_after_sql(
-                [("o.OWNER_NAME", ":after_owner"), ("o.OBJECT_NAME", ":after_name")]
-            )
             where.append(after_clause)
-            binds.update(after_owner=after[0], after_name=after[1])
+            binds.update(after_owner=after[1], after_name=after[2])
+            if sort_key == "row_count":
+                binds["after_count"] = after[0]
         if allowed_names is not None:
             # Profile の対象名は引用規則の token。辞書上の名前（大文字小文字を保持）の組にして
             # 完全一致させる。`UPPER(o.OBJECT_NAME)` で比べると `SALES."Mixed_Case"` の Profile に
@@ -2524,7 +2603,7 @@ class OracleIncrementalNl2SqlRepository:
             "o.COMMENTS, o.ROW_COUNT, o.COLUMN_COUNT, o.LAST_DDL_AT "
             "FROM NL2SQL_SCHEMA_OBJECTS o WHERE "
             + base_where
-            + f" ORDER BY {names_order_by_sql('o.OWNER_NAME', 'o.OBJECT_NAME')}"
+            + f" ORDER BY {order_by}"
             + " FETCH FIRST :limit ROWS ONLY"
         )
         with self._connection_factory() as connection, connection.cursor() as db_cursor:
@@ -2536,7 +2615,7 @@ class OracleIncrementalNl2SqlRepository:
                 count_binds = {
                     key: value
                     for key, value in binds.items()
-                    if key not in {"limit", "after_owner", "after_name"}
+                    if key not in {"limit", "after_owner", "after_name", "after_count"}
                 }
                 # Oracle は aggregate と scalar subquery を同じ SELECT level に混在させると
                 # ORA-00937 を返す。件数を一行の derived table に確定してから head を結合する。
@@ -2579,7 +2658,9 @@ class OracleIncrementalNl2SqlRepository:
         next_cursor = None
         if has_more and items:
             last = items[-1]
-            next_cursor = encode_keyset_cursor(last.owner, last.object_name)
+            next_cursor = _encode_schema_object_cursor(
+                sort_key, direction, last.row_count, last.owner, last.object_name
+            )
         return SchemaObjectPage(
             items=items,
             next_cursor=next_cursor,

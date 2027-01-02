@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   Button,
@@ -21,6 +21,7 @@ import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { ApiError, type SupportGuideSummary } from "@/lib/api";
 import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
+import { EDITOR_GUIDE_PARAM, useEditorRoute } from "@/lib/editor-route";
 import { t, type I18nKey } from "@/lib/i18n";
 import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 import { initialLoadError, useDeleteSupportGuide, useSupportGuides } from "@/lib/queries";
@@ -28,26 +29,54 @@ import { SUPPORT_GUIDE_STATE_VARIANT, supportGuideState } from "@/lib/support-gu
 
 import { SupportGuideEditor } from "./SupportGuideEditor";
 
+const rowId = (guideId: string) => `support-guide-row-${guideId}`;
+
 /**
  * 検索・回答プロファイルの業務ガイド（#1237・#7229）。一覧と、選んだガイドの編集が入れ替わる
- * （一覧の下に編集を開かない）。
+ * （一覧の下に編集を開かない）。開いているガイドは URL の `?guide=` が持つ（再読込・戻る / 進むで同じ画面。#7839）。
  */
 export function SupportGuideManager({ searchAnswerProfileId }: { searchAnswerProfileId: string }) {
-  const [open, setOpen] = useState<{ guideId: string } | "new" | null>(null);
-  if (open) {
+  const { target, openItem, openNew, backToList, itemHref } = useEditorRoute(EDITOR_GUIDE_PARAM);
+  const guideId = target.kind === "edit" ? target.id : null;
+  // 作成した後は同じフォームを使い続ける（URL が `new` から ID に変わっても作り直さない）。
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  // 一覧へ戻ったら、開いていたガイドの題名へフォーカスを戻す。URL から直接開いた後・作成した後は行が後から
+  // 出るので、出るまで待つ（一覧の取得でこの部品も描き直す）。利用者が先にフォーカスを移していたら奪わない。
+  useSupportGuides(searchAnswerProfileId);
+  const returnFocusId = useRef<string | null>(null);
+  useEffect(() => {
+    if (target.kind !== "list") {
+      returnFocusId.current = guideId ?? createdId;
+      return;
+    }
+    const row = returnFocusId.current ? document.getElementById(rowId(returnFocusId.current)) : null;
+    if (!row) return;
+    returnFocusId.current = null;
+    if (document.activeElement === document.body) row.focus();
+  });
+  if (target.kind !== "list") {
     return (
       <SupportGuideEditor
+        key={guideId && guideId !== createdId ? guideId : "new"}
         searchAnswerProfileId={searchAnswerProfileId}
-        guideId={open === "new" ? null : open.guideId}
-        onClose={() => setOpen(null)}
+        guideId={guideId}
+        onCreated={(id) => {
+          setCreatedId(id);
+          openItem(id, { replace: true });
+        }}
+        onClose={() => backToList()}
       />
     );
   }
   return (
     <SupportGuideList
       searchAnswerProfileId={searchAnswerProfileId}
-      onOpen={(guideId) => setOpen({ guideId })}
-      onNew={() => setOpen("new")}
+      onOpen={(id) => openItem(id)}
+      onNew={() => {
+        setCreatedId(null);
+        openNew();
+      }}
+      itemHref={itemHref}
     />
   );
 }
@@ -56,10 +85,12 @@ function SupportGuideList({
   searchAnswerProfileId,
   onOpen,
   onNew,
+  itemHref,
 }: {
   searchAnswerProfileId: string;
   onOpen: (guideId: string) => void;
   onNew: () => void;
+  itemHref: (guideId: string) => string;
 }) {
   const query = useSupportGuides(searchAnswerProfileId);
   const paging = useClientListPaging("supportGuides.listPaging", searchAnswerProfileId);
@@ -125,6 +156,8 @@ function SupportGuideList({
               render: (row) => (
                 <RowTitleButton
                   title={row.title}
+                  href={itemHref(row.guide_id)}
+                  id={rowId(row.guide_id)}
                   aria-label={t("supportGuides.editNamed", { name: row.title })}
                   onClick={() => onOpen(row.guide_id)}
                 />

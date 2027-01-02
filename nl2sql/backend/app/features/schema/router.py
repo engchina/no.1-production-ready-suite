@@ -7,7 +7,7 @@ from pr_backend_core import ApiResponse
 from pr_backend_core.api import CursorParams, InvalidCursorError, cursor_params
 
 from app.api.problems import invalid_cursor_exception
-from app.features.nl2sql.incremental_store import SchemaRefreshActiveJobConflict
+from app.features.nl2sql.incremental_store import SchemaRefreshActiveJobConflict, object_page_etag
 from app.features.nl2sql.models import (
     SchemaCatalog,
     SchemaCatalogHead,
@@ -104,8 +104,7 @@ def search_objects(
                 ],
             }
         )
-    suffix = "-physical" if physical else ""
-    quoted_etag = f'"schema-{page.catalog_version}{suffix}"'
+    quoted_etag = object_page_etag(page)
     if if_none_match == quoted_etag:
         return Response(status_code=304, headers={"ETag": quoted_etag})
     response.headers["ETag"] = quoted_etag

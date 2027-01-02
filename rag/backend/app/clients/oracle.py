@@ -6626,16 +6626,6 @@ class OracleClient:
             """,
             _with_tenant_bind({**binds, **offset_fetch_binds(offset=offset, limit=limit)}),
         )
-        count_row = await self._fetch_one(
-            f"""
-            {cte}
-            SELECT COUNT(*) AS total
-            FROM latest_feedback f
-            LEFT JOIN rag_feedback_details fd ON fd.feedback_id = f.feedback_id
-            WHERE {where_sql}
-            """,
-            _with_tenant_bind(binds),
-        )
 
         async def summary(where: str, params: dict[str, object]) -> list[dict[str, object]]:
             return await self._fetch_all(
@@ -6667,7 +6657,9 @@ class OracleClient:
 
         groups = await summary(where_sql, binds)
         previous_groups = await summary(previous_where_sql, previous_binds) if period_days else []
-        return rows, _int_value((count_row or {}).get("total")), groups, previous_groups
+        # 件数は集計から出し、集計・件数・ページ数を同じ数にする（#7854）。
+        total = sum(_int_value(group.get("item_count")) for group in groups)
+        return rows, total, groups, previous_groups
 
     async def feedback_exists(self, feedback_id: str) -> bool:
         """送った利用者にかかわらず、利用できる検索・回答プロファイルに feedback があるか（#408）。
@@ -12906,12 +12898,10 @@ def _feedback_dashboard_filters(
             clauses.append("f.created_at >= SYSTIMESTAMP - NUMTODSINTERVAL(:period_days, 'DAY')")
         binds["period_days"] = period_days
     if search_query:
-        text_query = _oracle_text_query(search_query)
-        if text_query is None:
-            clauses.append("1 = 0")
-        else:
-            clauses.append("CONTAINS(fd.search_text, :feedback_query, 1) > 0")
-            binds["feedback_query"] = text_query
+        # ほかの一覧と同じ部分一致（#7854）。CLOB には `match_contains_sql` を使えないので、保存時に
+        # 表記をそろえた search_text を、同じ形にそろえた語で探す（空白の有無も区別しない）。
+        clauses.append("INSTR(REGEXP_REPLACE(fd.search_text, '[[:space:]]'), :feedback_query) > 0")
+        binds["feedback_query"] = "".join(_text_search_index_text(search_query).split())
     return " AND ".join(clauses), binds
 
 
