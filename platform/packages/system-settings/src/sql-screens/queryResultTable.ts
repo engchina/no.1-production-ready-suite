@@ -6,17 +6,22 @@
 // CSV のファイル名だけ。チャット（chatSqlExecution.ts）と画面（components/QueryResultTable.tsx）で共有する。
 
 // node:test(jiti)から直接 import されるため、"@/" alias でなく相対 path を使う。
-import { displayFileTimestamp } from "@production-ready/ui";
+import { displayFileTimestamp, type ResultTableColumn } from "@production-ready/ui";
 import type { I18nKey } from "./lib/i18n";
 import type { QueryResults } from "./types";
 
 /** NL2SQL の結果（列名をキーにした行）を、共通の結果の表の形（列・列の順の値の配列）にする。 */
-export function toResultTableData(results: Pick<QueryResults, "columns" | "rows">): {
-  columns: { name: string }[];
+export function toResultTableData(results: Pick<QueryResults, "columns" | "rows" | "column_metadata">): {
+  columns: ResultTableColumn[];
   rows: unknown[][];
 } {
+  const types = new Map(results.column_metadata?.map(({ name, data_type }) => [name, data_type]));
   return {
-    columns: results.columns.map((name) => ({ name })),
+    // 日付・日時の列は、型を渡して共通の部品に読みやすい形で出させる（D-7694）。
+    columns: results.columns.map((name) => {
+      const type = types.get(name);
+      return type ? { name, type } : { name };
+    }),
     // 欠けた列は NULL として渡す（空文字と区別する）。
     rows: results.rows.map((row) => results.columns.map((column) => row[column] ?? null)),
   };

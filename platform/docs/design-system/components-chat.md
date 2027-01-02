@@ -1,6 +1,6 @@
 ---
 title: "共有 UI の部品の参照: チャット"
-version: 3.3.0
+version: 3.4.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -172,7 +172,7 @@ import { ResultTable, toast } from "@production-ready/ui";
 ### ResultTable の props
 
 ```ts
-export interface ResultTableColumn { name: string; type?: string }   // type が number 等なら右寄せ
+export interface ResultTableColumn { name: string; type?: string }   // type が number 等なら右寄せ、DATE・TIMESTAMP… なら日付の形にする
 export interface ResultTableProps {
   renderCell?: (value: unknown, rowIndex: number, columnIndex: number) => React.ReactNode | undefined;  // undefined は既定のセル
   columns: readonly ResultTableColumn[];
@@ -197,7 +197,8 @@ export interface ResultTableProps {
 }
 ```
 
-- あわせて export: `ResultCell`（セルの表示。結果の画面の表も同じ表示にする）、`isNumericResultColumn`、`isNullResultValue`、`resultValueText`、`resultRowsToCsv`（BOM・CRLF・RFC 4180・式の無害化）、`resultSummaryText`、`RESULT_PREVIEW_ROWS`、`RESULT_PAGE_SIZES`、`DEFAULT_RESULT_TABLE_LABELS`。
+- あわせて export: `ResultCell`（セルの表示。結果の画面の表も同じ表示にする）、`isNumericResultColumn`、`isNullResultValue`、`resultValueText`、`readableResultDates`（日付・日時の列の値）、`resultRowsToCsv`（BOM・CRLF・RFC 4180・式の無害化）、`resultSummaryText`、`RESULT_PREVIEW_ROWS`、`RESULT_PAGE_SIZES`、`DEFAULT_RESULT_TABLE_LABELS`。
+- 日付・日時の列（D-7694）: `type` が `DATE`・`TIMESTAMP`（`WITH TIME ZONE` など）の列は、ISO 8601 の値を `2026-11-05`・`2026-11-05 13:45:00` にして、表と CSV に出す。全部の値が 0 時の列は日付だけ、秒未満は値があるときだけ、時差（`+09:00`）は残す。時間帯は変換しない。製品で整形しない。
 - 画面での使い方（#1178）: NL2SQL は API の形（列名をキーにした行）を 共通の画面の `system-settings/src/sql-screens/queryResultTable.ts` の `toResultTableData` で変換し、`components/QueryResultTable.tsx`（表の名前・取得上限と接続の `meta`・CSV のファイル名を渡す薄いラッパー）から出す。製品で `DataTable` + `Pagination` の結果の表を書かない。
 - 単体テストは `packages/ui/tests/result-table.test.tsx`、実ブラウザは NL2SQL の `tests/e2e/db-admin-chat.spec.ts`（DB 管理チャット。desktop / 375px、プレビューの表の中の縦横のスクロール、打ち切り、シートのページ送り、CSV）と `tests/e2e/nl2sql-workflows.spec.ts`（SQL 生成・SELECT SQL・管理 SQL・データの表示）。
 

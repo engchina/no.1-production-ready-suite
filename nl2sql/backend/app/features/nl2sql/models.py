@@ -755,9 +755,12 @@ class SafetyReport(BaseModel):
 
 
 class ResultColumnMetadata(BaseModel):
-    """実行結果の列位置に結び付いた、確認済みの単位と物理参照元。"""
+    """実行結果の列位置に結び付いた、列の型と、確認済みの単位・物理参照元。"""
 
     name: str
+    # DB が返した日付・日時の列の型（`DATE`・`TIMESTAMP`・`TIMESTAMP WITH (LOCAL) TIME ZONE`）。
+    # 値は ISO 8601 のまま渡し、見せ方は読み手が型で決める。ほかの型は空（D-7694）。
+    data_type: str = ""
     unit: str | None = None
     unit_status: Literal["known", "unknown"] = "unknown"
     provenance: list[str] = Field(default_factory=list)

@@ -354,6 +354,8 @@ export interface SafetyReport {
 
 
 export interface QueryResults {
+  /** 列の情報。`data_type` は日付・日時の列だけに入る（ほかは空）。 */
+  column_metadata?: { name: string; data_type?: string }[];
   columns: string[];
   rows: Array<Record<string, unknown>>;
   total: number;

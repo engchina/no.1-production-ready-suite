@@ -110,8 +110,8 @@ def test_sheet_has_heading_notes_table_and_typed_cells() -> None:
     ]
     assert [cell.data_type for cell in first] == ["s", "n", "n", "n", "d", "d"]
     assert second[2].value == 20.25 and second[2].data_type == "n"
-    # 時間帯は持たせず、書かれた時刻のまま。
-    assert second[5].value == datetime(2026, 2, 10, 18, 0)
+    # Excel の日時は時差を持てないので、時差つきの値は時差を残した文字にする（D-7694）。
+    assert second[5].value == "2026-02-10 18:00:00+09:00" and second[5].data_type == "s"
     assert [cell.value for cell in third] == ["品目 C", None, None, None, None, None]
     # 書式: 文字は文字の書式、数値・日付は指定の書式。日付の既定は内容から（時刻があれば日時）。
     assert [cell.number_format for cell in first] == [
@@ -120,7 +120,7 @@ def test_sheet_has_heading_notes_table_and_typed_cells() -> None:
         "#,##0.00",
         "0.0%",
         "yyyy/mm/dd",
-        "yyyy-mm-dd hh:mm",
+        "yyyy-mm-dd hh:mm:ss",
     ]
 
 
@@ -371,6 +371,13 @@ def test_values_that_do_not_fit_the_column_type_are_errors() -> None:
     assert "type を text" in issues[0].message and "値を短く" in issues[4].message
 
 
+def test_dates_before_1900_are_written_as_text() -> None:
+    sheet = Sheet("古い日付", [Column("日付", "date")], [["1899-12-31"], ["1900-01-01"]])
+    worksheet = load_workbook(io.BytesIO(build_workbook([sheet]).data)).active
+    assert [worksheet.cell(row, 1).data_type for row in (2, 3)] == ["s", "d"]
+    assert worksheet.cell(2, 1).value == "1899-12-31"
+
+
 @pytest.mark.parametrize(
     ("value", "column_type"),
     [
@@ -381,7 +388,6 @@ def test_values_that_do_not_fit_the_column_type_are_errors() -> None:
         ("", "number"),
         ("1,200", "number"),
         (20260105, "date"),
-        ("1899-12-31", "date"),
         ("2026-13-01", "date"),
     ],
     ids=[
@@ -392,7 +398,6 @@ def test_values_that_do_not_fit_the_column_type_are_errors() -> None:
         "empty",
         "separator",
         "int-date",
-        "before-1900",
         "month",
     ],
 )

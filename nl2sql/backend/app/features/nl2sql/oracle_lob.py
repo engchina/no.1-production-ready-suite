@@ -1,10 +1,12 @@
-"""python-oracledb の JSON CLOB を array fetch で文字列化する補助。"""
+"""python-oracledb の列の受け取り方（JSON CLOB を文字列で、時差つきの日時を ISO 8601 で）の補助。"""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from importlib import import_module
 from typing import Any
+
+_TIME_ZONE_FORMAT = 'YYYY-MM-DD"T"HH24:MI:SS.FF6TZH:TZM'
 
 
 def _clob_as_text_handler() -> Callable[[Any, Any], Any] | None:
@@ -43,3 +45,63 @@ def configure_connection_clob_fetch_as_text(connection: Any) -> None:
     handler = _clob_as_text_handler()
     if handler is not None:
         connection.outputtypehandler = handler
+
+
+def time_zone_as_iso_sql(expression: str) -> str:
+    """時差つきの日時の列を、DB で `datetime.isoformat()` と同じ形の文字にする式（D-7694）。
+
+    地域名の時間帯も、その日時の時差（夏時間を含む）にする。小数秒は値があるときだけ残す。
+    """
+    return f"REPLACE(TO_CHAR({expression}, '{_TIME_ZONE_FORMAT}'), '.000000')"
+
+
+def execute_query_keeping_time_zone(
+    cursor: Any, sql: str, binds: Mapping[str, Any] | None = None
+) -> list[Any]:
+    """SELECT を実行し、列の記述（元の列の名前と型）を返す。時差つきの列の値は ISO 8601 の文字。
+
+    python-oracledb（4.0.2 の thin mode）は、時差つきの列を時差の無い `datetime` にし、地域名の
+    時間帯は DPY-3022 で読めない。`outputtypehandler` で文字を指定しても、元の型で受け取った後に
+    driver が文字にするので、どちらも直らない。このため、時差つきの列があるときだけ、外側の SELECT
+    で DB に文字へ変換させて読み直す（ほかの SELECT の往復は増やさない。#904）。
+    """
+    oracledb = import_module("oracledb")
+
+    def run(statement: str) -> None:
+        if binds:
+            cursor.execute(statement, dict(binds))
+        else:
+            cursor.execute(statement)
+
+    unreadable: Exception | None = None
+    try:
+        run(sql)
+    except oracledb.NotSupportedError as exc:
+        unreadable = exc
+    description = list(cursor.description or [])
+    zoned = [
+        len(column) > 1 and column[1] is oracledb.DB_TYPE_TIMESTAMP_TZ for column in description
+    ]
+    if not any(zoned):
+        if unreadable is not None:
+            raise unreadable
+        return description
+    # 列は位置で名付け直す（重名・名前の無い式のため）。元の SELECT の後の改行は、末尾の `--` の
+    # 注釈に `)` を巻き込ませないため。
+    names = [f"C{index}" for index in range(len(description))]
+    outputs = ", ".join(
+        f"{time_zone_as_iso_sql(name)} AS {name}" if is_zoned else name
+        for name, is_zoned in zip(names, zoned, strict=True)
+    )
+    try:
+        run(
+            f"WITH PRS_RESULT ({', '.join(names)}) AS (\n{sql}\n) "  # nosec B608
+            f"SELECT {outputs} FROM PRS_RESULT"
+        )
+    except oracledb.DatabaseError as exc:
+        # FOR UPDATE・順序の NEXTVAL などは副問い合わせに入れられない。元の SELECT のまま読む
+        # （時差は付かない）。中止と接続の失敗は、続けずに伝える。
+        if isinstance(exc, oracledb.OperationalError):
+            raise
+        run(sql)
+    return description

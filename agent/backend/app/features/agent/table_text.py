@@ -118,13 +118,15 @@ def _number_text(number: Decimal, format_name: str | None) -> str:
     return f"{rounded:,.{decimals}f}" + ("%" if percent else "")
 
 
-def _date_text(value: date | datetime, format_name: str) -> str:
+def _date_text(value: date | datetime | str, format_name: str) -> str:
+    if isinstance(value, str):  # 時差つきの値
+        return value
     separator, with_time = DATE_DISPLAY[format_name]
     text = f"{value.year:04d}{separator}{value.month:02d}{separator}{value.day:02d}"
     if not with_time:
         return text
     moment = value if isinstance(value, datetime) else datetime(value.year, value.month, value.day)
-    return f"{text} {moment.hour:02d}:{moment.minute:02d}"
+    return f"{text} {moment:%H:%M:%S}"
 
 
 def column_values(
