@@ -268,7 +268,7 @@ export function OntologyBuildPage() {
     : ontologyErrorPresentation
     ? t(ontologyErrorPresentation.key, ontologyErrorPresentation.params)
     : currentMarkdown?.failed
-    ? t("profiles.ontologyBuild.markdownLoadError")
+    ? t("ontologyPlayground.publishedGraphMismatch")
     : "";
   const handleWorkspaceRetry = useCallback(() => {
     void Promise.all([refetchProfileDetail(), refetchOntologyView()]);
@@ -464,7 +464,8 @@ export function OntologyBuildPage() {
               profileId={selectedProfileId}
               warningsJa={visibleOntologyWarnings}
               loadState={ontologyLoadState}
-              workspaceFetching={workspaceButtonLoading}
+              // 状態を待つ間は、直上の JSON の読み込みがスピナーを出す（同じ処理のスピナーは 1 つ。#416）。
+              workspaceFetching={workspaceButtonLoading || !currentMarkdown?.state}
               loadErrorMessage={ontologyErrorMessage}
               onRetryLoad={() => loadOntologyView(false)}
             />

@@ -24,6 +24,7 @@ from app.features.nl2sql.ontology_markdown_workspace import (
 from app.features.nl2sql.ontology_published_context import published_context
 from app.features.nl2sql.ontology_router import OntologyApiRuntime
 from app.features.nl2sql.ontology_service import OntologyGateBlockedError
+from app.features.nl2sql.service import nl2sql_service
 from app.settings import get_settings
 
 
@@ -159,9 +160,7 @@ def test_profile_list_returns_the_status_and_changes_its_etag(
 ) -> None:
     """公開版の状態だけが変わったときも、古い一覧を 304 で使い続けない。"""
     statuses: dict[str, str] = {"default": "current"}
-    monkeypatch.setattr(
-        nl2sql_router.nl2sql_service, "profile_ontology_statuses", lambda _ids: dict(statuses)
-    )
+    monkeypatch.setattr(nl2sql_service, "profile_ontology_statuses", lambda _ids: dict(statuses))
     app = FastAPI()
     app.include_router(nl2sql_router.router)
     client = TestClient(app)
