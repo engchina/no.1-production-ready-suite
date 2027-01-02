@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import datetime
 
 from pr_system_settings.auth.domain import USER_NAME_UNAVAILABLE_LABEL
@@ -38,7 +39,7 @@ def user_display_names(user_uuids: list[str]) -> dict[str, str]:
 
 
 def login_display_names(
-    records: list[tuple[str, datetime | None]],
+    records: Sequence[tuple[str, datetime | None]],
 ) -> dict[tuple[str, datetime | None], str]:
     """（ログイン ID, 記録の日時）→ 表示名（承認の判断者・版の公開者など、ログイン ID だけを記録した
     項目。#1696）。
