@@ -307,6 +307,54 @@ test("複数のファイルがすべて失敗したときは、選択を残し�
   expect(calls).toBe(2);
 });
 
+test("60 件の送信が通信断で失敗したら、失敗を画面の中に 1 回だけ出し、開始のボタンにフォーカスを残す（#7971）", { tag: "@responsive" }, async ({ page }) => {
+  await mockLocalAuth(page);
+  await mockUploadPage(page);
+  await page.route("**/api/documents/batch-upload", (route) => route.abort());
+  await page.goto("/upload");
+  await page.locator('input[type="file"]').setInputFiles(
+    Array.from({ length: 60 }, (_, index) => textFile(`file-${index}.txt`, 8)),
+  );
+  const start = page.getByRole("button", { name: "アップロードを開始（60 件）" });
+  await start.click();
+
+  const failure = page.getByRole("alert").filter({ hasText: "ファイルをアップロードできませんでした" });
+  await expect(failure).toBeInViewport({ ratio: 1 });
+  await expect(failure.getByText("サーバーに接続できませんでした。", { exact: false })).toHaveCount(1);
+  await expect(failure.getByText("対象のファイル（60 件）")).toBeVisible();
+  await expect(start).toBeFocused();
+  await expect(page.getByTestId("upload-selection-toolbar")).toContainText("全 60 件");
+  await expectNoPageOverflow(page);
+});
+
+test("失敗の理由が違うときは、理由ごとに件数とファイル名をまとめる（#7971）", async ({ page }) => {
+  await mockLocalAuth(page);
+  await mockUploadPage(page);
+  const failed = (file_name: string, status_code: number, message: string) => ({ file_name, status_code, message, source_profile: null });
+  await page.route("**/api/documents/batch-upload", (route) =>
+    route.fulfill({
+      json: apiEnvelope({
+        items: [uploadResult("a.txt")],
+        failed_items: [
+          failed("b.txt", 503, "保存先に保存できませんでした。"),
+          failed("c.txt", 415, "中身が違います。"),
+          failed("d.txt", 503, "保存先に保存できませんでした。"),
+        ],
+        total_count: 4,
+        uploaded_count: 1,
+        failed_count: 3,
+      }),
+    }),
+  );
+  await page.goto("/upload");
+  await page.locator('input[type="file"]').setInputFiles(["a", "b", "c", "d"].map((name) => textFile(`${name}.txt`, 8)));
+  await page.getByRole("button", { name: /^アップロードを開始/ }).click();
+
+  await expect(page.getByText("保存先に保存できませんでした。")).toHaveCount(1);
+  await expect(page.getByText("対象のファイル（2 件）")).toBeVisible();
+  for (const name of ["b.txt", "c.txt", "d.txt"]) await expect(page.getByText(name, { exact: true })).toBeVisible();
+});
+
 test("送信中は経過時間を示し、KB 一覧の読み込み中は Skeleton で領域を確保する", async ({ page }) => {
   await mockLocalAuth(page);
   let releaseKnowledgeBases: () => void = () => undefined;

@@ -51,6 +51,7 @@ export const uploadJa = {
   "upload.selection.problem.audioVideo": "音声・動画は対応していません",
   "upload.batch.failedTitle": "一部のファイルをアップロードできませんでした",
   "upload.batch.allFailedTitle": "ファイルをアップロードできませんでした",
+  "upload.batch.failedFiles": "対象のファイル（{count} 件）",
   "upload.batch.failedDetails": "詳細",
   "upload.batch.failedStatusCode": "HTTP {status}",
 } as const;

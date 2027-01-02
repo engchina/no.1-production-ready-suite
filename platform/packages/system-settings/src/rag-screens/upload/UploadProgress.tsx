@@ -1,5 +1,6 @@
 import { MessageText, ProcessingIndicator } from "@production-ready/ui";
 import { ArrowUpCircle, CheckCircle2, Clock3 } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 import { t } from "../lib/i18n";
 import {
@@ -26,6 +27,11 @@ export function UploadSendingState({
   files?: readonly Pick<File, "name" | "size">[];
   progress: UploadProgress | null;
 }) {
+  // 押した「アップロードを開始」はこの表示と入れ替わって消えるので、フォーカスを受け取る（#7971）。
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) rootRef.current?.focus({ preventScroll: true });
+  }, []);
   const percent = progress ? uploadProgressPercent(progress) : 0;
   const hasBytes = progress !== null && progress.totalBytes > 0;
   const summary = hasBytes
@@ -36,7 +42,14 @@ export function UploadSendingState({
       })
     : "";
   return (
-    <div className="grid min-w-0 gap-action" data-testid="upload-sending">
+    <div
+      ref={rootRef}
+      tabIndex={-1}
+      role="group"
+      aria-label={t("upload.uploading", { count: fileCount })}
+      className="grid min-w-0 gap-action rounded-md"
+      data-testid="upload-sending"
+    >
       <ProcessingIndicator
         active
         placement="action"

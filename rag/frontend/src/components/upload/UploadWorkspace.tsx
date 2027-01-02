@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ActionResultRegion,
   MessageText,
   PageBody,
   PageHeader,
@@ -232,6 +233,7 @@ export function UploadWorkspace() {
                 allowedContentTypes={allowedContentTypes}
                 files={selectedFiles}
                 limits={policy.data}
+                restoreFocus={mutationError !== null || batchFailedItems.length > 0}
                 onRemove={(file) =>
                   setSelectedFiles((current) => current.filter((item) => item !== file))
                 }
@@ -246,11 +248,15 @@ export function UploadWorkspace() {
                 progress={sendProgress}
               />
             ) : null}
-            {mutationError ? <ErrorState message={uploadErrorMessage(mutationError)} /> : null}
-            {/* 選択の画面に失敗が残るのは、1 件も保存できなかったときだけ（#931）。 */}
-            {batchFailedItems.length > 0 ? (
-              <BatchUploadFailureList failedItems={batchFailedItems} allFailed />
-            ) : null}
+            {/* 失敗が画面の外に出たら、見える位置まで最小限動かす（#7971。messaging.md §10.1）。 */}
+            <ActionResultRegion loading={isBusy} operationKey="upload" preserveHeight={false} testId="upload-result">
+              {mutationError ? (
+                <ErrorState message={uploadErrorMessage(mutationError)} />
+              ) : batchFailedItems.length > 0 ? (
+                // 選択の画面に失敗が残るのは、1 件も保存できなかったときだけ（#931）。
+                <BatchUploadFailureList failedItems={batchFailedItems} allFailed />
+              ) : null}
+            </ActionResultRegion>
           </>
         ) : (
           <>

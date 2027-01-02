@@ -1,5 +1,6 @@
 import { Banner, MessageText, Button, ClearActionButton, StatusBadge, ListScrollRegion, ListToolbar } from "@production-ready/ui";
 import { FileText, Upload, X } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 import { t, type I18nKey } from "../lib/i18n";
 import { formatByteSize, totalUploadBytes } from "../lib/upload-requests";
@@ -42,6 +43,7 @@ export function UploadSelectionList({
   files,
   limits,
   remaining,
+  restoreFocus = false,
   onRemove,
   onClear,
   onStart,
@@ -52,10 +54,17 @@ export function UploadSelectionList({
   /** 個人用の資料に登録できる残り（#7274）。共通の文書は渡さない。 */
   remaining?: { files: number; bytes: number };
   allowedContentTypes?: readonly string[];
+  /** 送信が失敗して戻ったとき、送信中の表示と入れ替わって外れたフォーカスを開始のボタンへ戻す（#7971）。 */
+  restoreFocus?: boolean;
   onRemove: (file: File) => void;
   onClear: () => void;
   onStart: (sendable: File[]) => void;
 }) {
+  const startRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // 利用者がほかの欄へ移っていたら動かさない。位置は結果の側（ActionResultRegion）が決める。
+    if (restoreFocus && document.activeElement === document.body) startRef.current?.focus({ preventScroll: true });
+  }, [restoreFocus]);
   if (files.length === 0) return null;
   const { max_bytes: maxUploadBytes, max_files: maxFiles } = limits ?? { max_bytes: Infinity, max_files: Infinity };
   const showConversionGuide = allowedContentTypes !== undefined && hasDefaultUploadTypes(allowedContentTypes);
@@ -149,6 +158,7 @@ export function UploadSelectionList({
       ) : null}
       <div className="flex justify-end">
         <Button
+          ref={startRef}
           type="button"
           size="lg"
           icon={Upload}

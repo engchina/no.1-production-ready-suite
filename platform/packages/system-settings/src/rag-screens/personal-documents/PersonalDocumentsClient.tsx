@@ -1,4 +1,5 @@
 import {
+  ActionResultRegion,
   Banner,
   Card,
   ClearActionButton,
@@ -163,15 +164,19 @@ function PersonalUpload({ usage }: { usage: PersonalDocumentUsage | undefined })
           files={selected}
           limits={policy.data}
           remaining={remaining}
+          restoreFocus={upload.isError || Boolean(upload.data?.failed_items.length)}
           onRemove={(file) => setSelected((current) => current.filter((item) => item !== file))}
           onClear={() => setSelected([])}
           onStart={start}
         />
       )}
-      {upload.error ? <ErrorState message={uploadErrorMessage(upload.error)} /> : null}
-      {upload.data?.failed_items.length ? (
-        <BatchUploadFailureList failedItems={upload.data.failed_items} allFailed={upload.data.items.length === 0} />
-      ) : null}
+      <ActionResultRegion loading={upload.isPending} operationKey="personal-upload" preserveHeight={false} testId="personal-upload-result">
+        {upload.error ? (
+          <ErrorState message={uploadErrorMessage(upload.error)} />
+        ) : upload.data?.failed_items.length ? (
+          <BatchUploadFailureList failedItems={upload.data.failed_items} allFailed={upload.data.items.length === 0} />
+        ) : null}
+      </ActionResultRegion>
       {upload.data ? (
         <CombinedBanner
           items={[
