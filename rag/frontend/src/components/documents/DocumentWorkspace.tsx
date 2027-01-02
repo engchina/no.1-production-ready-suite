@@ -125,6 +125,7 @@ import {
   apiErrorMessage,
   surfaceTintFor,
   SaveErrorBanner,
+  startVisibleInterval,
   useEditableForm,
 } from "@production-ready/ui";
 import { EmptyState, ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
@@ -1102,11 +1103,11 @@ export function DocumentWorkspace({
   useEffect(() => {
     if (!autoRefreshActive) return;
     // 前の応答を待っている取得は捨てない（既定は捨てる）。捨てると、応答が間隔より遅いとき画面が更新されない（#7582）。
-    const timer = window.setInterval(
+    // タブが裏にある間は取り直さず、表に戻ったらすぐ取り直す（#7994）。
+    return startVisibleInterval(
       () => refetchWorkspace({ cancelRefetch: false }),
       DOCUMENT_WORKSPACE_REFETCH_INTERVAL_MS
     );
-    return () => window.clearInterval(timer);
   }, [autoRefreshActive, refetchWorkspace]);
 
   // 処理が終わったら 1 回だけ取り直す。終わる前に始まった取得の古い内容を、最後の表示に残さない（#7582）。

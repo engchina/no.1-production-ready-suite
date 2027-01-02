@@ -1135,6 +1135,7 @@ export { loadStylesAfterFirstRender, type DeferredStylesOptions } from "./lib/de
 export * from "./lib/bbox";
 export * from "./lib/preview-viewer";
 export * from "./lib/text-match";
+export * from "./lib/visible-interval";
 export * from "./lib/text-quote";
 export {
   DEFAULT_DOCUMENT_PREVIEW_LABELS,

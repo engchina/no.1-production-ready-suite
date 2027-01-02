@@ -28,6 +28,7 @@ import {
   ListScrollRegion,
   ListToolbar,
   operationTimestampMs,
+  startVisibleInterval,
 } from "@production-ready/ui";
 import {
   useCallback,
@@ -1010,7 +1011,7 @@ export function OntologyBuildSection({
     pollFailureCountRef.current = 0;
     let cancelled = false;
     let currentController: AbortController | null = null;
-    const timer = window.setInterval(() => {
+    const stopPolling = startVisibleInterval(() => {
       setNowTick(Date.now());
       if (pollInFlightRef.current) return; // 応答遅延時に GET を重ねない
       currentController = new AbortController();
@@ -1076,7 +1077,7 @@ export function OntologyBuildSection({
     }, POLL_INTERVAL_MS);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      stopPolling();
       currentController?.abort();
     };
   }, [applyBuildJobMarkdownOutput, jobRunning, jobId, profileId, refreshMarkdown, refreshSourceDocuments, showNotice]);
@@ -1088,7 +1089,7 @@ export function OntologyBuildSection({
     publishPollFailureCountRef.current = 0;
     let cancelled = false;
     let currentController: AbortController | null = null;
-    const timer = window.setInterval(() => {
+    const stopPolling = startVisibleInterval(() => {
       if (publishPollInFlightRef.current) return; // 応答遅延時に GET を重ねない
       currentController = new AbortController();
       publishPollInFlightRef.current = true;
@@ -1114,7 +1115,7 @@ export function OntologyBuildSection({
     }, POLL_INTERVAL_MS);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      stopPolling();
       currentController?.abort();
     };
   }, [

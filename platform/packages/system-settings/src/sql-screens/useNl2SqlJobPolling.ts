@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { startVisibleInterval } from "@production-ready/ui";
+
 import { useWorkspaceIdentity } from "./components/WorkspaceState";
 import { apiGet, isAbortError } from "./lib/api";
 import { t } from "./lib/i18n";
@@ -196,10 +198,10 @@ export function useNl2SqlJobPolling({
         .finally(() => { controller = null; });
     };
     tick();
-    const timer = window.setInterval(tick, pollIntervalMs);
+    const stopPolling = startVisibleInterval(tick, pollIntervalMs);
     return () => {
       controller?.abort();
-      window.clearInterval(timer);
+      stopPolling();
     };
   }, [activeJobId, handlePollFailure, pollIntervalMs, pollJob]);
 

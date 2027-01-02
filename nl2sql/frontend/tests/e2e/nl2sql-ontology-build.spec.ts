@@ -2235,6 +2235,42 @@ test("リロード後も実行中の構築ジョブを復元して進捗を追�
   expect(state.jobPolls).toBeGreaterThan(0);
 });
 
+test("裏のタブでは構築の状態を取り直さず、表に戻ると終わった知らせを出す（#7994）", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/nl2sql/profiles/*/ontology-build-jobs**", (route) =>
+    fulfillJson(route, { jobs: [buildJob("running", "running").job] })
+  );
+  let polls = 0;
+  let finished = false;
+  await page.unroute("**/api/nl2sql/ontology-build/*");
+  await page.route("**/api/nl2sql/ontology-build/*", (route) => {
+    polls += 1;
+    return fulfillJson(route, finished ? buildJob("succeeded", "succeeded") : buildJob("running", "running"));
+  });
+  await page.goto("/ontology-build?profile=default");
+  await loadOntologyBuildWorkspace(page);
+  const steps = page.getByTestId("ontology-build-steps");
+  await expect(steps).toHaveAttribute("data-job-status", "running");
+  await expect.poll(() => polls).toBeGreaterThan(0);
+
+  const setVisibility = (state: "hidden" | "visible") =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value });
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    }, state);
+  await setVisibility("hidden");
+  // 裏に回る前に始まった 1 回の取得が終わるのを待つ。
+  await page.waitForTimeout(500);
+  finished = true;
+  const whileHidden = polls;
+  await page.waitForTimeout(3_000);
+  expect(polls).toBe(whileHidden);
+
+  await setVisibility("visible");
+  await expect(steps).toHaveAttribute("data-job-status", "succeeded");
+  await expect(page.getByText("AI 構築が完了しました。下書きを確認してください。")).toBeVisible();
+});
+
 test("実行中の構築ジョブを確認ダイアログ経由で中止できる", async ({ page }) => {
   await mockApi(page);
   let cancelCalls = 0;

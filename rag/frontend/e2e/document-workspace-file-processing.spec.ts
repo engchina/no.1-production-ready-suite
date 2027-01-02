@@ -1675,6 +1675,38 @@ test("処理中の取り直しは、応答が間隔より遅くても捨てず�
   expect(repeated).toEqual([]);
 });
 
+test("処理中でも、裏のタブでは取り直さず、表に戻るとすぐ取り直す（#7994）", async ({ page }) => {
+  await page.clock.install();
+  await mockDocumentWorkspace(page, {
+    documentStatus: "INGESTING",
+    latestJobStatus: "RUNNING",
+    latestJobStartedAt: new Date().toISOString(),
+    pdfPreview: true,
+  });
+  await page.goto("/documents/doc-1");
+  await expect(page.getByText("解析（抽出）中")).toBeVisible();
+
+  let reads = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith("/api/documents/doc-1")) reads += 1;
+  });
+  const setVisibility = (state: "hidden" | "visible") =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value });
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    }, state);
+
+  await page.clock.runFor(4_000);
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await setVisibility("hidden");
+  const beforeHidden = reads;
+  await page.clock.runFor(20_000);
+  expect(reads).toBe(beforeHidden);
+
+  await setVisibility("visible");
+  await expect.poll(() => reads).toBeGreaterThan(beforeHidden);
+});
+
 test("処理が終わる前に始まった遅い取得の古い内容を、最後の表示に残さない（#7582）", async ({ page }) => {
   await page.clock.install();
   await mockDocumentWorkspace(page, {
