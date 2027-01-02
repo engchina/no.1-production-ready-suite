@@ -135,7 +135,7 @@ test("全幅の一覧を検索・数値ページングし、全幅の詳細の�
   await expect(execution.getByRole("term")).toHaveText([
     "検索・回答プロファイル", "Trace ID", "実行結果", "処理時間", "AI に渡した件数",
   ]);
-  await expect(execution.getByText("842 ms", { exact: true })).toBeVisible();
+  await expect(execution.getByText("0.8 秒", { exact: true })).toBeVisible();
 
   await page.screenshot({ path: testInfo.outputPath("feedback-root-cause-desktop.png"), fullPage: true });
 
