@@ -5961,3 +5961,97 @@ BEGIN
     NULL;
 END;
 /
+
+-- migration: 20270102_7795_character_length_columns
+BEGIN
+    FOR target IN (
+        SELECT table_name, column_name, data_length
+        FROM user_tab_columns
+        WHERE char_used = 'B' AND (table_name, column_name) IN (('RAG_DOCUMENTS', 'CATEGORY_NAME'), ('RAG_SUPPORT_GUIDES', 'TITLE'), ('RAG_SUPPORT_GUIDE_REVISIONS', 'TITLE'), ('RAG_WIKI_REFERENCES', 'TARGET_NAME'), ('RAG_WIKI_REFERENCES', 'TARGET_KEY'), ('RAG_WIKI_REFERENCES', 'TARGET_SECTION'))
+    ) LOOP
+        EXECUTE IMMEDIATE 'ALTER TABLE ' || target.table_name || ' MODIFY ('
+            || target.column_name || ' VARCHAR2(' || target.data_length || ' CHAR))';
+    END LOOP;
+END;
+/
+
+DECLARE
+    v_bytes NUMBER;
+    v_index NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_bytes FROM user_tab_columns
+    WHERE table_name = 'RAG_KNOWLEDGE_BASES' AND column_name = 'NAME' AND char_used = 'B';
+    SELECT COUNT(*) INTO v_index FROM user_indexes WHERE index_name = 'RAG_KNOWLEDGE_BASES_TENANT_NAME_UIDX';
+    IF v_bytes > 0 THEN
+        IF v_index > 0 THEN
+            EXECUTE IMMEDIATE 'DROP INDEX rag_knowledge_bases_tenant_name_uidx';
+            v_index := 0;
+        END IF;
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_knowledge_bases MODIFY (name VARCHAR2(256 CHAR))';
+    END IF;
+    IF v_index = 0 THEN
+        EXECUTE IMMEDIATE 'CREATE UNIQUE INDEX rag_knowledge_bases_tenant_name_uidx ON rag_knowledge_bases ('
+            || 'NVL(tenant_id_hash, ''__GLOBAL__''), LOWER(name))';
+    END IF;
+END;
+/
+
+DECLARE
+    v_bytes NUMBER;
+    v_index NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_bytes FROM user_tab_columns
+    WHERE table_name = 'RAG_SEARCH_ANSWER_PROFILES' AND column_name = 'NAME' AND char_used = 'B';
+    SELECT COUNT(*) INTO v_index FROM user_indexes WHERE index_name = 'RAG_SEARCH_ANSWER_PROFILES_TENANT_NAME_UIDX';
+    IF v_bytes > 0 THEN
+        IF v_index > 0 THEN
+            EXECUTE IMMEDIATE 'DROP INDEX rag_search_answer_profiles_tenant_name_uidx';
+            v_index := 0;
+        END IF;
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_search_answer_profiles MODIFY (name VARCHAR2(256 CHAR))';
+    END IF;
+    IF v_index = 0 THEN
+        EXECUTE IMMEDIATE 'CREATE UNIQUE INDEX rag_search_answer_profiles_tenant_name_uidx ON rag_search_answer_profiles ('
+            || 'NVL(tenant_id_hash, ''__GLOBAL__''), LOWER(name))';
+    END IF;
+END;
+/
+
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tab_columns
+    WHERE table_name = 'RAG_KNOWLEDGE_BASES' AND column_name = 'DESCRIPTION_TEXT';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_knowledge_bases ADD (description_text CLOB)';
+    END IF;
+    EXECUTE IMMEDIATE 'UPDATE rag_knowledge_bases SET description_text = description '
+        || 'WHERE description_text IS NULL AND description IS NOT NULL';
+END;
+/
+
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tab_columns
+    WHERE table_name = 'RAG_SEARCH_ANSWER_PROFILES' AND column_name = 'DESCRIPTION_TEXT';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_search_answer_profiles ADD (description_text CLOB)';
+    END IF;
+    EXECUTE IMMEDIATE 'UPDATE rag_search_answer_profiles SET description_text = description '
+        || 'WHERE description_text IS NULL AND description IS NOT NULL';
+END;
+/
+
+DECLARE
+    v_count NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_count FROM user_tab_columns
+    WHERE table_name = 'RAG_LANGUAGE_PACK_RELEASES' AND column_name = 'CHANGE_NOTE_TEXT';
+    IF v_count = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE rag_language_pack_releases ADD (change_note_text CLOB)';
+    END IF;
+    EXECUTE IMMEDIATE 'UPDATE rag_language_pack_releases SET change_note_text = change_note '
+        || 'WHERE change_note_text IS NULL AND change_note IS NOT NULL';
+END;
+/

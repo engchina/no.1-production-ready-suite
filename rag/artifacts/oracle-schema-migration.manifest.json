@@ -1149,10 +1149,17 @@
       "sha256": "d62a0ec49b452f49dcded7cc2a3420ee952839057779088541adb0eab2e45c57",
       "statement_count": 1,
       "table_name": "rag_language_pack_releases"
+    },
+    {
+      "destructive": false,
+      "name": "20270102_7795_character_length_columns",
+      "sha256": "1faa184e87f4f45dc39a0161e3929ae0a81640a1ab22f573f42e13a56abee8a4",
+      "statement_count": 6,
+      "table_name": "rag_knowledge_bases"
     }
   ],
   "schema_name": "production-ready-rag-oracle-26ai",
   "schema_version": "3",
-  "sha256": "96f31f24a3f9d80c9471132edf58aba877a873874be3d1ffc16d9417b1ebc294",
-  "statement_count": 229
+  "sha256": "973f605618163f799a6530611b8cd7a5f90ab86d60eaaa3c2ed73aa2b5fb5a63",
+  "statement_count": 235
 }

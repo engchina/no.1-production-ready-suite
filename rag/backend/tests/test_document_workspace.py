@@ -104,6 +104,11 @@ def test_ingestion_job_error_message_preserves_safe_errors() -> None:
         documents_route._safe_ingestion_job_error_message(RuntimeError("secret detail"))
         == "取込処理に失敗しました。"
     )
+    # ERROR_MESSAGE は 2,000 バイトの列。日本語は文字の境目で切る（#7795）。
+    assert (
+        documents_route._safe_ingestion_job_error_message(SafeConfigError("誤" * 2000))
+        == "誤" * 666
+    )
 
 
 class FakeWorkspaceOracle:

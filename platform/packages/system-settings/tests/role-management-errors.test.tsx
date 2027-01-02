@@ -150,6 +150,40 @@ describe("ロール管理の読み込みと操作の失敗（#1038）", () => {
   });
 });
 
+// #7795: 名前と説明に上限の字数を付け、backend の 422 は欄の直下に出す。
+it("ロールの名前と説明に上限の字数があり、説明の誤りは欄の直下に出て、フォームの失敗には重ねない（#7795）", async () => {
+  const message = "1000 文字以内で入力してください。";
+  const api: RoleManagementApi = {
+    roles: () => Promise.resolve([ROLE]),
+    createRole: never,
+    updateRole: () => Promise.reject(new Error(message)),
+    archiveRole: never,
+    restoreRole: never,
+    deleteRole: never,
+  };
+  await render(
+    <RoleManagementPage
+      api={api}
+      canManage
+      describeError={() => ({ message, fieldErrors: [{ pointer: "/description", message }] })}
+    />,
+  );
+  await click(host.querySelector<HTMLElement>('[data-testid="security-roles-grid"] [data-row-title-button]') ?? undefined);
+  const description = host.querySelector<HTMLTextAreaElement>("#security-role-description")!;
+  expect(host.querySelector<HTMLInputElement>("#security-role-name")?.maxLength).toBe(256);
+  expect(description.maxLength).toBe(1000);
+  expect(description.parentElement?.textContent).toContain("0 / 1,000");
+
+  await act(async () => {
+    description.form!.requestSubmit();
+  });
+  await act(async () => undefined);
+
+  expect(description.getAttribute("aria-invalid")).toBe("true");
+  expect(description.parentElement?.textContent).toContain(message);
+  expect(occurrences(message)).toBe(1);
+});
+
 // #6215: 行のメニューの操作（アーカイブ・復元・削除）の失敗は、ページの先頭ではなく表の直上に、失敗した操作の文で出す。
 describe("ロールの行の操作の失敗の場所と文（#6215）", () => {
   const ARCHIVED: SecurityRole = { ...ROLE, role_id: "role-2", role_code: "OLD", display_name: "旧分析者", archived: true };
