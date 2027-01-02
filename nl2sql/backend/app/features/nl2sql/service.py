@@ -330,6 +330,7 @@ from .models import (
     Nl2SqlShowPromptArtifact,
     Nl2SqlSqlInterpretation,
     OntologyGroundingSkipReason,
+    OntologyPublicationStatus,
     PersistenceStatusData,
     PreviewData,
     PreviewRequest,
@@ -440,6 +441,7 @@ from .oracle_adapter import (
     OracleNl2SqlAdapter,
     SelectAiCredentialMissingError,
     SelectAiFeedbackNotFoundError,
+    SelectAiNoSqlError,
     TabularImportValidationError,
     select_ai_object_list_entry,
 )
@@ -778,6 +780,11 @@ _PROFILE_REVALIDATION_REQUIRED_MESSAGE = (
     "管理者に、「オントロジー構築」でこの業務プロファイルの下書きを確認し直して公開するよう"
     "依頼してください。"
 )
+# Select AI が照会の SQL を返さなかった（#7686）。返答（作れない理由）は「詳細」に出す。
+_SELECT_AI_NO_SQL_MESSAGE = (
+    "この質問の SQL を作れませんでした。実行できるのは照会（SELECT）だけなので、"
+    "「詳細」の理由を確かめて質問を変えてください。"
+)
 _SQL_EXECUTION_FAILED_MESSAGE = (
     "生成した SQL の実行に失敗しました。"
     "生成した SQL と「詳細」の Oracle のエラーを確認し、質問を言い換えて実行し直してください。"
@@ -817,6 +824,8 @@ def _job_failure_presentation(exc: BaseException) -> tuple[str, str | None]:
     """
     if isinstance(exc, SchemaCatalogEmptyError):
         return str(exc), None
+    if isinstance(exc, SelectAiNoSqlError):
+        return _SELECT_AI_NO_SQL_MESSAGE, _job_failure_detail(exc)
     scope_changed = _find_business_scope_changed(exc)
     if scope_changed is not None:
         # 業務定義の再検証が要る（#1827）。ゲートの文とコードは管理者が確かめる「詳細」に残す。
@@ -8053,6 +8062,17 @@ class Nl2SqlService:
                 exc=exc,
                 operation_error_code="profile_search_query_failed",
             )
+
+    def profile_ontology_statuses(
+        self, profile_ids: Sequence[str]
+    ) -> dict[str, OntologyPublicationStatus]:
+        """業務プロファイルの公開版のオントロジーが使えるか（公開版のあるものだけ。#7701）。"""
+        from .ontology_markdown_workspace import MarkdownOntologyWorkspace
+        from .ontology_router import ontology_runtime
+
+        if not profile_ids or ontology_runtime.legacy_service is not self:
+            return {}
+        return MarkdownOntologyWorkspace(ontology_runtime).publication_statuses(profile_ids)
 
     def _profile_summary_page_from_profiles(
         self,
@@ -20414,17 +20434,19 @@ class Nl2SqlService:
                             attempt=attempt,
                             skip_reason=grounding_skip_reason,
                         )
-                    from .ontology_retrieval import RetrievedContext
+                    if ontology_graph is not None:
+                        from .ontology_models import OntologyNode
+                        from .ontology_retrieval import RetrievedContext
 
-                    if ontology_graph is not None and isinstance(
-                        ontology_context, RetrievedContext
-                    ):
-                        from .ontology_models import OntologyEdge, OntologyNode
-
+                        # SQL が使う表の、公開版にあるすべての列・属性と照合する。質問の検索で
+                        # 生成に渡した列だけに絞ると、公開版にある列も未接地になる（#7688）。
+                        sql_tables = {object_match_key(name) for name in safety.referenced_tables}
                         nodes = [
                             node
                             for node in ontology_graph.nodes
-                            if ontology_context.matches_node(OntologyNode.model_validate(node))
+                            if RetrievedContext.uses_only_tables(
+                                OntologyNode.model_validate(node), sql_tables
+                            )
                         ]
                         node_ids = {node["id"] for node in nodes}
                         edges = [
@@ -20432,7 +20454,6 @@ class Nl2SqlService:
                             for edge in ontology_graph.edges
                             if edge["source_node_id"] in node_ids
                             and edge["target_node_id"] in node_ids
-                            and ontology_context.matches_edge(OntologyEdge.model_validate(edge))
                         ]
                         ontology_graph = ontology_graph.model_copy(
                             update={"nodes": nodes, "edges": edges}
@@ -20713,10 +20734,8 @@ class Nl2SqlService:
 
         if ontology_runtime.legacy_service is not self:
             return ""
-        # 成果物と版の header だけを読み、runtime の lock を取らない。
-        # `ontology_markdown_state` は版のグラフ（nodes / edges / embedding）を
-        # 版ごとに読み、lock を持ったまま待つため、共有の DB では準備の段階だけで
-        # 数分かかった（#1155）。
+        # 成果物と版の header だけを読み、runtime の lock を取らない（#1155）。
+        # `ontology_markdown_state` は公開版の本文（大きい）も読む。
         return str(ontology_runtime.published_release_id(profile_id or "default"))
 
     def published_ontology_display_version(self, profile_id: str, release_id: str) -> int | None:
@@ -21287,8 +21306,6 @@ class Nl2SqlService:
         if runtime_timeout_seconds is not None:
             select_ai_kwargs["call_timeout_seconds"] = runtime_timeout_seconds
         sql = self._oracle_adapter.generate_select_ai_sql(**select_ai_kwargs)
-        if not sql:
-            raise OracleAdapterError("Select AI から SQL を取得できませんでした。")
         meta.update({"select_ai_profile": profile_name, "runtime": "oracle"})
         if attributes:
             request_instructions = (

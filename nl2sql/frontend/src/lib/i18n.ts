@@ -74,7 +74,7 @@ const nl2sqlJa = {
   "dbAdminChat.blocked.unknownColumnHint":
     "「AI でエラーを分析」で、参照するオブジェクトの実際の列を使った SQL に直せます。",
   "dbAdminChat.warning.mutation":
-    "この文はデータベースを変更します。内容を確かめ、実行確認語を入力してから実行してください。",
+    "この文はデータベースを変更します。実行すると確定し、元に戻せません。内容を確かめ、実行確認語を入力してから実行してください。",
   "dbAdminChat.warning.implicitCommit": "DDL（CREATE・ALTER・DROP・TRUNCATE など）は自動で commit され、実行すると元に戻せません。",
   "dbAdminChat.confirmation.helper": "確認語 {target} を入力すると実行できます（SQL を変えたら入力し直し）。",
   // 「すべて実行」（#2333）。上から順に実行し、最初のエラーで止める。
@@ -864,6 +864,10 @@ const nl2sqlJa = {
   "ontologyBuild.profile.loading": "対象プロファイルを読み込んでいます",
   "ontologyBuild.workspace.fetchAction": "情報を取得",
   "ontologyBuild.workspace.ontologyLoading": "オントロジー情報を読み込んでいます",
+  "ontologyBuild.publication.changed":
+    "公開の後に業務プロファイルか DB の構造が変わったため、公開版のオントロジーは SQL の生成で使えません。下書きを確認し、「オントロジーを公開」を押してください。",
+  "ontologyBuild.publication.unresolved":
+    "対象の表・ビューを 1 つに特定できないため、公開版のオントロジーを使えるか確定できません。業務プロファイルの対象を、所有者の付いた名前で選び直してください。",
   "ontologyBuild.workspace.notLoadedTitle": "オントロジー情報は未取得です",
   "ontologyBuild.workspace.notLoadedHint": "対象プロファイルを確認してから取得できます。",
   "ontologyBuild.workspace.loading": "オントロジー作業領域を読み込んでいます",
@@ -1087,6 +1091,7 @@ const nl2sqlJa = {
   "profiles.ontologyBuild.markdownUnsaved": "未保存",
   "profiles.ontologyBuild.markdownDraftRevision": "下書き v{version}",
   "profiles.ontologyBuild.markdownTabVersion": "v{version}",
+  "profiles.ontologyBuild.markdownTabVersionStatus": "v{version}（{status}）",
   "profiles.ontologyBuild.markdownDraftMissing": "未生成",
   "profiles.ontologyBuild.markdownPublishedMissing": "未公開",
   "profiles.ontologyBuild.markdownPublishedAt": "公開日時: {date}",
@@ -1575,6 +1580,7 @@ const nl2sqlJa = {
   "qualityEvaluation.details.suggestion": "修正提案",
   "qualityEvaluation.details.error": "エラー",
   "qualityEvaluation.details.safe": "安全",
+  "qualityEvaluation.details.safetySkipped": "安全確認を省略",
   "qualityEvaluation.details.unsafe": "安全性エラー",
   "qualityEvaluation.recent.title": "過去の評価",
   "qualityEvaluation.recent.description": "行を選ぶと、保存済みの結果を下に表示します（モデルは呼び直しません）。",

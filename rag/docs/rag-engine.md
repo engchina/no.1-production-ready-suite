@@ -1,10 +1,10 @@
 ---
 title: "回答フロー・親子階層・解析の仕様と設定"
-version: 2.0.1
+version: 2.1.0
 status: approved
 owner: rag
 created: 2026-09-25
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # 回答フロー・親子階層・解析の仕様と設定
@@ -85,8 +85,8 @@ rerank が無効・失敗・有効な点が 1 件も無いときは、並べ替�
 
 ## 検索拡張の根拠の合わせ方（#5097・#5162）
 
-交差参照の参照先（`RAG_REFERENCE_EXPANSION_*`）・実体・別名による検索拡張（`RAG_ENTITY_EXPANSION_*`）の
-2 つ（と目次からの章節の選択 `RAG_OUTLINE_SELECTION_*`）は、
+交差参照の参照先（`RAG_REFERENCE_EXPANSION_*`）・実体・別名による検索拡張（`RAG_ENTITY_EXPANSION_*`）・
+目次からの章節の選択（`RAG_OUTLINE_SELECTION_*`）・Graph で見つけた原文（プロファイルの「Graph 検索を使用する」。#7742）は、
 検索ごとに Rerank・関連度下限・文書ごとの上限・`top_k` の切りの後に、切った起点（rerank の後の順）から chunk を
 集める（#5389。`AnswerDependencies.search_expansions` → backend の `AnswerEngine._expanded_search`）。集めるところ
 までが拡張ごとの処理で、集めた chunk の扱いは同じ 1 つの規則（`rag_engine/retrieval/expansion_merge.py`）にする。
@@ -96,10 +96,13 @@ rerank が無効・失敗・有効な点が 1 件も無いときは、並べ替�
   1 回だけ合わせる。`top_k`・MCP の `evidence_limit`・検索結果の件数には数えない（1 回の検索で拡張ごとの
   上限まで）。
 - 並びに同じ chunk があるか、その本文が並びの親・前後の文脈に含まれるとき: 印（`reference_expansion` /
-  `entity_expansion` / `outline_selection`）を付けるだけで足さない。
+  `entity_expansion` / `outline_selection` / `graph_expansion`）を付けるだけで足さない。Graph の原文では、
+  見つかった関係（`graph_relations`）も付ける。
 - 並びに同じ文書の根拠があるとき: 文書の chunk の順で入れる（同じ文書で番号が小さいもののうち最大のものの
   後。無ければ同じ文書の最小のものの前）。
 - 同じ文書が無いとき: 最後に置く（複数は文書ごとにまとめ、文書の中は chunk の順）。
+- Graph の原文は 1 回の回答で 1 回だけ探し、起点に無いものを 10 件まで足す（`graph_answer.GRAPH_MAX_ADDED_CHUNKS`）。
+  見つかった関係の根拠になる原文を先に、その中は質問に近い順に選ぶ。
 - 足した根拠も、検索で当たった根拠と同じ文脈の補完（下の「文脈の補完」。章節 > 親 > 前後）で補う。
 - モデルの入力の上限を超えるときは、原文を外さずに分割読取へ進み、印の付いた根拠の文書を最初の組から読み、
   読取が選ばなかったときも最終生成へ補う順の先頭にする（`select_evidence` の `protected_sources`。

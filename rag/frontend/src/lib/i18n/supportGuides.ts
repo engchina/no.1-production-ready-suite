@@ -46,7 +46,7 @@ export const supportGuidesJa = {
   "supportGuides.field.instructionHelp": "資料に無い手順は、この文のまま回答に出ます。",
   "supportGuides.field.references": "資料",
   "supportGuides.field.referencesHelp": "空なら、ナレッジベース全体から探します。",
-  "supportGuides.field.pages": "頁",
+  "supportGuides.field.pages": "ページ",
   "supportGuides.field.pagesPlaceholder": "例: 3-5, 8",
   "supportGuides.field.sheets": "シートと行",
   "supportGuides.field.sheetsPlaceholder": "例: 一覧!2-10",

@@ -15,13 +15,13 @@ class LanguagePackSnapshotError(ValueError):
 
 
 def stored_pack(effective: Mapping[str, Any]) -> LanguagePack:
-    """保存済みの公開版・下書きを読む(#5476)。
+    """保存済みの公開版・下書きを読む。今の契約の全項目がそろい、値が検証に通るものだけを受け入れる。
 
-    欠けた項目(項目を足す前に保存したもの)は組み込みの値で補い、hash は保存していた項目だけから
-    計算する。保存していた値が検証に通らないとき・保存の形が正規の形でないときだけ例外にする。
+    項目を足したときは、保存済みのデータを migration で今の全項目へ直す(#7674。
+    `language_pack_retired_fields`)。読むときには補わない。
     """
     try:
-        pack = build_pack(effective, fill_missing=True)
+        pack = build_pack(effective)
     except LanguagePackError as exc:
         raise LanguagePackSnapshotError(_error(set(exc.errors))) from exc
     except (TypeError, AttributeError) as exc:

@@ -28,7 +28,7 @@ import {
   ListToolbar,
   useEditableForm,
 } from "@production-ready/ui";
-import { FileDropzone } from "@production-ready/system-settings";
+import { FileDropzone, FileImportIssues, type FileDropzoneRejectReason } from "@production-ready/system-settings";
 import { downloadBlob } from "@production-ready/system-settings/agent-chat";
 
 import {
@@ -272,6 +272,8 @@ export function EvaluationSetEditor({
       onSaved(saved, !evaluationSet);
     },
   });
+  // 受け付けなかったファイルの理由。前に選んだ Excel の結果も一緒に捨てる（#7704）。
+  const [rejected, setRejected] = useState<FileDropzoneRejectReason | null>(null);
   const importCases = useMutation({
     mutationFn: (file: File) => agentApi.parseEvaluationCasesXlsx(file),
   });
@@ -332,8 +334,9 @@ export function EvaluationSetEditor({
   }
 
   async function onFile(file: File) {
+    setRejected(null);
     const parsed = await importCases.mutateAsync(file).catch(() => null);
-    if (!parsed) return;
+    if (!parsed || parsed.error_count) return;
     const hasContent = draft.cases.some((item) => item.question.trim() || item.expected.trim());
     if (hasContent) {
       const ok = await confirm({
@@ -522,12 +525,33 @@ export function EvaluationSetEditor({
             icon="spreadsheet"
             loading={importCases.isPending}
             errorText={
-              importCases.isError ? apiErrorMessage(importCases.error, t("evaluation.set.importFailed")) : undefined
+              rejected
+                ? t(rejected === "multiple-files" ? "evaluation.set.importMultiple" : "evaluation.set.importInvalidType")
+                : importCases.isError
+                  ? apiErrorMessage(importCases.error, t("evaluation.set.importFailed"))
+                  : undefined
             }
             guide={<MessageText text={t("evaluation.set.importGuide")} />}
             dataTestId="evaluation-set-file"
+            onReject={(reason) => {
+              importCases.reset();
+              setRejected(reason);
+            }}
             onFiles={([file]) => void onFile(file)}
           />
+          {importCases.data?.error_count ? (
+            <div className="grid min-w-0 gap-action" data-testid="evaluation-set-import-errors">
+              <FileImportIssues
+                fileName={importCases.variables.name}
+                issues={importCases.data.errors.map(({ row, column, message }) => ({
+                  location: t("evaluation.set.importIssueLocation", { row, column }),
+                  message,
+                }))}
+                count={importCases.data.error_count}
+                hint={t("evaluation.set.importFixErrors")}
+              />
+            </div>
+          ) : null}
           <div>
             <Button variant="secondary" icon={Plus} onClick={addCase} disabled={draft.cases.length >= EVALUATION_MAX_CASES}>
               {t("evaluation.set.addCase")}
@@ -562,11 +586,13 @@ export function EvaluationSetEditor({
                             </p>
                           ) : null}
                         </div>
-                        <div className="flex flex-wrap items-end gap-action">
+                        <div className="flex min-w-0 items-start gap-action">
                           <TextField
                             id={`${item.key}-id`}
                             label={t("evaluation.set.caseId")}
                             width="sm"
+                            // エラーの文のために欄の箱が広がると、削除がカードの外に出る（#7704）。
+                            className="sm:min-w-0"
                             maxLength={100}
                             // 空のまま保存すると付く ID（#965）。
                             placeholder={caseIds[index]}
@@ -574,13 +600,17 @@ export function EvaluationSetEditor({
                             error={submitted && duplicateIds.has(item.key) ? t("evaluation.set.caseIdDuplicate") : undefined}
                             onValueChange={(value) => updateCase(item.key, { id: value })}
                           />
-                          <Button
-                            variant="ghost"
-                            iconOnly
-                            icon={Trash2}
-                            aria-label={t("evaluation.set.removeCase", { number })}
-                            onClick={() => removeCase(item.key)}
-                          />
+                          {/* 欄のラベルと同じ高さの空行を置き、ID のエラーが出ても入力欄の行にそろえる（#7704）。 */}
+                          <div className="shrink-0 space-y-action">
+                            <div aria-hidden className="text-sm font-medium">&nbsp;</div>
+                            <Button
+                              variant="ghost"
+                              iconOnly
+                              icon={Trash2}
+                              aria-label={t("evaluation.set.removeCase", { number })}
+                              onClick={() => removeCase(item.key)}
+                            />
+                          </div>
                         </div>
                       </div>
                       <FormGrid>

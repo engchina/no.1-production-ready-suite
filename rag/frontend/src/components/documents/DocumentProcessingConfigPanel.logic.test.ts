@@ -69,8 +69,8 @@ describe("選択中レシピの設定の項目と並び順", () => {
   });
 });
 
-// #528: 「グローバル設定に従う」の各行から、その全体の既定を変える画面へ移動する。
-describe("グローバル設定を開くリンク", () => {
+// #528: 「全体の既定に従う」の各行から、その全体の既定を変える画面へ移動する。
+describe("全体の設定を開くリンク", () => {
   it("レシピだけの設定を除き、全体の既定を変える画面がある", () => {
     expect(
       Object.fromEntries(RECIPE_CONFIG_ITEMS.map((item) => [item.field, globalSettingsHref(item)]))

@@ -593,3 +593,37 @@ test("Select AI Credential が無いと生成の前に事前条件を示して�
   await run.click();
   await expect.poll(() => api.jobPayload).not.toBeNull();
 });
+
+test("公開版のオントロジーが使えない業務プロファイルは、実行の前に選択欄の直下で知らせる（#7701）", { tag: "@responsive" }, async ({ page }) => {
+  await mockNl2SqlWorkbenchApi(page);
+  let status = "changed";
+  await page.unroute("**/api/nl2sql/profiles/search?*");
+  await page.route("**/api/nl2sql/profiles/search?*", (route) =>
+    fulfillJson(route, {
+      items: [{ ...profile, allowed_table_count: 1, allowed_view_count: 0, ontology_status: status }],
+      next_cursor: null,
+      total: 1,
+      change_token: 1,
+    })
+  );
+  await page.goto("/query");
+  const notice = page.getByTestId("nl2sql-profile-notice");
+  await expect(notice).toContainText("公開版のオントロジーが今の範囲と合わず、SQL を生成できません。");
+
+  status = "unresolved";
+  await page.reload();
+  await expect(notice).toContainText("使えるか確定できません");
+
+  // オントロジーを使わない生成は止まらないので、外すと消える。
+  await page.getByRole("button", { name: /実行オプション/ }).click();
+  const ontologyOption = page.getByLabel("公開版オントロジーを使う");
+  await ontologyOption.uncheck();
+  await expect(notice).toHaveCount(0);
+  await ontologyOption.check();
+  await expect(notice).toBeVisible();
+
+  status = "current";
+  await page.reload();
+  await expect(page.locator("#nl2sql-profile-select")).toContainText(profile.name);
+  await expect(notice).toHaveCount(0);
+});

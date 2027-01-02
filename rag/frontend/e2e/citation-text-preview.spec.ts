@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/test";
 import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth, openSearchAnswer, selectSearchAnswerProfile } from "./_helpers";
 
-// #2512: 抜粋の長い根拠で「抜粋と頁・章節」を開いても、原文のプレビューを画面の外へ押し出さない（Agent と同じ共通の
+// #2512: 抜粋の長い根拠で「抜粋とページ・章節」を開いても、原文のプレビューを画面の外へ押し出さない（Agent と同じ共通の
 // `EvidenceSourceSheet`）。抜粋は要約の中の高さに上限のある領域でスクロールし（Tab で届き、下端のフェードで続きを
 // 示す）、テキストの原本は引用した箇所へ移って強調する。内容はすべて合成のデータ。
 
@@ -90,7 +90,7 @@ test("抜粋の長い根拠を開いてもプレビューは画面に残り、�
   const summary = sheet.getByTestId("evidence-source-summary");
   const toggle = summary.getByTestId("evidence-excerpt-toggle");
   await toggle.click();
-  const scroll = summary.getByRole("region", { name: "抜粋と頁・章節" });
+  const scroll = summary.getByRole("region", { name: "抜粋とページ・章節" });
   await expect(scroll.getByTestId("citation-text")).toContainText(LINES[49]);
   // 抜粋は上限の高さの中でスクロールし、続きがあることを下端のフェードで示す。
   await expect(scroll).toHaveAttribute("data-overflowing", "true");

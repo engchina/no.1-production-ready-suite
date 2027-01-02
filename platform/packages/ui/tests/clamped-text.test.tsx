@@ -51,12 +51,15 @@ describe("ClampedText の全文", () => {
     const client = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => heights.clientHeight);
     try {
       const text = "合成の長い説明。".repeat(20);
-      act(() => root.render(<ClampedText text={text} />));
+      const onClampedChange = vi.fn();
+      act(() => root.render(<ClampedText text={text} onClampedChange={onClampedChange} />));
       expect(host.querySelector("p")?.getAttribute("title")).toBe(text);
+      expect(onClampedChange).toHaveBeenLastCalledWith(true);
 
       heights.scrollHeight = 40;
-      act(() => root.render(<ClampedText text="短い説明" />));
+      act(() => root.render(<ClampedText text="短い説明" onClampedChange={onClampedChange} />));
       expect(host.querySelector("p")?.hasAttribute("title")).toBe(false);
+      expect(onClampedChange).toHaveBeenLastCalledWith(false);
     } finally {
       scroll.mockRestore();
       client.mockRestore();

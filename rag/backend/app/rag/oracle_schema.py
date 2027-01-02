@@ -1739,6 +1739,17 @@ END;
             ),
         )
     )
+    sections.append(
+        OracleSchemaSection(
+            # 項目を足す前に保存した公開版・下書きに、組み込みの値を入れて hash を計算し直す
+            # （#7674）。値を足すだけで消さないので、承認なしで当てる。
+            name="20270102_7674_language_pack_all_fields",
+            table_name="rag_language_pack_releases",
+            # 処理は data_step（SQL では hash を計算できない）。
+            sql="BEGIN\n    NULL;\nEND;\n/",
+            data_step=remove_retired_language_pack_fields,
+        )
+    )
     return sections
 
 

@@ -207,7 +207,7 @@ export const settingsJa = {
   "settings.chunking.strategy.recursive_character": "再帰文字分割",
   "settings.chunking.strategy.recursive_character.description": "章節→文→文字の順に固定長で分割",
   "settings.chunking.strategy.small_to_big": "親子階層（small-to-big）",
-  "settings.chunking.strategy.small_to_big.description": "見出し・節・頁・表の構造を保って子を索引し、親の節を回答の文脈に使う（既定）",
+  "settings.chunking.strategy.small_to_big.description": "見出し・節・ページ・表の構造を保って子を索引し、親の節を回答の文脈に使う（既定）",
   "settings.chunking.strategy.markdown_heading": "見出し単位",
   "settings.chunking.strategy.markdown_heading.description":
     "見出しを境界にまとめ、長大な章節だけ見出し内で再分割",
