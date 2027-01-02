@@ -682,11 +682,12 @@ function FeedbackList({
           title={item.question}
           maxLines={2}
           subtitle={
-            <span className="flex flex-wrap items-center gap-x-action gap-y-text lg:hidden">
+            <span className="flex flex-wrap items-center gap-x-action gap-y-text">
               <RatingBadges item={item} />
               <span className="tabular-nums">{formatDateTime(item.updated_at)}</span>
             </span>
           }
+          wideFrom="lg"
           current={item.run_id === selectedId}
           aria-label={t("feedback.list.selectNamed", { name: item.question })}
           onClick={() => onSelect(item.run_id)}

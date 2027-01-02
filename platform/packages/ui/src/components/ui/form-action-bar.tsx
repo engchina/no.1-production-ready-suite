@@ -375,8 +375,14 @@ export function FormActionBar({
             <VisibleAction action={restoreDefaultsAction} variant="secondary" />
           </div>
         ) : null}
-        {status ? <div className="min-w-0 sm:flex-1">{status}</div> : null}
         <DangerActionsMenu actions={dangerActions} moreLabel={moreLabel} context={ariaLabel} />
+        {status ? (
+          // 読める幅が残らなければ、操作の下の行へ全幅で回す（画面の幅ではなく置き場所の幅で決まる。#7663）。
+          // 右端に「その他の操作」がある行では、メニューを動かさないよう常に下の行に出す。
+          <div data-form-action-status="" className={cn("min-w-0", dangerActions.length > 0 ? "sm:basis-full" : "sm:flex-[1_1_20rem]")}>
+            {status}
+          </div>
+        ) : null}
       </div>
     </div>
   );

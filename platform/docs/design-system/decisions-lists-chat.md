@@ -1,10 +1,10 @@
 ---
 title: "部品ごとの決定: 一覧・実行履歴・チャット・通知（README §4）"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # 部品ごとの決定: 一覧・実行履歴・チャット・通知（README §4）
@@ -83,7 +83,7 @@ import { SearchField } from "@production-ready/ui";
 | 項目 | 決定 | 理由 |
 |---|---|---|
 | 選択の状態 | `current` で **`aria-current="true"`**。見た目の選択（淡アクセント面 + 左バー）は行（`selectedRowKey`）やカードが持ち、ボタンの見た目は変えない | APG: 押しても解除しない「詳細に表示中の項目」なので `aria-pressed`（トグル）ではない。開閉する領域を持たないので `aria-expanded` でもない。`aria-selected` は grid / listbox の役割が要る。`aria-current` は行（`DataTable`）と同じ意味で、Tab で届いたボタンでも「現在の項目」と読まれる。選択の見た目を行に 1 つだけ持たせ、アクセントを「現在の項目」の印に限る |
-| 見た目 | 文字だけのボタン。題名は 14px / 500 / `--color-fg`、ホバーで下線（`underline-offset-2`）。補足（`subtitle`）は 12px / `--color-fg-muted` | 3 製品の多数（RAG・Agent）の見た目。題名を常にアクセント色にすると、選択行のアクセントと区別しにくい。押せることは行の hover の地・pointer・下線で示す |
+| 見た目 | 文字だけのボタン。題名は 14px / 500 / `--color-fg`、ホバーで下線（`underline-offset-2`）。補足（`subtitle`）は 12px / `--color-fg-muted` | 3 製品の多数（RAG・Agent）の見た目。例外は、名前ではない値（評価の実行日時）を題名にする「過去の評価」で、`titleSize="inherit"` で表の文字の大きさ（12px）にそろえる（#7673）。題名を常にアクセント色にすると、選択行のアクセントと区別しにくい。押せることは行の hover の地・pointer・下線で示す |
 | 長い題名 | 既定は切り詰めず、単語の途中でも折り返す（`overflow-wrap: anywhere`）。`maxLines`（1〜3）で切り詰めたときは、**実際に切り詰められているときだけ**ホバー（400ms）とキーボードのフォーカスで全文の `Tooltip` を出す。ただし先頭 120 文字まで（超えたら「…」） | 折り返しを優先し、省略するなら全文を見る手段を持たせる。Tooltip は短い文の部品なので、メモ・質問などの長い全文は詳細で見せる（吹き出しが一覧を覆わない）。読み上げ名には全文が入っているので、吹き出しは説明として結び付けない（`Tooltip` の `describe={false}`、`aria-hidden`） |
 | フォーカス | グローバルの `:focus-visible`（outline 2px、offset 2px）。部品は何も書かない | §4「フォーカスの表示」 |
 | タッチ端末 | `pr-touch-target` で、見た目の大きさを変えずに当たり判定を 44px 以上にする | §4「タッチ端末の当たり判定」。行全体も押せるが、カード一覧（375px）では題名が主な的になる |

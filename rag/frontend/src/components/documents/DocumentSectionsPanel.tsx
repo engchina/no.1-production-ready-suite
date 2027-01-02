@@ -3,6 +3,7 @@ import {
   Banner,
   Button,
   Disclosure,
+  FieldError,
   FormActionBar,
   FormStatus,
   INFORMATION_CARD_LIST_SCROLL_CLASS,
@@ -324,6 +325,11 @@ export function DocumentSectionsPanel({
               {draft.map((section, index) => {
                 const fieldErrors = submitted ? errors.get(section.id) : undefined;
                 const title = section.title.trim() || t("sections.untitled");
+                // ページの欄は数字の幅しか無いので、範囲の誤りは行の下に全幅で 1 つにまとめる（#7663）。
+                const pageError = [...new Set([fieldErrors?.page_start, fieldErrors?.page_end])].filter(Boolean).join("");
+                const pageErrorId = `section-pages-error-${section.id}`;
+                const pageErrorProps = (error: string | undefined) =>
+                  error ? { "aria-invalid": true, "aria-describedby": pageErrorId } : {};
                 return (
                   <li key={section.id} style={indentStyle(section.level)}>
                     <div className={EDIT_ROW_GRID}>
@@ -351,7 +357,8 @@ export function DocumentSectionsPanel({
                         size="sm"
                         value={section.page_start ?? ""}
                         placeholder={t("sections.field.pageStartPlaceholder")}
-                        error={fieldErrors?.page_start}
+                        inputClassName="aria-[invalid=true]:border-danger-fg"
+                        {...pageErrorProps(fieldErrors?.page_start)}
                         onValueChange={(value) =>
                           change(draft.map((item, i) => (i === index ? updateSection(item, { page_start: parsePage(value) }) : item)))
                         }
@@ -366,7 +373,8 @@ export function DocumentSectionsPanel({
                         size="sm"
                         value={section.page_end ?? ""}
                         placeholder={t("sections.field.pageEndPlaceholder")}
-                        error={fieldErrors?.page_end}
+                        inputClassName="aria-[invalid=true]:border-danger-fg"
+                        {...pageErrorProps(fieldErrors?.page_end)}
                         onValueChange={(value) =>
                           change(draft.map((item, i) => (i === index ? updateSection(item, { page_end: parsePage(value) }) : item)))
                         }
@@ -377,6 +385,7 @@ export function DocumentSectionsPanel({
                         testId={`section-actions-${index}`}
                       />
                     </div>
+                    <FieldError id={pageErrorId} message={pageError} className="pt-text" />
                   </li>
                 );
               })}
