@@ -251,7 +251,7 @@ test("管理者レビューからの Select AI feedback の登録先は対象の
 
   const register = page.getByRole("checkbox", { name: "Select AI feedback に登録する" });
   await expect(register).toHaveAccessibleDescription(
-    "対象の履歴の業務プロファイルの Select AI profile に登録します。"
+    "対象の履歴の業務プロファイルに登録します。"
   );
   await register.check();
   await register.scrollIntoViewIfNeeded();
@@ -287,6 +287,18 @@ async function box(locator: Locator) {
   return value!;
 }
 
+test("評価の無い履歴の日時は、実行の日時と分かる（#7693）", { tag: "@responsive" }, async ({ page }) => {
+  await mockFeedbackApi(page, {
+    items: () => manyFeedbackItems(2).map((item, index) => (index === 0 ? { ...item, feedback_rating: null, feedback_updated_at: null } : item)),
+  });
+  await page.goto("/feedback-management?tab=appFeedback");
+  const list = page.getByTestId("feedback-history-list");
+  await expect(list.getByText(/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}（実行）$/).filter({ visible: true })).toHaveCount(1);
+  await page.getByTestId("feedback-history-row").first().click();
+  await expect(page.getByText("実行日時", { exact: true })).toBeVisible();
+  await expect(page.getByText("フィードバック日時", { exact: true })).toHaveCount(0);
+});
+
 test("フィードバック履歴は全幅の表で、desktop は質問・評価・日時の列、狭い画面は質問の下に補足を並べ、質問を切り詰めずに読める (#1764・#5071)", { tag: "@responsive" }, async ({ page }, testInfo) => {
   await mockFeedbackApi(page, { items: () => manyFeedbackItems(3) });
   await page.goto("/feedback-management?tab=appFeedback");
@@ -295,7 +307,7 @@ test("フィードバック履歴は全幅の表で、desktop は質問・評価
   const wide = (page.viewportSize()?.width ?? 0) >= 1024;
   const table = page.getByRole("table", { name: "フィードバック履歴" });
   await expect(table.getByRole("columnheader", { name: "評価", exact: true })).toHaveCount(wide ? 1 : 0);
-  await expect(table.getByRole("columnheader", { name: "フィードバック日時", exact: true })).toHaveCount(wide ? 1 : 0);
+  await expect(table.getByRole("columnheader", { name: "日時", exact: true })).toHaveCount(wide ? 1 : 0);
   // ユーザー管理と同じく、xl 以上でも分割しない（一覧は全幅、詳細は行を選んでから全幅）。
   await expect(page.getByTestId("list-detail-feedback-management")).toHaveAttribute("data-list-detail-layout", "single");
   await expect(page.getByTestId("list-detail-feedback-management-detail")).toBeHidden();
@@ -325,7 +337,7 @@ test("フィードバック履歴は全幅の表で、desktop は質問・評価
   await expect(page.getByTestId("list-detail-feedback-management-list")).toBeHidden();
   await expect(page.getByTestId("app-feedback-detail-back")).toBeVisible();
   await expect(page.getByTestId("app-feedback-selected-elapsed")).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "利用者コメント（feedback_content）" })).toHaveValue("集計条件が違います");
+  await expect(page.getByRole("textbox", { name: "利用者コメント" })).toHaveValue("集計条件が違います");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("feedback-history-rows.png"), fullPage: true });
 });
@@ -398,7 +410,7 @@ test("フィードバック履歴は見出しで全件を並べ替え、1 ペー
   await expect(pane.getByRole("combobox", { name: "並べ替え" })).toHaveCount(0);
   const question = pane.getByRole("columnheader", { name: "対象履歴" });
   const sortKey = wide ? "rated_at" : "question";
-  const ratedAt = pane.getByRole("columnheader", { name: "フィードバック日時" });
+  const ratedAt = pane.getByRole("columnheader", { name: "日時" });
   if (wide) {
     await expect(question).toHaveAttribute("aria-sort", "none");
     await expect(ratedAt).toHaveAttribute("aria-sort", "none");
@@ -816,7 +828,7 @@ test("先頭でない業務プロファイルの Select AI feedback も、再読
   // メニューから開き、タブを押す（URL に最初から `?tab=` は無い）。
   await page.goto("/feedback-management");
   await page.getByRole("tab", { name: "Select AI feedback" }).click();
-  await chooseSelectFieldOption(page.getByRole("button", { name: /^DBMS_CLOUD_AI profile/ }), "NL2SQL_SALES_PROFILE");
+  await chooseSelectFieldOption(page.getByRole("button", { name: /^業務プロファイル/ }), "NL2SQL_SALES_PROFILE");
   await page.getByRole("button", { name: "select ai showsql 確認 2 の feedback を選択" }).click();
   const detail = page.getByTestId("feedback-management-entry-detail");
   await expect(detail).toContainText("SELECT 2 FROM DUAL");
@@ -864,7 +876,7 @@ test("2 つのタブで詳細を開いても選択は混ざらず、未保存の
 
   // ほかのタブで業務プロファイルを変えると、前のプロファイルの行の選択は残らない。
   await tab("Select AI ベクトルインデックス").click();
-  await chooseSelectFieldOption(page.getByRole("button", { name: /^DBMS_CLOUD_AI profile/ }), "NL2SQL_SALES_PROFILE");
+  await chooseSelectFieldOption(page.getByRole("button", { name: /^業務プロファイル/ }), "NL2SQL_SALES_PROFILE");
   await tab("Select AI feedback").click();
   await expect(page.getByTestId("feedback-management-entries-scroll-region")).toBeVisible();
   await expect(page).not.toHaveURL(/entry=/);
@@ -926,7 +938,7 @@ test("ほかの管理者が先に保存していたら、レビューを上書�
     return envelope(route, { history_id: "hist-sales-1", rating: "bad", saved: true, feedback_content: content, etag: encodeURIComponent(content), select_ai_feedback: null });
   });
   await page.goto("/feedback-management?tab=appFeedback&feedback=hist-sales-1");
-  const comment = page.getByLabel("管理者レビューコメント（feedback_content）");
+  const comment = page.getByLabel("管理者レビューコメント");
   const save = page.getByRole("button", { name: "フィードバック保存", exact: true });
   await expect(comment).toHaveValue("最初のレビュー");
   await comment.fill("後の人のレビュー");

@@ -409,7 +409,8 @@ function SchemaTableItem({
   const tableInsertText =
     insertMode === "physical" ? buildTableSqlIdentifierText(table) : buildTableInsertText(table);
   const qualifiedName = schemaTableQualifiedName(table);
-  const rowsLabel = t("schema.table.rows", { count: formatSchemaCount(table.row_count) });
+  // Deep Data Security が有効なときは論理名に物理名が入り、行数が無い（#6368）。同じ名前を 2 回出さず、無い行数も出さない（#7691）。
+  const logicalName = table.logical_name === table.table_name ? "" : table.logical_name;
   return (
     // overflow-hidden ではなく overflow-clip: hidden はスクロールの入れ物になり、grid の行の最小の高さが 0 になる。名前を
     // 折り返して高さが幅で変わる行では、最大の高さとスクロールの溝（scrollbar-gutter）を持つ一覧の grid が行を中身より
@@ -419,24 +420,28 @@ function SchemaTableItem({
       data-testid="nl2sql-schema-table-item"
     >
       {/* 開閉と挿入のボタンは同じ size（sm）で、行の高さはボタンに任せ、間を gap-text 空ける（#5522）。挿入のボタンは名前を
-          切らずに折り返して高さを伸ばす（`wrap`）ので、開閉のボタンは先頭の行にそろえる（items-start。#6321）。 */}
-      <div className="flex w-full min-w-0 items-start gap-text">
+          切らずに折り返して高さを伸ばす（`wrap`。#6321）ので、開閉のボタンも行の高さまで伸ばし、
+          印は先頭の行に置く（#7691）。 */}
+      <div className="flex w-full min-w-0 items-stretch gap-text">
         {/* chevron=展開/折りたたみ、表名クリック=挿入（列行と同じ「クリック=挿入」で一貫）。 */}
         <Button
           variant="ghost"
           size="sm"
           iconOnly
+          wrap
           type="button"
-          className="shrink-0"
+          className="aspect-auto w-[var(--button-height-sm)] shrink-0 items-start justify-center"
           aria-expanded={expanded}
           aria-label={t("nl2sql.schema.toggleTable", { name: table.logical_name })}
           onClick={() => onToggleExpanded(schemaTableQualifiedName(table))}
         >
-          <DisclosureChevron expanded={expanded} size={16} />
+          <span className="flex h-5 items-center">
+            <DisclosureChevron expanded={expanded} size={16} />
+          </span>
         </Button>
-        {/* 論理名と修飾名は名前として読む値なので末尾を省略しない（#6321）。1 行に入らなければ修飾名を次の行へ回し、
-            それでも入らなければ論理名は折り返し、修飾名は区切りの位置でだけ折る（DbObjectName の既定 = IdentifierText。
-            decisions-lists-chat.md「識別子の見せ方」）。読み上げ名は見えている中身から作り（aria-label で
+        {/* 論理名と修飾名は名前として読む値なので末尾を省略しない（#6321）。名前の長さで札の形が変わらないよう、常に
+            論理名の下に修飾名を置く（#7691）。入らなければ論理名は折り返し、修飾名は区切りの位置でだけ折る（DbObjectName の既定
+            = IdentifierText。decisions-lists-chat.md「識別子の見せ方」）。読み上げ名は見えている中身から作り（aria-label で
             上書きしない。WCAG 2.5.3）、`<wbr>` の空白が入らない元の文字にする（inAccessibleName。#7519）。 */}
         <Button
           variant="ghost"
@@ -448,12 +453,12 @@ function SchemaTableItem({
           onClick={() => onInsert(tableInsertText)}
           className="group w-full min-w-0 flex-1"
         >
-          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-action">
-            <span className="min-w-0 text-sm font-medium text-fg">{table.logical_name}</span>
+          <span className="grid min-w-0 flex-1 justify-items-start">
+            {logicalName ? <span className="min-w-0 text-sm font-medium text-fg">{logicalName}</span> : null}
             {/* 所有者は修飾名に含まれるため、別の owner バッジは置かない（#555）。 */}
             <DbObjectName
               value={qualifiedName}
-              size="xs"
+              size={logicalName ? "xs" : "sm"}
               interactive
               inAccessibleName
               className="min-w-0"
@@ -461,7 +466,7 @@ function SchemaTableItem({
             />
           </span>
           <span className="flex shrink-0 items-center gap-action text-xs text-fg-muted">
-            {rowsLabel}
+            {table.row_count == null ? null : t("schema.table.rows", { count: formatSchemaCount(table.row_count) })}
             <Plus
               size={14}
               className="text-accent-fg opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
@@ -530,7 +535,7 @@ function SchemaColumnItem({
         onClick={() => onInsert(insertText)}
         className="group w-full min-w-0" trailingIcon={Plus}>
         <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-action">
-          <span className="min-w-0 text-sm text-fg">{column.logical_name}</span>
+          {column.logical_name === column.column_name ? null : <span className="min-w-0 text-sm text-fg">{column.logical_name}</span>}
           <IdentifierText value={physicalLabel} inAccessibleName className="min-w-0 text-xs text-fg-muted" />
         </span>
       </Button>

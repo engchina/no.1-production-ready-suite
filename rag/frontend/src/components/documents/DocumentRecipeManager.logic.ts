@@ -74,7 +74,7 @@ export function resolveSelectedRecipe(
   return recipes.find((recipe) => recipe.recipe_id === requestedRecipeId) ?? recipes[0] ?? null;
 }
 
-export function recipeIsActive(recipe: DocumentRecipeView) {
+export function recipeIsActive(recipe: Pick<DocumentRecipeView, "steps">) {
   return recipe.steps.some((step) => step.status === "QUEUED" || step.status === "RUNNING");
 }
 

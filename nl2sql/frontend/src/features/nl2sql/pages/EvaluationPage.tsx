@@ -61,12 +61,13 @@ import { selectAiCredentialPreconditionItem } from "@production-ready/system-set
 import { useSelectAiCredentialReadiness } from "@production-ready/system-settings/sql-screens/useSelectAiCredentialReadiness";
 
 import { ErrorState, LoadingState } from "@/components/StateViews";
-import { FileDropzone, FileImportIssues } from "@production-ready/system-settings";
+import { deletedUserLabel, FileDropzone, FileImportIssues } from "@production-ready/system-settings";
 import { ApiError, apiDelete, apiFetch, apiGet, apiPost, apiPostForm } from "@/lib/api";
 import { downloadBlob, downloadFilename } from "@/lib/download";
 import { t } from "@/lib/i18n";
 import { listCountLabels } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 import { APP_ROUTES } from "@/lib/routes";
+import { formatElapsedDuration as formatElapsed } from "@/lib/operationTiming";
 import { useWorkspacePaging } from "@/lib/use-workspace-paging";
 import { useWorkspaceState } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
@@ -1065,7 +1066,7 @@ function JobTable({
           narrow: "hidden",
           wideFrom: "lg",
           className: "break-words",
-          render: (job) => job.actor_display_name || "—",
+          render: (job) => actorName(job) ?? "—",
         },
         {
           key: "actions",
@@ -1145,9 +1146,9 @@ function JobProgress({
         <span className="break-words">
           {t("qualityEvaluation.progress.profile", { profile: profileRecordDisplayLabel(job) })}
         </span>
-        {job.actor_display_name ? (
+        {actorName(job) ? (
           <span className="break-words">
-            {t("qualityEvaluation.progress.actor", { actor: job.actor_display_name })}
+            {t("qualityEvaluation.progress.actor", { actor: actorName(job) ?? "" })}
           </span>
         ) : null}
         <span>{t("qualityEvaluation.progress.attemptTimeout", { seconds: attemptTimeoutSeconds })}</span>
@@ -1310,7 +1311,7 @@ const RESULT_COLUMNS: Array<DataTableColumn<QualityEvaluationResult>> = [
     header: t("qualityEvaluation.details.elapsed"),
     sortable: true,
     className: "whitespace-nowrap py-frame align-top text-fg-muted",
-    render: (result) => `${result.total_elapsed_ms} ms`,
+    render: (result) => formatElapsed(result.total_elapsed_ms),
   },
 ];
 const RESULT_SORT_KEYS = RESULT_COLUMNS.filter((column) => column.sortable).map((column) => column.key);
@@ -1367,7 +1368,7 @@ function ResultTable({
               <VerdictBadge verdict={result.verdict} />
             </div>
             <div className="text-xs font-medium text-fg-muted">
-              #{result.repetition_no} / {result.total_elapsed_ms} ms
+              #{result.repetition_no} / {formatElapsed(result.total_elapsed_ms)}
             </div>
             <div className="space-y-text">
               <div className="text-xs font-medium text-fg-muted">
@@ -1539,6 +1540,11 @@ function VerdictBadge({
       label={`${verdictLabel(verdict)}${count === undefined ? "" : ` ${count}`}`}
     />
   );
+}
+
+/** 評価を実行した利用者（記録が無ければ null、削除済みは「（削除済みのユーザー）」）。 */
+function actorName(job: Pick<QualityEvaluationJobSummary, "actor_display_name">): string | null {
+  return job.actor_display_name === "" ? deletedUserLabel() : (job.actor_display_name ?? null);
 }
 
 function statusLabel(status: QualityEvaluationStatus) {

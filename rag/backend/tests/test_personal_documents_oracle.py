@@ -745,6 +745,11 @@ def test_same_file_is_not_a_duplicate_across_owners(world: World) -> None:
     # 本人が同じ内容をもう一度登録したときだけ、重複になる。
     again = _upload(world.headers["owner"], "again.txt", world.body).json()["data"]
     assert again["items"][0]["duplicate_of_document_id"] == world.personal
+    assert (again["duplicate_count"], again["not_started_count"]) == (1, 0)
+    detail = client.get(
+        f"/api/personal-documents/{again['items'][0]['id']}", headers=world.headers["owner"]
+    )
+    assert detail.json()["data"]["duplicate_source"]["id"] == world.personal
 
 
 # ---- 上限と取り込みの順番 ----

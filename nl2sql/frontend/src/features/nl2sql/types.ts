@@ -255,7 +255,7 @@ export interface QualityEvaluationJobSummary {
   result_summary?: QualityEvaluationResultSummary | null;
   /** 判定の正解率（正しい ÷ 全試行）。終わっていない・結果が無い評価は null。 */
   correct_rate?: number | null;
-  /** 実行した利用者の表示名（引けなければ null）。 */
+  /** 実行した利用者の表示名（記録が無ければ null、削除済みは空）。 */
   actor_display_name?: string | null;
   error_message: string;
   heartbeat_at?: string | null;
@@ -1198,6 +1198,8 @@ export interface SyntheticDataResultsData {
 export interface CsvImportColumn {
   source_name: string;
   column_name: string;
+  /** 見出しから自動で付けた列名。`column_names`・`column_types` の key に使う。 */
+  default_column_name: string;
   data_type: string;
   nullable: boolean;
 }

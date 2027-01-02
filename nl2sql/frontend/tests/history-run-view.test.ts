@@ -53,7 +53,7 @@ test("history rows map to the common status, kind and executor", () => {
   assert.deepEqual(historyExecutor(own), { name: "山田", isSelf: true });
   assert.deepEqual(historyExecutor({ ...base, actor_user_uuid: "" }), { name: "記録なし", isSelf: true });
   assert.deepEqual(historyExecutor({ ...base, actor_user_uuid: "gone", executed_by_me: false }), {
-    name: "削除済みのユーザー",
+    name: "（削除済みのユーザー）",
     isSelf: false,
   });
 });
@@ -124,7 +124,7 @@ test("停止の行は状態「停止」と、取り消した人と入口の「�
   assert.equal(view(cancelled({ ...recorded, via: "mcp", api_key_name: "合成のキー" })), "管理者 · MCP（合成のキー）");
   assert.equal(view(cancelled({ ...recorded, via: "mcp" })), "管理者 · MCP");
   assert.equal(view(cancelled({ ...recorded, via: "agent_run", by_me: true })), "自分 · Agent の実行から");
-  assert.equal(view(cancelled({ ...recorded, via: "screen", actor_display_name: "" })), "削除済みのユーザー · 画面");
+  assert.equal(view(cancelled({ ...recorded, via: "screen", actor_display_name: "" })), "（削除済みのユーザー） · 画面");
   assert.equal(view(cancelled({ ...recorded, via: "screen", actor_recorded: false, actor_display_name: "" })), "画面");
   // 停止でない行・記録の無い行は「取消」を出さない。
   assert.equal(view({ ...base, cancellation: { ...recorded, via: "screen" } }), null);

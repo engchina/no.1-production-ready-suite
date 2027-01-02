@@ -1313,6 +1313,24 @@ for (const scenario of metadataScenarios) {
     expect(fit.overflowY).toBe("auto");
   });
 
+  test(`${scenario.title}は候補が少ないと一覧が中身の高さになり、「情報を取得」が画面に入る (#7691)`, { tag: "@responsive" }, async ({ page }) => {
+    await mockMetadataManagementApi(page, {
+      empty: true,
+      extraTableItems: ["ORDERS", "ITEMS", "STORES"].map((name) => ({
+        name, owner: "APP", object_type: "table" as const, row_count: null, comment: "",
+      })),
+    });
+    await page.goto(scenario.path);
+
+    const list = page.getByTestId(`${scenario.idPrefix}-target-scroll-region`);
+    await expect(list.getByRole("option")).toHaveCount(3);
+    const blank = await list.evaluate((node) =>
+      node.getBoundingClientRect().bottom - node.querySelector('[role="option"]:last-of-type')!.getBoundingClientRect().bottom);
+    expect(blank).toBeLessThanOrEqual(8);
+    if (page.viewportSize()!.width >= 768)
+      await expect(page.getByRole("button", { name: "情報を取得", exact: true })).toBeInViewport({ ratio: 1 });
+  });
+
   test(`${scenario.title}は検索・所有者・種類フィルタを共通配置する`, { tag: "@responsive" }, async ({ page }) => {
     await mockOwnerFilterDbAdminObjectsApi(page);
     const ownerPrefixRequests: string[] = [];
@@ -1441,9 +1459,9 @@ for (const scenario of metadataScenarios) {
   });
 }
 
-test("合成データ生成は対象テーブル一覧を 5 / 10 行の固定高さに収める", { tag: "@responsive" }, async ({ page }) => {
+for (const count of [14, 2]) test(`合成データ生成は対象テーブル一覧を 5 / 10 行までの中身の高さにする（${count} 件）`, { tag: "@responsive" }, async ({ page }) => {
   const syntheticTables = Array.from(
-    { length: 14 },
+    { length: count },
     (_, index) => `APP.SYNTHETIC_TABLE_${String(index + 1).padStart(2, "0")}`
   );
   await mockDataManagementApi(page);
@@ -1477,8 +1495,10 @@ test("合成データ生成は対象テーブル一覧を 5 / 10 行の固定高
     scrolls: node.scrollHeight > node.clientHeight,
   }));
   const narrow = page.viewportSize()!.width < 768;
-  expect(Math.abs(fit.listHeight - (narrow ? 247 : 492))).toBeLessThanOrEqual(4);
-  expect(fit.scrolls).toBe(true);
+  // 少ない件数では空白の枠を残さない（#7691）。
+  if (count === 2) expect(fit.listHeight).toBeLessThan(150);
+  else expect(Math.abs(fit.listHeight - (narrow ? 247 : 492))).toBeLessThanOrEqual(4);
+  expect(fit.scrolls).toBe(count !== 2);
 });
 
 test("データ管理のテーブル・ビュー件数 badge は API 総数を表示する", async ({ page }) => {

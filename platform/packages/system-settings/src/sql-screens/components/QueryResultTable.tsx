@@ -80,7 +80,7 @@ export function QueryResultTable({
             {contextKey ? (
               <StatusBadge
                 icon={false}
-                variant={results.vpd_context_enforced ? "info" : "neutral"}
+                variant="neutral"
                 label={t(contextKey)}
               />
             ) : null}

@@ -3145,7 +3145,7 @@ def test_document_content_missing_original_returns_reason_and_next_action(
         assert resp.json()["error_messages"] == [
             "原本ファイルが保存先にありません。文書をアップロードし直してください。"
         ]
-        # 画面はこの code のときだけ iframe に戻さず理由を出す。
+        # 画面は理由と再試行を出す（案内だけにするのは、描けないファイルの 422。#7660）。
         assert resp.json()["error_code"] == "RAG_DOCUMENT_FILE_MISSING"
         assert resp.headers["x-request-id"]
 

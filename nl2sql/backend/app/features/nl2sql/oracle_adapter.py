@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import threading
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
@@ -29,6 +30,7 @@ from pr_backend_core.oracle_dsn import (
     apply_cli_connect_mode,
     connect_kwargs_with_retry,
 )
+from pr_backend_core.oracle_errors import oracle_error_codes
 from pr_backend_core.oracle_pool import BoundOraclePool, OraclePoolSize, SharedOraclePool
 from pr_backend_core.oracle_session import (
     init_oracle_session,
@@ -52,6 +54,7 @@ from .models import (
     SELECT_AI_DEFAULT_REGION,
     CsvImportColumn,
     QueryResults,
+    ResultColumnMetadata,
     SchemaAnnotation,
     SchemaCatalog,
     SchemaColumn,
@@ -78,7 +81,11 @@ from .object_visibility import (
     is_user_visible_schema_object,
     user_visible_object_sql_predicate,
 )
-from .oracle_lob import configure_clob_fetch_as_text, configure_connection_clob_fetch_as_text
+from .oracle_lob import (
+    configure_clob_fetch_as_text,
+    configure_connection_clob_fetch_as_text,
+    execute_query_keeping_time_zone,
+)
 from .sql_lexing import _tokens as sql_tokens
 from .sql_semantics import parses_as_query, parses_as_write
 
@@ -87,6 +94,23 @@ logger = logging.getLogger(__name__)
 
 class OracleAdapterError(RuntimeError):
     """Oracle adapter の実行時エラー。"""
+
+
+# 対象が無い・読む権限が無い（ORA-41900 は 26ai の「READ / SELECT の権限が無い」）。
+_TABLE_NOT_VISIBLE_CODES = frozenset({"ORA-00942", "ORA-01031", "ORA-41900"})
+
+
+def _data_plane_select_failure_message(exc: Exception) -> str:
+    """Deep Data Security の対象の利用者に返す SELECT の失敗の文（D-7707）。
+
+    Oracle の生の文は出さずにコードだけを付ける。読む権限が無い表は、存在しない表と同じ文・
+    同じコードにする（権限で見えないことを知らせない）。
+    """
+    codes = oracle_error_codes(exc)
+    logger.warning("oracle_data_plane_select_failed", extra={"oracle_error_codes": codes})
+    if _TABLE_NOT_VISIBLE_CODES.intersection(codes):
+        return "SELECT の実行に失敗しました。表またはビューが見つかりません: ORA-00942"
+    return "SELECT の実行に失敗しました" + (f": {codes[0]}" if codes else "。")
 
 
 class InvalidObjectNameError(OracleAdapterError):
@@ -278,6 +302,20 @@ def _catalog_column_type(
     if name == "RAW" and data_length:
         return f"RAW({int(data_length)})"
     return name
+
+
+# 結果の列の情報に出す、日付・日時の列の型（driver の型の名前 → DB の型の名前）。
+_RESULT_DATE_TYPES = {
+    "DB_TYPE_DATE": "DATE",
+    "DB_TYPE_TIMESTAMP": "TIMESTAMP",
+    "DB_TYPE_TIMESTAMP_TZ": "TIMESTAMP WITH TIME ZONE",
+    "DB_TYPE_TIMESTAMP_LTZ": "TIMESTAMP WITH LOCAL TIME ZONE",
+}
+
+
+def _result_date_type(description: Sequence[Any]) -> str:
+    type_code = description[1] if len(description) > 1 else None
+    return _RESULT_DATE_TYPES.get(getattr(type_code, "name", ""), "")
 
 
 def _coerce_result_value(value: Any) -> Any:
@@ -524,6 +562,62 @@ def _extract_select_statement(text: str) -> str:
 def _quote_identifier(identifier: str) -> str:
     escaped = identifier.replace('"', '""')
     return f'"{escaped}"'
+
+
+def tabular_table_ddl(table_name: str, columns: Sequence[CsvImportColumn]) -> list[str]:
+    """取り込む表の DDL（プレビューと実行で共通。#7689）。
+
+    見出しと列名が違う列は、元の見出しを列のコメントに残す。Oracle の上限（4000 バイト）で切る。
+    """
+    table = _quote_identifier(table_name)
+    definitions = ", ".join(
+        f"{_quote_identifier(column.column_name)} {column.data_type}" for column in columns
+    )
+    statements = [f"CREATE TABLE {table} ({definitions})"]
+    for column in columns:
+        header = column.source_name.strip()
+        if header.upper() == column.column_name:
+            continue
+        comment = header.encode()[:4000].decode(errors="ignore").replace("'", "''")
+        statements.append(
+            f"COMMENT ON COLUMN {table}.{_quote_identifier(column.column_name)} IS '{comment}'"
+        )
+    return statements
+
+
+def match_tabular_columns(
+    columns: Sequence[CsvImportColumn], table_columns: Sequence[tuple[str, str]]
+) -> dict[str, CsvImportColumn]:
+    """取込先の表の列（名前・コメント）とファイルの列を突き合わせる（プレビューと実行で共通）。
+
+    見出しそのものの名前 → 列のコメント（元の見出し）→ 自動で付けた名前の順に合わせる。自動の
+    名前（`COLUMN_2` など）は位置から付くので最後にする。同じコメントの列が 2 つあれば使わない。
+    """
+    comments = Counter(comment.strip().upper() for _name, comment in table_columns)
+    matched: dict[str, CsvImportColumn] = {}
+    remaining = list(columns)
+
+    def match(
+        table_key: Callable[[str, str], str], file_key: Callable[[CsvImportColumn], str]
+    ) -> None:
+        for name, comment in table_columns:
+            key = table_key(name, comment)
+            hit = next((column for column in remaining if key and file_key(column) == key), None)
+            if name not in matched and hit is not None:
+                matched[name] = hit
+                remaining.remove(hit)
+
+    def header(column: CsvImportColumn) -> str:
+        return column.source_name.strip().upper()
+
+    def unique_comment(_name: str, comment: str) -> str:
+        key = comment.strip().upper()
+        return key if comments[key] == 1 else ""
+
+    match(lambda name, _comment: name.upper(), header)
+    match(unique_comment, header)
+    match(lambda name, _comment: name.upper(), lambda column: column.column_name.upper())
+    return matched
 
 
 def _quote_object_identity(identity: OracleObjectIdentity) -> str:
@@ -1054,7 +1148,10 @@ class OracleNl2SqlAdapter:
             with app_connection() as connection:
                 yield connection
             return
-        from app.clients.oracle_runtime import get_oracle_pool_manager
+        from app.clients.oracle_runtime import (
+            DATA_CONNECTION_FAILED_MESSAGE,
+            get_oracle_pool_manager,
+        )
         from app.security.request_actor import current_actor_context
 
         actor = current_actor_context()
@@ -1063,7 +1160,7 @@ class OracleNl2SqlAdapter:
                 yield connection
             return
         if not actor.user_uuid:
-            raise OracleAdapterError("DeepSec データ接続には認証済み application user が必要です。")
+            raise OracleAdapterError(DATA_CONNECTION_FAILED_MESSAGE)
         with get_oracle_pool_manager().data_connection(actor.user_uuid) as connection:
             yield connection
 
@@ -1986,6 +2083,15 @@ class OracleNl2SqlAdapter:
         pool を使わない単発の接続）で読む。DeepSec の DATA USER・業務の実行の pool は使わない。
         `scalar_binds` は識別子の照合などの通常の文字列値。
         """
+        from app.security.request_actor import current_actor_context
+
+        actor = current_actor_context()
+        vpd_context_enforced = (
+            not admin_control_plane
+            and self.settings.oracle_deepsec_enabled
+            and bool(actor.user_uuid)
+            and not actor.is_system_admin
+        )
         connection_cm = (
             self.connection() if admin_control_plane else self.user_data_connection(read_only=True)
         )
@@ -1995,21 +2101,11 @@ class OracleNl2SqlAdapter:
                 self._business_session_time_zone(conn, admin_control_plane=admin_control_plane),
                 conn.cursor() as cursor,
             ):
-                if scalar_binds:
-                    cursor.execute(sql, dict(scalar_binds))
-                else:
-                    cursor.execute(sql)
-                columns, rows, has_more = self._fetch_query_rows(cursor, max_rows)
-            from app.security.request_actor import current_actor_context
-
-            actor = current_actor_context()
-            vpd_context_enforced = (
-                not admin_control_plane
-                and self.settings.oracle_deepsec_enabled
-                and bool(actor.user_uuid)
-                and not actor.is_system_admin
-            )
+                description = execute_query_keeping_time_zone(cursor, sql, scalar_binds)
+                columns, rows, has_more = self._fetch_query_rows(cursor, description, max_rows)
+                column_metadata = self._query_column_metadata(description, columns)
             return QueryResults(
+                column_metadata=column_metadata,
                 columns=columns,
                 rows=rows,
                 total=len(rows),
@@ -2028,6 +2124,8 @@ class OracleNl2SqlAdapter:
         except OracleAdapterError:
             raise
         except Exception as exc:
+            if vpd_context_enforced:
+                raise OracleAdapterError(_data_plane_select_failure_message(exc)) from exc
             raise OracleAdapterError(f"SELECT の実行に失敗しました: {exc}") from exc
 
     def _business_session_time_zone(
@@ -2045,14 +2143,23 @@ class OracleNl2SqlAdapter:
             return nullcontext()
         return local_session_time_zone(connection, session_time_zone_offset(self.settings))
 
+    @staticmethod
+    def _query_column_metadata(
+        description: list[Any], columns: list[str]
+    ) -> list[ResultColumnMetadata]:
+        return [
+            ResultColumnMetadata(name=name, data_type=_result_date_type(column))
+            for name, column in zip(columns, description, strict=True)
+        ]
+
     def _fetch_query_rows(
-        self, cursor: Any, max_rows: int | None
+        self, cursor: Any, description: list[Any], max_rows: int | None
     ) -> tuple[list[str], list[dict[str, Any]], bool]:
         """実行した SELECT の cursor から列の名前（重名は `_2` を付ける）と行を読む。
 
         `max_rows` があればその行数まで（超えたら has_more）、無ければ安全上限で打ち切る。
         """
-        column_names = [description[0] for description in cursor.description or []]
+        column_names = [column[0] for column in description]
         # 既存の一意な名前を予約してから重名列へキーを割り当てる。
         reserved = set(column_names)
         used: set[str] = set()
@@ -2306,9 +2413,11 @@ class OracleNl2SqlAdapter:
         """
         from app.clients.oracle_statement_executor import oracle_statement_executor
 
-        def read_query(cursor: Any) -> tuple[int, QueryResults]:
-            columns, rows, has_more = self._fetch_query_rows(cursor, max_rows)
+        def read_query(cursor: Any, sql: str) -> tuple[int, QueryResults]:
+            description = execute_query_keeping_time_zone(cursor, sql)
+            columns, rows, has_more = self._fetch_query_rows(cursor, description, max_rows)
             return len(rows), QueryResults(
+                column_metadata=self._query_column_metadata(description, columns),
                 columns=columns,
                 rows=rows,
                 total=len(rows),
@@ -2346,10 +2455,7 @@ class OracleNl2SqlAdapter:
         normalized_mode = mode.strip().lower()
         if normalized_mode not in {"create", "replace", "append", "truncate"}:
             raise OracleAdapterError(f"未対応 import mode です: {mode}")
-        column_defs = ", ".join(
-            f"{_quote_identifier(column.column_name)} {column.data_type}" for column in columns
-        )
-        ddl = f"CREATE TABLE {quoted_table} ({column_defs})"
+        create_sql, *comment_sqls = tabular_table_ddl(safe_table, columns)
         bind_names = [f"c{index}" for index, _column in enumerate(columns)]
         insert_sql = (
             f"INSERT INTO {quoted_table} "  # nosec B608
@@ -2395,8 +2501,14 @@ class OracleNl2SqlAdapter:
             if normalized_mode in {"replace", "create"}:
                 if normalized_mode == "replace":
                     self._drop_best_effort(cursor, f"DROP TABLE {quoted_table} PURGE", {})
-                self._execute_plsql_like(cursor, ddl, {})
+                self._execute_plsql_like(cursor, create_sql, {})
                 created_table = True
+                try:
+                    for comment_sql in comment_sqls:
+                        self._execute_plsql_like(cursor, comment_sql, {})
+                except OracleAdapterError:
+                    cleanup_created_table()
+                    raise
             elif normalized_mode == "truncate":
                 # TRUNCATE は暗黙 commit されるため、後続 INSERT 失敗時に既存行を戻せない。
                 # DELETE と INSERT を同一 transaction に置き、全件成功時だけ commit する。
@@ -2441,7 +2553,7 @@ class OracleNl2SqlAdapter:
             "table_name": safe_table,
             "row_count": len(bind_rows),
             "mode": normalized_mode,
-            "ddl": ddl,
+            "ddl": ";\n".join([create_sql, *comment_sqls]),
             "insert_sql": insert_sql,
         }
 
@@ -2632,7 +2744,7 @@ class OracleNl2SqlAdapter:
     ) -> dict[str, Any]:
         """既存テーブルへ CSV 行を投入する(SQL Assist upload_csv_data の再マップ)。
 
-        CSV 列名とテーブル列名を大文字比較でマッチングし、行ごとに INSERT して
+        CSV の見出しをテーブルの列名・列のコメントと突き合わせ、行ごとに INSERT して
         エラー先頭 5 件を収集する。追記は成功 1 件以上で commit、全置換は全件成功時だけ
         DELETE と INSERT を commit する。
         """
@@ -2642,28 +2754,33 @@ class OracleNl2SqlAdapter:
         with self.connection() as conn, conn.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT column_name, data_type
-                FROM all_tab_columns
-                WHERE owner = :owner AND table_name = :table_name
-                ORDER BY column_id
+                SELECT c.column_name, c.data_type, m.comments
+                FROM all_tab_columns c
+                LEFT JOIN all_col_comments m
+                  ON m.owner = c.owner
+                 AND m.table_name = c.table_name
+                 AND m.column_name = c.column_name
+                WHERE c.owner = :owner AND c.table_name = :table_name
+                ORDER BY c.column_id
                 """,
                 {"owner": identity.owner, "table_name": safe_table},
             )
-            table_columns = [(str(row[0] or ""), str(row[1] or "")) for row in cursor.fetchall()]
+            table_columns = [
+                (str(row[0] or ""), str(row[1] or ""), str(row[2] or ""))
+                for row in cursor.fetchall()
+            ]
             if not table_columns:
                 raise OracleAdapterError(
                     f"{identity.qualified_name}: テーブルが見つからないか列がありません。"
                 )
-            csv_by_upper: dict[str, CsvImportColumn] = {}
-            for column in columns:
-                for key in (column.source_name.strip().upper(), column.column_name.upper()):
-                    if key and key not in csv_by_upper:
-                        csv_by_upper[key] = column
-            matched: list[tuple[str, str, CsvImportColumn]] = []
-            for name, data_type in table_columns:
-                csv_column = csv_by_upper.get(name.upper())
-                if csv_column is not None:
-                    matched.append((name, data_type, csv_column))
+            hits = match_tabular_columns(
+                columns, [(name, comment) for name, _type, comment in table_columns]
+            )
+            matched = [
+                (name, data_type, hits[name])
+                for name, data_type, _comment in table_columns
+                if name in hits
+            ]
             if not matched:
                 raise OracleAdapterError(
                     "CSV の列名がテーブルの列名と一致しません。ヘッダ行を確認してください。"
@@ -2970,15 +3087,10 @@ class OracleNl2SqlAdapter:
                     tuple(_coerce_result_value(value) for value in row) for row in rows
                 ]
             except Exception as exc:
-                message = str(exc)
-                if "ORA-00942" in message or "ORA-04043" in message:
-                    raise OracleAdapterError(
-                        "Select AI feedback vector table が未作成です。"
-                        "feedback vector index を再構築してください。"
-                    ) from exc
-                raise OracleAdapterError(
-                    f"Select AI feedback entries の取得に失敗しました: {message}"
-                ) from exc
+                if not {"ORA-00942", "ORA-04043"}.isdisjoint(oracle_error_codes(exc)):
+                    # 表は最初の登録で作られる。まだ無いのは 0 件で、失敗ではない（#7693）。
+                    return {"profile_name": safe_profile, "items": [], "total": 0}
+                raise OracleAdapterError(f"Select AI feedback の取得に失敗しました: {exc}") from exc
         items: list[dict[str, Any]] = []
         for row in materialized_rows:
             attributes_text = _coerce_text(row[3] if len(row) > 3 else "")

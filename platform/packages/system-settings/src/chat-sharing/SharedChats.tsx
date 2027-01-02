@@ -14,6 +14,7 @@ import {
   WithoutDownloads,
 } from "@production-ready/ui";
 
+import { deletedUserLabel } from "../users-roles/userDisplayName";
 import { CHAT_SHARING_MESSAGES as m } from "./messages";
 import {
   SHARED_CHATS_QUERY_KEY,
@@ -92,7 +93,7 @@ export function ChatHistoryTabs({
             title: item.title,
             meta: m.receivedMeta
               .replace("{date}", item.shared_at ? dateFormatter.format(item.shared_at) : "")
-              .replace("{name}", item.owner_name || m.ownerMissing),
+              .replace("{name}", item.owner_name || deletedUserLabel()),
           }))}
           currentId={sharedChat?.conversation_id}
           onSelect={(row) => {
@@ -145,7 +146,7 @@ export function sharedChatLayoutProps(chat: SharedChatRef) {
     download: null,
     composer: (
       <ChatReadOnlyNotice
-        labels={{ title: m.noticeTitle.replace("{name}", chat.owner_name || m.ownerMissing), message: m.noticeMessage }}
+        labels={{ title: m.noticeTitle.replace("{name}", chat.owner_name || deletedUserLabel()), message: m.noticeMessage }}
         testIdPrefix="shared-chat"
       />
     ),

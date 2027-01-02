@@ -608,8 +608,8 @@ def _service_unavailable_message(
         )
     if reason == "adapter_password_protected":
         return (
-            "この PDF はパスワードで保護されているため、取込を止めました。"
-            f"保護を外した PDF を登録し直してください。{warning_suffix}"
+            "このファイルはパスワードで保護されているため、取込を止めました。"
+            f"保護を外したファイルを登録し直してください。{warning_suffix}"
         )
     if reason == "unconfigured":
         return (

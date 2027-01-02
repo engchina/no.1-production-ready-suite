@@ -510,12 +510,15 @@ export interface BatchUploadResult {
 export interface PersonalDocument extends DocumentSummary {
   /** 自分の資料か。SYSTEM_ADMIN が見る他の利用者の資料は false（表示と削除だけ）。 */
   owned: boolean;
+  /** 削除済みの持ち主は「名前（削除済み）」。名前が残っていなければ空（D-7684）。 */
   owner_display_name: string;
   owner_deleted: boolean;
 }
 
 export interface PersonalDocumentDetail extends PersonalDocument {
   error_message: string | null;
+  /** 同じ内容のため取り込まない資料の、重複元（同じ持ち主の資料だけ）。 */
+  duplicate_source: DuplicateDocumentRef | null;
 }
 
 /** 自分の個人用の資料の件数・大きさと上限。 */
@@ -528,6 +531,7 @@ export interface PersonalDocumentUsage {
 }
 
 export interface PersonalUploadResult extends BatchUploadResult {
+  duplicate_count: number;
   not_started_count: number;
 }
 

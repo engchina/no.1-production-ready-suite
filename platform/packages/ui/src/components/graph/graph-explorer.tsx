@@ -1260,7 +1260,7 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
             </div>
           )}
           {presentEdgeKinds.length > 0 && (
-            <GraphLegend placement="inline" label={labels.edgeKinds} testId={testId ? `${testId}-edge-kinds` : undefined}
+            <GraphLegend label={labels.edgeKinds} testId={testId ? `${testId}-edge-kinds` : undefined}
               items={presentEdgeKinds.map((kind) => ({
                 id: kind.id,
                 label: kind.label,

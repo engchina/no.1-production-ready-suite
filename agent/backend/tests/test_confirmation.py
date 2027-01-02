@@ -83,6 +83,7 @@ from app.features.agent.support_task import (
     NL2SQL_ANSWER_FROM_USER_INSTRUCTION,
     RAG_QUESTION_SCOPE_DESCRIPTION,
     assume_step,
+    nl2sql_clarification,
     nl2sql_pending_in_run,
     nl2sql_query_of_job,
     nl2sql_settles,
@@ -913,6 +914,26 @@ def test_multiple_rag_clarification_is_a_multiple_selection_card() -> None:
     assert multiple.selection == "multiple"
     [single] = items_from_pending([RAG_QUESTION], "rag")
     assert single.selection == "single"
+
+
+def test_nl2sql_choices_keep_the_description_from_nl2sql() -> None:
+    """業務の名前の選択肢に、NL2SQL が返した物理名の説明を添えてカードに出す（#7696）。"""
+
+    output = nl2sql_needs_clarification(
+        question="どの表を使いますか？",
+        candidates=[
+            {"id": "t-1", "label": "受注", "description": "APP.ORDERS", "refs": "APP.ORDERS"},
+            {"id": "t-2", "label": "受注の明細", "description": "", "refs": "APP.ORDER_LINES"},
+        ],
+    )
+    pending = nl2sql_clarification(output, {"question": GOAL}, tool_name="nl2sql__nl2sql_query")
+    assert pending is not None
+    [item] = items_from_pending([pending], "nl2sql")
+    assert item.selection == "single"
+    assert [(option.label, option.description) for option in item.options] == [
+        ("受注", "APP.ORDERS"),
+        ("受注の明細", ""),
+    ]
 
 
 def test_nl2sql_clarification_card_passes_the_answer_to_nl2sql_query(

@@ -287,8 +287,8 @@ def test_nl2sql_clarification_is_asked_one_at_a_time_and_the_answer_continues_th
     assert pending["requirement_session_id"] == "qs-1"
     assert pending["condition_id"] == "item-period"
     assert pending["candidates"] == [
-        {"id": "c-order", "label": "SALES.ORDER_DATE（受注日）"},
-        {"id": "c-ship", "label": "SALES.SHIP_DATE（出荷日）"},
+        {"id": "c-order", "label": "SALES.ORDER_DATE（受注日）", "description": ""},
+        {"id": "c-ship", "label": "SALES.SHIP_DATE（出荷日）", "description": ""},
     ]
     assert (pending["profile_id"], pending["nl2sql_question"]) == (PROFILE, GOAL)
 

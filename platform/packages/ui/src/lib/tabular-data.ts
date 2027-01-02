@@ -117,6 +117,16 @@ function buildRows(rawRows: unknown[], columns: SourceColumn[]): TabularCellValu
   return rows;
 }
 
+/** 列の情報（`column_metadata`。NL2SQL の MCP の出力）にある型を、型の無い列に足す。 */
+function addColumnDataTypes(columns: SourceColumn[], metadata: unknown): void {
+  if (!Array.isArray(metadata)) return;
+  for (const item of metadata) {
+    if (!isPlainObject(item) || typeof item.data_type !== "string" || !item.data_type) continue;
+    const column = columns.find(({ key }) => key === item.name)?.column;
+    if (column) column.type ??= item.data_type;
+  }
+}
+
 function tabularFromRows(
   rawRows: unknown[],
   rawColumns: unknown,
@@ -131,6 +141,7 @@ function tabularFromRows(
     columns = columnsFromRecords(rawRows as Record<string, unknown>[]);
   }
   if (columns.length === 0) return null;
+  addColumnDataTypes(columns, meta.column_metadata);
   const rows = buildRows(rawRows, columns);
   if (!rows) return null;
   return {

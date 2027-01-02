@@ -1611,7 +1611,7 @@ export function OntologyBuildSection({
                         <span className="min-w-0 break-all text-fg">{source.filename}</span>
                         <span className="flex items-center gap-action">
                           <span className="text-xs tabular-nums text-fg-muted">
-                            {source.extracted_chunk_count ?? 0} chunks
+                            {t("profiles.ontologyBuild.sourceChunks", { count: source.extracted_chunk_count ?? 0 })}
                           </span>
                           <StatusBadge
                             variant={

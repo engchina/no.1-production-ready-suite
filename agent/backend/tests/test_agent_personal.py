@@ -21,6 +21,7 @@ from security_support import (
     login_configured_admin,
 )
 
+from app.features.agent.automations import automation_store
 from app.features.agent.runtime import runtime_repository
 from app.security.permissions import ADMIN, AGENTS_BUILD, RUNS_OPERATE
 from app.security.service import set_security_service
@@ -113,6 +114,30 @@ def test_builder_owns_and_manages_own_agent(auth: ProductionAuth, scheduled: lis
     assert "personal-2523" in {item["id"] for item in listed["agents"]}
     assert listed["owner_display_names"][builder.user_uuid] == "builder-2523"
 
+    # 持ち主が見られない自動実行は、あることだけを伝えて名前を出さない（#7699）。
+    automation = client.post(
+        "/api/automations",
+        json={"agent_id": "personal-2523", "name": "管理者の自動実行", "goal": "要約"},
+        headers=admin,
+    )
+    assert automation.status_code == 200, automation.text
+    mine = login("builder-2523")
+    try:
+        blocked = client.delete("/api/agents/personal-2523", headers=mine)
+    finally:
+        automation_store.delete(automation.json()["data"]["id"])
+    assert blocked.status_code == 409
+    assert blocked.json()["error_messages"] == [
+        "この業務 Agent は有効な自動実行が使っています。Agent 管理の担当者に連絡してください。"
+    ]
+
+    # 自分の作成した Run が終わっていれば削除できる。ほかの利用者は消せない。
+    for run_id in scheduled:
+        runtime_repository.cancel_run(run_id)
+    assert (
+        client.delete("/api/agents/personal-2523", headers=login("other-2523")).status_code == 404
+    )
+    mine = login("builder-2523")
     assert client.delete("/api/agents/personal-2523", headers=mine).status_code == 200
 
 

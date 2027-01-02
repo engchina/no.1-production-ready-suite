@@ -813,6 +813,7 @@ export {
   resultSummaryText,
   isNullResultValue,
   isNumericResultColumn,
+  readableResultDates,
   resultRowsToCsv,
   resultValueText,
   type ResultFullResultLink,

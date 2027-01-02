@@ -223,7 +223,7 @@ def test_referenced_values_are_copied_from_the_stored_result(run_id: str) -> Non
     assert [cell.number_format for cell in sheet[2]] == [
         "#,##0",
         "@",
-        "yyyy-mm-dd hh:mm",
+        "yyyy-mm-dd hh:mm:ss",
         "0.0%",
         "@",
     ]

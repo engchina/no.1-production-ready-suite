@@ -332,6 +332,26 @@ def names(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.api.routes.evaluation.evaluation_user_names", user_names)
 
 
+@pytest.mark.parametrize(("user_uuid", "expected"), [("gone-uuid", ""), (None, None)])
+async def test_list_api_tells_deleted_users_from_missing_records(
+    api_client: httpx.AsyncClient,
+    store: MemoryEvaluationJobStore,
+    names: None,
+    monkeypatch: pytest.MonkeyPatch,
+    user_uuid: str | None,
+    expected: str | None,
+) -> None:
+    """削除済みの利用者は空文字、実行者の記録が無い評価は null（#7684）。"""
+    await _seed(store, replace(_record("job-known"), user_uuid=user_uuid))
+    _as_viewer(monkeypatch, _OTHER_WITH_PROFILE)
+
+    response = await api_client.get("/api/evaluation/jobs")
+
+    [item] = response.json()["data"]["items"]
+    assert item["actor_display_name"] == expected
+    assert "gone-uuid" not in response.text
+
+
 async def test_list_api_returns_page_with_names(
     api_client: httpx.AsyncClient,
     store: MemoryEvaluationJobStore,

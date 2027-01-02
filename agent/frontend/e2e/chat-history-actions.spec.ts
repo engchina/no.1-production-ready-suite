@@ -113,3 +113,71 @@ test("会話の履歴の行は、日時と往復の数を 1 行で出す（#7510
   await expect(meta).toBeVisible();
   expect(await meta.evaluate((node) => node.getClientRects().length)).toBe(1);
 });
+
+test.describe("ホバーの無い広い端末", () => {
+  test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
+
+  test("操作を常に出し、会話名は操作の手前まで出す（#7677）", async ({ page, mockApi }) => {
+    const title = "とても長い質問".repeat(12);
+    seedThread(mockApi, 1, title);
+    const history = await openHistory(page);
+    const rename = history.getByRole("button", { name: `「${title}」の名前を変更` });
+    await expect(rename.locator("xpath=..")).toHaveCSS("opacity", "1");
+    const name = (await history.getByRole("listitem").locator(`[title="${title}"]`).boundingBox())!;
+    expect(name.x + name.width).toBeLessThanOrEqual((await rename.boundingBox())!.x);
+    await rename.tap();
+    await expect(history.getByRole("textbox", { name: "会話名" })).toBeFocused();
+  });
+});
+
+test("操作が見えない行は、会話名を行の幅いっぱいに出し、行の高さを変えない（#7677）", { tag: "@responsive" }, async ({ page, mockApi, isMobile }) => {
+  const title = "とても長い質問".repeat(12);
+  seedThread(mockApi, 1, title);
+  const history = await openHistory(page);
+  const row = history.getByRole("listitem");
+  const name = row.locator(`[title="${title}"]`);
+  const meta = row.getByText("・1 往復");
+  const rename = row.getByRole("button", { name: `「${title}」の名前を変更` });
+  const box = async (locator: Locator) => (await locator.boundingBox())!;
+  const rowRight = async () => {
+    const { x, width } = await box(row.getByRole("button").first());
+    return x + width;
+  };
+  const nameRight = async () => {
+    const { x, width } = await box(name);
+    return x + width;
+  };
+  await expect(meta).toBeVisible();
+
+  if (isMobile) {
+    // タッチ端末は操作を常に出すので、会話名は操作の手前まで。
+    expect(await nameRight()).toBeLessThanOrEqual((await box(rename)).x);
+    await rename.tap();
+    await expect(history.getByRole("textbox", { name: "会話名" })).toBeFocused();
+    return;
+  }
+
+  await page.mouse.move(0, 0);
+  const actions = rename.locator("xpath=..");
+  await expect(actions).toHaveCSS("opacity", "0");
+  await expect(actions).toHaveCSS("pointer-events", "none");
+  // 右の余白（本文の字下げと同じ 1 段）だけを残す。
+  expect((await rowRight()) - (await nameRight())).toBeLessThanOrEqual(20);
+  const height = (await box(row)).height;
+
+  await row.hover();
+  await expect(actions).toHaveCSS("opacity", "1");
+  expect(await nameRight()).toBeLessThanOrEqual((await box(rename)).x);
+  expect((await box(row)).height).toBe(height);
+
+  // キーボードで移った行でも操作が見えて使える。
+  await page.mouse.move(0, 0);
+  await expect(actions).toHaveCSS("opacity", "0");
+  await row.getByRole("button").first().focus();
+  await expect(actions).toHaveCSS("opacity", "1");
+  expect((await box(row)).height).toBe(height);
+  await page.keyboard.press("Tab");
+  await expect(rename).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(history.getByRole("textbox", { name: "会話名" })).toBeFocused();
+});

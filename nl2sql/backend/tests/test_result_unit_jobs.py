@@ -9,7 +9,7 @@ from test_nl2sql_job_runtime import _repository, _request, _worker
 
 from app.features.mcp.tools import _job_result
 from app.features.nl2sql import result_units
-from app.features.nl2sql.models import JobData, JobStatus, QueryResults
+from app.features.nl2sql.models import JobData, JobStatus, QueryResults, ResultColumnMetadata
 from app.features.nl2sql.ontology_definitions import PropertyDefinition
 from app.settings import get_settings
 
@@ -26,6 +26,7 @@ def test_job_result_unit_metadata_survives_storage_and_mcp(
         service,
         "_mock_execute",
         lambda *_args: QueryResults(
+            column_metadata=[ResultColumnMetadata(name="ID", data_type="DATE")],
             columns=["ID"],
             rows=[{"ID": 1}],
             total=1,
@@ -67,6 +68,8 @@ def test_job_result_unit_metadata_survives_storage_and_mcp(
     assert restored.column_metadata == []
     assert restored.columns == results.columns and restored.rows == results.rows
     assert results.column_metadata[0].name == "ID"
+    # 単位の情報を作り直しても、DB が返した列の型を引き継ぐ（D-7694）。
+    assert results.column_metadata[0].data_type == "DATE"
     assert calls == (["pinned_release"] if enabled else [])
     assert results.column_metadata[0].unit == ("declared-unit" if enabled else None), (
         job.result.executable_sql,

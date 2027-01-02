@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from lxml import etree
+from rag_parser_core.input_errors import is_encrypted_office
 from rag_parser_core.preprocess import ConvertOutcome
 from rag_parser_core.source import SourceProfile
 from rag_parser_core.structured_records import (
@@ -248,14 +249,13 @@ def inspect_ole_word(data: bytes) -> list[_Diagnostic]:
     """OLE の複合文書が暗号化されていない Word（.doc）かを確かめる。"""
     import olefile
 
+    if is_encrypted_office(data):
+        raise WordRejected("word_encrypted")
     try:
         ole = olefile.OleFileIO(io.BytesIO(data))
     except Exception as exc:  # olefile は壊れた入力で OSError 以外も出す
         raise WordRejected("word_corrupt") from exc
     with ole:
-        # 暗号化した .docx（Office の暗号化）は EncryptedPackage を持つ OLE の複合文書になる。
-        if ole.exists("EncryptedPackage") or ole.exists("EncryptionInfo"):
-            raise WordRejected("word_encrypted")
         if not ole.exists("WordDocument"):
             raise WordRejected("word_not_word_document")
         try:

@@ -323,7 +323,7 @@ def interrupted(service: Any, oracle: InterruptedOracle, **updates: Any) -> Synt
         "APP.T": {
             "name": "APP.STAGE",
             "object_id": 99,
-            "metadata": {"columns": [["ID"]], "constraints": []},
+            "metadata": {"columns": [["ID", "NUMBER"]], "constraints": []},
             "seeds": [],
         }
     }

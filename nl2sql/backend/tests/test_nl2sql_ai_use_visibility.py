@@ -62,7 +62,7 @@ def _http(principal: Any) -> Request:
 
 
 class _Names:
-    """共通の表示名（`gone` は削除済みの利用者で、表示名を引けない）。"""
+    """共通の表示名（`gone` は名前の残っていない削除済みの利用者）。"""
 
     def display_identities(self, user_uuids: list[str]) -> dict[str, UserIdentity]:
         return {
@@ -70,6 +70,15 @@ class _Names:
             for uuid in user_uuids
             if uuid != "gone"
         }
+
+    def display_names(self, user_uuids: list[str]) -> dict[str, str]:
+        return {
+            uuid: identity.display_name
+            for uuid, identity in self.display_identities(user_uuids).items()
+        }
+
+    def deleted_user_names(self, _user_uuids: object) -> dict[str, str]:
+        return {}
 
 
 ADMIN = _principal("admin", admin=True)

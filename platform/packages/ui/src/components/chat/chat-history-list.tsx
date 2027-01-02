@@ -131,6 +131,15 @@ function HistoryPagination({ pagination, testId }: { pagination: ChatHistoryPagi
   return <OffsetPagination {...pagination} hideSinglePage testId={testId} className={HISTORY_PAGINATION_CLASS} />;
 }
 
+/**
+ * 開いていない行の操作は、ホバー・フォーカスの間だけ見せる（sm 以上で、ホバーできる端末だけ。タッチ端末は常に見せる）。
+ * 見えない間は押せないようにし、Tab では届くように場所は残す。会話名は同じ条件で操作の列へ広げる（#7677）。
+ */
+const HIDDEN_ACTIONS_CLASS =
+  "sm:[@media(hover:hover)]:pointer-events-none sm:[@media(hover:hover)]:opacity-0 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100";
+const HIDDEN_ACTIONS_TITLE_CLASS =
+  "sm:[@media(hover:hover)]:col-end-3 sm:group-focus-within:col-end-2 sm:group-hover:col-end-2";
+
 export function ChatHistoryList(props: ChatHistoryListProps) {
   const { search, stale = false, loading, waiting, error, items, pagination } = props;
   const id = useId();
@@ -283,7 +292,12 @@ function HistoryBody({
                     )}
                   >
                     <span
-                      className={cn("col-start-1 truncate font-medium", (actions || excerpt) && "self-center")}
+                      // 操作が見えない間は、その列まで会話名に使う（操作の列は残るので行の高さは変わらない。#7677）。
+                      className={cn(
+                        "col-start-1 truncate font-medium",
+                        (actions || excerpt) && "self-center",
+                        actions && !current && HIDDEN_ACTIONS_TITLE_CLASS
+                      )}
                       title={item.title}
                     >
                       {item.match ? <CodepointHighlight text={item.title} ranges={item.match.title_ranges} /> : item.title}
@@ -303,8 +317,8 @@ function HistoryBody({
                   {actions ? (
                     <div
                       className={cn(
-                        "col-start-2 row-start-1 flex items-center gap-text self-center pr-text pt-text transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100",
-                        current && "sm:opacity-100"
+                        "col-start-2 row-start-1 flex items-center gap-text self-center pr-text pt-text",
+                        !current && HIDDEN_ACTIONS_CLASS
                       )}
                     >
                       {actions}

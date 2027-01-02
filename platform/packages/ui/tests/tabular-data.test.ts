@@ -41,6 +41,15 @@ describe("toTabularData", () => {
     });
   });
 
+  it("列の情報（column_metadata）にある日付の型を、列に足す（D-7694）", () => {
+    const data = toTabularData({
+      columns: ["D", "N"],
+      rows: [{ D: "2026-11-05T00:00:00", N: 1 }],
+      column_metadata: [{ name: "D", data_type: "DATE" }, { name: "N", data_type: "" }],
+    });
+    expect(data?.columns).toEqual([{ name: "D", type: "DATE" }, { name: "N" }]);
+  });
+
   it("`{ name, label, type }` の列と配列の行を扱い、行に足りないセルは null", () => {
     const data = toTabularData({
       columns: [

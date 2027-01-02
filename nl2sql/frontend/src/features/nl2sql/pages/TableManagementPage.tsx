@@ -7,7 +7,7 @@ import {
   useWorkspaceActive,
   useWorkspaceUrlSelection,
 } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Code2, Download, Eye, RefreshCw, Table2, Trash2, Upload } from "lucide-react";
 
 import {
@@ -143,6 +143,30 @@ function ImportResultPanel({ result }: { result: DbAdminImportTabularData }) {
   );
 }
 
+type ImportColumnEdit = { name: string; type: string };
+/** key は見出しから自動で付けた列名（API の `default_column_name`）。 */
+type ImportColumnEdits = Record<string, ImportColumnEdit>;
+
+/** 列名の形と重複の誤り（backend も同じ条件で確かめる）。 */
+function importColumnNameErrors(edits: ImportColumnEdits): Record<string, string> {
+  const names = Object.values(edits).map((edit) => edit.name.trim().toUpperCase());
+  const errors: Record<string, string> = {};
+  for (const [key, edit] of Object.entries(edits)) {
+    const name = edit.name.trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9_]{0,127}$/.test(name)) errors[key] = t("tableMgmt.importWizard.columnNameInvalid");
+    else if (names.filter((other) => other === name).length > 1) errors[key] = t("tableMgmt.importWizard.columnNameDuplicate");
+  }
+  return errors;
+}
+
+/** 画面の列名と型が、直前のプレビューの結果と同じか（違えば実行させない）。 */
+function importColumnsPreviewed(result: DbAdminImportTabularData | null, edits: ImportColumnEdits): boolean {
+  return Boolean(result?.columns.every((column) => {
+    const edit = edits[column.default_column_name];
+    return edit?.name === column.column_name && edit.type === column.data_type;
+  }));
+}
+
 function ImportWizard({
   table,
   sheet,
@@ -165,8 +189,8 @@ function ImportWizard({
   onClear,
   onExecute,
   onPreview,
-  columnTypes,
-  onColumnTypeChange,
+  columnEdits,
+  onColumnEdit,
   onConfirmationChange,
   onReturnToList,
 }: {
@@ -192,8 +216,8 @@ function ImportWizard({
   onClear: () => void;
   onExecute: () => void;
   onPreview: () => void;
-  columnTypes: Record<string, string>;
-  onColumnTypeChange: (column: string, dataType: string) => void;
+  columnEdits: ImportColumnEdits;
+  onColumnEdit: (column: string, edit: Partial<ImportColumnEdit>) => void;
   onConfirmationChange: (value: string) => void;
   onReturnToList: () => void;
 }) {
@@ -205,12 +229,13 @@ function ImportWizard({
   const isConfirmed = confirmation.trim() === "ADMIN_EXECUTE";
   const lowerFilename = filename.trim().toLowerCase();
   const sheetRequired = lowerFilename ? !lowerFilename.endsWith(".csv") : true;
+  const nameErrors = importColumnNameErrors(columnEdits);
   const canExecute =
     Boolean(table.trim()) &&
     fileReady &&
     (!sheetRequired || Boolean(sheet.trim())) &&
     isConfirmed && Boolean(result) &&
-    Boolean(result?.columns.every((column) => columnTypes[column.column_name] === column.data_type));
+    importColumnsPreviewed(result, columnEdits);
 
   return (
     <div className="grid gap-block">
@@ -268,23 +293,36 @@ function ImportWizard({
 
       <div className="grid gap-block">
         <Button type="button" icon={Eye} onClick={onPreview} loading={loading}
-          disabled={!table.trim() || !fileReady || (sheetRequired && !sheet.trim())}
+          disabled={!table.trim() || !fileReady || (sheetRequired && !sheet.trim()) || Object.keys(nameErrors).length > 0}
           data-testid="table-import-preview-button">
           {t("tableMgmt.importWizard.preview")}
         </Button>
         {result && !result.executed && (
           // 取り込むファイルの列の数だけ欄が増えるので、高い行の一覧の高さで止める（上限の無いフォームの繰り返し。#4636）。
-          <ListScrollRegion size="card" label={listScrollLabel(t("tableMgmt.importWizard.columnTypesLabel"))} testId="table-import-column-types">
+          <div className="grid gap-block">
+          <p className="text-xs text-fg-muted">{t("tableMgmt.importWizard.columnsHint")}</p>
+          <ListScrollRegion size="card" label={listScrollLabel(t("tableMgmt.importWizard.columnsLabel"))} testId="table-import-columns">
           <FormGrid>
-            {result.columns.map((column) => (
-              <TextField key={column.column_name} id={`table-import-column-${column.column_name}`}
-                label={column.column_name} value={columnTypes[column.column_name] ?? column.data_type}
-                disabled={loading} width="md"
-                helper={t("tableMgmt.importWizard.columnTypeHint")}
-                onValueChange={(value) => onColumnTypeChange(column.column_name, value)} />
-            ))}
+            {result.columns.map((column) => {
+              const key = column.default_column_name;
+              return (
+                <Fragment key={key}>
+                  <TextField id={`table-import-column-name-${key}`}
+                    label={t("tableMgmt.importWizard.columnName", { header: column.source_name })}
+                    value={columnEdits[key]?.name ?? column.column_name}
+                    disabled={loading} width="md" error={nameErrors[key]}
+                    onValueChange={(name) => onColumnEdit(key, { name })} />
+                  <TextField id={`table-import-column-type-${key}`}
+                    label={t("tableMgmt.importWizard.columnType", { header: column.source_name })}
+                    value={columnEdits[key]?.type ?? column.data_type}
+                    disabled={loading} width="md"
+                    onValueChange={(type) => onColumnEdit(key, { type })} />
+                </Fragment>
+              );
+            })}
           </FormGrid>
           </ListScrollRegion>
+          </div>
         )}
       </div>
 
@@ -376,7 +414,7 @@ export function TableManagementPage() {
   const [importStep, setImportStep] = useState<ImportStep>("file");
   const [importConfirmation, setImportConfirmation] = useState("");
   const [importResult, setImportResult] = useState<DbAdminImportTabularData | null>(null);
-  const [importColumnTypes, setImportColumnTypes] = useState<Record<string, string>>({});
+  const [importColumnEdits, setImportColumnEdits] = useState<ImportColumnEdits>({});
   useTransientDraftGuard(Boolean(importBase64) && !importResult?.executed);
   const [importError, setImportError] = useState<unknown>(null);
   const [loading, setLoading] = useState("");
@@ -567,7 +605,7 @@ export function TableManagementPage() {
     setImportConfirmation("");
     setImportBase64("");
     setImportResult(null);
-    setImportColumnTypes({});
+    setImportColumnEdits({});
     setImportError(null);
     taskSchemaSync.reset();
     setImportStep("file");
@@ -585,7 +623,7 @@ export function TableManagementPage() {
     setImportFilename("");
     setImportBase64("");
     setImportResult(null);
-    setImportColumnTypes({});
+    setImportColumnEdits({});
     setImportError(null);
     taskSchemaSync.reset();
     setImportStep("file");
@@ -614,7 +652,7 @@ export function TableManagementPage() {
     if (
       Boolean(loading) || !importTable.trim() || !importBase64 ||
       (!preview && (importConfirmation.trim() !== "ADMIN_EXECUTE" || !importResult ||
-        !importResult.columns.every((column) => importColumnTypes[column.column_name] === column.data_type))) ||
+        !importColumnsPreviewed(importResult, importColumnEdits))) ||
       (!importFilename.toLowerCase().endsWith(".csv") && !importSheet.trim())
     ) return;
     setLoading(preview ? "import-preview" : "import-tabular");
@@ -629,12 +667,15 @@ export function TableManagementPage() {
         sheet_name: importSheet,
         mode: "create",
         preview,
-        column_types: importColumnTypes,
+        column_types: Object.fromEntries(Object.entries(importColumnEdits).map(([key, edit]) => [key, edit.type])),
+        column_names: Object.fromEntries(Object.entries(importColumnEdits).map(([key, edit]) => [key, edit.name])),
         confirmation: preview ? "" : importConfirmation,
         reason: "ui-table-management-import-tabular",
       });
       setImportResult(result);
-      setImportColumnTypes(Object.fromEntries(result.columns.map((column) => [column.column_name, column.data_type])));
+      setImportColumnEdits(Object.fromEntries(
+        result.columns.map((column) => [column.default_column_name, { name: column.column_name, type: column.data_type }])
+      ));
       setImportStep("execute");
       if (result.executed && !taskSchemaSync.track(result)) {
         void refreshObjects();
@@ -757,7 +798,7 @@ export function TableManagementPage() {
         onTableChange={(value) => {
           setImportTable(value);
           setImportResult(null);
-          setImportColumnTypes({});
+          setImportColumnEdits({});
           setImportError(null);
           taskSchemaSync.reset();
           setImportStep("file");
@@ -765,7 +806,7 @@ export function TableManagementPage() {
         onSheetChange={(value) => {
           setImportSheet(value);
           setImportResult(null);
-          setImportColumnTypes({});
+          setImportColumnEdits({});
           setImportError(null);
           taskSchemaSync.reset();
           setImportStep("file");
@@ -775,8 +816,11 @@ export function TableManagementPage() {
         onClear={clearImportWizard}
         onExecute={() => void importTabular()}
         onPreview={() => void importTabular(true)}
-        columnTypes={importColumnTypes}
-        onColumnTypeChange={(column, value) => setImportColumnTypes((current) => ({ ...current, [column]: value }))}
+        columnEdits={importColumnEdits}
+        onColumnEdit={(column, edit) => setImportColumnEdits((current) => ({
+          ...current,
+          [column]: { ...current[column], ...edit },
+        }))}
         onConfirmationChange={(value) => {
           setImportConfirmation(value);
           setImportError(null);

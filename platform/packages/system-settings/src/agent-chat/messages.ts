@@ -45,6 +45,9 @@ export const AGENT_CHAT_MESSAGES = {
   "chat.agentUnavailable.title": "この会話の業務 Agent は削除されたか、使えません",
   "chat.agentUnavailable.message":
     "会話は閲覧だけできます。続けて質問するときは、新しい会話を始めてください。",
+  // 自分の会話（ダウンロードと削除もできる。D-7699）。
+  "chat.agentUnavailable.ownMessage":
+    "会話の閲覧・ダウンロード・削除だけできます。続けて質問するときは、新しい会話を始めてください。",
   // 選んだ業務 Agent が削除されたスキルを選んでいる（#5342）。送信は止めず、失敗しうることを送信の前に示す。
   "chat.agentSkillUnavailable.title": "この業務 Agent は削除されたスキルを選んでいます",
   "chat.agentSkillUnavailable.message":
@@ -59,7 +62,6 @@ export const AGENT_CHAT_MESSAGES = {
   "chat.threads.turns": "{count} 往復",
   // system_admin の会話の履歴の利用者と、他の利用者の会話（#1889）。
   "chat.threads.owner": "{meta}・{name}",
-  "chat.threads.ownerMissing": "（削除済みのユーザー）",
   // 会話の持ち主以外（system_admin）が送った質問の、送った人（#1928）。
   "chat.sender": "{name} が送信",
   // 持ち主が操作できない待ち（system_admin が実行した Run。#1954）と、自分の権限で質問し直す操作。
@@ -282,7 +284,6 @@ export const AGENT_CHAT_MESSAGES = {
   "run.stepStatus.failed": "失敗",
   "run.stepStatus.skipped": "スキップ",
   "run.timelineSummary": "{count} ステップ・合計 {duration}",
-  "run.userUnknown": "（削除済みのユーザー）",
   // 詳細の実行者と会話の持ち主（#1954）。
   "run.executor": "実行者",
   "run.conversationOwner": "会話の持ち主",
@@ -460,6 +461,7 @@ export const AGENT_CHAT_MESSAGES = {
   "run.events.latest": "最新へ",
   "run.events.truncated": "長い内容は先頭だけを表示しています。",
   "run.fact.agent": "業務 Agent",
+  "run.agentDeleted": "削除した業務 Agent",
   "run.fact.modelCalls": "モデルの呼び出し",
   "run.fact.modelCallsValue": "{requests} 回（入力 {input} / 出力 {output} トークン）",
   "run.filter.all": "すべて",

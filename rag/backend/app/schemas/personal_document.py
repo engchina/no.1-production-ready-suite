@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from app.schemas.document import BatchUploadResult, DocumentSummary
+from app.schemas.document import BatchUploadResult, DocumentSummary, DuplicateDocumentRef
 
 
 class PersonalDocumentItem(DocumentSummary):
@@ -19,9 +19,11 @@ class PersonalDocumentItem(DocumentSummary):
 
 
 class PersonalDocumentDetail(PersonalDocumentItem):
-    """「個人用の資料」の 1 件（取り込みに失敗した理由を含む）。"""
+    """「個人用の資料」の 1 件（取り込みに失敗した理由・取り込まない理由の重複元を含む）。"""
 
     error_message: str | None = None
+    # 同じ持ち主の、同じ内容の資料（重複の判定は持ち主をまたがない）。
+    duplicate_source: DuplicateDocumentRef | None = None
 
 
 class PersonalDocumentUsageData(BaseModel):
@@ -37,5 +39,7 @@ class PersonalDocumentUsageData(BaseModel):
 class PersonalUploadResult(BatchUploadResult):
     """登録の結果。登録した資料は、すぐに取り込みを始める。"""
 
+    # 登録したが、同じ内容の資料があるため取り込まない件数。
+    duplicate_count: int = Field(default=0, ge=0)
     # 登録したが、取り込みを始められなかった件数（一覧の「取り込む」でやり直せる）。
     not_started_count: int = Field(default=0, ge=0)

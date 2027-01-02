@@ -11,6 +11,7 @@ import json
 import re
 from collections.abc import Callable
 from datetime import date, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -56,6 +57,8 @@ from app.features.nl2sql.ontology_store import (
 from app.features.nl2sql.sql_requirement import (
     LlmRequirementOutput,
     RequirementAiUnavailableError,
+    _set_concept_names,
+    _table_candidates,
     build_draft,
     build_requirement_context,
     from_tables,
@@ -875,10 +878,122 @@ def test_chosen_table_decides_from_whatever_was_guessed_before(
     _set_max_rounds(runtime, rounds)
     after = _choose(runtime, table)
     assert from_tables(_draft(after).items) == expected
+    # 選択肢は業務の名前でも、確かめた要件は物理名で残す（#7696）。
+    chosen = next(value for value in _items(after) if value.key == "from_tables")
+    assert table in chosen.answer_ja
     state = _state(after)
     assert state.status == RequirementPhase.READY, state.message_ja
     assert state.can_apply is True
     assert not _draft(after).unanswerable_reason_ja
+
+
+@pytest.mark.parametrize("kind", ["single_select", "multi_select"])
+def test_table_question_keeps_the_answer_kind_of_the_model(kind: str) -> None:
+    """候補つきの「使う表」の問いは、モデルの選択の数のまま、業務の名前を先に出す（#7696）。"""
+
+    output = _which_orders(_GUESS_SELECT_VIEW)
+
+    def with_kind(context: dict[str, Any]) -> dict[str, Any]:
+        value = output(context)
+        value["items"][0]["answer_kind"] = kind
+        # モデルが物理名で書いても、選択肢の名前はプログラムが決める。
+        value["items"][0]["candidates"][1]["label_ja"] = "APP.ORDERS（受注）"
+        return value
+
+    runtime = _runtime_with_detail_view(_ScriptedLlm(with_kind))
+    _set_max_rounds(runtime, 1)
+    created = _create(runtime, "受注金額")
+    item = next(value for value in _items(created) if value.key == "from_tables")
+    assert item.answer_kind.value == kind
+    assert item.candidates[1].label_ja == "受注"
+    assert item.candidates[1].description_ja == "APP.ORDERS"
+    request = ClarificationAnswerRequest(
+        base_version=created.session.current_intent_version,
+        item_id=item.id,
+        selected_candidate_ids=[candidate.id for candidate in item.candidates],
+    )
+    if kind == "single_select":
+        with pytest.raises(OntologyIntegrityError, match="1 つだけ"):
+            runtime.answer_clarification(created.session.id, request)
+        return
+    answered = runtime.answer_clarification(created.session.id, request)
+    assert "APP.ORDERS" in next(v.answer_ja for v in _items(answered) if v.key == "from_tables")
+
+
+def test_table_choices_show_business_names_and_stay_distinguishable() -> None:
+    """同じ名前の表は物理名で区別し、コメントの無い表は確かめた概念の名前か物理名を出す（#7696）。"""
+
+    context = _requirement_context("受注")
+    orders, customers = context.tables["APP.ORDERS"], context.tables["APP.CUSTOMERS"]
+    customers.logical_name = orders.logical_name
+
+    def choices() -> list[tuple[str, str]]:
+        return [
+            (candidate.label_ja, candidate.description_ja)
+            for candidate in _table_candidates("from_tables", context.tables, context)
+        ]
+
+    assert choices() == [("受注（APP.ORDERS）", ""), ("受注（APP.CUSTOMERS）", "顧客")]
+    customers.logical_name, customers.comment = customers.name, ""
+    assert choices() == [("受注", "APP.ORDERS"), ("APP.CUSTOMERS", "")]
+    customers.concept_name = "取引先"
+    assert choices() == [("受注", "APP.ORDERS"), ("取引先", "APP.CUSTOMERS")]
+
+
+def test_answer_keeps_what_distinguishes_choices_of_the_same_table() -> None:
+    """同じ表を指す選択肢は、モデルの名前の違いを確かめた要件にも残す（#7696）。"""
+
+    output = _which_orders(_GUESS_SELECT_VIEW)
+
+    def same_table(context: dict[str, Any]) -> dict[str, Any]:
+        value = output(context)
+        candidates = value["items"][0]["candidates"]
+        for candidate, label in zip(candidates, ["取消を含む", "取消を除く"], strict=True):
+            candidate.update(label_ja=label, tables=[_VIEW])
+        return value
+
+    runtime = _runtime_with_detail_view(_ScriptedLlm(same_table))
+    _set_max_rounds(runtime, 1)
+    created = _create(runtime, "受注金額")
+    item = next(value for value in _items(created) if value.key == "from_tables")
+    assert [candidate.label_ja for candidate in item.candidates] == ["取消を含む", "取消を除く"]
+    answered = runtime.answer_clarification(
+        created.session.id,
+        ClarificationAnswerRequest(
+            base_version=created.session.current_intent_version,
+            item_id=item.id,
+            selected_candidate_ids=[item.candidates[1].id],
+        ),
+    )
+    chosen = next(value for value in _items(answered) if value.key == "from_tables")
+    assert chosen.answer_ja == f"取消を除く（{_VIEW}（受注の明細））"
+
+
+def test_only_visible_table_concepts_with_verified_names_name_the_table() -> None:
+    """選択肢の名前にするのは、見える・表に対応する・出典を確かめた概念の名前だけ（#7696）。"""
+
+    context = _requirement_context("受注")
+    table = SimpleNamespace(owner="APP", object_name="CUSTOMERS")
+
+    def concept(node_id: str, names: list[str], columns: list[str]) -> SimpleNamespace:
+        return SimpleNamespace(
+            id=node_id,
+            metadata={"qa_synonyms": names},
+            physical_mappings=[SimpleNamespace(object_ref=table, column_refs=columns)],
+        )
+
+    ontology: Any = SimpleNamespace(
+        nodes=[
+            concept("hidden", ["見えない名前"], []),
+            concept("unverified", [], []),
+            concept("column", ["列の名前"], ["NAME"]),
+            concept("table", ["取引先"], []),
+        ]
+    )
+    view: Any = SimpleNamespace(node_ids=["unverified", "column", "table"])
+    _set_concept_names(context.tables, ontology, view)
+    assert context.tables["APP.CUSTOMERS"].concept_name == "取引先"
+    assert context.tables["APP.ORDERS"].concept_name == ""
 
 
 def test_rebuild_after_choosing_a_table_is_not_counted_as_a_review() -> None:
@@ -1451,10 +1566,14 @@ def test_select_and_from_must_be_clear_before_apply() -> None:
     from_item = next(
         item for item in state.unresolved_items if item.section == RequirementSection.FROM
     )
-    assert {candidate.label_ja for candidate in from_item.candidates} == {
-        "APP.ORDERS（受注）",
-        "APP.CUSTOMERS（顧客）",
+    assert {
+        (candidate.label_ja, candidate.description_ja) for candidate in from_item.candidates
+    } == {
+        ("受注", "APP.ORDERS"),
+        ("顧客", "APP.CUSTOMERS"),
     }
+    # 表の一覧から選ぶときは、つないで使う表をいくつでも選べる。
+    assert from_item.answer_kind.value == "multi_select"
     assert any(item.key == "select_output" for item in state.unresolved_items)
     with pytest.raises(OntologyGateBlockedError) as raised:
         runtime.apply_requirement(created.session.id, RequirementApplyRequest(base_version=1))
@@ -2419,7 +2538,7 @@ def test_mcp_query_asks_one_question_then_generates_after_answer(
     assert asked["question"] == "どの受注状態に絞りますか？"
     assert asked["section"] == "where"
     assert asked["answer_kind"] == "multi_select"
-    # 候補・項目の表・列は物理名で返す。
+    # 候補・項目の表・列の物理名は refs で返す。
     assert [candidate["label"] for candidate in asked["candidates"]] == ["出荷済み", "取消"]
     assert (
         asked["candidates"][0]["refs"]

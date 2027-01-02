@@ -56,6 +56,7 @@ import { useRunTraceProgress } from "./run-trace-progress";
 import { isCommandTool, JsonPreview, ToolCallArguments } from "./shared";
 import { approvalStatusView, artifactKindView, permissionView, policyDecisionView, runStatusView, stepStatusView } from "./status-labels";
 import { TaskSteps } from "./TaskSteps";
+import { deletedUserLabel } from "../users-roles/userDisplayName";
 import { toolProgressTable } from "./ToolProgressTable";
 import { type AgentCapabilities, MENU_PERMISSIONS, useAuth } from "./viewer";
 import { type RunEventSourceState } from "./run-event-stream";
@@ -107,12 +108,12 @@ export function RunDetail({
     canOpenChat: hasPermission(MENU_PERMISSIONS.chat),
   });
   const labels = agentRunDetailLabels();
-  // 実行者と会話の持ち主（#1954）。引けない利用者は「削除済みのユーザー」、自分は自分の表示名で補う。
+  // 実行者と会話の持ち主（#1954）。引けない利用者は「（削除済みのユーザー）」、自分は自分の表示名で補う。
   const executedByMe = run.executed_by_me !== false;
   const executorName =
-    run.executor_display_name || (executedByMe ? user?.display_name : undefined) || t("run.userUnknown");
+    run.executor_display_name || (executedByMe ? user?.display_name : undefined) || deletedUserLabel();
   const ownerName =
-    run.conversation_owner_display_name || (run.owned_by_me ? user?.display_name : undefined) || t("run.userUnknown");
+    run.conversation_owner_display_name || (run.owned_by_me ? user?.display_name : undefined) || deletedUserLabel();
   // 会話の持ち主は、実行者と違うときだけ出す（run-history.md §4）。
   const showOwner =
     Boolean(run.thread_id) &&

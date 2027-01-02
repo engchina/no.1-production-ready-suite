@@ -229,7 +229,7 @@ export function AutomationsPage() {
   return (
     <AutomationList
       canManage={canManage}
-      agents={agents.data?.agents ?? []}
+      agents={agents.data?.agents}
       onCreate={() => editor.openNew()}
       onOpen={(item) => editor.openItem(item.id)}
       itemHref={editor.itemHref}
@@ -287,7 +287,8 @@ function AutomationList({
   itemHref,
 }: {
   canManage: boolean;
-  agents: AgentProfile[];
+  /** 読み取れるまでは undefined。 */
+  agents: AgentProfile[] | undefined;
   onCreate: () => void;
   onOpen: (item: Automation) => void;
   itemHref: (id: string) => string;
@@ -295,12 +296,13 @@ function AutomationList({
   const list = useQuery({ queryKey: ["automations"], queryFn: agentApi.listAutomations, refetchInterval: 30_000 });
   const runNow = useRunNow();
   const confirmDelete = useDeleteAutomation();
-  const agentNames = new Map(agents.map((agent) => [agent.id, agent.name]));
+  const agentNames = new Map(agents?.map((agent) => [agent.id, agent.name]));
+  const agentName = (id: string) => agentNames.get(id) ?? (agents ? t("agent.deletedName") : id);
   // 一覧の絞り込み（名前・業務 Agent。#808）。検索語は作業状態に残し、変わったら 1 ページ目へ戻す。
   const [query, setQuery] = useListSearch("automations");
   const allItems = list.data?.automations ?? [];
   const visibleItems = allItems.filter((item) =>
-    matchesSearch(query, [item.name, item.goal, item.agent_id, agentNames.get(item.agent_id)])
+    matchesSearch(query, [item.name, item.goal, item.agent_id, agentName(item.agent_id)])
   );
   // 読み取れなかった一覧を 0 件と見せない。前回の一覧があれば残す（messaging.md §3.6.1。#4222・#5937）。
   const listView = dataLoadView(list, { isEmpty: allItems.length === 0 });
@@ -316,7 +318,7 @@ function AutomationList({
       render: (item) => (
         <RowTitleButton
           title={item.name}
-          subtitle={agentNames.get(item.agent_id) ?? item.agent_id}
+          subtitle={agentName(item.agent_id)}
           href={itemHref(item.id)}
           onClick={() => onOpen(item)}
         />
@@ -603,13 +605,13 @@ function AutomationEditor({
         : undefined;
   const agentTargets = [
     ...agents.map(agentTarget),
-    ...(savedAgentUnavailable && !agentsLoading
+    ...(savedAgentUnavailable && !agentsLoading && !agentCandidatesFailed
       ? [
           {
             id: savedAgentId,
             name: savedAgent
               ? t("automation.agentUnavailable", { name: savedAgent.name })
-              : t("automation.agentMissing", { id: savedAgentId }),
+              : t("agent.deletedName"),
           },
         ]
       : []),

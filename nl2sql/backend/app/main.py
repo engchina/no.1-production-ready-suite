@@ -74,7 +74,10 @@ configure_logging(
 )
 logger = logging.getLogger(__name__)
 
-_ORACLE_RAW_DETAIL_RE = re.compile(r"\s*:?[ ]*ORA-\d{5}.*$", re.IGNORECASE)
+# Oracle の生の文は複数の行になる（2 行目はヘルプの URL）ので、改行も越えて最後まで消す（#7707）。
+_ORACLE_RAW_DETAIL_RE = re.compile(
+    r"\s*:?[ ]*(?:ORA|DPY|DPI|DRG)-\d{4,5}.*$", re.IGNORECASE | re.DOTALL
+)
 
 
 def _runtime_readiness_checks() -> dict[str, str]:
@@ -425,7 +428,7 @@ async def http_exception_problem_handler(
     elif isinstance(exc.detail, str) and exc.detail.strip():
         detail = _ORACLE_RAW_DETAIL_RE.sub("", exc.detail.strip()).rstrip(" :。")
         if _ORACLE_RAW_DETAIL_RE.search(exc.detail):
-            detail += "。データベースの状態と実行権限を確認して再試行してください。"
+            detail += "。データベースの状態と SQL を確認して再試行してください。"
     elif isinstance(exc.detail, dict):
         raw_code = exc.detail.get("code")
         code = raw_code if isinstance(raw_code, str) and raw_code else None

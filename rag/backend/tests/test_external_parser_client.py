@@ -255,7 +255,7 @@ def test_password_protected_pdf_is_not_reported_as_unreadable() -> None:
         client.runner("dots_ocr", data.getvalue(), _profile(), "application/pdf", fail_fast=True)
 
     assert exc_info.value.reason == "adapter_password_protected"
-    assert "保護を外した PDF を登録し直してください" in str(exc_info.value)
+    assert "保護を外したファイルを登録し直してください" in str(exc_info.value)
 
 
 @pytest.mark.parametrize(("status", "sends"), [(400, 1), (503, 3)], ids=["not_retried", "retried"])
