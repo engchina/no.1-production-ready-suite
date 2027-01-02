@@ -1,16 +1,5 @@
 [
   {
-    "issue": 7352,
-    "date": "2026-12-28",
-    "scope": "チャットを 3 製品で 1 つの画面にする（明暗。desktop・mobile）",
-    "files": {
-      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-375-linux.png": "e7fe09612a6b8ec94c3f4e6deaa14a146384c94e26630441ee31876546a44766",
-      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-375-linux.png": "52f3a3ca72957d0efff0a05fa0aaf703e1d397e0aca076dc7352304818f1a3b5",
-      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-linux.png": "ff07d15424563a1a5ca4cbd6c3fbcf866a44481927bb81c4d3aa7c3f1bd5666f",
-      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-linux.png": "8b8d115adfe289fec413d346ea8515dacfb9405095dae5fed3b02505fc37933c"
-    }
-  },
-  {
     "issue": 7515,
     "date": "2026-12-31",
     "scope": "カード・ページの間隔と余白を共通の値にする（外観と証明書・API キーの一覧・削除の確認ダイアログ。3 製品。明暗。desktop・mobile）",
@@ -29,9 +18,7 @@
     "scope": "共通部品の内部の間隔と余白を共通の値にする（3 製品のチャット・ダイアログ・フォーム・一覧・ナビと、Graph・Wiki・概念図・ER 図。明暗。desktop・mobile）",
     "files": {
       "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-desktop-linux.png": "dfa6ee65fa0317907c6d2554dd1b28f0518379e1c44f2ee174a79770f78f8d18",
-      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-375-linux.png": "67b720e9de472d23ab3eef4969a96fa6ba88f68592bb3baf17f736a7ea01fac7",
       "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-desktop-linux.png": "9d992ed3d6dbf09c2d7a72f901df7cb06c31e234ba290ac053567b6095b407cb",
-      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-375-linux.png": "5cc0ea4edeef973084ea2ee59264f78cb5cecc46044252fb6e4d994a20773cbf",
       "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/dialog-dark-mobile-375-linux.png": "f4fde7b19a8e2d9cb9c1480df1556cb45d7aad2eda763b2f9a4da82673f0db5e",
       "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/dialog-light-mobile-375-linux.png": "4f0ade982b61a0007af154b0607eebc7bf002a50d4bc950d9a81da11ae6d68cc",
       "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/list-light-mobile-375-linux.png": "7a9d383780510877871a2a3205c8b127f22a71ada05ee6bf0b79e3340e4de999",
@@ -115,6 +102,19 @@
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-dark-mobile-375-linux.png": "879c5d942341f687f58cbdc43aa93f753240abdb8429f03b6d61c65a4ac4d27f",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-desktop-linux.png": "8230b7fdfeec7214af6b0e6b5f1205948457ca7b52c510cd949aa6669c9f9c60",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-mobile-375-linux.png": "5ffd0ba365ea0a27d31bf069b23222a5a88a50e3568ae5b28b946344898e3b2e"
+    }
+  },
+  {
+    "issue": 7676,
+    "date": "2027-01-02",
+    "scope": "狭い画面のチャットで回答の領域を広げ、見出しを 1 段、入力欄を 1 行にする（新しい会話。明暗。mobile）",
+    "files": {
+      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-375-linux.png": "6b39f8ec8819cc79788c2c0fe7b373e918ccdc916255d29d68125cba4f761282",
+      "agent/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-375-linux.png": "d602eba449ff223ff4b081f4ed0cb00f13b53df8321c8c9e986ee229d3e15f9e",
+      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-375-linux.png": "170b20bf5273d75448439891989ff9dca97347566d70f47a19d3aa3d71484dcc",
+      "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-375-linux.png": "52ffac176655e924bddca178270018e9264617349a05ba96fd73b2a06d94f196",
+      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-dark-mobile-linux.png": "b0e24f63afe1e4b8af2b4501462e54019aa10c9cc801b94c0d384b8a580e23bd",
+      "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/chat-light-mobile-linux.png": "c29446cb6ba83dd4b11af99fa6f6437aeeffdd8387368ba99a6389ff0540c232"
     }
   }
 ]
