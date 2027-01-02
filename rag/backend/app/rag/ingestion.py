@@ -71,8 +71,7 @@ from app.clients.parser_service import (
     ParserServiceClient,
     ParserServiceUnavailableError,
     parse_progress_id,
-    structured_records_requires_jsonl_backend_message,
-    supported_formats_label,
+    parser_result_failure,
 )
 from app.clients.preprocess_service import PreprocessServiceClient
 from app.config import (
@@ -169,7 +168,7 @@ from app.rag.page_labels import (
     page_labels_artifact,
     pdf_page_labels,
 )
-from app.rag.parser_source_guard import converted_source_profile
+from app.rag.parser_source_guard import converted_source_profile, parser_backend_label
 from app.rag.pdf_segment_merge import (
     ContinuationGeometry,
     consolidate_document_extraction,
@@ -234,7 +233,8 @@ INGESTION_JOB_CANCELLED_MESSAGE = "利用者によりキャンセルされまし
 # 21: Excel のキャッシュ値の無い数式の文字列を表のセル(本文)にしない。#6006。
 # 22: Unstructured を 0.27.40 へ上げた(表の「N/A」などの文字、HTML の未知の要素、
 # Word の番号つきの見出し、XML の文の中のタグ)。#7030。
-EXTRACTION_ARTIFACT_SCHEMA_VERSION = 22
+# 23: Unstructured のテキストで、日本語の段落の行を英語の折り返しとしてつながない。#7662。
+EXTRACTION_ARTIFACT_SCHEMA_VERSION = 23
 # 原本の図形と接続線を読む PowerPoint の形式（OOXML。Office→PDF で変換して解析するとき。#5359）。
 _PRESENTATION_SHAPE_EXTENSIONS = frozenset({".pptx", ".pptm"})
 # 観測用に正規化する知識文書カテゴリ。特定業務(帳票等)には固定しない。
@@ -1376,7 +1376,16 @@ class IngestionPipeline:
             and not parser_result.fallback_used
         ):
             return
-        raise IngestionUserError(_selected_parser_failure_message(selected_backend, parser_result))
+        if (
+            parser_result.extraction is not None
+            and parser_result.parser_backend != selected_backend
+        ):
+            raise IngestionUserError(
+                f"選択した文書解析エンジン（{parser_backend_label(selected_backend)}）ではなく "
+                f"{parser_backend_label(parser_result.parser_backend)} の結果になったため、"
+                "取込を止めました。"
+            )
+        raise IngestionUserError(str(parser_result_failure(selected_backend, parser_result)))
 
     async def ingest(
         self,
@@ -3856,86 +3865,6 @@ def _unsupported_parser_message(result: ParserRegistryResult) -> str:
     return "このファイル形式は取込に対応していません。"
 
 
-def _selected_parser_failure_message(
-    selected_backend: str,
-    result: ParserRegistryResult,
-) -> str:
-    """明示選択 parser が使えなかった理由を利用者向け文言へ寄せる。"""
-    label = _parser_backend_label(selected_backend)
-    warning = result.warnings[0] if result.warnings else None
-    warning_suffix = f" エラーコード: {warning}" if warning else ""
-    if warning == "xml_tree_json_unsupported_tree":
-        return (
-            f"選択した文書解析エンジン（{label}）は、XML の要素の木（tag / attr / children）の"
-            "形の JSON だけを解析できます。この JSON はその形ではないため、取込を止めました。"
-            "この文書の「処理レシピ」で「文書解析」を"
-            f" Unstructured などに変えてから再実行してください。{warning_suffix}"
-        )
-    if warning == STRUCTURED_RECORDS_REQUIRES_JSONL_BACKEND_WARNING:
-        return structured_records_requires_jsonl_backend_message(label) + warning_suffix
-    if warning and warning.startswith("structured_records_invalid:"):
-        return (
-            f"選択した文書解析エンジン（{label}）は、ファイル準備の「CSV→JSONL」「Excel→JSONL」「Word→JSONL」が"
-            "作る構造化レコードの JSONL だけを解析できます。このファイルはその形式に合わないか、"
-            "1 件の記録が大きすぎるため、取込を止めました。"
-            "この文書の「処理レシピ」でファイル準備と文書解析の組み合わせを確認してから"
-            f"再実行してください。{warning_suffix}"
-        )
-    if warning and warning.endswith("_adapter_package_missing"):
-        return (
-            f"選択した文書解析エンジン（{label}）の実行に必要なパッケージが"
-            " parser サービス内に見つかりません。取込を止めました。"
-            f"サービス管理画面で parser-{selected_backend.replace('_', '-')} "
-            f"のイメージと依存関係を確認してから再実行してください。{warning_suffix}"
-        )
-    if warning and warning.endswith("_adapter_feature_flag_disabled"):
-        return (
-            f"選択した文書解析エンジン（{label}）が無効になっています。"
-            "ナレッジベースまたはシステム設定でこの解析エンジンを有効にしてから"
-            f"再実行してください。{warning_suffix}"
-        )
-    if warning and warning.endswith("_adapter_source_unsupported"):
-        formats = supported_formats_label(selected_backend)
-        formats_suffix = f"（対応形式: {formats}）" if formats else ""
-        return (
-            f"選択した文書解析エンジン（{label}）はこのファイル形式を処理できません"
-            f"{formats_suffix}。"
-            "取込を止めました。対応形式に変換するか、"
-            f"設定を変更してから再実行してください。{warning_suffix}"
-        )
-    if warning and warning.endswith("_adapter_invalid_input"):
-        return (
-            f"選択した文書解析エンジン（{label}）でファイルを読み取れませんでした。"
-            "ファイルが破損しているか、この形式として読み取れません。"
-            "元ファイルが正しく開けるか確認し、開ける場合は別の解析エンジンを試すか、"
-            f"ファイルを再作成・再変換してから再アップロードしてください。{warning_suffix}"
-        )
-    if warning and (
-        warning.endswith("_adapter_service_unconfigured")
-        or warning.endswith("_adapter_service_unreachable")
-        or warning.endswith("_adapter_service_invalid_response")
-    ):
-        return (
-            f"選択した文書解析エンジン（{label}）の parser サービスを実行できません。"
-            "取込を止めました。"
-            f"サービス管理画面で parser-{selected_backend.replace('_', '-')} の状態とログを"
-            f"確認してから再実行してください。{warning_suffix}"
-        )
-    if result.parser_backend != selected_backend:
-        return (
-            f"選択した文書解析エンジン（{label}）ではなく "
-            f"{_parser_backend_label(result.parser_backend)} の結果になったため、"
-            "取込を止めました。"
-            f"{warning_suffix}"
-        )
-    return (
-        f"選択した文書解析エンジン（{label}）で解析結果を作成できませんでした。"
-        "取込を止めました。"
-        f"サービス管理画面で parser-{selected_backend.replace('_', '-')} のログを確認し、"
-        f"原因を修正してから再実行してください。{warning_suffix}"
-    )
-
-
 def record_boundary_failure_message(error: RecordBoundaryError) -> str:
     """構造化レコード JSONL の記録の境界で分割できなかった理由を利用者向け文言へ寄せる(#2457)。"""
     if error.code == "record_too_large":
@@ -3950,17 +3879,6 @@ def record_boundary_failure_message(error: RecordBoundaryError) -> str:
         "記録の境界の行を消さずに保存し直すか、文書を再処理してください。"
         f" エラーコード: structured_records_boundary_invalid:{error.code}"
     )
-
-
-def _parser_backend_label(backend: str) -> str:
-    labels = {
-        "docling": "Docling",
-        "unstructured": "Unstructured",
-        "structured_records_jsonl": "構造化レコード JSONL",
-        "xml_tree_json": "XML ツリー JSON",
-        "dots_ocr": "Dots.OCR",
-    }
-    return labels.get(backend, backend)
 
 
 def _parser_result_attributes(result: ParserRegistryResult) -> Mapping[str, object]:
