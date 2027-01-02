@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ObjectActionBar, restoreMenuTriggerFocus, type EntityAction } from "../src";
+import { ObjectActionBar, restoreMenuTriggerFocus, restoreMovedRowFocus, type EntityAction } from "../src";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -53,6 +53,22 @@ describe("restoreMenuTriggerFocus（#1143）", () => {
     (document.activeElement as HTMLElement | null)?.blur();
     flush();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("動いた行のボタンは、フォーカスを戻して見える位置へ送る（#7838）。利用者が移した後は何もしない", () => {
+    const { trigger, menu, outside } = setup();
+    const reveal = vi.fn();
+    trigger.scrollIntoView = reveal;
+    restoreMovedRowFocus({ current: trigger }, { current: menu });
+    flush();
+    expect(document.activeElement).toBe(trigger);
+    expect(reveal).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+
+    restoreMovedRowFocus({ current: trigger }, { current: menu });
+    outside.focus();
+    flush();
+    expect(document.activeElement).toBe(outside);
+    expect(reveal).toHaveBeenCalledTimes(1);
   });
 
   it("フォーカスがまだメニューの中にあるときはトリガーへ戻す", () => {

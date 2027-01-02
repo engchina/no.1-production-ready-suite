@@ -70,17 +70,21 @@ def test_schema_objects_keyset_pages_match_one_page(
     expected = [
         (prefix + owner, name) for owner in ("A", "B") for name in ("T1", "T2", "T１０", "T20")
     ]
+    # 行数は、未取得・同じ値・桁の違う値を混ぜる（#7816）。
+    counts = {"T1": 100, "T2": None, "T１０": 9, "T20": 9}
     with adapter.connection() as connection, connection.cursor() as cursor:
         repo = OracleIncrementalNl2SqlRepository(connection_factory=lambda: nullcontext(connection))
         try:
             for owner, name in reversed(expected):
                 repo._insert_schema_table(
                     cursor,
-                    SchemaTable(owner=owner, table_name=name, logical_name=name),
+                    SchemaTable(
+                        owner=owner, table_name=name, logical_name=name, row_count=counts[name]
+                    ),
                     "2026-01-01T00:00:00",
                 )
 
-            def read_pages(limit: int) -> list[tuple[str, str]]:
+            def read_pages(limit: int, sort: str = "name", direction: str = "asc") -> list[Any]:
                 after: str | None = None
                 items: list[tuple[str, str]] = []
                 while True:
@@ -92,14 +96,33 @@ def test_schema_objects_keyset_pages_match_one_page(
                         owner_prefix=prefix,
                         object_type="",
                         allowed_names=None,
+                        sort_key=sort,
+                        direction=direction,
                     )
                     items.extend((item.owner, item.object_name) for item in page.items)
                     if not page.next_cursor:
                         return items
+                    assert page.total == len(expected)
                     assert page.items and len(items) < len(expected)
                     after = page.next_cursor
 
             assert read_pages(60) == expected
             assert read_pages(3) == expected
+
+            # 同じ行数は、どちらの向きでも名前の昇順。未取得は末尾。
+            ascending = [
+                (prefix + owner, name)
+                for names in (("T１０", "T20"), ("T1",), ("T2",))
+                for owner in ("A", "B")
+                for name in names
+            ]
+            descending = ascending[4:6] + ascending[:4] + ascending[6:]
+
+            for limit in (60, 3, 1):
+                assert read_pages(limit, "name", "desc") == expected[::-1]
+                assert read_pages(limit, "owner") == expected
+                assert read_pages(limit, "owner", "desc") == expected[4:] + expected[:4]
+                assert read_pages(limit, "row_count") == ascending
+                assert read_pages(limit, "row_count", "desc") == descending
         finally:
             connection.rollback()

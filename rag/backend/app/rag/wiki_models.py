@@ -50,6 +50,34 @@ class WikiUnit(WikiModel):
         return self
 
 
+class SameOriginals:
+    """レシピ（索引の版）だけが違う同じ原文を、先に見た版の単位 1 つにまとめる（#7857）。
+
+    案内はレシピごとに作るので、同じ文書の同じ本文がレシピの数だけ並ぶ。本文が完全に同じ単位だけを
+    まとめる。同じ版の中で繰り返す本文（定型の注意など）は別の位置の原文なので、まとめない。
+    """
+
+    def __init__(self) -> None:
+        self._first: dict[tuple[str, str], tuple[str, str]] = {}
+
+    def retained(
+        self, *, unit_id: str, document_id: str, chunk_set_id: str, source_hash: str
+    ) -> str:
+        """この単位の代わりに出す単位の ID（最初に見た版の単位なら、その単位自身）。"""
+        first_set, first_unit = self._first.setdefault(
+            (document_id, source_hash), (chunk_set_id, unit_id)
+        )
+        return unit_id if first_set == chunk_set_id else first_unit
+
+    def of(self, unit: WikiUnit) -> str:
+        return self.retained(
+            unit_id=unit.unit_id,
+            document_id=unit.document_id,
+            chunk_set_id=unit.chunk_set_id,
+            source_hash=unit.source_hash,
+        )
+
+
 WikiRelation = Literal[
     "prerequisite", "continuation", "warning", "exception", "reference", "expected_result"
 ]

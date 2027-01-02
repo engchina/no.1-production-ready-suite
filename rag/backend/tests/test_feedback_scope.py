@@ -143,9 +143,9 @@ def test_filters_keep_search_answer_profile_scope_with_owner_scope() -> None:
 
 
 @pytest.mark.anyio
-async def test_dashboard_list_count_and_summaries_share_the_owner_scope() -> None:
-    """一覧・件数・今期の集計・前期の集計の 4 つの SQL がすべて同じ範囲で絞られる。"""
-    pool = FakeOraclePool(execute_results=[[], [{"total": 0}], [], []])
+async def test_dashboard_list_and_summaries_share_the_owner_scope() -> None:
+    """一覧・今期の集計（件数も出す）・前期の集計の 3 つの SQL がすべて同じ範囲で絞られる。"""
+    pool = FakeOraclePool(execute_results=[[], [], []])
     with _scope(user_id_hash="owner-hash"):
         await _client(pool).list_feedback_dashboard_rows(
             search_answer_profile_id=None,
@@ -159,7 +159,7 @@ async def test_dashboard_list_count_and_summaries_share_the_owner_scope() -> Non
             offset=0,
         )
     calls = pool.connection.calls
-    assert len(calls) == 4
+    assert len(calls) == 3
     for call in calls:
         assert OWNER_PREDICATE in call.statement
         assert call.parameters["feedback_owner_user_id_hash"] == "owner-hash"
@@ -191,7 +191,7 @@ RUN_OWNER_JOIN = "NVL(r.user_id_hash, '__NONE__') = NVL(f.user_id_hash, '__NONE_
 @pytest.mark.anyio
 async def test_detail_joins_only_the_senders_run() -> None:
     """他人の trace を指定したフィードバックに、他人の実行履歴を結び付けない（#457）。"""
-    pool = FakeOraclePool(execute_results=[[], [{"total": 0}], [], [], []])
+    pool = FakeOraclePool(execute_results=[[], [], [], []])
     with _scope(user_id_hash="admin-hash", feedback_all_users=True):
         oracle = _client(pool)
         await oracle.list_feedback_dashboard_rows(
@@ -257,8 +257,8 @@ def test_list_api_limits_non_admin_roles_to_their_own_feedback(monkeypatch: Monk
     manager = auth.user_with_permissions("feedback-manager", ["rag.feedback.manage"])
     admin_role = auth.create_role(["menu.search"])
     auth.create_user("admin", [admin_role], system_admin=True)
-    # 1 回の一覧で 4 つの SQL（一覧・件数・今期の集計・前期の集計）。
-    pool = _capture(monkeypatch, [[], [{"total": 0}], [], []] * 4)
+    # 1 回の一覧で 3 つの SQL（一覧・今期の集計・前期の集計）。
+    pool = _capture(monkeypatch, [[], [], []] * 4)
 
     for headers in (
         login(client, "viewer"),
@@ -270,12 +270,12 @@ def test_list_api_limits_non_admin_roles_to_their_own_feedback(monkeypatch: Monk
         assert response.status_code == 200, response.text
 
     calls = pool.connection.calls
-    assert len(calls) == 16
+    assert len(calls) == 12
     viewer_calls, manager_calls, admin_calls, configured_calls = (
-        calls[0:4],
-        calls[4:8],
-        calls[8:12],
-        calls[12:16],
+        calls[0:3],
+        calls[3:6],
+        calls[6:9],
+        calls[9:12],
     )
     settings = get_settings()
     for user, user_calls in ((viewer, viewer_calls), (manager, manager_calls)):

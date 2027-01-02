@@ -43,7 +43,9 @@ updated: 2026-12-30
 | Graph 検索 | 入力（`graph.search`。検索・回答プロファイル、ナレッジベース、質問。戻っても検索を送り直さず、図と一覧は残さない。ナレッジベース詳細の「Graph の図」には質問の欄が無い。#7155・#7176）、選んだファイル（共通のチャットの作業状態 `chat.fileSelection`。#7352）と選んだ分類（`categoryScope.selection`。#7271）。どちらも Wiki 検索・チャットと共有（#7187・#7188） | sessionStorage |
 | 検索・回答プロファイル | 絞り込み・検索・並べ替え（#7461）・ページ・表示件数（#1891） | sessionStorage |
 | 検索・回答プロファイル | 編集対象 | URL の `?id=`（なし / `new` / `<id>`。[frontend-page-archetypes-spec.md §1.1](./frontend-page-archetypes-spec.md)）。#132 の `searchAnswerProfiles.view.editingId` は使わず、保存値に残っていても読み捨てる |
+| 検索・回答プロファイルの知識（登録済み Q&A・用語・業務ガイド） | 開いているタブと、編集中の業務ガイド（#7839） | URL の `?tab=`（なし / `terms` / `guides`）と `?guide=`（なし = 一覧 / `new` / `<id>`）。タブの切り替えは履歴に積まず、業務ガイドの開く・閉じるは積む。`?id=` が変わったら両方を外す |
 | 文書インデックス | 状態の絞り込み・KB の絞り込み・検索・並べ替え（#7271）・ページ・表示件数（#1891） | sessionStorage |
+| 個人用の資料（RAG・Agent） | 検索・状態と持ち主の絞り込み・並べ替え・ページ・表示件数（`personalDocuments.view`。#7865） | sessionStorage |
 | 検索・回答プロファイル | 作成 / 編集の未保存の下書き | sessionStorage の `searchAnswerProfiles.draft:<?id= の値>`（`new` または検索・回答プロファイルの ID）。同じ対象のエディタを開き直すと復元する。編集を始めたときの基準も `<同じ key>:baseline` に残し、復元では利用者が変えた項目だけを最新の値に重ねる（同じ項目が両方で変わっていたら下書きを残す。#7235）。取り込んだ内容の版も `<同じ key>:version` に残し、同じ項目が両方で変わっていたら版を進めない（保存は 409 になる。D-7584）。開いたまま詳細を取り直したときも、同じ重ね方で取り込む。新規の下書きは一覧の「下書きを開く」から再開する。`変更を元に戻す`・保存の成功で消す |
 | ナレッジベース | 状態の絞り込み・検索・並べ替え（#7461）・ページ・表示件数（#1891） | sessionStorage |
 | ナレッジベースの所属文書 | 検索・ページ（ナレッジベースごと）・表示件数（別のナレッジベースでも保つ。#1891）（`knowledgeBases.documentsPage`） | sessionStorage |
@@ -52,7 +54,7 @@ updated: 2026-12-30
 | ナレッジベース | 作成 / 詳細の名前・説明の未保存の下書き | sessionStorage の `knowledgeBases.draft:<new または KB の ID>`。同じ対象を開き直すと復元する。編集を始めたときの基準も `<同じ key>:baseline` に残し、復元では利用者が変えた項目だけを最新の値に重ねる（同じ項目が両方で変わっていたら下書きを残す。#7235）。取り込んだ内容の版も `<同じ key>:version` に残し、同じ項目が両方で変わっていたら版を進めない（保存は 409 になる。D-7584）。開いたまま詳細を取り直したときも、同じ重ね方で取り込む。新規の下書きは一覧の「下書きを開く」から再開する。`変更を元に戻す`・保存の成功で消す（#555） |
 | 品質評価 | 検索・回答プロファイル（`evaluation.profileId`）、回答のモデル（`evaluation.answerModelId`）、「拡張あり」のオン / オフ（`evaluation.expanded`、既定はオフ。#7456）、「LLM で回答を生成する」のオン / オフ（`evaluation.generateAnswer`、既定はオン。#7469）、実行時のプロファイルの名前（`evaluation.runProfileName`）、結果の出力に使う実行時の入力（`evaluation.runInput`。保存上限は取込と同じ）、検証した評価リクエストの Excel の結果（ケース・プレビュー・ファイル名。`evaluation.import`。200,000 文字を超えると保存しない。選んだファイルそのものはメモリだけ）、読み込んだケースのページ（`evaluation.previewPaging`）、評価の job id（`evaluation.runJobId`。戻ったらこの id でサーバーの状態を確かめる。#390）と、その評価のケースの見出し（質問・期待する根拠。`evaluation.runCaseLabels`。#2065）と、見出しを残した評価の job id（`evaluation.runLabelsJobId`。別の評価を開いたら見出しを使わない。#4811）、過去の評価の一覧のページ・表示件数・並べ替え（`evaluation.historyPaging`。#4811・#7461）。表示する評価の正本は URL の `?job=<評価 ID>`（一覧で選ぶ・評価を実行すると変わる。共有・別のブラウザーで同じ評価を開く。#4811）で、`evaluation.runJobId` は URL に無いときの同じタブの続き（消えていれば外す。D-7494） | URL / sessionStorage |
 | 実行履歴（#1890・#1955） | 検索・状態・種類・期間・実行者の絞り込み・ページ・表示件数・最後に開いた行（`history.view`。#1891）。詳細はパスの `:runId` | sessionStorage |
-| フィードバック | 期間・絞り込み・検索・並べ替え（`sort`＝`question` / `rating` / `created_at` と `order`＝`asc` / `desc`。既定は `created_at`・`desc`、使えない値は既定に置き換える。#7461）・ページ・表示件数（`size`。10 / 25 / 50 / 100、既定 100。#1891・#7208）・選んだ行（`feedback`） | URL の検索パラメータ。サイドナビでパラメータなしの URL に戻ったときは `RememberedSearchParams` が直前の URL を復元 |
+| フィードバック | 期間・絞り込み・検索・並べ替え（`sort`＝`question` / `rating` / `created_at` と `order`＝`asc` / `desc`。既定は `created_at`・`desc`、使えない値は既定に置き換える。#7461）・ページ・表示件数（`size`。10 / 25 / 50 / 100、既定 100。#1891・#7208）・選んだ行（`feedback`） | URL の検索パラメータ。サイドナビでパラメータなしの URL に戻ったときは `RememberedSearchParams` が直前の URL を復元（選んだ行 `feedback` は除き、一覧を開く。再読込・戻る / 進む・直接開いた URL では選んだ行も残る。#7916） |
 
 保存しないもの：回答・引用・評価結果などのサーバー応答、結果行、秘密情報（token・API key）、文書インデックスの行の選択（一括削除につながるため、ページを離れたら解除）、確認ダイアログと確認語。戻っただけで検索・チャット・評価を送り直さない。
 

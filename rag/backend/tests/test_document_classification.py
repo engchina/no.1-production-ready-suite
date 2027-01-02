@@ -16,8 +16,10 @@ from app.schemas.classification import normalize_category_value
 from app.schemas.document import (
     DocumentClassification,
     DocumentDetail,
+    DocumentSummary,
     FileStatus,
 )
+from app.schemas.language_pack_release import LanguagePackDocumentUse
 from app.schemas.search import normalize_search_filters
 from tests.support import AsgiTestClient
 
@@ -199,6 +201,28 @@ class FakeDocumentOracle:
             classification=None if classification.is_empty() else classification,
         )
 
+    async def get_document(self, document_id: str) -> DocumentDetail | None:
+        """取得の応答だけが持つ内容（言語資源の状態・重複の元）を付けて返す。"""
+        return DocumentDetail(
+            id="doc-1",
+            file_name="manual.pdf",
+            status=FileStatus.INDEXED,
+            uploaded_at=datetime(2026, 1, 1, tzinfo=UTC),
+            classification=self.saved,
+            duplicate_of_document_id="doc-original",
+            language_pack=LanguagePackDocumentUse(
+                current_release_id="release-1", current_version=1
+            ),
+        )
+
+    async def get_document_summary(self, document_id: str) -> DocumentSummary:
+        return DocumentSummary(
+            id=document_id,
+            file_name="original.pdf",
+            status=FileStatus.INDEXED,
+            uploaded_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+
 
 def test_put_classification_saves_and_returns_detail(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = FakeDocumentOracle()
@@ -219,6 +243,11 @@ def test_put_classification_saves_and_returns_detail(monkeypatch: pytest.MonkeyP
         "effective_to": None,
     }
     assert fake.saved is not None and fake.saved.effective_from == date(2026, 4, 1)
+    # 画面は保存の応答で詳細を置き換えるので、取得の応答と同じ内容を返す（#7862）。
+    data = response.json()["data"]
+    assert data["language_pack"]["current_version"] == 1
+    assert data["duplicate_source"]["file_name"] == "original.pdf"
+    assert data == client.get("/api/documents/doc-1").json()["data"]
 
 
 def test_put_classification_validates_and_returns_404(monkeypatch: pytest.MonkeyPatch) -> None:

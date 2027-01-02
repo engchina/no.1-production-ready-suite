@@ -23,6 +23,8 @@ import {
   confirmReturnFocus,
   useConfirm,
   toast,
+  type DataTableSort,
+  isDataTableSort,
 } from "@production-ready/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Copy, RefreshCw, RotateCcw, Sparkles, Trash2 } from "lucide-react";
@@ -40,7 +42,7 @@ import { BatchUploadFailureList } from "../upload/BatchUploadFailureList";
 import { ApiError, type FileStatus, type PersonalDocument, type PersonalDocumentUsage } from "../lib/api";
 import { formatBytes, formatDateTime, formatNumber } from "../lib/format";
 import { t } from "../lib/i18n";
-import { listCountProps } from "../lib/list-paging";
+import { isPageSize, listCountProps } from "../lib/list-paging";
 import { listToolbarLabels } from "../lib/pagination-labels";
 import {
   queryKeys,
@@ -58,6 +60,7 @@ import { ingestionSkipReasonLabel } from "../lib/source-profile-labels";
 import { isUningestedDuplicate } from "./uningested-duplicate";
 import { formatByteSize, totalUploadBytes, type UploadProgress } from "../lib/upload-requests";
 import { mergeUploadSelection } from "../lib/upload-selection";
+import { isOneOf, useWorkspaceState } from "../lib/workspace-state";
 
 /**
  * 個人用の資料（#7274）。自分だけの資料を登録し、取り込みの状態を確かめ、削除する。部品と並びは
@@ -194,30 +197,47 @@ function PersonalUpload({ usage }: { usage: PersonalDocumentUsage | undefined })
 
 const STATUS_FILTERS = ["ALL", "UPLOADED", "INDEXED", "ERROR"] as const satisfies readonly ("ALL" | FileStatus)[];
 type StatusFilter = (typeof STATUS_FILTERS)[number];
-type OwnerFilter = "all" | "deleted";
-type SortKey = "fileName" | "size" | "uploadedAt";
+const OWNER_FILTERS = ["all", "deleted"] as const;
+type OwnerFilter = (typeof OWNER_FILTERS)[number];
 const SORT_COLUMNS = { fileName: "file_name", size: "size", uploadedAt: "uploaded_at" } as const;
-const isSortKey = (key: string): key is SortKey => Object.hasOwn(SORT_COLUMNS, key);
+type PersonalDocumentSort = DataTableSort & { key: keyof typeof SORT_COLUMNS };
+const isPersonalDocumentSort = (value: unknown): value is PersonalDocumentSort => isDataTableSort(value, Object.keys(SORT_COLUMNS));
+
+interface PersonalDocumentListView {
+  q: string;
+  status: StatusFilter;
+  owner: OwnerFilter;
+  sort: PersonalDocumentSort;
+  offset: number;
+  limit: number;
+}
+const INITIAL_VIEW: PersonalDocumentListView = {
+  q: "", status: "ALL", owner: "all", sort: { key: "fileName", direction: "asc" }, offset: 0, limit: DEFAULT_PAGE_SIZE,
+};
+function isPersonalDocumentListView(value: unknown): value is PersonalDocumentListView {
+  const view = value as PersonalDocumentListView;
+  return (
+    typeof view === "object" && view !== null && typeof view.q === "string" &&
+    isOneOf(STATUS_FILTERS)(view.status) && isOneOf(OWNER_FILTERS)(view.owner) && isPersonalDocumentSort(view.sort) &&
+    Number.isInteger(view.offset) && view.offset >= 0 && isPageSize(view.limit)
+  );
+}
 
 function PersonalDocumentList() {
   // 全員の資料が見えるのは SYSTEM_ADMIN だけ（利用者の列と「持ち主は削除済み」を出す）。
   const isAdmin = useAuth().user?.is_system_admin === true;
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState<StatusFilter>("ALL");
-  const [owner, setOwner] = useState<OwnerFilter>("all");
-  const [sort, setSort] = useState<{ key: SortKey; direction: "asc" | "desc" }>({ key: "fileName", direction: "asc" });
-  const [paging, setPaging] = useState({ offset: 0, limit: DEFAULT_PAGE_SIZE as number });
-  const reset = (change: () => void) => {
-    change();
-    setPaging((current) => ({ ...current, offset: 0 }));
-  };
+  // 検索・絞り込み・並び・ページは、詳細と行き来しても再読込しても残す（workspace-state.md。#7865）。
+  const [view, setView] = useWorkspaceState("personalDocuments.view", INITIAL_VIEW, isPersonalDocumentListView);
+  const { q, status, owner, sort, offset, limit } = view;
+  const change = (next: Partial<PersonalDocumentListView>) => setView((current) => ({ ...current, offset: 0, ...next }));
   const query = usePersonalDocuments({
     q: q || undefined,
     status: status === "ALL" ? undefined : status,
     owner: isAdmin ? owner : "all",
     sort: SORT_COLUMNS[sort.key],
     order: sort.direction,
-    ...paging,
+    offset,
+    limit,
   });
   const filtered = q !== "" || status !== "ALL" || owner !== "all";
   const allTotal = usePersonalDocuments({ limit: 1, offset: 0 }, filtered);
@@ -230,25 +250,25 @@ function PersonalDocumentList() {
       <ListToolbar
         search={
           <SearchField id="personal-documents-search" label={t("personalDocuments.search")} placeholder={t("personalDocuments.search")}
-            value={q} onSearch={(next) => { if (next !== q) reset(() => setQ(next)); }} clearLabel={t("common.clearSearch")} maxLength={200}
+            value={q} onSearch={(next) => { if (next !== q) change({ q: next }); }} clearLabel={t("common.clearSearch")} maxLength={200}
             resultCountLabel={query.data && !stale ? t("common.searchResultCount", { count: formatNumber(query.data.total) }) : ""} />
         }
         filters={
           <>
             <FilterSelect id="personal-documents-status" label={t("fileList.statusFilter.label")} value={status} width="md"
               options={STATUS_FILTERS.map((value) => ({ value, label: value === "ALL" ? t("fileList.filterAll") : t(`status.${value}`) }))}
-              onValueChange={(value) => reset(() => setStatus(value))} />
+              onValueChange={(value) => change({ status: value })} />
             {isAdmin ? (
               <FilterSelect id="personal-documents-owner" label={t("personalDocuments.owner.filter")} value={owner} width="md"
                 options={[{ value: "all", label: t("personalDocuments.owner.all") }, { value: "deleted", label: t("personalDocuments.owner.deleted") }]}
-                onValueChange={(value) => reset(() => setOwner(value))} />
+                onValueChange={(value) => change({ owner: value })} />
             ) : null}
           </>
         }
         filtersLayout="sheet"
         activeFilterCount={[isFilterActive(status, "ALL"), isFilterActive(owner, "all")].filter(Boolean).length}
         searchActive={q !== ""}
-        onClearFilters={() => reset(() => { setQ(""); setStatus("ALL"); setOwner("all"); })}
+        onClearFilters={() => change({ q: "", status: "ALL", owner: "all" })}
         labels={listToolbarLabels()}
         count={listCountProps({ matchedTotal: stale || load.phase === "failed" ? undefined : query.data?.total, filtered, allTotal: allTotal.data?.total })}
         testId="personal-documents-toolbar"
@@ -265,14 +285,14 @@ function PersonalDocumentList() {
         </TimedLoadingState>
       ) : query.data?.total ? (
         <ServerPagedDataTable<PersonalDocument>
-          page={{ items, total: query.data.total, limit: paging.limit, offset: paging.offset }}
-          onPageChange={(_page, offset) => setPaging((current) => ({ ...current, offset }))}
-          onPageSizeChange={(limit) => setPaging({ offset: 0, limit })}
+          page={{ items, total: query.data.total, limit, offset }}
+          onPageChange={(_page, next) => change({ offset: next })}
+          onPageSizeChange={(next) => change({ limit: next })}
           stale={stale}
           columns={documentColumns(isAdmin, actions, stale)}
           getRowKey={(doc) => doc.id}
           sort={sort}
-          onSortChange={(next) => { if (isSortKey(next.key)) reset(() => setSort({ key: next.key as SortKey, direction: next.direction })); }}
+          onSortChange={(next) => { if (isPersonalDocumentSort(next)) change({ sort: next }); }}
           growToViewport
           scrollAriaLabel={t("personalDocuments.list")}
           scrollTestId="personal-documents-scroll-region"
@@ -285,7 +305,7 @@ function PersonalDocumentList() {
           <div className="p-card">
             <EmptyState
               title={t(filtered ? "personalDocuments.noMatch" : "personalDocuments.empty")}
-              action={q ? <ClearActionButton label={t("common.clearSearch")} onClick={() => reset(() => setQ(""))} /> : undefined}
+              action={q ? <ClearActionButton label={t("common.clearSearch")} onClick={() => change({ q: "" })} /> : undefined}
             />
           </div>
         </Card>

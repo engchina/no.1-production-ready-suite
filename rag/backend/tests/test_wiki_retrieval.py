@@ -824,3 +824,38 @@ def test_failure_reason_keeps_only_the_kind_and_the_schema_location() -> None:
     assert "合成" not in reason
     assert failure_reason(TimeoutError()) == "timeout"
     assert failure_reason(RuntimeError("合成の失敗")) == "unknown"
+
+
+async def test_an_original_shared_by_two_recipes_is_used_once() -> None:
+    """レシピだけが違う同じ原文は、起点の枠も依存の予算も 1 回だけ使う（#7857）。"""
+
+    def twin(original: WikiPage, name: str, *deps: str) -> WikiPage:
+        copy = page("doc-a", name, original.unit.section_path, deps=deps, version="other")
+        return copy.model_copy(
+            update={
+                "unit": copy.unit.model_copy(
+                    update={"text": original.unit.text, "source_hash": original.unit.source_hash}
+                )
+            }
+        )
+
+    a1, a4 = PAGES[0], PAGES[3]
+    a2 = page("doc-a", "a2", ["章1", "節1"], deps=("doc-a-t4",))
+    # 同じ版の中で繰り返す本文は、別の位置の原文なので残す。
+    repeated = a1.model_copy(
+        update={
+            "unit": a1.unit.model_copy(
+                update={"unit_id": "doc-a-r1", "source_chunk_ids": ["doc-a-r1-chunk"]}
+            ),
+            "navigation": a1.navigation.model_copy(update={"unit_id": "doc-a-r1"}),
+        }
+    )
+    store = Store([a1, a2, repeated, a4, twin(a1, "t1"), twin(a4, "t4")])
+    # 起点は 4 つまで。除いた t1 の枠は、続く a2 が使う。
+    wiki = rooted(store, "doc-a-a1", "doc-a-t1", "doc-a-a4", "doc-a-r1")
+    result = await wiki.search(QUESTION, profile_id="p", filters={}, timeout=None)
+    assert _units(result) == ["doc-a-a1", "doc-a-a4", "doc-a-r1", "doc-a-a2"]
+    assert result.trace["dependency_units"] == 0
+    # 依存は、残した単位へ結ぶ。
+    relations = {chunk.chunk_id: chunk.metadata.get("wiki_relations") for chunk in result.chunks}
+    assert relations["doc-a-a4-chunk"] and relations["doc-a-a2-chunk"]

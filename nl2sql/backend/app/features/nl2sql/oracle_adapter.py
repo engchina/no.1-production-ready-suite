@@ -13,9 +13,10 @@ import logging
 import re
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from itertools import batched
 from pathlib import Path
 from typing import Any
@@ -48,6 +49,7 @@ from pr_system_settings.oracle_credential import (
 from app.clients.oracle_diagnostics import oracle_connection_diagnostics
 from app.settings import Settings
 
+from .db_profiling.date_format import DAY_MONTH_PATTERNS, infer_day_month_pattern
 from .db_profiling.profiling import QueryFunction
 from .models import (
     SELECT_AI_DEFAULT_MODEL,
@@ -433,39 +435,82 @@ def _normalize_select_ai_object_list(value: Any) -> list[dict[str, Any]]:
     return normalized
 
 
+# 読み方が 1 つに決まる日付の形式。日/月と月/日は `DAY_MONTH_PATTERNS` で列ごとに決める（#7949）。
 _FLEXIBLE_DATE_FORMATS = (
     "%Y-%m-%d %H:%M:%S",
     "%Y-%m-%dT%H:%M:%S",
     "%Y/%m/%d %H:%M:%S",
+    "%Y-%m-%d %H:%M",
+    "%Y/%m/%d %H:%M",
     "%Y-%m-%d",
     "%Y/%m/%d",
     "%Y%m%d",
-    "%d/%m/%Y",
-    "%m/%d/%Y",
     "%Y年%m月%d日",
 )
+_EXCEL_EPOCH = datetime.fromisoformat("1899-12-30")
+_SECOND_FRACTION = re.compile(r"(?<=:\d\d:\d\d)\.(\d+)$")
 
 
-def _flexible_date_value(value: str) -> datetime | None:
-    """CSV セル値を柔軟に datetime へ変換する(SQL Assist の _convert_to_date 再マップ)。"""
-    text = str(value or "").strip()
-    if not text:
-        return None
-    # 'YYYY-MM-DD HH:MM:SS.ffffff' のマイクロ秒は落として解釈する
-    text = re.sub(r"\.\d+$", "", text)
-    for fmt in _FLEXIBLE_DATE_FORMATS:
+def _parse_date(text: str, formats: Iterable[str]) -> datetime | None:
+    for fmt in formats:
         try:
             return datetime.strptime(text, fmt)  # noqa: DTZ007
         except ValueError:
             continue
-    # Excel シリアル日付(1899-12-30 起点、9999-12-31 まで)
+    return None
+
+
+def _flexible_date_value(value: str, *, keep_fraction: bool = False) -> datetime | None:
+    """CSV セル値を柔軟に datetime へ変換する(SQL Assist の _convert_to_date 再マップ)。
+
+    小数の秒は、`keep_fraction`（TIMESTAMP の列）のときだけ 6 桁まで残す。
+    """
+    # `20260131.0` のように、値を変えない小数は先に外す。
+    text = re.sub(r"\.0+$", "", str(value or "").strip())
+    fraction = _SECOND_FRACTION.search(text)
+    parsed = _parse_date(text[: fraction.start()] if fraction else text, _FLEXIBLE_DATE_FORMATS)
+    if parsed is not None:
+        if fraction and keep_fraction:
+            return parsed.replace(microsecond=int(fraction[1][:6].ljust(6, "0")))
+        return parsed
+    # Excel シリアル日付(1899-12-30 起点、9999-12-31 まで)。小数は時刻。
     try:
         serial = float(text)
     except ValueError:
         return None
-    if 1 <= serial <= 2958465:
-        return datetime(1899, 12, 30) + timedelta(days=serial)  # noqa: DTZ001
+    if 1 <= serial < 2958466:
+        parsed = _EXCEL_EPOCH + timedelta(milliseconds=round(serial * 86_400_000))
+        return parsed if keep_fraction else parsed.replace(microsecond=0)
     return None
+
+
+def _csv_number(text: str) -> int | Decimal | str:
+    """NUMBER の列へ渡す値。`float` は 17 桁しか持てないので使わない（#7949）。
+
+    数値でなければ文字列のまま返す。
+    """
+    try:
+        return int(text)
+    except ValueError:
+        try:
+            return Decimal(text)
+        except InvalidOperation:
+            return text
+
+
+def _is_date_column(data_type: str) -> bool:
+    upper_type = data_type.upper()
+    return upper_type == "DATE" or upper_type.startswith("TIMESTAMP")
+
+
+def _day_month_pattern(values: Iterable[str | None], data_type: str) -> str | None:
+    """日付の列の全部の値から、日/月/年か月/日/年かを決める（#7949）。決まらなければ None。"""
+    if not _is_date_column(data_type):
+        return None
+    texts = [str(value or "").strip() for value in values]
+    return infer_day_month_pattern(
+        [text for text in texts if _parse_date(text, DAY_MONTH_PATTERNS)]
+    )
 
 
 _ORACLE_RESPONSE_ERROR = re.compile(r"\bException encountered\s*:", re.IGNORECASE)
@@ -2471,22 +2516,34 @@ class OracleNl2SqlAdapter:
                     columns=columns,
                     rows=rows,
                 )
-            bind_rows = [
-                {
-                    bind_names[index]: (
-                        self._csv_upload_value(
-                            row.get(column.column_name),
-                            target_types[column.column_name],
-                        )
-                        if target_types
-                        else self._coerce_csv_value(row.get(column.column_name), column)
-                    )
-                    for index, column in enumerate(columns)
-                }
-                for row in rows
-            ]
             file_row_numbers = [
                 int(getattr(row, "file_row_number", index + 2)) for index, row in enumerate(rows)
+            ]
+            day_month_patterns = {
+                name: _day_month_pattern((row.get(name) for row in rows), data_type)
+                for name, data_type in target_types.items()
+            }
+
+            def bind_value(row_index: int, column: CsvImportColumn) -> Any:
+                name = column.column_name
+                value = rows[row_index].get(name)
+                if not target_types:
+                    return self._coerce_csv_value(value, column)
+                try:
+                    return self._csv_upload_value(
+                        name, value, target_types[name], day_month_patterns[name]
+                    )
+                except TabularImportValidationError as exc:
+                    raise TabularImportValidationError(
+                        f"{safe_table}: ファイル{file_row_numbers[row_index]}行目: {exc}"
+                    ) from exc
+
+            bind_rows = [
+                {
+                    bind_name: bind_value(row_index, column)
+                    for bind_name, column in zip(bind_names, columns, strict=True)
+                }
+                for row_index in range(len(rows))
             ]
             created_table = False
 
@@ -2514,7 +2571,16 @@ class OracleNl2SqlAdapter:
                 # DELETE と INSERT を同一 transaction に置き、全件成功時だけ commit する。
                 self._execute_plsql_like(cursor, f"DELETE FROM {quoted_table}", {})  # nosec B608
             if bind_rows:
+                sizes = self._timestamp_bind_sizes(
+                    bind_rows,
+                    {
+                        bind_name: target_types.get(column.column_name, column.data_type)
+                        for bind_name, column in zip(bind_names, columns, strict=True)
+                    },
+                )
                 try:
+                    if sizes:
+                        cursor.setinputsizes(**sizes)
                     cursor.executemany(insert_sql, bind_rows, batcherrors=True)
                     batch_errors = list(cursor.getbatcherrors())
                 except TabularImportValidationError:
@@ -2802,19 +2868,32 @@ class OracleNl2SqlAdapter:
             success_count = 0
             row_errors: list[str] = []
             date_error = False
+            day_month_patterns = [
+                _day_month_pattern((row.get(column.column_name) for row in rows), data_type)
+                for _name, data_type, column in matched
+            ]
+            bind_types = dict(
+                zip(bind_names, (data_type for _name, data_type, _column in matched), strict=True)
+            )
             for row_index, row in enumerate(rows, start=1):
-                binds = {
-                    bind_names[bind_index]: self._csv_upload_value(
-                        row.get(csv_column.column_name), data_type
-                    )
-                    for bind_index, (_name, data_type, csv_column) in enumerate(matched)
-                }
                 try:
+                    binds = {
+                        bind_name: self._csv_upload_value(
+                            name, row.get(csv_column.column_name), data_type, pattern
+                        )
+                        for bind_name, (name, data_type, csv_column), pattern in zip(
+                            bind_names, matched, day_month_patterns, strict=True
+                        )
+                    }
+                    sizes = self._timestamp_bind_sizes([binds], bind_types)
+                    if sizes:
+                        cursor.setinputsizes(**sizes)
                     cursor.execute(insert_sql, binds)
                     success_count += 1
                 except Exception as exc:
                     message = str(exc)
-                    if "ORA-01861" in message or "ORA-01843" in message:
+                    # 日/月と月/日を決められない失敗（文に YYYY-MM-DD を含む）にも同じ案内を出す。
+                    if any(key in message for key in ("ORA-01861", "ORA-01843", "YYYY-MM-DD")):
                         date_error = True
                     if len(row_errors) < 5:
                         file_row_number = int(getattr(row, "file_row_number", row_index))
@@ -2854,23 +2933,55 @@ class OracleNl2SqlAdapter:
             "insert_sql": insert_sql,
         }
 
-    def _csv_upload_value(self, value: str | None, data_type: str) -> Any:
+    def _timestamp_bind_sizes(
+        self, rows: list[dict[str, Any]], types: Mapping[str, str]
+    ) -> dict[str, Any]:
+        """TIMESTAMP の列の bind の型（#7949）。
+
+        指定しないと、driver が `datetime` を DATE で送り、小数の秒が落ちることがある。日付に
+        できなかった文字列だけの列は、今までどおり Oracle の変換の失敗にする。
+        """
+        names = [
+            name
+            for name, data_type in types.items()
+            if data_type.upper().startswith("TIMESTAMP")
+            and any(isinstance(row[name], datetime) for row in rows)
+        ]
+        return dict.fromkeys(names, self._load_oracledb().DB_TYPE_TIMESTAMP) if names else {}
+
+    def _csv_upload_value(
+        self, column_name: str, value: str | None, data_type: str, day_month_pattern: str | None
+    ) -> Any:
         if value is None or str(value).strip() == "":
             return None
+        text = str(value).strip()
         upper_type = data_type.upper()
-        if upper_type == "DATE" or upper_type.startswith("TIMESTAMP"):
-            converted = _flexible_date_value(str(value))
+        if _is_date_column(upper_type):
+            day_first, month_first = (_parse_date(text, (item,)) for item in DAY_MONTH_PATTERNS)
+            if day_first or month_first:
+                if day_month_pattern:
+                    return _parse_date(text, (day_month_pattern,))
+                if day_first == month_first:
+                    return day_first
+                raise TabularImportValidationError(
+                    f"{column_name}: 日/月と月/日のどちらの順か決められません。"
+                    "YYYY-MM-DD の形で入れてください。"
+                )
+            fraction = _SECOND_FRACTION.search(text)
+            if (
+                fraction
+                and fraction[1][6:].strip("0")
+                and re.match(r"TIMESTAMP\([7-9]\)", upper_type)
+            ):
+                # python の `datetime` は小数の秒を 6 桁までしか持てない。
+                raise TabularImportValidationError(
+                    f"{column_name}: 小数の秒は 6 桁まで取り込めます。"
+                )
+            converted = _flexible_date_value(text, keep_fraction=upper_type != "DATE")
             # 変換不能な値はそのまま渡し、Oracle 側の行エラー(ORA-01861 等)として報告する
             return converted if converted is not None else str(value)
         if upper_type == "NUMBER":
-            text = str(value).strip()
-            try:
-                return int(text)
-            except ValueError:
-                try:
-                    return float(text)
-                except ValueError:
-                    return text
+            return _csv_number(text)
         return value
 
     def apply_comment_statements(self, statements: list[str]) -> dict[str, Any]:
@@ -3927,10 +4038,10 @@ class OracleNl2SqlAdapter:
         if value is None or value == "":
             return None
         if column.data_type == "NUMBER":
-            try:
-                return int(value)
-            except ValueError:
-                return float(value)
+            number = _csv_number(value)
+            if isinstance(number, str):
+                raise ValueError(f"{column.column_name}: 数値に変換できない値があります。")
+            return number
         if column.data_type == "DATE":
             return datetime.fromisoformat(value)
         if column.data_type.startswith("TIMESTAMP"):

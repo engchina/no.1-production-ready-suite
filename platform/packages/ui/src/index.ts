@@ -595,7 +595,7 @@ export {
   FloatingActionMenu,
   type FloatingMenuPlacement,
 } from "./components/ui/floating-menu";
-export { restoreMenuTriggerFocus } from "./lib/menu-focus";
+export { restoreMenuTriggerFocus, restoreMovedRowFocus } from "./lib/menu-focus";
 export { SESSION_EXPIRED_ATTRIBUTE, isSessionExpired } from "./lib/session-expired";
 export {
   BulkSelectionActions,

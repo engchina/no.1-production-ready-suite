@@ -621,7 +621,7 @@ async function mockSupportGuides(page: Page) {
 
 async function openSupportGuideEditor(page: Page) {
   await page.getByRole("tab", { name: "業務ガイド" }).click();
-  await page.getByRole("button", { name: "パスワードの再設定 を編集" }).click();
+  await page.getByRole("link", { name: "パスワードの再設定 を編集" }).click();
   const editor = page.getByTestId("support-guide-editor");
   await expect(editor.getByRole("textbox", { name: /^タイトル/ })).toBeVisible();
   await editor.locator("summary").filter({ hasText: "試す" }).click();
