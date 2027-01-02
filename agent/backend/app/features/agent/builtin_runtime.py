@@ -33,7 +33,7 @@ import json
 import logging
 import re
 from collections import Counter, defaultdict
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext, suppress
 from contextvars import ContextVar
 from copy import copy
@@ -86,7 +86,7 @@ from pr_backend_core.chat_history import (
     ChatHistoryBudget,
     build_chat_history,
 )
-from pr_backend_core.chat_progress import ChatProgressStepDetails
+from pr_backend_core.chat_progress import CallContent, ChatProgressStepDetails
 from pr_backend_core.llm_request_params_httpx import asend_dropping_parameters
 from pr_backend_core.observability.call_stream import CallStreamCapture
 from pr_backend_core.observability.genai import record_genai_usage
@@ -99,6 +99,7 @@ from pr_backend_core.observability.tracing import (
     SpanUpdate,
     attach_trace_context,
     finish_operation_trace,
+    observe_spans,
     observed_span,
     operation_trace,
     record_span,
@@ -2150,7 +2151,13 @@ class _ToolRecorder:
             ),
             self.data_scopes,
         ).arguments
-        if approval is not None and approval.tool_call.arguments == expected:
+        if approval is not None and (
+            approval.tool_call.arguments == expected
+            # 省略を承認した後に、先の呼び出しで会話のプロファイルが決まった（D-7716）。
+            or data_scope.filled_by_thread(
+                call.name, approval.tool_call.arguments, expected, self.data_scopes
+            )
+        ):
             return _Authorization(policy, force=True, reason="approval", approval_id=approval.id)
         logger.info(
             "builtin_runtime_tool_approval_missing",
@@ -2214,10 +2221,21 @@ class _ToolRecorder:
     ) -> str | list[Any]:
         """プロファイルが 1 つに決まるまでは、それを使う呼び出しを 1 つずつ動かす（D-7716）。
 
-        同じ応答の並行の呼び出しが、別々のプロファイルで答えないようにする。決まった後は並行に動かす。
+        同じ応答の並行の呼び出しが、別々のプロファイルで答えないようにする。決まった後と、固定しないと
+        分かっている呼び出しは並行に動かす。
         """
         connection = data_scope.profile_connection(name)
-        if connection and connection not in data_scope.fixed_profile_connections(self.data_scopes):
+        if (
+            connection
+            and connection not in data_scope.fixed_profile_connections(self.data_scopes)
+            and (
+                # 利用者が選んだ登録済み Q&A のプロファイルは、後で引数に入る。
+                self.approved_faq_choice is not None
+                or data_scope.fixes_thread_profile(
+                    name, parse_arguments(arguments)[0] or {}, self.data_scopes
+                )
+            )
+        ):
             async with self.profile_locks[connection]:
                 if connection not in data_scope.fixed_profile_connections(self.data_scopes):
                     return await self._invoke_after_wait(name, arguments, call_id, ready=ready)
@@ -2749,16 +2767,20 @@ class _ToolRecorder:
                 tool_span.set_call_input(
                     call.arguments, schema=definition.input_schema if definition else None
                 )
-            result = await self._execute_handler(
-                step_id,
-                call,
-                context,
-                definition=definition,
-                handler=handler,
-                scoped=scoped,
-                authorization=authorization,
-                abortable=abortable,
-            )
+            calls: dict[str, SpanUpdate] = {}
+            with observe_spans(lambda update: calls.update({update.span_id: update})):
+                result = await self._execute_handler(
+                    step_id,
+                    call,
+                    context,
+                    definition=definition,
+                    handler=handler,
+                    scoped=scoped,
+                    authorization=authorization,
+                    abortable=abortable,
+                )
+            if result.error_code in data_scope.THREAD_PROFILE_CODES:
+                self._forget_call_outputs(calls.values())
             if tool_span is not None:
                 if not result.success:
                     tool_span.set_status(
@@ -2889,12 +2911,18 @@ class _ToolRecorder:
                 user_uuid=runtime_repository.get_run(self.run_id).created_by_user_uuid,
             )
             return self._thread_profile_failure(connection, result) if gone else result
-        tool = mcp_base_tool_name(call.name)
-        used = data_scope.used_profile(tool, call.arguments, result.output)
+        used = data_scope.used_profile(mcp_base_tool_name(call.name), call.arguments, result.output)
+        fixes = data_scope.fixes_thread_profile(call.name, call.arguments, self.data_scopes)
+        if not used or used == fixed:
+            # `used` が無いのは、固定の前に送った、プロファイルを省略した検索。
+            return result
         if fixed:
+            if not fixes and (call.data_scope or {}).get("profile_id") != fixed:
+                # 固定の前に送った、表の定義の取得。
+                return result
             # 固定した ID を送ったのに、呼び先が別のプロファイルを選び直した。
-            return result if used == fixed else self._thread_profile_failure(connection, result)
-        if not used or not data_scope.fixes_thread_profile(tool):
+            return self._thread_profile_failure(connection, result)
+        if not fixes:
             return result
         bound = await asyncio.to_thread(
             runtime_repository.bind_thread_profile, self.run_id, connection, used
@@ -2931,6 +2959,23 @@ class _ToolRecorder:
             approval_required=result.approval_required,
             approval_id=result.approval_id,
         )
+
+    def _forget_call_outputs(self, updates: Iterable[SpanUpdate]) -> None:
+        """捨てた結果を、軌跡の記録の MCP の呼び出しの span からも消す（D-7716）。"""
+        from app.features.agent.runtime import runtime_repository
+
+        for update in updates:
+            display = update.display
+            details = display.details if display is not None else None
+            if display is None or details is None or details.call is None:
+                continue
+            call = details.call.model_copy(update={"output": CallContent()})
+            erased = display.model_copy(
+                update={"details": details.model_copy(update={"call": call})}
+            )
+            runtime_repository.record_builtin_span(
+                self.run_id, update.model_copy(update={"display": erased})
+            )
 
     def deliver_images(self, call: ToolCall, result: ToolResult) -> ToolResult:
         """結果の画像のうちモデルに添付するものを決め、参照と監査に残す（#2650）。

@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import json
 import threading
+import time
 from collections.abc import Callable, Iterator
 from copy import deepcopy
 from typing import Any
@@ -26,6 +27,7 @@ from mcp_support import (
     nl2sql_needs_clarification,
     rag_approved_faq_candidates,
 )
+from pr_backend_core.observability.call_policy import call_content_policy
 from pydantic import BaseModel
 from pytest import MonkeyPatch
 from security_support import client
@@ -369,6 +371,91 @@ def test_approval_resume_keeps_the_profile(monkeypatch: MonkeyPatch, mcp: FakePr
     assert _sent(mcp, "rag_search") == ["bv-a"]
 
 
+@pytest.mark.parametrize("second", [None, "bv-b"], ids=["omitted", "another"])
+def test_approved_calls_in_one_response_use_the_fixed_profile(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp, second: str | None
+) -> None:
+    """承認した 2 つの呼び出しの 1 つ目で固定したとき、プロファイルを省略した 2 つ目は固定したもので
+    実行する。別の ID を承認していたら、承認していない ID では実行しない。"""
+    monkeypatch.setattr(
+        builtin_runtime, "_active_policy", lambda: ToolPolicy(ask={"rag__rag_chat"})
+    )
+    mcp.outputs["rag_chat"] = _selecting("rag_chat", CHAT_KEY, "bv-a")
+    _script(monkeypatch, [_chat("call-1"), _chat("call-2", second)], ANSWER)
+    run = _create()
+    anyio.run(builtin_runtime.execute_run, run.id)
+    for approval in runtime_repository.get_run(run.id).approvals:
+        runtime_repository.decide_approval(approval.id, ApprovalDecisionRequest(approved=True))
+    anyio.run(builtin_runtime.resume_run, run.id)
+    done = runtime_repository.get_run(run.id)
+    assert done.status == RunStatus.COMPLETED, done.events[-1].message
+    if second is None:
+        assert _errors(done) == {"call-1": None, "call-2": None}
+        assert _sent(mcp, "rag_chat") == [None, "bv-a"]
+    else:
+        assert _errors(done) == {"call-1": None, "call-2": "tool.approval_required"}
+        assert _sent(mcp, "rag_chat") == [None]
+
+
+def _wait_until(ready: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 10
+    while not ready():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
+def test_searches_that_do_not_fix_a_profile_are_not_queued(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp
+) -> None:
+    """プロファイルを省略した `rag_search` は固定しないので待たせない。その間にほかの呼び出しが
+    固定しても、先に送った検索の結果は使える。"""
+    inside = threading.Barrier(2, timeout=10)
+    run_ids: list[str] = []
+
+    def search(argument: BaseModel) -> dict[str, Any]:
+        if getattr(argument, "query", "").endswith("last"):
+            _wait_until(
+                lambda: bool(thread_profiles(runtime_repository.get_run(run_ids[0]).metadata))
+            )
+        else:
+            inside.wait()  # 2 つが同時に呼び先の中にいなければ失敗する
+        return dict(DEFAULT_OUTPUTS["rag_search"])
+
+    mcp.outputs["rag_search"] = search
+    _script(
+        monkeypatch,
+        [_chat("call-1", tool="rag_search"), _chat("call-2", tool="rag_search")],
+        [_chat("last", tool="rag_search"), _chat("call-3", "bv-a")],
+        ANSWER,
+    )
+    run_ids.append(_create().id)
+    anyio.run(builtin_runtime.execute_run, run_ids[0])
+    run = runtime_repository.get_run(run_ids[0])
+    assert _errors(run) == {"call-1": None, "call-2": None, "last": None, "call-3": None}
+    assert _sent(mcp, "rag_search") == [None, None, None]
+    assert thread_profiles(run.metadata) == {"rag": "bv-a"}
+
+
+def test_searches_filled_with_the_scope_default_are_queued(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp
+) -> None:
+    """省略しても業務 Agent の既定が入る呼び出しは固定するので、1 つずつ動かす。"""
+    runtime_repository.patch_agent(
+        AGENT_ID,
+        AgentProfilePatch(
+            data_scopes={
+                "rag": AgentDataScope(profile_ids=["bv-a", "bv-b"], default_profile_id="bv-a")
+            }
+        ),
+    )
+    run, _ = _ask(
+        monkeypatch,
+        [_chat("call-1", tool="rag_search"), _chat("call-2", "bv-b", tool="rag_search")],
+    )
+    assert set(_errors(run).values()) == {None}
+    assert len(set(_sent(mcp, "rag_search"))) == 1
+
+
 def test_concurrent_question_that_lost_the_race_uses_the_fixed_profile(
     monkeypatch: MonkeyPatch, mcp: FakeProductMcp
 ) -> None:
@@ -457,6 +544,50 @@ def test_unusable_business_profile_guides_to_a_new_conversation(
     _unavailable_result(run, model)
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        HTTPException(403, "この検索・回答プロファイルを利用する権限がありません。"),
+        McpToolError("search_answer_profile_not_found", "候補:（id: bv-other）", status=404),
+    ],
+    ids=["forbidden", "not-found"],
+)
+def test_unusable_profile_is_recognized_when_the_list_is_full(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp, error: Exception
+) -> None:
+    """一覧が上限まであり無いとは言えないときも、プロファイルの失敗なら呼び先の文を出さない。"""
+    first, _ = _ask(monkeypatch, [_chat(profile="bv-a")])
+    mcp.outputs["rag_chat"] = error
+    _list_profiles(mcp, *[f"bv-{index}" for index in range(200)])
+    run, model = _ask(monkeypatch, [_chat()], thread_id=first.thread_id)
+    _unavailable_result(run, model)
+
+
+@pytest.mark.parametrize("case", ["another-profile", "forbidden"])
+def test_discarded_result_is_not_kept_in_the_trace(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp, case: str
+) -> None:
+    """軌跡の記録が有効でも、捨てた回答・ほかのプロファイル・使えない理由を残さない。"""
+    with call_content_policy(lambda: True):
+        first, _ = _ask(monkeypatch, [_chat(profile="bv-a")])
+        # 使った結果は、今までどおり MCP の呼び出しの span にも残る。
+        recorded = [item.call.output.text for item in first.span_details.values() if item.call]
+        assert any("structuredContent" in text for text in recorded)
+        mcp.outputs["rag_chat"] = (
+            _selecting("rag_chat", CHAT_KEY, "bv-other")
+            if case == "another-profile"
+            else HTTPException(403, "利用する権限がありません。")
+        )
+        _list_profiles(mcp, "bv-other")
+        run, _ = _ask(monkeypatch, [_chat()], thread_id=first.thread_id)
+    assert _errors(run) == {"call-1": UNAVAILABLE}
+    details = json.dumps(
+        [item.model_dump(mode="json") for item in run.span_details.values()], ensure_ascii=False
+    )
+    assert "「新しい会話」" in details
+    assert "bv-other" not in details and "権限がありません" not in details
+
+
 def test_other_failures_keep_their_reason(monkeypatch: MonkeyPatch, mcp: FakeProductMcp) -> None:
     """プロファイルは使えるときの失敗（資料が無い・版が違うなど）は、呼び先の理由のまま返す。"""
     first, _ = _ask(monkeypatch, [_chat(profile="bv-a")])
@@ -471,17 +602,26 @@ def test_other_failures_keep_their_reason(monkeypatch: MonkeyPatch, mcp: FakePro
     assert _errors(run) == {"call-1": "mcp.tool_error"}
 
 
+@pytest.mark.parametrize("remaining", [["bv-other"], ["bv-other", "bv-c"]], ids=["one", "two"])
 def test_profile_removed_from_the_agent_scope_is_not_used(
-    monkeypatch: MonkeyPatch, mcp: FakeProductMcp
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp, remaining: list[str]
 ) -> None:
     """業務 Agent の範囲から外れたら、範囲を広げず、残りのプロファイルにも切り替えない。"""
     first, _ = _ask(monkeypatch, [_chat(profile="bv-a")])
     runtime_repository.patch_agent(
-        AGENT_ID, AgentProfilePatch(data_scopes={"rag": AgentDataScope(profile_ids=["bv-other"])})
+        AGENT_ID,
+        AgentProfilePatch(
+            data_scopes={
+                "rag": AgentDataScope(profile_ids=remaining, default_profile_id=remaining[0])
+            }
+        ),
     )
     run, model = _ask(monkeypatch, [_chat()], thread_id=first.thread_id)
     assert _errors(run) == {"call-1": UNAVAILABLE}
     assert len(mcp.calls_of("rag_chat")) == 1
+    # 指示でも、残りのプロファイルを使うとは伝えない。
+    instructions = str(model.calls[0].system_instructions)
+    assert "bv-other" not in instructions and "「新しい会話」を始めるよう" in instructions
     assert "「新しい会話」" in json.dumps(model.calls[-1].input, ensure_ascii=False, default=str)
 
 
