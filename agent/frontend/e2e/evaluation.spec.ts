@@ -563,6 +563,52 @@ test("終わった評価は結果の Excel をダウンロードでき、失敗�
   await expect(button).toHaveCount(0);
 });
 
+test("Excel の評価ケースに誤りがあれば、行・列・内容を出して取り込まない（#7704）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  seedSet(mockApi);
+  mockApi.state.parsedCaseErrors = [
+    { row: 3, column: "期待する回答の要点", message: "入力してください。" },
+    { row: 5, column: "ツールの順", message: "「順どおり」か空欄にしてください。" },
+  ];
+  await page.goto("/evaluation?id=evset-seeded");
+  const upload = () =>
+    page.getByTestId("evaluation-set-file-input").setInputFiles({
+      name: "cases.xlsx",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      buffer: Buffer.from("PK-mock"),
+    });
+  await upload();
+  const errors = page.getByTestId("evaluation-set-import-errors");
+  await expect(errors).toContainText("cases.xlsx");
+  await expect(errors).toContainText("2 件");
+  const rows = errors.getByRole("table").locator("tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("3 行目・期待する回答の要点");
+  await expect(rows.nth(0)).toContainText("入力してください。");
+  await expect(rows.nth(1)).toContainText("5 行目・ツールの順");
+  // 今のケースは変えない（置き換えの確認も出さない）。
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByTestId("evaluation-cases-toolbar")).toContainText("全 3 件");
+  await expectNoPageHorizontalOverflow(page);
+
+  // 形式の違うファイルを断ったときも、前のファイルの誤りは残さない。
+  await page.getByTestId("evaluation-set-file-input").setInputFiles({
+    name: "cases.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("mock"),
+  });
+  await expect(page.getByText("このファイル形式は使用できません。")).toBeVisible();
+  await expect(errors).toHaveCount(0);
+
+  // 直したファイルを選ぶと、誤りの一覧は消える。
+  await upload();
+  await expect(errors).toBeVisible();
+  mockApi.state.parsedCaseErrors = [];
+  await upload();
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "置き換える" }).click();
+  await expect(errors).toHaveCount(0);
+  await expect(page.getByTestId("evaluation-cases-toolbar")).toContainText("全 2 件");
+});
+
 test("取り込んだ評価ケースが上限を超えたら、操作の行の直下に共有の FormStatus で知らせる（#6183）", { tag: "@responsive" }, async ({ page, mockApi }) => {
   seedSet(mockApi);
   mockApi.state.parsedCases = Array.from({ length: 51 }, (_, index) => ({
