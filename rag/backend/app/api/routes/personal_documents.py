@@ -23,6 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api.routes import documents as shared
 from app.clients.oracle import OracleClient, personal_knowledge_base_id
 from app.config import get_settings
+from app.rag.extracted_text_duplicate import DUPLICATE_CONTENT_SKIP_REASON
 from app.rag.personal_documents import (
     PERSONAL_DOCUMENT_LABEL,
     PersonalDocumentLimitError,
@@ -37,6 +38,7 @@ from app.schemas.document import (
     DocumentSummary,
     FileStatus,
     IngestionJob,
+    IngestionJobStatus,
 )
 from app.schemas.personal_document import (
     PersonalDocumentDetail,
@@ -170,21 +172,27 @@ async def upload_personal_documents(
     result = await shared.store_upload_batch(files, personal_limits=limits)
     if result.items:
         set_audit_target(target_id=",".join(item.id for item in result.items)[:1000])
-    not_started = 0
+    duplicates = not_started = 0
     for item in result.items:
         # 登録は済んでいるので、始められない資料があっても続ける（一覧からやり直せる）。
         [outcome] = await asyncio.gather(
             shared._enqueue_ingestion_job_for_document(item.id, force=False),
             return_exceptions=True,
         )
-        if isinstance(outcome, Exception):
+        if isinstance(outcome, BaseException):
             not_started += 1
             logger.warning(
                 "personal_document_ingestion_start_failed",
                 extra={"document_id": item.id, "error_type": type(outcome).__name__},
             )
+        elif outcome.skip_reason == DUPLICATE_CONTENT_SKIP_REASON:
+            duplicates += 1
+        elif outcome.status == IngestionJobStatus.SKIPPED:
+            not_started += 1
     return ApiResponse(
-        data=PersonalUploadResult(**result.model_dump(), not_started_count=not_started)
+        data=PersonalUploadResult(
+            **result.model_dump(), duplicate_count=duplicates, not_started_count=not_started
+        )
     )
 
 
@@ -195,6 +203,7 @@ async def get_personal_document(document_id: str) -> ApiResponse[PersonalDocumen
     detail = await oracle.get_document(document_id)
     if detail is None:
         raise HTTPException(status_code=404, detail=_NOT_FOUND_MESSAGE)
+    detail = await shared._attach_duplicate_source(detail, oracle)
     names = await _owner_names(oracle)
     recipe = await oracle.ensure_default_document_recipe(document_id)
     return ApiResponse(

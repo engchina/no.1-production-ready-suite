@@ -2,6 +2,7 @@ import {
   Banner,
   Card,
   ClearActionButton,
+  CombinedBanner,
   ServerPagedDataTable,
   FilterSelect,
   isFilterActive,
@@ -10,6 +11,7 @@ import {
   PageBody,
   PageHeader,
   RowActionMenu,
+  StatusBadge as UiStatusBadge,
   SearchField,
   TableSkeleton,
   TimedLoadingState,
@@ -23,7 +25,7 @@ import {
   toast,
 } from "@production-ready/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, RotateCcw, Sparkles, Trash2 } from "lucide-react";
+import { Copy, RefreshCw, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -52,6 +54,8 @@ import {
 } from "../lib/queries";
 import { deletedUserLabel } from "../../users-roles/userDisplayName";
 import { RAG_SCREEN_PATHS } from "../lib/screen-paths";
+import { ingestionSkipReasonLabel } from "../lib/source-profile-labels";
+import { isUningestedDuplicate } from "./uningested-duplicate";
 import { formatByteSize, totalUploadBytes, type UploadProgress } from "../lib/upload-requests";
 import { mergeUploadSelection } from "../lib/upload-selection";
 
@@ -131,7 +135,7 @@ function PersonalUpload({ usage }: { usage: PersonalDocumentUsage | undefined })
         // 登録できなかったファイルは選択に残し、理由の下からそのまま送り直せるようにする。
         const failed = new Set(result.failed_items.map((item) => item.file_name));
         setSelected((current) => current.filter((file) => failed.has(file.name)));
-        const started = result.uploaded_count - result.not_started_count;
+        const started = result.uploaded_count - result.duplicate_count - result.not_started_count;
         if (started > 0) toast.success(t("personalDocuments.uploaded", { count: started }));
       },
     });
@@ -168,8 +172,21 @@ function PersonalUpload({ usage }: { usage: PersonalDocumentUsage | undefined })
       {upload.data?.failed_items.length ? (
         <BatchUploadFailureList failedItems={upload.data.failed_items} allFailed={upload.data.items.length === 0} />
       ) : null}
-      {upload.data?.not_started_count ? (
-        <Banner severity="warning">{t("personalDocuments.uploaded.notStarted", { count: upload.data.not_started_count })}</Banner>
+      {upload.data ? (
+        <CombinedBanner
+          items={[
+            upload.data.duplicate_count > 0 && {
+              id: "duplicate",
+              severity: "warning",
+              children: t("personalDocuments.uploaded.duplicate", { count: upload.data.duplicate_count }),
+            },
+            upload.data.not_started_count > 0 && {
+              id: "not-started",
+              severity: "warning",
+              children: t("personalDocuments.uploaded.notStarted", { count: upload.data.not_started_count }),
+            },
+          ]}
+        />
       ) : null}
     </>
   );
@@ -285,7 +302,11 @@ function usePersonalDocumentActions() {
   return {
     busy: (id: string) => (ingest.isPending && ingest.variables === id) || (remove.isPending && remove.variables === id),
     ingest: (doc: PersonalDocument) => ingest.mutate(doc.id, {
-      onSuccess: () => toast.info(t("personalDocuments.ingest.started", { name: doc.file_name })),
+      onSuccess: (job) => {
+        if (job.status === "SKIPPED") {
+          toast.warning(t("personalDocuments.ingest.skipped", { name: doc.file_name }), { description: ingestionSkipReasonLabel(job.skip_reason) });
+        } else toast.info(t("personalDocuments.ingest.started", { name: doc.file_name }));
+      },
       onError: (error) => toast.error(t("personalDocuments.ingest.failed", { name: doc.file_name }), {
         description: error instanceof ApiError ? `${error.message} ${t("personalDocuments.ingest.askAdmin")}` : undefined,
       }),
@@ -340,7 +361,16 @@ function documentColumns(isAdmin: boolean, actions: ReturnType<typeof usePersona
       key: "status",
       header: t("fileList.col.status"),
       className: STATUS_COLUMN_WRAP_CLASS,
-      render: (doc) => <StatusBadge status={doc.status} queuedPhase={doc.queue_wait?.phase} />,
+      render: (doc) => (
+        <div className="flex flex-wrap items-center gap-action">
+          <StatusBadge status={doc.status} queuedPhase={doc.queue_wait?.phase} />
+          {isUningestedDuplicate(doc) ? (
+            <span title={t("personalDocuments.duplicateTitle")}>
+              <UiStatusBadge variant="warning" icon={Copy} label={t("personalDocuments.duplicate")} />
+            </span>
+          ) : null}
+        </div>
+      ),
     },
     {
       key: "size",
@@ -373,7 +403,8 @@ function documentColumns(isAdmin: boolean, actions: ReturnType<typeof usePersona
               label: t(doc.status === "ERROR" ? "personalDocuments.action.retry" : "personalDocuments.action.ingest"),
               icon: doc.status === "ERROR" ? RotateCcw : Sparkles,
               // 他の利用者の資料（SYSTEM_ADMIN の一覧）は、表示と削除だけ。
-              visible: doc.owned && (doc.status === "UPLOADED" || doc.status === "ERROR") && doc.ingestion_active !== true,
+              // 重複の資料は、投入しても必ず飛ばされる。
+              visible: doc.owned && !isUningestedDuplicate(doc) && (doc.status === "UPLOADED" || doc.status === "ERROR") && doc.ingestion_active !== true,
               onSelect: () => actions.ingest(doc),
             },
             {

@@ -19,7 +19,7 @@ export const personalRow = (index: number, status: string, extra: Record<string,
 const page1 = (items: unknown[], limit = 100) => apiEnvelope({ items, total: items.length, limit, offset: 0, has_next: false });
 
 /** 個人用の資料の API。登録すると一覧に入り、取り込み中になる。 */
-export async function mockPersonal(page: Page, rows: Row[], options: { maxFiles?: number; maxBytes?: number; searchable?: number; admin?: boolean; permissions?: string[] } = {}) {
+export async function mockPersonal(page: Page, rows: Row[], options: { maxFiles?: number; maxBytes?: number; searchable?: number; admin?: boolean; permissions?: string[]; duplicateOf?: string } = {}) {
   const calls: string[] = [];
   const lists: URLSearchParams[] = [];
   await mockDatabaseReady(page);
@@ -39,9 +39,10 @@ export async function mockPersonal(page: Page, rows: Row[], options: { maxFiles?
       return route.fulfill({ json: apiEnvelope(usage) });
     }
     if (path === "" && request.method() === "POST") {
-      const added = personalRow(rows.length + 1, "PREPROCESSING", { file_name: "新しいメモ.txt" });
+      const duplicate = options.duplicateOf ?? null;
+      const added = personalRow(rows.length + 1, duplicate ? "UPLOADED" : "PREPROCESSING", { file_name: "新しいメモ.txt", duplicate_of_document_id: duplicate });
       rows.push(added);
-      return route.fulfill({ json: apiEnvelope({ items: [added], failed_items: [], uploaded_count: 1, failed_count: 0, not_started_count: 0 }) });
+      return route.fulfill({ json: apiEnvelope({ items: [added], failed_items: [], uploaded_count: 1, failed_count: 0, duplicate_count: duplicate ? 1 : 0, not_started_count: 0 }) });
     }
     if (path === "") {
       lists.push(url.searchParams);
@@ -60,7 +61,11 @@ export async function mockPersonal(page: Page, rows: Row[], options: { maxFiles?
       rows[index] = { ...rows[index], status: "PREPROCESSING" };
       return route.fulfill({ json: apiEnvelope({ id: "job-1", document_id: id, status: "QUEUED", phase: "PREPROCESS" }) });
     }
-    return route.fulfill({ json: apiEnvelope({ ...rows[index], error_message: rows[index].status === "ERROR" ? "ファイルを読み取れませんでした。" : null }) });
+    const source = rows.find((item) => item.id === rows[index].duplicate_of_document_id);
+    return route.fulfill({ json: apiEnvelope({
+      ...rows[index], error_message: rows[index].status === "ERROR" ? "ファイルを読み取れませんでした。" : null,
+      duplicate_source: source ? { id: source.id, file_name: source.file_name, status: source.status, uploaded_at: source.uploaded_at, indexed_at: source.indexed_at } : null,
+    }) });
   });
   return { calls, lists };
 }
@@ -94,6 +99,44 @@ test("資料の登録・取り込みの状態・やり直し・削除を 1 つ�
   await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
   await expect(page.getByRole("row", { name: /メモ A/ })).toHaveCount(0);
   expect(calls).toEqual(["POST ", "POST /p-2/ingestion", "DELETE /p-1"]);
+});
+
+// #7728: 同じ内容の資料は取り込まない。始めたとは言わず、理由と重複元を出す。
+test("同じ内容の資料を登録すると、取り込んでいない理由と重複元が分かる", { tag: "@responsive" }, async ({ page }) => {
+  await mockPersonal(page, [personalRow(1, "INDEXED")], { duplicateOf: "p-1" });
+  await page.route("**/api/documents/p-*/**", (route) => route.fulfill({ json: apiEnvelope([]) }));
+  await page.goto("/personal-documents");
+  await page.locator('input[type="file"]').setInputFiles({ name: "新しいメモ.txt", mimeType: "text/plain", buffer: Buffer.from("合成") });
+  await page.getByRole("button", { name: /アップロードを開始|登録/ }).first().click();
+  const row = page.getByRole("row", { name: /新しいメモ/ });
+  await expect(row).toContainText("重複");
+  await expect(page.getByText("1 件は、同じ内容の資料があるため取り込んでいません。")).toBeVisible();
+  await expect(page.getByText(/取り込みを始めました/)).toHaveCount(0);
+  await expect(page.getByRole("row", { name: /メモ A/ })).not.toContainText("重複");
+  await expectNoPageOverflow(page);
+  // 押しても取り込まない操作は出さない。
+  await page.getByTestId("personal-documents-row-actions-p-2-trigger").click();
+  await expect(page.getByRole("menuitem")).toHaveText(["削除"]);
+  await page.keyboard.press("Escape");
+
+  await row.getByRole("link", { name: "新しいメモ.txt" }).click();
+  await expect(page.getByText("同じ内容の資料があるため、取り込んでいません")).toBeVisible();
+  await expectNoPageOverflow(page);
+  await page.getByRole("link", { name: "メモ A.txt" }).click();
+  await expect(page).toHaveURL(/\/personal-documents\/p-1$/);
+  await expect(page.getByText("同じ内容の資料があるため、取り込んでいません")).toHaveCount(0);
+});
+
+test("取り込みを飛ばした資料は、始めたと知らせず理由を出す", async ({ page }) => {
+  await mockPersonal(page, [personalRow(1, "UPLOADED")]);
+  await page.route("**/api/personal-documents/p-1/ingestion", (route) =>
+    route.fulfill({ json: apiEnvelope({ id: "job-1", document_id: "p-1", status: "SKIPPED", phase: "PREPROCESS", skip_reason: "duplicate_content" }) }));
+  await page.goto("/personal-documents");
+  await page.getByTestId("personal-documents-row-actions-p-1-trigger").click();
+  await page.getByRole("menuitem", { name: "取り込む" }).click();
+  await expect(page.getByText("「メモ A.txt」は取り込んでいません。")).toBeVisible();
+  await expect(page.getByText("同一内容の文書が既に登録されています。")).toBeVisible();
+  await expect(page.getByText(/取り込みを始めました/)).toHaveCount(0);
 });
 
 test("資料が無いときと、上限に達したとき", { tag: "@responsive" }, async ({ page }) => {

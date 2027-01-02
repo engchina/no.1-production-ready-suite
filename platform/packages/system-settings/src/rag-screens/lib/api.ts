@@ -517,6 +517,8 @@ export interface PersonalDocument extends DocumentSummary {
 
 export interface PersonalDocumentDetail extends PersonalDocument {
   error_message: string | null;
+  /** 同じ内容のため取り込まない資料の、重複元（同じ持ち主の資料だけ）。 */
+  duplicate_source: DuplicateDocumentRef | null;
 }
 
 /** 自分の個人用の資料の件数・大きさと上限。 */
@@ -529,6 +531,7 @@ export interface PersonalDocumentUsage {
 }
 
 export interface PersonalUploadResult extends BatchUploadResult {
+  duplicate_count: number;
   not_started_count: number;
 }
 
