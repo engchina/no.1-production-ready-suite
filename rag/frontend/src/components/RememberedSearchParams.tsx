@@ -29,7 +29,8 @@ export function RememberedSearchParams({
     if (!location.search) return;
     const params = new URLSearchParams(location.search);
     if (omit) params.delete(omit);
-    writeWorkspace(field, `?${params.toString()}`);
+    // 「?」だけを残すと、復元の移動先が今の URL と同じになり、画面が空白のまま止まる。
+    writeWorkspace(field, params.size ? `?${params.toString()}` : "");
   }, [field, location.search, omit]);
 
   if (saved) {
