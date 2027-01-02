@@ -623,6 +623,26 @@ test("原文を出せない根拠は理由と再試行を出し、本文の資�
   await expect(preview.getByTestId("evidence-reader-content")).toContainText('{"合成": "本文"}');
 });
 
+test("描けない PDF の原文は案内とダウンロードを出し、ブラウザー内蔵の表示を開かない（#7660）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  seedRun(mockApi);
+  await serveSourcePreviews(page);
+  mockApi.state.sourcePreviews[CHUNK_A] = {
+    kind: "pdf",
+    file_name: "合成の文書.pdf",
+    pages: [],
+    page_url_template: null,
+    highlight_metadata: {},
+  };
+  await page.goto("/chat");
+  await openThread(page);
+  await page.getByTestId(`chat-turn-${RUN_ID}`).getByTestId("answer-citation-link").first().click();
+  const sheet = page.getByRole("dialog", { name: "回答の根拠" });
+  const preview = sheet.getByTestId("evidence-source-preview");
+  await expect(preview.getByText("このファイルはプレビューできません。ダウンロードして確認してください。")).toBeVisible();
+  await expect(preview.getByRole("link", { name: "ダウンロード", exact: false })).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+});
+
 // #4092: 再索引で引用の版が無くなった根拠は、RAG と同じ案内にする（プレビューの発行・本文の読み取りのどちらで分かっても）。
 test("引用の版が無い根拠は案内を出し、エラーと再試行を出さない", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
   seedRun(mockApi);

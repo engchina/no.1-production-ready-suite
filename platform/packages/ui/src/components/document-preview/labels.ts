@@ -36,11 +36,13 @@ export interface DocumentPreviewLabels {
   textHighlightStatus: string;
   fetchError: string;
   retry: string;
-  /** ページの画像を描けないとき（iframe・テキスト）の位置の案内。値は % の文字列。 */
+  /** ページの画像を描けないとき（テキスト）の位置の案内。値は % の文字列。 */
   bboxFocus: (values: { page: number | string; x: string; y: string; width: string; height: string }) => string;
   bboxMapLabel: (page: number | string) => string;
   bboxPreviewLabel: (page: number | string) => string;
   unsupported: string;
+  /** ページの画像を描けない PDF（パスワード付き・破損など。#7660）。 */
+  unrenderable: string;
   download: string;
 }
 
@@ -81,6 +83,7 @@ export function documentPreviewLabels(overrides: Partial<DocumentPreviewLabels> 
     bboxMapLabel: (page) => `p.${page} の bbox 座標マップ`,
     bboxPreviewLabel: (page) => `p.${page} の bbox プレビュー`,
     unsupported: "このファイル形式はプレビューに対応していません。",
+    unrenderable: "このファイルはプレビューできません。ダウンロードして確認してください。",
     download: "ファイルをダウンロード",
     ...overrides,
   };

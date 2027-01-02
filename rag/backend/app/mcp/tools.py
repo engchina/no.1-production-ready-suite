@@ -3772,7 +3772,7 @@ async def _source_preview(
         try:
             sizes = await asyncio.to_thread(page_sizes, data)
         except ValueError:
-            # ページの画像を描けないファイルは、画面が原文の URL をブラウザの PDF 表示で開く。
+            # ページの画像を描けないファイルは、画面がプレビューできない案内を出す。
             sizes = []
         pages = [
             EvidencePreviewPage(page_number=index + 1, width=width, height=height)

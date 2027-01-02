@@ -118,6 +118,17 @@ async function mockWorkspace(
   await page.route("**/api/documents/doc-1/recipes/recipe-1/content**", (route) =>
     fulfillDocumentInspection(route, { status: 204, body: "" })
   );
+  await page.route(/\/api\/documents\/doc-1\/recipes\/recipe-1\/preview-pages/, (route) =>
+    fulfillDocumentInspection(
+      route,
+      /\/preview-pages\/\d+$/.test(new URL(route.request().url()).pathname)
+        ? {
+            contentType: "image/svg+xml",
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="595" height="842"><text x="24" y="40">PAGE</text></svg>',
+          }
+        : { json: ok({ page_count: 1, pages: [{ page_number: 1, width: 595, height: 842 }] }) }
+    )
+  );
   await page.route("**/api/documents/doc-1", (route) =>
     fulfillDocumentInspection(route, { json: ok(documentDetail) })
   );
@@ -133,8 +144,8 @@ test("Office 原本でも変換済 PDF をその場で表示する(unsupported �
 
   await page.goto("/documents/doc-1");
 
-  // 既定(原本ビュー)でも prepared PDF の iframe を描画する。
-  await expect(page.locator('iframe[src*="variant=prepared"]')).toBeVisible();
+  // 既定(原本ビュー)でも prepared PDF のページ画像を描画する。
+  await expect(page.locator('img[src*="/preview-pages/1"][src*="variant=prepared"]').first()).toBeVisible();
   await expect(page.getByText(UNSUPPORTED_NOTICE)).toHaveCount(0);
 });
 
@@ -181,7 +192,7 @@ test("変換なし(passthrough)の処理後は無効化し、専用メッセー�
   );
 });
 
-test("Office の非 PDF artifact を PDF iframe で開かない", async ({ page }) => {
+test("Office の非 PDF artifact を PDF として開かない", async ({ page }) => {
   await mockWorkspace(page, {
     ...documentDetail.preprocess_artifact,
     content_type: "application/json",
@@ -190,7 +201,7 @@ test("Office の非 PDF artifact を PDF iframe で開かない", async ({ page 
 
   await page.goto("/documents/doc-1");
 
-  await expect(page.locator('iframe[src*="variant=prepared"]')).toHaveCount(0);
+  await expect(page.getByTestId("preview-viewer")).toHaveCount(0);
   await expect(page.getByText(UNSUPPORTED_NOTICE, { exact: true })).toBeVisible();
   await expect(page.getByText(OFFICE_REPROCESS_NOTICE)).toHaveCount(0);
 });

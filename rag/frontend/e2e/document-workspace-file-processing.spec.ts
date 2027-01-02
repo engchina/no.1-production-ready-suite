@@ -180,8 +180,8 @@ test("desktop の閲覧領域は共通上限で止まり、境界で主ページ
   await page.setViewportSize({ width: 1280, height: 640 });
   await page.goto("/documents/doc-1");
 
-  // iframe と右の一覧は共通の高い標準を使い、短い内容は引き伸ばさない。
-  const previewFrame = page.locator('iframe[title="policy.pdf"]');
+  // ページ画像の表示領域と右の一覧は共通の高い標準を使い、短い内容は引き伸ばさない。
+  const previewFrame = page.getByTestId("preview-viewport");
   await expect(previewFrame).toBeVisible();
   const standardHeight = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize) * 42);
   expect((await previewFrame.boundingBox())!.height).toBeCloseTo(standardHeight, 0);
@@ -502,17 +502,55 @@ test("狭い画面幅(375px)でも文書 workspace がページを横スクロ�
   await expectNoPageOverflow(page);
 });
 
-test("PDF 原本プレビューは左サイドバーを初期表示しない", async ({ page }) => {
+test("描けない PDF は案内だけを出し、フォーカスとスクロールを動かさない（#7660）", { tag: "@responsive" }, async ({ page }) => {
   await mockDocumentWorkspace(page, { pdfPreview: true });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/preview-pages(?:\?|$)/, async (route) => {
+    await held;
+    await fulfillDocumentInspection(route, {
+      status: 422,
+      json: { data: null, error_messages: ["このファイルはページ画像のプレビューに対応していません。"], warning_messages: [] },
+    });
+  });
 
   await page.goto("/documents/doc-1");
+  const pane = page.getByTestId("document-preview-pane");
+  await expect(pane.getByTestId("preview-loading")).toBeVisible();
+  const position = () =>
+    page.evaluate(() => ({
+      focused: document.activeElement?.tagName,
+      scroll: [window.scrollY, document.querySelector("main")?.scrollTop],
+    }));
+  const before = await position();
+  release();
 
-  const pdfFrame = page.locator('iframe[title="policy.pdf"]');
-  await expect(pdfFrame).toHaveAttribute(
-    "src",
-    /\/api\/documents\/doc-1\/recipes\/recipe-1\/content#pagemode=none&navpanes=0$/
-  );
+  await expect(pane.getByText("このファイルはプレビューできません。ダウンロードして確認してください。")).toBeVisible();
+  await expect(pane.getByRole("link", { name: "ダウンロード", exact: true })).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  expect(await position()).toEqual(before);
   await expectNoHorizontalOverflow(page);
+});
+
+test("ページの一覧の一時的な失敗は、理由と再試行を出す（#7660）", { tag: "@responsive" }, async ({ page }) => {
+  await mockDocumentWorkspace(page, { pdfPreview: true });
+  let fail = true;
+  await page.route(/\/preview-pages(?:\?|$)/, (route) =>
+    fail
+      ? fulfillDocumentInspection(route, {
+          status: 503,
+          json: { data: null, error_messages: ["保存先に接続できません。"], warning_messages: [] },
+        })
+      : route.fallback()
+  );
+
+  await page.goto("/documents/doc-1");
+  const pane = page.getByTestId("document-preview-pane");
+  await expect(pane.getByText("保存先に接続できません。")).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  fail = false;
+  await pane.getByRole("button", { name: "再試行" }).click();
+  await expect(page.getByTestId("preview-page-status")).toHaveText("1 / 2");
 });
 
 test("原本プレビューで処理前/処理後を切り替え、ファイル準備から再処理できる", async ({
@@ -951,7 +989,6 @@ test("PDF はページ画像で表示し、要素の表示領域を要素ごと�
 
   const viewer = page.getByTestId("preview-viewer");
   await expect(viewer).toBeVisible();
-  await expect(page.locator('iframe[title="policy.pdf"]')).toHaveCount(0);
   await expect(page.getByTestId("preview-page-status")).toHaveText("1 / 2");
   await expect(viewer.getByRole("img", { name: "policy.pdf p.1" })).toHaveAttribute(
     "src",
@@ -2551,7 +2588,7 @@ async function mockDocumentWorkspace(
     chunksError?: boolean;
     imagePreview?: boolean;
     pdfPreview?: boolean;
-    /** PDF をページ画像で表示する API（preview-pages）を返す（#349）。無ければ iframe に戻る。 */
+    /** PDF をページ画像で表示する API（preview-pages）を返す（#349）。`pdfPreview` でも返す。 */
     pdfPages?: boolean;
     /** Chunk「交通費は1000円」に要素の表示領域（要素ごとの bbox・2 ページ）を持たせる（#349）。 */
     layoutRegions?: boolean;
@@ -2923,7 +2960,7 @@ async function mockDocumentWorkspace(
     });
     }
   );
-  if (options.pdfPages) {
+  if (options.pdfPages || options.pdfPreview) {
     await page.route(
       /\/api\/documents\/doc-1(?:\/recipes\/recipe-1)?\/preview-pages(?:\?|$)/,
       async (route) => {
@@ -4169,7 +4206,7 @@ test("要約・抽出情報は PDF の文書全体の件数を示し、要約の
   const section = page.getByTestId("document-derived-chunks");
   await expect(section.getByRole("article")).toBeFocused();
   await expect(page.getByTestId("chunk-counts")).toHaveText("文書全体 5 件 ・ 原文に対応 3 件 ・ 要約・抽出情報 1 件 ・ 位置未確認 1 件");
-  await expect(page.locator('iframe[title="policy.pdf"]')).toHaveAttribute("src", /#pagemode=none&navpanes=0$/);
+  await expect(page.getByTestId("preview-page-status")).toHaveText("1 / 2");
   await page.getByRole("tab", {name: /チャンク/}).click();
   await page.getByTestId("document-chunk-list").getByRole("button").first().click();
   await page.getByRole("tab", {name: /要約/}).click();

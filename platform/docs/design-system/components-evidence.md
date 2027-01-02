@@ -72,11 +72,10 @@ const focus = evidencePreviewFocus(chunkMetadata);   // 最初のページ・bbo
   kind="pdf"                                          // pdf | image | text | unsupported（製品が決める）
   fileName={fileName}
   pages={{ status: "ready", pages: [{ pageNumber: 1, points: { width, height }, imageUrl: (dpi) => url }] }}
-  iframeUrl={pdfUrl}                                  // ページの画像を描けないとき（pages の status が fallback）
   imageUrl={imageUrl}                                 // kind=image
   loadText={(signal) => fetchText(url, signal)}       // kind=text（失敗は throw → 理由と再試行）
   textKey={url}
-  downloadUrl={downloadUrl}                           // kind=unsupported のダウンロード（無ければボタンなし）
+  downloadUrl={downloadUrl}                           // 表示できない形式と、描けない PDF（pages の status が fallback）のダウンロード（無ければボタンなし）
   unsupportedMessage={message}                        // 製品だけの案内（Agent の根拠のダウンロードの案内など）
   {...focus}
   labels={documentPreviewLabels({ retry: t("common.retry") })}
@@ -86,7 +85,7 @@ const focus = evidencePreviewFocus(chunkMetadata);   // 最初のページ・bbo
 
 | 部品 | 主な props | 説明 |
 |---|---|---|
-| `DocumentPreview` | `kind`・`fileName`・`pages?`（`loading` / `ready` / `fallback` / `error`〔`error`・`onRetry`〕）・`iframeUrl?`・`imageUrl?`・`loadText?` / `textKey?`・`downloadUrl?`・`unsupportedMessage?`・`focus*`・`highlights?`・`sizing?`・`labels?` | 読み込み中は `TimedLoadingState` と内容の形の `Skeleton`（`preview-loading`）、理由のある失敗は `ApiErrorState`（理由・詳細・再試行）、PDF・画像は `PreviewViewer`、本文は中でスクロールする `pre`、表示できない形式は案内とダウンロード |
+| `DocumentPreview` | `kind`・`fileName`・`pages?`（`loading` / `ready` / `fallback` / `error`〔`error`・`onRetry`〕）・`imageUrl?`・`loadText?` / `textKey?`・`downloadUrl?`・`unsupportedMessage?`・`focus*`・`highlights?`・`sizing?`・`labels?` | 読み込み中は `TimedLoadingState` と内容の形の `Skeleton`（`preview-loading`）、理由のある失敗は `ApiErrorState`（理由・詳細・再試行）、PDF・画像は `PreviewViewer`、本文は中でスクロールする `pre`、表示できない形式と、ページの画像を描けない PDF（パスワード付き・破損など）は案内とダウンロード。ブラウザ内蔵の PDF 表示は、フォーカスとスクロールを奪うので使わない（#7660） |
 | `PreviewViewer` | `pages`・`fileName`・`kind`（`pdf` / `image`）・`focusPage?`・`highlights?`・`sizing?`・`labels?` | ツールバー（ページ送り・縮小 / 拡大・横幅に合わせる・全体を表示・回転・強調した位置へ移動）、強調の状態の行、Ctrl + ホイール・キーボード・ドラッグのパン。ページの画像は `referrerPolicy="no-referrer"` で読む（署名つきの URL） |
 | `evidencePreviewFocus` | `(metadata)` | 根拠の metadata（頁・bbox・座標の解釈・要素の表示領域）から `focusPage` / `focusBbox` / `focusBboxMode` / `focusBboxUnit` / `focusPageSize` / `highlights` を作る |
 | `documentPreviewLabels` | `(overrides?)` | 文言の既定（3 製品で同じ書き方） |
@@ -121,7 +120,7 @@ const focus = evidencePreviewFocus(chunkMetadata);   // 最初のページ・bbo
 
 ### 文書プレビューの現在ページの通知（#3610）
 
-`DocumentPreview` / `PreviewViewer` は任意の `onPageChange(page: number)` を受けます。同じページへの再移動には `focusRequestKey` を変えて通知します。ページ画像の初期表示・ページ送り・出典への移動で、表示中の実ページ番号を通知します。本文だけの表示や iframe の内部ページは通知しません。呼び出し側は表示の絞り込みに使い、出典の強調の focusPage とは別に保持します。
+`DocumentPreview` / `PreviewViewer` は任意の `onPageChange(page: number)` を受けます。同じページへの再移動には `focusRequestKey` を変えて通知します。ページ画像の初期表示・ページ送り・出典への移動で、表示中の実ページ番号を通知します。本文だけの表示は通知しません。呼び出し側は表示の絞り込みに使い、出典の強調の focusPage とは別に保持します。
 
 抽出項目の定義のように複数の欄を横に並べる表形式の編集行は、通常の単一入力フォームの FormGrid の最大幅で止めず全幅を使用します（#3608）。名前・型の幅の段は維持し、説明に残りの幅を割り当てます。
 
