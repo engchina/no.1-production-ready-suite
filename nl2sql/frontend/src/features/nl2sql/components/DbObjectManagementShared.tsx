@@ -17,7 +17,6 @@ import {
 import {
   CodeBlock,
   MessageText,
-  compareNames,
   Button,
   DataTable,
   EmptyState,
@@ -202,21 +201,6 @@ export interface DbObjectDropDialogLabels {
   executeHint: string;
   cancel: string;
   run: string;
-}
-
-
-export function dbObjectSortValue(item: DbAdminObjectSummary, key: DbObjectSortKey) {
-  if (key === "row_count") return item.row_count ?? -1;
-  if (key === "name") return formatDbObjectName(item);
-  return item.owner;
-}
-
-
-/** 一覧の並べ替えの比較（文字は共通の名前の順。#2753）。 */
-export function compareDbObjectSortValues(a: string | number, b: string | number, direction: "asc" | "desc") {
-  if (typeof a === "string" && typeof b === "string") return compareNames(a, b, direction);
-  const result = a < b ? -1 : a > b ? 1 : 0;
-  return direction === "asc" ? result : -result;
 }
 
 
@@ -488,35 +472,11 @@ export function DbObjectSelectionSummary({
 export interface DbObjectPickerItem {
   key: string;
   name: string;
-  kind?: string;
   kindLabel?: string;
   kindVariant?: "neutral" | "info" | "success" | "warning" | "danger";
-  rowCount?: number | null;
   rowCountLabel?: string;
   owner?: string;
   comment?: string;
-}
-
-
-export function dbObjectPickerSortValue(item: DbObjectPickerItem, key: DbObjectPickerSortKey) {
-  if (key === "row_count") return item.rowCount ?? -1;
-  if (key === "kind") return item.kind ?? item.kindLabel ?? "";
-  if (key === "owner") return item.owner ?? "";
-  return item.name;
-}
-
-
-export function sortDbObjectPickerItems<T extends DbObjectPickerItem>(
-  items: T[],
-  sort: DbObjectPickerSortState
-) {
-  return items.slice().sort((left, right) => {
-    return compareDbObjectSortValues(
-      dbObjectPickerSortValue(left, sort.key),
-      dbObjectPickerSortValue(right, sort.key),
-      sort.direction
-    );
-  });
 }
 
 

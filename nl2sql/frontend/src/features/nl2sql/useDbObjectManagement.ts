@@ -26,8 +26,6 @@ import { t } from "@/lib/i18n";
 
 import { downloadBlob, type DbAdminOperationFailure } from "./components/DbAdminShared";
 import {
-  compareDbObjectSortValues,
-  dbObjectSortValue,
   formatDbObjectName,
   parseDbAdminObjectTarget,
   type DbObjectDetailTab,
@@ -78,24 +76,20 @@ function useDbObjectList(kind: DbObjectKind, errorKey: string) {
   const [message, setMessage] = useState("");
   // 検索語・所有者の接頭辞は SearchField が確定した値（入力が止まって 300ms・Enter・消去。IME の変換中は
   // 確定しない）なので、ここでは遅延させずにそのまま問い合わせに使う（#535）。
-  const query = useDbAdminObjects(search, kind, "all", ownerPrefix, "name_comment");
+  const query = useDbAdminObjects(search, kind, "all", ownerPrefix, "name_comment", sort);
   const loadedItems = useMemo(() => (query.data?.pages ?? []).flatMap((page) => page.items), [query.data]);
   const firstPage = query.data?.pages[0];
   // 絞り込む前の全件（「N 件（全 M 件）」の M。#1891）。絞り込みの無いときは上の問い合わせと同じ queryKey なので
   // キャッシュを共有し、追加の要求は出ない。
-  const unfilteredQuery = useDbAdminObjects("", kind, "all", "", "name_comment");
+  const unfilteredQuery = useDbAdminObjects("", kind, "all", "", "name_comment", sort);
 
   const items = useMemo(() => {
     const ownerPrefixKey = ownerPrefix.trim().toUpperCase();
-    return loadedItems
-      .filter((item) => {
-        if (ownerPrefixKey && !item.owner.toUpperCase().startsWith(ownerPrefixKey)) return false;
-        return matchesQuery(search, item.name, item.comment);
-      })
-      .sort((left, right) =>
-        compareDbObjectSortValues(dbObjectSortValue(left, sort.key), dbObjectSortValue(right, sort.key), sort.direction)
-      );
-  }, [loadedItems, ownerPrefix, search, sort]);
+    return loadedItems.filter((item) => {
+      if (ownerPrefixKey && !item.owner.toUpperCase().startsWith(ownerPrefixKey)) return false;
+      return matchesQuery(search, item.name, item.comment);
+    });
+  }, [loadedItems, ownerPrefix, search]);
 
   // 一覧を取り直し、失敗を message に出す（message は呼び出し側で空にしておく）。
   // state の更新は応答の callback の中だけで行う（effect からも呼ぶため）。
@@ -126,7 +120,7 @@ function useDbObjectList(kind: DbObjectKind, errorKey: string) {
     setOwnerPrefix,
     sort,
     setSort,
-    /** 絞り込みと並べ替えの後の行。 */
+    /** 絞り込んだ後の行（並びはサーバーが返した順。#7816）。 */
     items,
     /** 読み込んだ行（前後の対象・コメントを探す元）。 */
     loadedItems,

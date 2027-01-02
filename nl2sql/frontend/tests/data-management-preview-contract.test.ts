@@ -80,7 +80,7 @@ test("対象画面の検索・所有者・種類フィルタを共通化する",
   assert.doesNotMatch(dbObjectSharedSource, /label=\{labels\.count\}/u);
   assert.doesNotMatch(dataManagementSource, /dataMgmt\.preview\.objectTotalCount/u);
   assert.doesNotMatch(metadataSqlManagementSource, /t\("command\.count"/u);
-  assert.match(objectManagementSource, /useDbAdminObjects\("", kind, "all", "", "name_comment"\)/u);
+  assert.match(objectManagementSource, /useDbAdminObjects\("", kind, "all", "", "name_comment", sort\)/u);
   assert.match(metadataSqlManagementSource, /useDbAdminObjects\("", "all", "all", "", "name_comment"\)/u);
   // 検索・所有者と並べる種類の絞り込みは FilterSelect（「種類: すべて」。既定の幅 sm）。条件のクリアと、
   // 3 つ以上の絞り込みの狭い置き場所のシートを渡す（#1933）。
@@ -101,7 +101,7 @@ test("対象画面の検索・所有者・種類フィルタを共通化する",
 
 test("テーブル・ビュー管理は所有者前方一致入力と名前・コメント検索を使う", () => {
   assert.doesNotMatch(objectManagementSource, /useSchemaOwners/u);
-  assert.match(objectManagementSource, /useDbAdminObjects\(search, kind, "all", ownerPrefix, "name_comment"\)/u);
+  assert.match(objectManagementSource, /useDbAdminObjects\(search, kind, "all", ownerPrefix, "name_comment", sort\)/u);
   assert.match(dbObjectSharedSource, /ownerPrefix: DbObjectOwnerPrefix/u);
   assert.doesNotMatch(dbObjectSharedSource, /ownerOptions/u);
   assert.doesNotMatch(dbObjectSharedSource, /ownerFilterAll/u);
@@ -138,7 +138,7 @@ test("コメント・アノテーション管理は共通所有者入力を種�
 });
 
 test("データプレビューと COMMENT/ANNOTATION は name_comment scope を送る", () => {
-  assert.match(dataManagementSource, /previewObjectOwnerPrefix,\s*"name_comment"/u);
+  assert.match(dataManagementSource, /previewObjectOwnerPrefix,\s*"name_comment",\s*previewObjectSort/u);
   assert.match(metadataSqlManagementSource, /targetOwnerPrefix,\s*"name_comment"/u);
 });
 
