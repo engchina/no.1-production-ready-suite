@@ -372,6 +372,8 @@ export interface AgentProfile {
   skill_policy?: SkillPolicy;
   /** 出力の項目（#2549）。 */
   output_fields?: AgentOutputField[];
+  /** 参照付きレポートの形式（API だけで設定する。画面では中身をそのまま示す）。 */
+  output_contract?: unknown;
   /** 作成に使った業種テンプレート（#810。空は使っていない）。 */
   template_id?: string;
   /** データの範囲（#1378。接続 → 使えるプロファイルと既定）。無い接続は範囲なし。 */
@@ -446,6 +448,11 @@ export interface AgentVersion {
   ungrounded_answer_policy?: UngroundedAnswerPolicy;
   /** 出力の項目（#2549）。 */
   output_fields?: AgentOutputField[];
+  /** 参照付きレポートの形式（API だけで設定する。画面では中身をそのまま示す）。 */
+  output_contract?: unknown;
+  data_scopes?: AgentDataScopes;
+  clarification_policy?: ClarificationPolicy;
+  clarification_max_rounds?: number;
 }
 
 /** スキルの更新の扱い（#1867）。 */

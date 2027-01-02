@@ -186,6 +186,37 @@ test("申請の後に公開し直した業務 Agent は、申請し直すまで�
   await expect(share.getByTestId("agent-share-request-outdated")).toHaveCount(0);
 });
 
+test("下書きが公開中の版と違うときは、承認する版の内容を違う項目だけ出す", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+  seedPersonalAgent(mockApi, {
+    description: "",
+    instructions: "下書きの指示",
+    data_scopes: {},
+    draft_changed: true,
+    unpublished_changes: true,
+    share_request: { status: "requested", published_version: 1, note: "", requested_at: MOCK_NOW, reason: "", decided_at: null },
+  });
+  const agent = mockApi.state.agents.find((item) => item.id === "personal-2523")!;
+  Object.assign((agent.versions as Record<string, unknown>[])[0], {
+    instructions: "1 行目の指示\n2 行目の指示",
+    data_scopes: { rag: { profile_ids: ["profile-a"], default_profile_id: "" } },
+  });
+  await page.goto("/agents?id=personal-2523");
+  const review = page.getByTestId("agent-share-review");
+  const differences = review.getByTestId("agent-share-version-differences");
+  await expect(differences).toContainText("承認するのは公開中の v1 です。");
+  await expect(differences.locator("dt")).toHaveText(["指示", "データの範囲: ナレッジ検索（RAG）"]);
+  await expect(differences.locator("dd")).toHaveText(["1 行目の指示\n2 行目の指示", "profile-a"]);
+  await expect(review.getByRole("button", { name: "承認", exact: true })).toBeEnabled();
+  await expectNoPageHorizontalOverflow(page);
+  await review.screenshot({ path: testInfo.outputPath("agent-share-differences.png") });
+
+  // 下書きが公開中の版と同じなら出さない。
+  Object.assign(agent, { draft_changed: false, unpublished_changes: false });
+  await page.reload();
+  await expect(review).toBeVisible();
+  await expect(differences).toHaveCount(0);
+});
+
 test("持ち主が Agent 管理でもあるときは、今の版で申請し直してから承認できる", async ({ page, mockApi }) => {
   seedPersonalAgent(mockApi, {
     published_version: 2,
