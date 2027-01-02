@@ -20,6 +20,7 @@ import pytest
 from agents.testing import ScriptedModel, assistant_message, function_call
 from edit_version_support import latest_version
 from openai import APIError
+from pr_system_settings.auth.domain import USER_NAME_UNAVAILABLE_LABEL
 from pytest import MonkeyPatch
 from security_support import ProductionAuth, client, enable_production_auth, login
 from test_evaluation_excel_text import cases_sheet
@@ -544,7 +545,11 @@ def test_history_is_sorted_by_the_number_of_cases(agent: None) -> None:
 
 
 def test_history_shows_who_ran_the_evaluation(agent: None, monkeypatch: MonkeyPatch) -> None:
-    """過去の評価に実行者の表示名を出す。引けない利用者は空で、一覧は失敗しない（D-7494）。"""
+    """過去の評価に実行者の表示名を出し、名前が無い理由を分ける（D-7494・#7684）。
+
+    削除済みの利用者は空文字、実行者の記録が無い評価は null。名前を読めなくても一覧は失敗せず、
+    今いる利用者を削除済みと出さない。
+    """
     del agent
     now = datetime.now(UTC)
     users = [LOCAL_DEBUG_USER_UUID, "deleted-user", None]
@@ -557,13 +562,17 @@ def test_history_shows_who_ran_the_evaluation(agent: None, monkeypatch: MonkeyPa
         assert response.status_code == 200
         return [item["actor_display_name"] for item in response.json()["data"]["items"]]
 
-    assert actors() == [local_debug_principal().display_name, None, None]
+    assert actors() == [local_debug_principal().display_name, "", None]
 
     def unavailable() -> Any:
         raise RuntimeError("認証の表を読めません")
 
     monkeypatch.setattr(user_names, "get_security_service", unavailable)
-    assert actors() == [local_debug_principal().display_name, None, None]
+    assert actors() == [
+        local_debug_principal().display_name,
+        USER_NAME_UNAVAILABLE_LABEL,
+        None,
+    ]
 
 
 def test_history_prune_applies_only_configured_limits(

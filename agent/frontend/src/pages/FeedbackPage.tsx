@@ -38,6 +38,7 @@ import {
   MetricTile,
 } from "@production-ready/ui";
 
+import { deletedUserLabel } from "@production-ready/system-settings";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import {
   AnswerBody,
@@ -777,7 +778,7 @@ function FeedbackDetail({ item, onReviewed }: { item: FeedbackItem; onReviewed: 
         <dt className="text-fg-muted">{t("feedback.column.agent")}</dt>
         <dd className="break-words text-fg">{item.agent_name || t("feedback.agentDeleted")}</dd>
         <dt className="text-fg-muted">{t("feedback.column.user")}</dt>
-        <dd className="break-words text-fg">{item.display_name || t("feedback.userUnknown")}</dd>
+        <dd className="break-words text-fg">{item.display_name || (item.user_uuid ? deletedUserLabel() : t("usage.userNone"))}</dd>
         <dt className="text-fg-muted">{t("feedback.column.ratedAt")}</dt>
         <dd className="tabular-nums text-fg">{formatDateTime(item.updated_at)}</dd>
         <dt className="text-fg-muted">{t("feedback.column.reason")}</dt>
@@ -799,7 +800,7 @@ function FeedbackDetail({ item, onReviewed }: { item: FeedbackItem; onReviewed: 
       <RatingSection
         title={t("feedback.detail.adminReview")}
         rating={item.admin_review}
-        by={item.reviewer_display_name}
+        by={item.reviewer_display_name || (item.admin_review?.user_uuid ? deletedUserLabel() : undefined)}
         testId="feedback-detail-admin"
       />
       {/* 管理者の評価は Agent 管理の権限だけ（本人の評価とは別に残す。#774）。 */}

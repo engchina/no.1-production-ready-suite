@@ -20,7 +20,6 @@ const nl2sqlJa = {
   // system_admin の会話の履歴の利用者（#1889）。
   "chat.historyMeta": "{date}・{count} 往復",
   "chat.historyOwner": "{meta}・{name}",
-  "chat.historyOwnerMissing": "（削除済みのユーザー）",
   // 会話の持ち主以外（#3244 より前の system_admin）が送った質問の送り手（#1928）。
   "chat.sentBy": "{name} が送信",
   "chat.loadFailed": "会話を読み込めませんでした。",
@@ -295,7 +294,7 @@ const nl2sqlJa = {
   "security.users.enableSuccess": "ユーザーを有効にしました。次回ログインから利用できます。",
   "security.users.delete": "削除",
   "security.users.deleteConfirm":
-    "「{name}」を完全に削除します。ユーザー本体、割り当てロール、既存セッションは削除され、元に戻せません。",
+    "「{name}」を完全に削除します。ユーザー本体、割り当てロール、既存セッションは削除され、元に戻せません。履歴の名前は、監査ログの保存期間まで残ります。",
   "security.users.deleteSuccess": "{name} を完全に削除しました。",
   "security.users.deleteError":
     "ユーザーを削除できませんでした。無効状態、保護対象、最新バージョンを確認して再試行してください。",

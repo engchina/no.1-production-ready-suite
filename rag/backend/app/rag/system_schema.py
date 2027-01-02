@@ -16,6 +16,7 @@ from typing import Any
 
 from pr_system_settings.answer_style.records import ANSWER_STYLE_TABLES
 from pr_system_settings.audit_log.records import AUDIT_LOG_TABLES
+from pr_system_settings.auth.deleted_users import DELETED_USERS_TABLE
 from pr_system_settings.auth.migrations import (
     TRACE_BODY_TABLES,
     TRACE_SPAN_TABLES,
@@ -243,6 +244,8 @@ PRESERVED_TABLES: tuple[str, ...] = (
     *RUN_HISTORY_TABLES,
     *CHAT_SHARE_TABLES,
     *ANSWER_STYLE_TABLES,
+    # 削除した利用者の名前（D-7684）。
+    DELETED_USERS_TABLE,
     *CHAT_ATTACHMENT_TABLES,
     *TRACE_SPAN_TABLES,
     *TRACE_BODY_TABLES,

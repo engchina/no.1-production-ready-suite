@@ -121,11 +121,13 @@ test("SYSTEM_ADMIN は、持ち主が削除済みの資料を見つけて削除�
   const rows = [
     personalRow(1, "ERROR", { owned: false, owner_display_name: "利用者 1" }),
     personalRow(2, "INDEXED", { owned: false, owner_deleted: true }),
+    personalRow(3, "INDEXED", { owned: false, owner_deleted: true, owner_display_name: "利用者 3（削除済み）" }),
   ];
   const { lists } = await mockPersonal(page, rows, { admin: true, searchable: 0 });
   await page.goto("/personal-documents");
   await expect(page.getByRole("row", { name: /メモ A/ })).toContainText("利用者 1");
-  await expect(page.getByRole("row", { name: /メモ B/ })).toContainText("持ち主は削除済み");
+  await expect(page.getByRole("row", { name: /メモ B/ })).toContainText("（削除済みのユーザー）");
+  await expect(page.getByRole("row", { name: /メモ C/ })).toContainText("利用者 3（削除済み）");
   await expectNoPageOverflow(page);
   await page.getByTestId("personal-documents-row-actions-p-1-trigger").click();
   await expect(page.getByRole("menuitem")).toHaveText(["削除"]);

@@ -2038,11 +2038,9 @@ async def get_approval(
     if not _filter_runs_for_actor(request, [run]) or not _run_approvable_by(request, run):
         raise HTTPException(status_code=404, detail=APPROVAL_NOT_FOUND_MESSAGE)
     approval = next(item for item in run.approvals if item.id == approval_id)
-    names = (
-        await run_in_threadpool(login_display_names, [approval.decided_by])
-        if approval.decided_by
-        else {}
-    )
+    decided = [(approval.decided_by, approval.decided_at)] if approval.decided_by else []
+    found = await run_in_threadpool(login_display_names, decided) if decided else {}
+    names = {login: name for (login, _), name in found.items()}
     return ApiResponse(
         data=ApprovalDetailData(approval=approval, run=run_summary(run), user_display_names=names)
     )
@@ -3432,7 +3430,7 @@ async def list_evaluations(
 ) -> ApiResponse[EvaluationJobsData]:
     """評価の履歴（既定は新しい順のページ。利用できる業務 Agent の評価だけ。無期限。#3235）。
 
-    実行者の表示名を引けなくても、一覧は返す（名前は空。D-7494）。
+    実行者の表示名を引けなくても、一覧は返す（削除済みの人は空、記録の無い評価は null）。
     """
     page = evaluation_store.page(
         set_id=set_id or None,
@@ -3444,7 +3442,9 @@ async def list_evaluations(
     users = sorted({job.created_by_user_uuid for job in page.items if job.created_by_user_uuid})
     names = await run_in_threadpool(user_display_names, users) if users else {}
     items = [
-        job.model_copy(update={"actor_display_name": names.get(job.created_by_user_uuid or "")})
+        job.model_copy(update={"actor_display_name": names.get(job.created_by_user_uuid, "")})
+        if job.created_by_user_uuid
+        else job
         for job in page.items
     ]
     return ApiResponse(data=page.model_copy(update={"items": items}))
@@ -3875,9 +3875,13 @@ async def _run_cancellations(
     if not records:
         return {}
     principal = _request_principal(request)
-    logins = sorted({item.cancelled_by for item in records.values() if item.cancelled_by})
+    actors = {
+        run_id: (item.cancelled_by, item.cancelled_at)
+        for run_id, item in records.items()
+        if item.cancelled_by
+    }
     key_ids = sorted({item.api_key_id for item in records.values() if item.api_key_id})
-    names = await run_in_threadpool(login_display_names, logins) if logins else {}
+    names = await run_in_threadpool(login_display_names, list(actors.values())) if actors else {}
     key_names: dict[str, str] = {}
     if key_ids and principal is not None:
         try:
@@ -3890,7 +3894,7 @@ async def _run_cancellations(
     return {
         run_id: RunCancellationView(
             via=record.via,
-            actor_display_name=names.get(record.cancelled_by, "") if record.cancelled_by else "",
+            actor_display_name=names.get(actors[run_id], "") if run_id in actors else "",
             by_me=bool(record.cancelled_by) and record.cancelled_by == me,
             api_key_name=key_names.get(record.api_key_id, "") if record.api_key_id else "",
         )
@@ -4400,20 +4404,24 @@ def _model_display_names(agents: list[AgentProfile]) -> dict[str, str]:
 
 async def _agents_data(agents: list[AgentProfile]) -> AgentsData:
     """業務 Agent の一覧と、版の公開者の表示名（画面は表示名で出す。#1696）。"""
-    publishers = sorted(
-        {
-            version.published_by
-            for agent in agents
-            for version in agent.versions
-            if version.published_by
-        }
+    publishers = {
+        f"{agent.id}:{version.version}": (version.published_by, version.published_at)
+        for agent in agents
+        for version in agent.versions
+        if version.published_by
+    }
+    names = (
+        await run_in_threadpool(login_display_names, list(publishers.values()))
+        if publishers
+        else {}
     )
-    names = await run_in_threadpool(login_display_names, publishers) if publishers else {}
     owners = sorted({agent.owner_user_uuid for agent in agents if agent.owner_user_uuid})
     owner_names = await run_in_threadpool(user_display_names, owners) if owners else {}
     return AgentsData(
         agents=agents,
-        user_display_names=names,
+        publisher_display_names={
+            key: names[record] for key, record in publishers.items() if record in names
+        },
         max_published_versions=max_published_versions(),
         owner_display_names=owner_names,
         model_display_names=_model_display_names(agents),

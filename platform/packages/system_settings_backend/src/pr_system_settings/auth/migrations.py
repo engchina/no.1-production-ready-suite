@@ -1,5 +1,5 @@
 """共通の DDL（PLATFORM_* テーブル。認証は #212、回答の注意書きは #2405、会話の添付は #2517、
-処理の経過の span の表は #3226、監査ログは #7231）。
+処理の経過の span の表は #3226、監査ログは #7231、削除した利用者の名前は #7684）。
 
 3 製品が同じ Oracle schema で共有する。各製品の migration
 （NL2SQL の `app_security_migrate`、RAG / Agent のシステムテーブル初期化）から冪等に実行する。
@@ -18,6 +18,7 @@ from ..audit_log.records import AUDIT_LOG_DDL
 from ..chat_sharing.records import CHAT_SHARE_DDL
 from ..question_templates.records import QUESTION_TEMPLATE_DDL
 from ..run_history.records import RUN_HISTORY_DDL
+from .deleted_users import DELETED_USERS_DDL
 
 # 既に存在する table / index / constraint は正常として読み飛ばす。
 PLATFORM_AUTH_DDL_IGNORED_ERRORS = frozenset(
@@ -28,6 +29,8 @@ PLATFORM_AUTH_DDL_IGNORED_ERRORS = frozenset(
         "ORA-02261",  # such unique or primary key already exists
         "ORA-02275",  # such a referential constraint already exists
         "ORA-01430",  # column being added already exists in table（列の追加の冪等）
+        # 削除した利用者の名前を戻す INSERT … SELECT（#7684）を、別の製品が先に入れた。
+        "ORA-00001",
     }
 )
 
@@ -273,6 +276,8 @@ PLATFORM_AUTH_DDL: tuple[str, ...] = (
     # 会話の共有（D-7303）。
     *CHAT_SHARE_DDL,
     *ANSWER_STYLE_DDL,
+    # 削除した利用者の名前（D-7684）。監査ログと利用者の表から戻すので、どちらよりも後に置く。
+    *DELETED_USERS_DDL,
 )
 
 

@@ -3318,9 +3318,11 @@ def test_security_migration_never_renames_or_drops_legacy_tables(
     assert security_migrate_main() == 0
 
     executed = [statement.upper() for batch in batches for statement in batch]
-    # 列を足すだけの ALTER（共通の表の #1874 の RESOURCE_SCOPES）は既存の行を変えないので許す。
+    # 列を足すだけの ALTER（共通の表の #1874 の RESOURCE_SCOPES）と、自分が足した表への INSERT
+    # （削除した利用者の名前を監査ログから戻す。D-7684）は、既存の行を変えないので許す。
     destructive = re.compile(
-        r"^\s*(RENAME|DROP|DELETE|TRUNCATE|UPDATE|INSERT|MERGE)\b"
+        r"^\s*(RENAME|DROP|DELETE|TRUNCATE|UPDATE|MERGE)\b"
+        r"|^\s*INSERT\b(?!\s+INTO\s+PLATFORM_DELETED_USERS\b)"
         r"|^\s*ALTER\b(?!\s+TABLE\s+\w+\s+ADD\s*\()"
     )
     assert not [statement for statement in executed if destructive.match(statement)]

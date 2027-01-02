@@ -9,6 +9,7 @@ import { lowConfidenceHeaderSheets } from "../lib/excel-header-review";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { t } from "../lib/i18n";
 import { useDocumentRecipes, usePersonalDocument } from "../lib/queries";
+import { deletedUserLabel } from "../../users-roles/userDisplayName";
 import { RAG_SCREEN_PATHS } from "../lib/screen-paths";
 
 /** 個人用の資料 1 件（#7274）。見出しは文書の詳細と同じ構成、本文は「文書の閲覧」と同じ読み取りだけの表示。 */
@@ -47,8 +48,9 @@ export function PersonalDocumentDetailPage({ documentId }: { documentId: string 
           <span className="tnum flex flex-wrap gap-x-block gap-y-text">
             <span>{formatBytes(doc.file_size_bytes)}</span>
             <span>{t("documents.detail.meta.uploaded", { date: formatDateTime(doc.uploaded_at) })}</span>
-            {doc.owner_deleted ? <span>{t("personalDocuments.owner.deleted")}</span> : null}
-            {!doc.owned && doc.owner_display_name ? <span>{t("personalDocuments.col.owner")}: {doc.owner_display_name}</span> : null}
+            {!doc.owned && (doc.owner_deleted || doc.owner_display_name) ? (
+              <span>{t("personalDocuments.col.owner")}: {doc.owner_display_name || deletedUserLabel()}</span>
+            ) : null}
           </span>
         }
         back={{

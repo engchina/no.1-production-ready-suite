@@ -1024,7 +1024,10 @@ def test_display_identities_include_configured_admin_and_resolve_login_ids() -> 
     assert by_uuid[user.user_uuid].display_name == "名前ユーザー"
     assert "missing-uuid" not in by_uuid
 
-    by_login = service.display_identities_by_login(["system_admin", "Name.User", "gone", ""])
-    assert by_login["system_admin"].display_name == "システム管理者"
-    assert by_login["Name.User"].display_name == "名前ユーザー"
-    assert "gone" not in by_login and "" not in by_login
+    by_login = service.display_names_by_login(
+        [("system_admin", None), ("Name.User", None), ("gone", None), ("", None)]
+    )
+    assert by_login == {
+        ("system_admin", None): "システム管理者",
+        ("Name.User", None): "名前ユーザー",
+    }

@@ -57,6 +57,7 @@ import {
   useRemovedTarget,
 } from "@production-ready/ui";
 
+import { deletedUserLabel } from "@production-ready/system-settings";
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import {
   AnswerBody,
@@ -1806,7 +1807,7 @@ function JobsTable({
       narrow: "summary",
       summaryLabel: true,
       className: "break-words text-xs text-fg",
-      render: (item) => item.actor_display_name || "—",
+      render: (item) => item.actor_display_name || (item.actor_display_name === "" ? deletedUserLabel() : "—"),
     },
     {
       key: "actions",

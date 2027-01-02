@@ -625,7 +625,6 @@ export const sqlScreensJa: Record<string, string> = {
   "history.kind.agent": "Agent",
   "history.column.rating": "評価",
   "history.self": "自分",
-  "history.actor.missing": "削除済みのユーザー",
   "history.actor.unrecorded": "記録なし",
   "history.detail.title": "実行の詳細",
   "history.detail.back": "一覧へ戻る",

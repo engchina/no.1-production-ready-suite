@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { History } from "lucide-react";
 import { Link } from "react-router-dom";
+import { deletedUserLabel } from "@production-ready/system-settings";
 import {
   Button,
   ButtonLink,
@@ -416,7 +417,7 @@ function SignalDetail({ item }: { item: SignalItem }) {
         <dt className="text-fg-muted">{t("feedback.column.agent")}</dt>
         <dd className="break-words text-fg">{item.agent_name || t("feedback.agentDeleted")}</dd>
         <dt className="text-fg-muted">{t("feedback.column.user")}</dt>
-        <dd className="break-words text-fg">{item.display_name || t("feedback.userUnknown")}</dd>
+        <dd className="break-words text-fg">{item.display_name || (item.user_uuid ? deletedUserLabel() : t("usage.userNone"))}</dd>
         <dt className="text-fg-muted">{t("feedback.signals.column.createdAt")}</dt>
         <dd className="tabular-nums text-fg">{formatDateTime(item.created_at)}</dd>
         <dt className="text-fg-muted">{t("feedback.signals.column.status")}</dt>

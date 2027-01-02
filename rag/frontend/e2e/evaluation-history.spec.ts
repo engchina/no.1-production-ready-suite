@@ -71,6 +71,7 @@ const JOBS: SyntheticJob[] = [
   { job_id: "jobother", status: "SUCCEEDED", passed: false, profile: "プロファイル A", actor: "利用者 B", owned: false, created_at: "2026-11-09T02:00:00Z" },
   { job_id: "jobrunning", status: "RUNNING", passed: null, profile: "プロファイル A", actor: "利用者 B", owned: false, created_at: "2026-11-09T01:00:00Z" },
   { job_id: "joblegacy", status: "SUCCEEDED", passed: true, profile: null, actor: null, owned: true, created_at: "2026-11-08T01:00:00Z" },
+  { job_id: "jobdeleted", status: "SUCCEEDED", passed: true, profile: "プロファイル A", actor: "", owned: false, created_at: "2026-11-07T01:00:00Z" },
 ];
 
 function summary(job: SyntheticJob) {
@@ -168,9 +169,9 @@ for (const viewport of [
       await page.goto("/evaluation");
       const history = page.getByTestId("evaluation-history");
       await expect(history.getByRole("heading", { name: "過去の評価" })).toBeVisible();
-      await expect(history.getByTestId("evaluation-history-toolbar")).toContainText("全 4 件");
+      await expect(history.getByTestId("evaluation-history-toolbar")).toContainText("全 5 件");
       const rows = history.getByRole("row");
-      await expect(rows).toHaveCount(5);
+      await expect(rows).toHaveCount(6);
       if (viewport.name === "desktop") {
         const header = history.getByRole("row").first();
         for (const column of ["実行日時", "検索・回答プロファイル", "拡張あり", "回答の生成", "回答するモデル", "状態", "件数", "全体の判定", "実行者", "操作"]) {
@@ -191,6 +192,8 @@ for (const viewport of [
         }
         // 実行者もプロファイルも分からない古い評価は「—」。
         await expect(page.getByTestId("evaluation-history-row-joblegacy")).toContainText("—");
+        // 実行した利用者が削除済みなら、記録の無い評価と分ける（#7684）。
+        await expect(page.getByTestId("evaluation-history-row-jobdeleted")).toContainText("（削除済みのユーザー）");
         // 前の「回答の方法」の列と、比べた条件の判定は出さない（#7456）。
         await expect(header.getByRole("columnheader", { name: "回答の方法" })).toHaveCount(0);
         await expect(history).not.toContainText("比較");

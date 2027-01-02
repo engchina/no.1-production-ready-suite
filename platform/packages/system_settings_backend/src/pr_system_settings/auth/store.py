@@ -32,6 +32,13 @@ from ..run_history.records import OracleRunHistoryStore
 from ..trace_recording import OracleTraceRecordingStore
 from .ai_use import AI_USE_PERMISSION_CODES, FORMER_AI_USE_PERMISSION_CODES
 from .api_keys import API_KEYS_TABLE, OracleApiKeyStore
+from .deleted_users import (
+    DELETED_USERS_TABLE,
+    KEEP_DELETED_USER_SQL,
+    DeletedUser,
+    LoginOwner,
+    deleted_user,
+)
 from .domain import (
     REGISTRATION_SOURCE_CSV,
     SYSTEM_ADMIN_ROLE_CODE,
@@ -146,7 +153,18 @@ class AuthStore(Protocol):
         status: str,
         role_ids: list[str],
     ) -> UserRecord: ...
-    def delete_user(self, user_uuid: str, *, expected_version: int) -> None: ...
+    def delete_user(self, user_uuid: str, *, expected_version: int) -> None:
+        """利用者を消し、同じ transaction で名前を残す（`deleted_users`）。"""
+        ...
+
+    def get_deleted_users(self, user_uuids: Iterable[str]) -> dict[str, DeletedUser]: ...
+    def login_owners(
+        self, normalized_login_user_ids: Iterable[str]
+    ) -> tuple[dict[str, LoginOwner], list[DeletedUser]]:
+        """ログイン ID（小文字）を今使っている利用者と、使っていた削除済みの利用者。"""
+        ...
+
+    def purge_deleted_users(self, cutoff: datetime) -> int: ...
     def set_password(self, user_uuid: str, password_hash: str, *, force_change: bool) -> None: ...
     def record_login_failure(
         self, user_uuid: str, *, failed_count: int, locked_until: datetime | None
@@ -214,6 +232,9 @@ class InMemoryAuthStore:
 
     role_class: type[RoleRecord] = RoleRecord
     users: dict[str, UserRecord] = field(default_factory=dict)
+    # 登録した日時（DB の CREATED_AT）と、削除した利用者の名前（PLATFORM_DELETED_USERS）。
+    created_at: dict[str, datetime] = field(default_factory=dict)
+    deleted_users: dict[str, DeletedUser] = field(default_factory=dict)
     roles: dict[str, RoleRecord] = field(default_factory=dict)
     sessions: dict[str, SessionRecord] = field(default_factory=dict)
     product_role_permissions: RolePermissionCodes = field(default_factory=dict)
@@ -238,6 +259,7 @@ class InMemoryAuthStore:
                 is_bootstrap_admin=True,
             )
             self.users[user.user_uuid] = user
+            self.created_at[user.user_uuid] = _now()
             return True
 
     def _ensure_system_admin_role(self) -> None:
@@ -310,6 +332,7 @@ class InMemoryAuthStore:
                 )
             self._validate_role_ids(user.role_ids)
             self.users[user.user_uuid] = copy.deepcopy(user)
+            self.created_at[user.user_uuid] = _now()
             return copy.deepcopy(user)
 
     def update_user(
@@ -377,7 +400,47 @@ class InMemoryAuthStore:
                 for session_id, session in self.sessions.items()
                 if session.user_uuid != user_uuid
             }
+            self.deleted_users[user_uuid] = DeletedUser(
+                user_uuid, user.login_user_id, user.display_name, _now()
+            )
             del self.users[user_uuid]
+
+    def get_deleted_users(self, user_uuids: Iterable[str]) -> dict[str, DeletedUser]:
+        with self._lock:
+            return {
+                uuid: self.deleted_users[uuid]
+                for uuid in set(user_uuids)
+                if uuid in self.deleted_users
+            }
+
+    def login_owners(
+        self, normalized_login_user_ids: Iterable[str]
+    ) -> tuple[dict[str, LoginOwner], list[DeletedUser]]:
+        logins = set(normalized_login_user_ids)
+        with self._lock:
+            return (
+                {
+                    login: LoginOwner(
+                        UserIdentity(user.user_uuid, user.login_user_id, user.display_name),
+                        self.created_at.get(user.user_uuid),
+                    )
+                    for user in self.users.values()
+                    if (login := user.login_user_id.casefold()) in logins
+                },
+                [
+                    user
+                    for user in self.deleted_users.values()
+                    if user.login_user_id.casefold() in logins
+                ],
+            )
+
+    def purge_deleted_users(self, cutoff: datetime) -> int:
+        with self._lock:
+            before = len(self.deleted_users)
+            self.deleted_users = {
+                uuid: user for uuid, user in self.deleted_users.items() if user.deleted_at >= cutoff
+            }
+            return before - len(self.deleted_users)
 
     def record_login_failure(
         self, user_uuid: str, *, failed_count: int, locked_until: datetime | None
@@ -529,6 +592,7 @@ class InMemoryAuthStore:
                 if change.kind == "add":
                     user = imported_user(change, role_id)
                     self.users[user.user_uuid] = user
+                    self.created_at[user.user_uuid] = _now()
                     continue
                 user = self._required_user(change.user_uuid)
                 user.display_name = change.display_name
@@ -953,6 +1017,63 @@ class OracleAuthStore:
                     identities[identity.user_uuid] = identity
         return identities
 
+    def _select_deleted_users(
+        self, cursor: Any, column: str, values: Iterable[str]
+    ) -> list[DeletedUser]:
+        users: list[DeletedUser] = []
+        for placeholders, binds in in_list_binds("value_", values):
+            try:
+                # 展開するのは固定の列の式と、生成した bind 名だけ。値はすべて bind する。
+                cursor.execute(
+                    "SELECT USER_UUID, LOGIN_USER_ID, DISPLAY_NAME, DELETED_AT "
+                    f"FROM {DELETED_USERS_TABLE} WHERE {column} IN ({placeholders})",  # nosec B608
+                    binds,
+                )
+            except Exception as exc:
+                # 表がまだ無い環境（migration の前）には、残した名前も無い。
+                if "ORA-00942" in str(exc).upper():
+                    return []
+                raise
+            users.extend(deleted_user(row) for row in cursor.fetchall())
+        return users
+
+    def get_deleted_users(self, user_uuids: Iterable[str]) -> dict[str, DeletedUser]:
+        with self.connection() as conn, conn.cursor() as cursor:
+            return {
+                user.user_uuid: user
+                for user in self._select_deleted_users(cursor, "USER_UUID", user_uuids)
+            }
+
+    def login_owners(
+        self, normalized_login_user_ids: Iterable[str]
+    ) -> tuple[dict[str, LoginOwner], list[DeletedUser]]:
+        logins = list(normalized_login_user_ids)
+        current: dict[str, LoginOwner] = {}
+        with self.connection(USERS_TABLE) as conn, conn.cursor() as cursor:
+            for placeholders, binds in in_list_binds("login_", logins):
+                # 展開するのは生成した bind 名だけ。値はすべて bind する。
+                cursor.execute(
+                    "SELECT LOGIN_USER_ID_NORMALIZED, USER_UUID, LOGIN_USER_ID, DISPLAY_NAME, "
+                    "SYS_EXTRACT_UTC(CREATED_AT) FROM PLATFORM_USERS "
+                    f"WHERE LOGIN_USER_ID_NORMALIZED IN ({placeholders})",  # nosec B608
+                    binds,
+                )
+                for row in cursor.fetchall():
+                    identity = UserIdentity(str(row[1]), str(row[2]), str(row[3] or ""))
+                    current[str(row[0])] = LoginOwner(identity, row[4])
+            return current, self._select_deleted_users(cursor, "LOWER(LOGIN_USER_ID)", logins)
+
+    def purge_deleted_users(self, cutoff: datetime) -> int:
+        with self.connection(DELETED_USERS_TABLE) as conn, conn.cursor() as cursor:
+            # DELETED_AT は UTC の時間帯なし。
+            cursor.execute(
+                f"DELETE FROM {DELETED_USERS_TABLE} WHERE DELETED_AT < :cutoff",  # nosec B608
+                {"cutoff": cutoff.astimezone(UTC).replace(tzinfo=None)},
+            )
+            deleted = int(cursor.rowcount or 0)
+            conn.commit()
+        return deleted
+
     def _user_from_row(self, cursor: Any, row: Any) -> UserRecord:
         user_uuid = str(row[0])
         cursor.execute(
@@ -1148,6 +1269,13 @@ class OracleAuthStore:
                 # 表がまだ無い環境には消すプロファイルも無い。利用者の削除は続ける。
                 if "ORA-00942" not in str(exc).upper():
                     raise
+            try:
+                cursor.execute(KEEP_DELETED_USER_SQL, {"user_uuid": user_uuid})
+            except Exception as exc:
+                # 名前を残せないまま消すと戻せないので、表がまだ無い環境では削除しない。
+                if "ORA-00942" in str(exc).upper():
+                    raise SecurityMigrationRequired(DELETED_USERS_TABLE) from exc
+                raise
             cursor.execute(
                 """
                 DELETE FROM PLATFORM_USERS

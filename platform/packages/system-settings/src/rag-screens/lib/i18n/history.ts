@@ -51,7 +51,6 @@ export const historyJa = {
   "history.question.withheld": "（安全チェックで止めた質問は保存しません）",
   "history.profile.none": "検索・回答プロファイルなし",
   "history.profile.missing": "（削除された検索・回答プロファイル）",
-  "history.user.missing": "（削除済みのユーザー）",
   "history.outcome.answered": "回答",
   "history.outcome.searchOnly": "回答なし（検索のみ）",
   "history.outcome.none": "回答なし",
