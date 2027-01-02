@@ -478,7 +478,7 @@ test("新しい業務ガイドを入力して、保存・公開できる", { tag
   await expect(page.getByRole("button", { name: "パスワードの再設定（社内） を編集" })).toBeVisible();
 });
 
-test("資料を選び、頁かシートと行を入れて保存できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("資料を選び、ページかシートと行を入れて保存できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const api = await openSupportGuides(page, [publishedGuide()]);
   const editor = await openGuide(page);
   const step = editor.getByRole("listitem", { name: "手順 1" });
@@ -487,12 +487,12 @@ test("資料を選び、頁かシートと行を入れて保存できる", { tag
   expect(api.candidateQueries.at(-1)).toEqual({ limit: "100", offset: "0" });
   expect(api.documentRequests).toEqual([]);
 
-  await step.getByLabel("頁").fill("五頁");
+  await step.getByLabel("ページ").fill("五頁");
   await editor.getByRole("button", { name: "保存", exact: true }).click();
   await expect(step.getByText("「3-5, 8」の形で入れてください。")).toBeVisible();
-  await expect(step.getByLabel("頁")).toBeFocused();
+  await expect(step.getByLabel("ページ")).toBeFocused();
 
-  await step.getByLabel("頁").fill("３〜５、8");
+  await step.getByLabel("ページ").fill("３〜５、8");
   // 直した欄のエラーは、保存し直さなくても消える。
   await expect(step.getByText("「3-5, 8」の形で入れてください。")).toHaveCount(0);
   await step.getByLabel("シートと行").fill("品目!2-10");

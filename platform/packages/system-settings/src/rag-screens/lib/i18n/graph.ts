@@ -90,7 +90,7 @@ export const graphJa = {
   "graph.reason.incompatible": "読み取れる公開版と埋め込みモデルの組み合わせを確認できませんでした。",
   "graph.select_ai": "Select AI（廃止）",
   "graph.reason.disabled": "この範囲では指定した検索方法を利用できません。",
-  "graph.reason.scope": "選択したグラフは経路の生成条件を満たしていません。",
+  "graph.reason.scope": "選択した Graph は経路の生成条件を満たしていません。",
   "graph.reason.unavailable": "Select AI を利用できませんでした。",
   "graph.reason.timeout": "Select AI の待ち時間を超えました。",
   "graph.reason.budget": "呼び出し回数の上限または制限時間に達しました。",
