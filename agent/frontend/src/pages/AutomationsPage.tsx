@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api";
+import { ApiError, type RunState } from "@/lib/api";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -139,6 +139,10 @@ function lastResultMessage(item: Automation, view: LastResultView): string {
   return view.runId ? t("automation.lastRun", { time }) : t("automation.lastRunMissing", { time });
 }
 
+/** まだ終わっていない実行（backend の `automations.py` の `_ACTIVE_RUN_STATUSES` と同じ）。 */
+const ACTIVE_RUN_STATUSES = new Set<RunState["status"]>(["queued", "running", "waiting_approval", "waiting_confirmation"]);
+const RUNS_POLL_INTERVAL_MS = 5_000;
+
 export function AutomationsPage() {
   const editor = useEditorRoute();
   const capabilities = useCapabilities();
@@ -155,6 +159,9 @@ export function AutomationsPage() {
     queryFn: () => agentApi.getAutomation(editingId ?? ""),
     enabled: Boolean(editingId),
     retry: false,
+    // 終わっていない実行があるあいだだけ取り直す（実行履歴の一覧と同じ間隔。#7680）。
+    refetchInterval: (query) =>
+      query.state.data?.runs.some((run) => ACTIVE_RUN_STATUSES.has(run.status)) ? RUNS_POLL_INTERVAL_MS : false,
   });
 
   const allAgents = agents.data?.agents ?? [];
