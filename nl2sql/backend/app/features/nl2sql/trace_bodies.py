@@ -18,6 +18,8 @@ from pr_backend_core.observability.trace_store import ConnectionFactory
 
 from app.settings import get_settings
 
+from .oracle_lob import execute_with_clob
+
 logger = logging.getLogger(__name__)
 _PERSISTENCE: TraceBodyPersistence | None = None
 _LOCK = threading.Lock()
@@ -81,7 +83,8 @@ def register_state_document(
         return
     text = json.dumps(updated, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     try:
-        cursor.execute(
+        execute_with_clob(
+            cursor,
             "UPDATE NL2SQL_STATE_DOCUMENTS SET PAYLOAD_JSON = :payload, ETAG = :etag "
             "WHERE COLLECTION = :collection AND ENTITY_ID = :entity_id",
             {
@@ -105,7 +108,8 @@ def register_turn_body(cursor: Any, conversation_id: str, turn_id: str, text: st
     updated = register_saved_body(cursor, "db_admin_turn", turn_id, json.loads(text))
     if updated is not None:
         try:
-            cursor.execute(
+            execute_with_clob(
+                cursor,
                 "UPDATE NL2SQL_DB_ADMIN_CHAT_TURNS SET TURN_JSON = :turn_json "
                 "WHERE CONVERSATION_ID = :conversation_id AND TURN_ID = :turn_id",
                 {

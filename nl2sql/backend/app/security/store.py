@@ -34,6 +34,7 @@ from pr_system_settings.auth.store import (
 )
 
 from app.features.nl2sql.oracle_adapter import OracleNl2SqlAdapter
+from app.features.nl2sql.oracle_lob import execute_with_clob
 from app.settings import Settings
 
 from .domain import (
@@ -485,11 +486,8 @@ class OracleSecurityStore(OracleAuthStore):
             {"role_id": role.role_id},
         )
         for entitlement in role.entitlements:
-            if entitlement.scope_expression is not None and hasattr(cursor, "setinputsizes"):
-                import oracledb
-
-                cursor.setinputsizes(scope_expression=oracledb.DB_TYPE_CLOB)
-            cursor.execute(
+            execute_with_clob(
+                cursor,
                 """
                 INSERT INTO NL2SQL_APP_DATA_ENTITLEMENTS
                   (ENTITLEMENT_ID, ROLE_ID, RESOURCE_CODE, SCOPE_CODE, CAPABILITY,
