@@ -12,8 +12,8 @@ const source = readFileSync(
 );
 
 const migratedPages = [
-  "../src/features/nl2sql/pages/TableManagementPage.tsx",
-  "../src/features/nl2sql/pages/ViewManagementPage.tsx",
+  // テーブルの管理・ビューの管理の骨格（#7782）。
+  "../src/features/nl2sql/components/DbObjectManagementPage.tsx",
   "../src/features/nl2sql/pages/DataManagementPage.tsx",
   "../src/features/nl2sql/pages/MetadataSqlManagementPage.tsx",
   "../src/features/nl2sql/pages/ProfileManagementPage.tsx",
@@ -29,8 +29,8 @@ const migratedPages = [
 
 const pageHeaderStatusPages = [
   "../../../platform/packages/system-settings/src/sql-screens/Nl2SqlWorkbench.tsx",
-  "../src/features/nl2sql/pages/TableManagementPage.tsx",
-  "../src/features/nl2sql/pages/ViewManagementPage.tsx",
+  // テーブルの管理・ビューの管理の骨格（#7782）。
+  "../src/features/nl2sql/components/DbObjectManagementPage.tsx",
   "../src/features/nl2sql/pages/DataManagementPage.tsx",
   "../src/features/nl2sql/pages/MetadataSqlManagementPage.tsx",
   "../src/features/nl2sql/pages/ProfileManagementPage.tsx",
@@ -58,7 +58,7 @@ test("ヘッダー横の状態 badge は共通 PageHeaderStatusBadge を使う",
 });
 
 test("refresh 系の完了状態はヘッダー横 badge に残さない", () => {
-  for (const page of pageHeaderStatusPages.slice(0, 5)) {
+  for (const page of pageHeaderStatusPages.slice(0, 4)) {
     assert.match(page, /SchemaRefreshHeaderStatus/u);
   }
   assert.match(schemaRefreshPresentationSource, /job\.status === "done"/u);

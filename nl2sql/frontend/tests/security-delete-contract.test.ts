@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const apiSource = readFileSync(
-  new URL("../src/features/security/api.ts", import.meta.url),
+  new URL("../../../platform/packages/system-settings/src/security-api.ts", import.meta.url),
   "utf8"
 );
 const usersPageSource = readFileSync(
@@ -16,14 +16,9 @@ const rolesPageSource = readFileSync(
 );
 
 test("ユーザーとロールの削除 API は現在 version を strong If-Match で送る", () => {
-  assert.match(
-    apiSource,
-    /deleteUser:[\s\S]*apiDelete<SecurityUserDeleteResult>[\s\S]*"If-Match": `"\$\{user\.version\}"`/u
-  );
-  assert.match(
-    apiSource,
-    /deleteRole:[\s\S]*apiDelete<SecurityRoleDeleteResult>[\s\S]*"If-Match": `"\$\{role\.version\}"`/u
-  );
+  // 送る header の値は platform の tests/security-api.test.ts と tests/security-api-request.test.ts で確かめる（#7779）。
+  assert.match(apiSource, /deleteUser: [^\n]*deleteRequest\(user\.version\)/u);
+  assert.match(apiSource, /deleteRole: [^\n]*deleteRequest\(role\.version\)/u);
 });
 
 test("削除は状態条件付き EntityAction と不可逆確認を一覧・詳細・編集の画面で共有する", () => {

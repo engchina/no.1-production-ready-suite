@@ -1,3 +1,5 @@
+import { jsonRequest, type ApiRequest } from "../api-request";
+
 /** 本人の回答の書き方（`GET /api/account/answer-style`。#7304）。 */
 export interface AnswerStyleData {
   enabled: boolean;
@@ -16,21 +18,13 @@ export interface AnswerStyleApi {
 
 export const ANSWER_STYLE_QUERY_KEY = ["account", "answer-style"] as const;
 
-type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
-
-function send(method: string, body?: unknown): RequestInit {
-  return body === undefined
-    ? { method }
-    : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
-}
-
 /** 製品の通信の関数（Cookie・CSRF・失敗の形式を持つ）から、本人の画面の API を作る。 */
-export function createAnswerStyleApi(request: Request): AnswerStyleApi {
+export function createAnswerStyleApi(request: ApiRequest): AnswerStyleApi {
   const path = "/api/account/answer-style";
   return {
     get: ({ signal } = {}) => request(path, { signal }),
-    setEnabled: (enabled) => request(`${path}/enabled`, send("PUT", { enabled })),
-    save: (payload) => request(path, send("PUT", payload)),
-    clear: () => request(path, send("DELETE")),
+    setEnabled: (enabled) => request(`${path}/enabled`, jsonRequest("PUT", { enabled })),
+    save: (payload) => request(path, jsonRequest("PUT", payload)),
+    clear: () => request(path, jsonRequest("DELETE")),
   };
 }
