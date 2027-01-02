@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from rag_parser_core.input_errors import is_encrypted_office
 from rag_parser_core.preprocess import ConvertOutcome
 from rag_parser_core.source import SourceProfile
 
@@ -92,6 +93,8 @@ def _macro_disabled_profile(root: str) -> str:
 def _office_to_pdf(source_bytes: bytes, source_profile: SourceProfile | None) -> ConvertOutcome:
     if _extension(source_profile) in _SPREADSHEET_EXTENSIONS:
         return ConvertOutcome.passthrough(reason="office_to_pdf_spreadsheet_not_supported")
+    if is_encrypted_office(source_bytes):
+        return ConvertOutcome.passthrough(reason="office_to_pdf_password_protected")
     soffice = soffice_path()
     if soffice is None:
         return ConvertOutcome.passthrough(reason="libreoffice_unavailable")

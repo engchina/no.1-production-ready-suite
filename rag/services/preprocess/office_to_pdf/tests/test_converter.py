@@ -91,3 +91,21 @@ def test_libreoffice_runs_with_macro_disabled_profile() -> None:
     assert outcome.derived_content_type == "application/pdf"
     assert calls[0][1].startswith("-env:UserInstallation=file://")
     assert calls[0][-1].endswith("input.doc")
+
+
+# 保護した OOXML の形: OLE の複合文書で、目録に EncryptedPackage がある（合成。中身は無い）。
+ENCRYPTED_OFFICE = (
+    bytes.fromhex("d0cf11e0a1b11ae1").ljust(512, b"\0")
+    + "EncryptedPackage\0".encode("utf-16-le").ljust(64, b"\0")
+    + (34).to_bytes(2, "little")
+)
+
+
+def test_password_protected_document_is_reported_before_conversion() -> None:
+    """パスワード付きの文書は、変換結果が無いとだけ返さず、保護が原因だと返す（#7725）。"""
+    for extension in (".docx", ".pptx"):
+        outcome = convert(
+            ENCRYPTED_OFFICE, "application/octet-stream", "office_to_pdf", _profile(extension)
+        )
+        assert outcome.converted is False
+        assert outcome.warnings == ("office_to_pdf_password_protected",)

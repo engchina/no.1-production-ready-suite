@@ -935,3 +935,19 @@ def test_note_rows_below_a_table_become_note_records_not_a_new_table() -> None:
     assert note.content_kind == "text"
     assert note.metadata["sheet_block_kind"] == "note"
     assert note.metadata["structured_record_id"] == "sheet-000-r6"
+
+
+# 保護した OOXML の形: OLE の複合文書で、目録に EncryptedPackage がある（合成。中身は無い）。
+ENCRYPTED_OFFICE = (
+    bytes.fromhex("d0cf11e0a1b11ae1").ljust(512, b"\0")
+    + "EncryptedPackage\0".encode("utf-16-le").ljust(64, b"\0")
+    + (34).to_bytes(2, "little")
+)
+
+
+def test_password_protected_workbook_is_reported() -> None:
+    """パスワード付きの Excel は、解析の失敗ではなく保護が原因だと返す（#7725）。"""
+    profile = SourceProfile.model_construct(extension=".xlsx")
+    outcome = convert(ENCRYPTED_OFFICE, "application/octet-stream", "excel_to_jsonl", profile)
+    assert outcome.converted is False
+    assert outcome.warnings == ("excel_password_protected",)

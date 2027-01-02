@@ -18,6 +18,7 @@ parse の **前** に Excel(`.xls` / `.xlsx`)原本を決定論で「行の記�
   `RAG_PREPROCESS_EXCEL_OPTIONS`)を渡す。
 - readiness: `GET /health`(openpyxl / xlrd 導入状況)
 - 依存未導入・解析失敗・空・選択肢の誤りのときは `converted=false`(passthrough)を返す
+- パスワードで保護された .xlsx は読まず、理由 `excel_password_protected` を返す(#7725)
 
 ## 変換仕様
 

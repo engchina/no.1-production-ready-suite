@@ -14,6 +14,7 @@ LibreOffice headless で PDF へ変換する前処理マイクロサービス。
 - readiness: `GET /health`(LibreOffice 導入状況)
 - 変換依存(LibreOffice)は本サービス単独で upgrade 可能(他 parser / backend に非干渉)
 - 依存未導入・変換失敗のときは `converted=false`(passthrough)を返し、backend は原本のまま parse する
+- パスワードで保護された .docx・.pptx は変換せず、理由 `office_to_pdf_password_protected` を返す(#7725)
 
 ## ローカル実行(開発)
 
