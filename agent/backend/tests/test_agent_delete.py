@@ -86,7 +86,8 @@ def test_agent_with_enabled_automation_is_not_deleted(agent_id: str) -> None:
 )
 def test_agent_with_unfinished_run_is_not_deleted(agent_id: str, status: RunStatus) -> None:
     run = runtime_repository.create_builtin_run(RunCreateRequest(agent_id=agent_id, goal="質問"))
-    runtime_repository._runs[run.id].status = status
+    repository: Any = runtime_repository
+    repository._runs[run.id].status = status
 
     blocked = _delete(agent_id)
     assert blocked.status_code == 409
