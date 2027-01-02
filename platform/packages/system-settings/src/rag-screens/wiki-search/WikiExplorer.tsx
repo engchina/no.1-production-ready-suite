@@ -15,7 +15,6 @@ import {
   OffsetPagination,
   Pagination,
   ProcessingIndicator,
-  resolveContentLang,
   RowTitleButton,
   SearchField,
   Skeleton,
@@ -32,6 +31,7 @@ import { moreId, remainingNeighbors, rootCounts, wikiGraphRows, type WikiGraphNo
 import { documentRoots, hitRoots, unitNode } from "./wiki-graph-loaders";
 import { useWikiGraph } from "./use-wiki-graph";
 import { WikiGraphView } from "./WikiGraphView";
+import { ListExcerpt } from "./ListExcerpt";
 import { RelationInspector, SelectionSummary, WikiInspector } from "./WikiInspector";
 import type { FileCount, FileScopeControl } from "../search/file-scope";
 import { narrowedNoResultHint, useOutsideScope } from "../search/category-filter";
@@ -513,11 +513,7 @@ export function WikiExplorer({ full, fullscreenAction, scope, question, kbs, dis
                       <span className="shrink-0 text-xs tabular-nums text-fg-muted">{offset + index + 1}</span>
                       <strong className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{row.label}</strong>
                     </span>
-                    {hit.excerpt && (
-                      <span lang={resolveContentLang(undefined, hit.excerpt)} className="line-clamp-2 text-xs font-normal leading-relaxed text-fg-muted">
-                        {hit.excerpt}
-                      </span>
-                    )}
+                    {hit.excerpt && <ListExcerpt text={hit.excerpt} className="font-normal leading-relaxed" />}
                     <span className="flex min-w-0 items-center gap-action text-xs font-normal text-fg-muted">
                       <BookOpen size={14} className="shrink-0" aria-hidden />
                       <span className="min-w-0 flex-1 truncate">{row.document_name}</span>
