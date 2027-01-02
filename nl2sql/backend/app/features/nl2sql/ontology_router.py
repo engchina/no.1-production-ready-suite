@@ -134,6 +134,7 @@ from .sql_requirement import (
     build_requirement_state,
     call_requirement_llm,
     generation_spec,
+    lost_guesses,
     unresolved_items,
 )
 
@@ -2926,7 +2927,10 @@ class OntologyApiRuntime:
             raise OntologyIntegrityError("CLARIFICATION_ANSWER_INVALID", str(exc)) from exc
         review_round = current.requirement_review_round
         review_usage: RunModelUsage | None = None
-        if not unresolved_items(draft) and review_round < max_rounds:
+        reviews = not unresolved_items(draft) and review_round < max_rounds
+        # 選んだ表と合わない推測を外したら、選んだ表で作り直す（#7685）。確認の回数には数えない。
+        lost = lost_guesses(current.requirement, draft)
+        if reviews or lost:
             # 原則 2: 全部の質問に答えたら、要件のまとめを LLM でもう一度検査する。利用量は session
             # に足す（#3552）。
             with observe_stage("requirement_review"), collect_model_usage() as usage:
@@ -2936,6 +2940,7 @@ class OntologyApiRuntime:
                     context=context,
                     mode="review",
                     draft=draft,
+                    lost=lost,
                     **self._requirement_llm_options(),
                 )
             draft = build_draft(
@@ -2945,7 +2950,7 @@ class OntologyApiRuntime:
                 model=model,
                 previous=draft,
             )
-            review_round += 1
+            review_round += int(reviews)
             review_usage = usage.summary()
         item = next(
             (value for value in current.requirement.items if value.id == request.item_id), None

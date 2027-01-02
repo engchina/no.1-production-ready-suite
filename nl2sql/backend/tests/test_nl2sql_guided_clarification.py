@@ -777,6 +777,175 @@ def test_view_and_table_both_used_by_columns_stay_unanswerable() -> None:
     assert from_tables(_draft(created).items) == ["APP.V_ORDER_DETAIL", "APP.CUSTOMERS"]
 
 
+# --- 2b. 利用者が選んだ表と合わない推測を残さない（#7685） ---------------------------------
+
+_VIEW = "APP.V_ORDER_DETAIL"
+_GUESS_SELECT_VIEW = _item(
+    "select_amount", "select", "confirmed", columns=["APP.V_ORDER_DETAIL.AMOUNT"]
+)
+_GUESS_SELECT_TABLE = _item("select_amount", "select", "confirmed", columns=["APP.ORDERS.AMOUNT"])
+_GUESS_WHERE_VIEW = _item(
+    "where_region",
+    "where",
+    "inferred",
+    value="地域が EAST",
+    sql_hint="V_ORDER_DETAIL.REGION = 'EAST'",
+)
+_GUESS_WHERE_TABLE = _item("where_region", "where", "inferred", columns=["APP.CUSTOMERS.REGION"])
+_GUESS_JOIN = _item(
+    "join_guess",
+    "join",
+    "inferred",
+    tables=["APP.ORDERS", "APP.CUSTOMERS"],
+    sql_hint="ORDERS.CUSTOMER_ID = CUSTOMERS.CUSTOMER_ID",
+)
+
+
+def _with_join_ids(output: dict[str, Any]) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """結合の推測に、渡された承認済みの関係の ID を入れる。"""
+
+    def respond(context: dict[str, Any]) -> dict[str, Any]:
+        ids = [relation["id"] for relation in context["relationships"]]
+        items = [
+            {**item, "relationship_ids": ids} if item["section"] == "join" else item
+            for item in output["items"]
+        ]
+        return {**output, "items": items}
+
+    return respond
+
+
+def _which_orders(*guesses: dict[str, Any]) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """受注の表がビューと元の表のどちらか分からず、残りは推測した下書き。"""
+
+    return _with_join_ids(
+        _output(
+            _item(
+                "from_tables",
+                "from",
+                "ambiguous",
+                question="受注はどちらの表を使いますか。",
+                candidates=[
+                    _candidate("受注の明細", tables=[_VIEW]),
+                    _candidate("受注", tables=["APP.ORDERS"]),
+                ],
+            ),
+            *guesses,
+        )
+    )
+
+
+def _rebuilt(table: str) -> dict[str, Any]:
+    """選んだ表で作り直した AI の出力。"""
+
+    region = _GUESS_WHERE_VIEW if table == _VIEW else _GUESS_WHERE_TABLE
+    select = _GUESS_SELECT_VIEW if table == _VIEW else _GUESS_SELECT_TABLE
+    return _output(select, region)
+
+
+def _choose(runtime: OntologyApiRuntime, table: str) -> QuerySessionData:
+    created = _create(runtime, "地域ごとの受注金額")
+    item = next(value for value in _items(created) if value.key == "from_tables")
+    index = next(i for i, value in enumerate(item.candidates) if value.tables == [table])
+    return _answer(runtime, created, item_id=item.id, candidate_index=index)
+
+
+@pytest.mark.parametrize("rounds", [1, 3])
+@pytest.mark.parametrize(
+    "guesses",
+    [
+        [_GUESS_SELECT_VIEW, _GUESS_WHERE_VIEW, _GUESS_JOIN],
+        [_GUESS_SELECT_VIEW, _GUESS_WHERE_TABLE],
+        [_GUESS_SELECT_TABLE, _GUESS_WHERE_TABLE, _GUESS_JOIN],
+        [_GUESS_SELECT_VIEW, _GUESS_WHERE_VIEW],
+    ],
+)
+@pytest.mark.parametrize(
+    ("table", "expected"),
+    [(_VIEW, [_VIEW]), ("APP.ORDERS", ["APP.ORDERS", "APP.CUSTOMERS"])],
+)
+def test_chosen_table_decides_from_whatever_was_guessed_before(
+    table: str, expected: list[str], guesses: list[dict[str, Any]], rounds: int
+) -> None:
+    """選ぶ前の推測が別の表を使っていても、選んだ表だけで答える（確認の上限が 1 回でも）。"""
+
+    runtime = _runtime_with_detail_view(
+        _ScriptedLlm(_which_orders(*guesses), _rebuilt(table), _rebuilt(table))
+    )
+    _set_max_rounds(runtime, rounds)
+    after = _choose(runtime, table)
+    assert from_tables(_draft(after).items) == expected
+    state = _state(after)
+    assert state.status == RequirementPhase.READY, state.message_ja
+    assert state.can_apply is True
+    assert not _draft(after).unanswerable_reason_ja
+
+
+def test_rebuild_after_choosing_a_table_is_not_counted_as_a_review() -> None:
+    llm = _ScriptedLlm(_which_orders(_GUESS_SELECT_VIEW, _GUESS_WHERE_VIEW), _rebuilt("APP.ORDERS"))
+    runtime = _runtime_with_detail_view(llm)
+    _set_max_rounds(runtime, 1)
+    after = _choose(runtime, "APP.ORDERS")
+    assert len(llm.calls) == 2
+    assert _state(after).review_round == 0
+    # 外した項目の内容を渡し、選んだ表で作り直すように頼む（条件を黙って落とさない）。
+    prompt = llm.calls[1]["prompt"]
+    assert "利用者が選んだ表: APP.ORDERS\n" in prompt
+    assert ": 地域が EAST\n" in prompt
+    assert "## Step 2: 選んだ表で要件を作り直す" in prompt
+
+
+def test_matching_guesses_are_kept_without_rebuild() -> None:
+    """推測が選んだ表に合っていれば、上限 1 回では AI を呼び直さない。"""
+
+    # 結合の推測は外れるが、質問の条件ではないので作り直さない。
+    llm = _ScriptedLlm(_which_orders(_GUESS_SELECT_VIEW, _GUESS_WHERE_VIEW, _GUESS_JOIN))
+    runtime = _runtime_with_detail_view(llm)
+    _set_max_rounds(runtime, 1)
+    after = _choose(runtime, _VIEW)
+    assert len(llm.calls) == 1
+    assert {"select_amount", "where_region"} <= {item.key for item in _items(after)}
+    assert _state(after).status == RequirementPhase.READY
+
+
+def test_join_guess_returned_again_does_not_widen_the_chosen_view() -> None:
+    llm = _ScriptedLlm(
+        _which_orders(_GUESS_SELECT_VIEW, _GUESS_JOIN),
+        _with_join_ids(_output(_GUESS_SELECT_VIEW, _GUESS_JOIN)),
+    )
+    runtime = _runtime_with_detail_view(llm)
+    _set_max_rounds(runtime, 2)
+    after = _choose(runtime, _VIEW)
+    assert from_tables(_draft(after).items) == [_VIEW]
+    assert _state(after).status == RequirementPhase.READY
+
+
+def test_chosen_view_that_cannot_answer_alone_still_shows_the_reason() -> None:
+    """作り直しても選んだ表だけでは足りないなら、項目も選んだ表も黙って外さず理由を示す。"""
+
+    needs_customers = _output(_GUESS_SELECT_VIEW, _GUESS_WHERE_TABLE)
+    runtime = _runtime_with_detail_view(
+        _ScriptedLlm(_which_orders(_GUESS_SELECT_VIEW, _GUESS_WHERE_TABLE), needs_customers)
+    )
+    _set_max_rounds(runtime, 1)
+    after = _choose(runtime, _VIEW)
+    assert _state(after).status == RequirementPhase.UNANSWERABLE
+    assert from_tables(_draft(after).items) == [_VIEW, "APP.CUSTOMERS"]
+    assert "つなぐ承認済みの関係・外部キーがありません" in _draft(after).unanswerable_reason_ja
+
+
+def test_chosen_view_is_not_silently_replaced_when_only_tables_are_used() -> None:
+    """作り直しがどれも選んだ表を使わないときも、選んだ表を黙って外さない。"""
+
+    runtime = _runtime_with_detail_view(
+        _ScriptedLlm(_which_orders(_GUESS_SELECT_TABLE), _output(_GUESS_SELECT_TABLE))
+    )
+    _set_max_rounds(runtime, 1)
+    after = _choose(runtime, _VIEW)
+    assert _VIEW in from_tables(_draft(after).items)
+    assert _state(after).status == RequirementPhase.UNANSWERABLE
+
+
 # --- 3. 根拠の無い候補・マスクの値を出さない ------------------------------------------
 
 
