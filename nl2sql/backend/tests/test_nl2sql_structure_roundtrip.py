@@ -15,7 +15,7 @@ from app.features.nl2sql import router
 from app.features.nl2sql.enterprise_ai_client import EnterpriseAiError
 from app.features.nl2sql.models import ReverseSqlRequest, StructureToSqlRequest
 from app.features.nl2sql.reverse_prompts import (
-    BUSINESS_QUESTION_CORRECTIONS,
+    BUSINESS_QUESTION_PROMPT,
     LOGICAL_STRUCTURE_CORRECTIONS,
     PHYSICAL_STRUCTURE_CORRECTIONS,
     source_prompt,
@@ -48,6 +48,19 @@ def test_sql_assist_source_prompts_match_pinned_manifest() -> None:
         assert source_prompt(filename.removesuffix(".txt"))
 
 
+def test_business_question_prompt_is_one_instruction_without_join_mechanics() -> None:
+    """質問の指示は製品の 1 つだけで、結合の種類と条件を必ず書けとは求めない（#7695）。"""
+
+    steps = [BUSINESS_QUESTION_PROMPT.index(f"## Step {number}:") for number in (1, 2, 3)]
+    assert steps == sorted(steps)
+    assert "<sql_assist>" not in BUSINESS_QUESTION_PROMPT
+    assert "結合種別" not in BUSINESS_QUESTION_PROMPT
+    assert "関係どおりの結合は、条件を書かない" in BUSINESS_QUESTION_PROMPT
+    # 結果を変える条件は省かない。
+    for kept in ("条件", "並び順", "件数", "集計とその単位", "重複の除去"):
+        assert kept in BUSINESS_QUESTION_PROMPT
+
+
 def test_three_stages_pass_complete_outputs_and_regeneration_uses_only_edited_structure() -> None:
     service = _service()
     sql = (
@@ -76,8 +89,8 @@ def test_three_stages_pass_complete_outputs_and_regeneration_uses_only_edited_st
     assert data.sql_structure == physical
     assert data.logical_structure_items == []
     for name, call in zip(
-        ("structure_analysis", "logical_structure", "business_question"),
-        client.calls[:3],
+        ("structure_analysis", "logical_structure"),
+        client.calls[:2],
         strict=True,
     ):
         instruction = call["system_prompt"]
@@ -88,6 +101,7 @@ def test_three_stages_pass_complete_outputs_and_regeneration_uses_only_edited_st
             < instruction.index("## Step 2:")
             < instruction.index("## Step 3:")
         )
+    assert client.calls[2]["system_prompt"] == BUSINESS_QUESTION_PROMPT
     assert client.calls[0]["prompt"] == sql
     assert json.loads(client.calls[1]["prompt"]) == {"sql_structure": physical, "sql": sql}
     assert client.calls[2]["prompt"] == logical
@@ -284,7 +298,7 @@ def test_schema_business_names_are_used_by_default_without_glossary() -> None:
     assert PHYSICAL_STRUCTURE_CORRECTIONS not in client.calls[1]["system_prompt"]
     assert PHYSICAL_STRUCTURE_CORRECTIONS not in client.calls[2]["system_prompt"]
     assert LOGICAL_STRUCTURE_CORRECTIONS in client.calls[1]["system_prompt"]
-    assert BUSINESS_QUESTION_CORRECTIONS in client.calls[2]["system_prompt"]
+    assert client.calls[2]["system_prompt"] == BUSINESS_QUESTION_PROMPT
     regeneration = StructureToSqlRequest(logical_structure=logical, profile_id="finance")
     assert not regeneration.use_glossary
     service.structure_to_sql(regeneration)

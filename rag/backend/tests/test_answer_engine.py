@@ -1866,6 +1866,7 @@ async def _run_with_progress(
     flow: AnswerFlow = BASIC_FLOW,
     oracle: SavingOracle | None = None,
     guide: dict[str, Any] | None = None,
+    started_at: float | None = None,
 ) -> tuple[Any, list[tuple[str, str]], list[str], SavingOracle]:
     """同じ stub の依存で pipeline を 1 回実行し、工程の開始・終了の列と LLM の schema を返す。"""
     import rag_engine.adapters.oci as engine_oci
@@ -1894,7 +1895,7 @@ async def _run_with_progress(
     async def capture(progress: Any) -> None:
         observed.append((progress.stage, progress.outcome))
 
-    response = await pipeline.run(request, progress_callback=capture)
+    response = await pipeline.run(request, progress_callback=capture, started_at=started_at)
     return response, observed, schemas, oracle
 
 

@@ -1,6 +1,7 @@
 """通常回答とストリームの根拠が、実 DB の履歴と同じ原文に戻ることを確認する。"""
 
 import json
+from time import perf_counter
 from uuid import uuid4
 
 import pytest
@@ -50,7 +51,11 @@ async def test_stream_and_normal_answers_share_persisted_sources(
     resolved, guard = await route._checked_query_context(request, get_settings(), flow=flow)
     events = []
     async for line in route._stream_search_events_with_timeout(
-        resolved, flow=flow, query_guardrail=guard, run_recorder=route._search_run_recorder(request)
+        resolved,
+        flow=flow,
+        started_at=perf_counter(),
+        query_guardrail=guard,
+        run_recorder=route._search_run_recorder(request),
     ):
         event, data = line.strip().splitlines()
         events.append((event.removeprefix("event: "), json.loads(data.removeprefix("data: "))))

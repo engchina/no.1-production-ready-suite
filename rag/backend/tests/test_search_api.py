@@ -517,6 +517,7 @@ class SlowPipeline:
         token_callback: object | None = None,
         trace: Any | None = None,
         query_guardrail_result: Any | None = None,
+        started_at: float | None = None,
     ) -> SearchResponse:
         _ = token_callback
         assert trace_id
@@ -543,6 +544,7 @@ class RealtimeStreamingPipeline:
         token_callback: Any | None = None,
         trace: Any | None = None,
         query_guardrail_result: Any | None = None,
+        started_at: float | None = None,
     ) -> SearchResponse:
         _ = progress_callback
         assert trace_id
@@ -575,6 +577,7 @@ class RealtimeMaskingPipeline:
         token_callback: Any | None = None,
         trace: Any | None = None,
         query_guardrail_result: Any | None = None,
+        started_at: float | None = None,
     ) -> SearchResponse:
         _ = progress_callback
         assert trace_id
@@ -605,6 +608,7 @@ class AuditingPipeline:
         token_callback: object | None = None,
         trace: Any | None = None,
         query_guardrail_result: Any | None = None,
+        started_at: float | None = None,
     ) -> SearchResponse:
         _ = progress_callback, token_callback
         assert trace_id

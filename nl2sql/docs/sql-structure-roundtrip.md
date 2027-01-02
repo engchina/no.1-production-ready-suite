@@ -18,13 +18,13 @@ Issue #321。対象は「SQL から質問を生成」の SQL → 物理構造 �
 
 ## 原文の保存と実行時の対応
 
-`backend/app/features/nl2sql/prompts/sql_assist/` に関連する4プロンプトを保存した。静的本文は原文を保持し、実行時の SQL / schema / 生成結果の文字列結合だけをサービス側へ分離した。質問の変数は `{logical_structure}` に改名した。`manifest.json` に revision と SHA-256、`LICENSE` / `NOTICE` に Apache-2.0 の帰属と変更範囲を記録する。
+`backend/app/features/nl2sql/prompts/sql_assist/` に関連する3プロンプトを保存した（質問の段階は製品の指示を使う。#7695）。静的本文は原文を保持し、実行時の SQL / schema / 生成結果の文字列結合だけをサービス側へ分離した。`manifest.json` に revision と SHA-256、`LICENSE` / `NOTICE` に Apache-2.0 の帰属と変更範囲を記録する。
 
 | 参照元の処理 | 保存した原文 | 現在の実行 |
 |---|---|---|
 | `_SQL_STRUCTURE_ANALYSIS_PROMPT` | `structure_analysis.txt` | 元 SQL から全句・列順・alias・CTE・サブクエリ等を抽出 |
 | `_rev_generate_async` の `prompt` | `logical_structure.txt` | 物理構造と元 SQL、schema の論理名・コメントから業務論理構造を生成 |
-| 同関数の `question_prompt` | `business_question.txt` | 論理構造から全条件を保持する日本語質問を生成。従来の1文への圧縮制約を廃止 |
+| 同関数の `question_prompt` | なし（`reverse_prompts.py` の `BUSINESS_QUESTION_PROMPT`） | 論理構造から、結果の範囲・条件・集計・並び順・件数を保つ業務の言葉の質問を生成。結合の種類と条件は論理構造が持ち、質問には結果に含める範囲への影響だけを書く |
 | 同関数の `glossary_prompt` | `glossary_question.txt` | `use_glossary=true` の場合だけ逆正規化規則と用語集を適用 |
 | 再構築可能な仕様を Text-to-SQL に戻す意図 | `reverse_prompts.py` の `STRUCTURE_TO_SQL_PROMPT` | 専用 `/api/nl2sql/reverse/sql` で編集した論理構造だけを要件にして SQL を生成 |
 
@@ -40,7 +40,7 @@ Issue #321。対象は「SQL から質問を生成」の SQL → 物理構造 �
 - 未設定・前段失敗時は簡易構造に元 SQL 全文を保持し、正規表現の要約で CTE・関数・リテラル等が失われないようにする。埋め込まれた元 SQL と編集した要約が矛盾する場合、再生成時に推測で解決しないよう指定する。
 - 原版の `LIKE → を含む` の一律変換を補正し、前方/後方/部分一致、`%` / `_` / `ESCAPE` を区別する。括弧、AND/OR/NOT、JOIN ON / WHERE、関数引数、CASE、window frame、bind 変数、引用符等の保存も追加で指定する。
 - この画面ではスキーマ情報を常に利用し、用語集の選択肢を設けず生成・再生成とも `use_glossary=false` を送信する。`ReverseSqlRequest` / `StructureToSqlRequest` の既定値も false。既存 API の明示 true は互換性を維持する。
-- 実行時補正を段階別に適用する。第一段階は物理識別子を保持、第二段階はスキーマ業務名へ変換、第三段階は意味を保持して自然言語化する。物理識別子や alias の字面保持を自然言語質問へ強制しない。質問候補は自然言語の質問の全文を表示し、生成元ラベル・SQL 操作説明・参照表・処理手順のカードを並べない。
+- 実行時補正を段階別に適用する。第一段階は物理識別子を保持、第二段階はスキーマ業務名へ変換、第三段階は原文を使わず、意味を保持して業務の言葉にする。物理識別子や alias の字面保持を自然言語質問へ強制しない。質問候補は自然言語の質問の全文を表示し、生成元ラベル・SQL 操作説明・参照表・処理手順のカードを並べない。
 - SQL 再生成では SELECT を途中から抜き出したり、最初のセミコロンで切断したりせず、全出力を既存 AST / 許可表 / 危険関数の安全検証へ渡す。
 
 ## API と状態境界

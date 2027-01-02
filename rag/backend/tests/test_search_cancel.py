@@ -74,6 +74,7 @@ def _pipeline(flow: _Flow) -> type:
             progress_callback: Any,
             trace: Any = None,
             query_guardrail_result: Any | None = None,
+            started_at: float | None = None,
         ) -> Any:
             await progress_callback(
                 SearchStageProgress(
