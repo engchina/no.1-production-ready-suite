@@ -1034,6 +1034,48 @@ test("通常ユーザーはアカウントの欄からパスワード変更の�
   await expect(page).toHaveURL(/\/query$/);
 });
 
+test("ログインの後、開けない画面へは戻さず、ログアウトの後は前の画面を開かない（#7708）", async ({ page }) => {
+  const queryUser = {
+    ...systemAdminMe,
+    user_uuid: "query-user",
+    login_user_id: "query.user",
+    display_name: "検索利用者",
+    role_codes: ["QUERY_MENU"],
+    is_system_admin: false,
+    permissions: ["menu.query"],
+    password_change_allowed: true,
+  };
+  let current: typeof queryUser | null = null;
+  await page.route("**/api/auth/me", (route) =>
+    current ? fulfill(route, current) : fulfill(route, "ログインしてください。", 401)
+  );
+  await page.route("**/api/auth/login", (route) => {
+    current = queryUser;
+    return fulfill(route, current);
+  });
+  await page.route("**/api/auth/logout", (route) => {
+    current = null;
+    return fulfill(route, { logged_out: true });
+  });
+  const login = async () => {
+    await expect(page).toHaveURL(/\/login$/);
+    await page.getByLabel("ログインユーザー ID").fill("query.user");
+    await page.getByLabel("パスワード").fill("CorrectPass!123");
+    await page.getByRole("button", { name: "ログイン" }).click();
+  };
+
+  // 管理者だけの画面を開いてからログインしても、権限なしの画面ではなく既定の画面を開く。
+  await page.goto("/settings/security/users");
+  await login();
+  await expect(page).toHaveURL(/\/query$/);
+
+  await page.goto("/account?tab=password");
+  await (await openSidebarNav(page)).getByTestId("sidebar-account").click();
+  await page.getByRole("menuitem", { name: "ログアウト" }).click();
+  await login();
+  await expect(page).toHaveURL(/\/query$/);
+});
+
 test("強制パスワード変更中の戻る操作はログインへ戻す", async ({ page }) => {
   await page.route("**/api/auth/me", (route) =>
     fulfill(route, {

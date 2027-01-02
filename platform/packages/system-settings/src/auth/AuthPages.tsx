@@ -18,7 +18,7 @@ import {
 
 import { useAuth } from "./AuthProvider";
 import { AUTH_MESSAGES, type AuthMessages } from "./messages";
-import type { AuthRoutes, HasPermission } from "./types";
+import type { AuthRoutes, BaseCurrentUser, HasPermission } from "./types";
 
 /** 認証画面の上に出す製品の wordmark（サイドバーの 2 行表記と同じもの）。 */
 export interface AuthBrand {
@@ -64,6 +64,9 @@ function errorText(cause: unknown, fallback: string): string {
 }
 
 export interface LoginPageProps extends AuthPageProps {
+  routes: Pick<AuthRoutes, "login" | "passwordChange" | "forbidden">;
+  /** その path の画面を開けるか（製品の `RequireAuth` と同じ判定）。ログインの前の画面へ戻すかを決める。 */
+  canOpenRoute: (pathname: string, hasPermission: HasPermission) => boolean;
   /**
    * ログイン失敗の表示文言。request ID などを含まない利用者向けの文だけを返す。
    * undefined を返すと Error.message、それも無ければ既定の文言を使う。
@@ -71,20 +74,24 @@ export interface LoginPageProps extends AuthPageProps {
   describeLoginError?: (cause: unknown) => string | undefined;
 }
 
-/** ログイン（NL2SQL から移設。#220）。ログイン済みなら既定の画面へ移す。 */
+/** 戻り先が同じ origin の中かを、ブラウザと同じ解釈（`//`・`\`・制御文字）で確かめるための仮の origin。 */
+const PATH_BASE = "http://app.invalid";
+
 /**
  * ログイン前に開こうとしていた URL（`RequireAuth` が `state.from` に入れる）。
  * 別オリジンへ飛ばされないよう、`/` で始まるアプリ内のパスだけを使う。
  */
 export function requestedPathFrom(state: unknown): string | null {
   const from = (state as { from?: unknown } | null)?.from;
-  if (typeof from !== "string" || !from.startsWith("/") || from.startsWith("//") || from.includes("\\")) {
-    return null;
-  }
-  return from;
+  if (typeof from !== "string" || !from.startsWith("/") || !URL.canParse(from, PATH_BASE)) return null;
+  return new URL(from, PATH_BASE).origin === PATH_BASE ? from : null;
 }
 
-export function LoginPage({ brand, routes, entryRoute, messages, describeLoginError }: LoginPageProps) {
+/**
+ * ログイン（NL2SQL から移設。#220）。ログインの前に開こうとした画面を開ければそこへ、開けなければ既定の画面へ移す
+ * （#7708）。ログイン済みのときも同じ。
+ */
+export function LoginPage({ brand, routes, entryRoute, canOpenRoute, messages, describeLoginError }: LoginPageProps) {
   const m = { ...AUTH_MESSAGES, ...messages };
   const auth = useAuth();
   const navigate = useNavigate();
@@ -94,21 +101,18 @@ export function LoginPage({ brand, routes, entryRoute, messages, describeLoginEr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  // ログインに成功すると、この再描画で移る。元の URL があればそこへ（権限は RequireAuth が確認する）。
-  const requested = requestedPathFrom(location.state);
+  const destination = (user: BaseCurrentUser | null, hasPermission: HasPermission): string => {
+    if (user?.force_password_change) return routes.passwordChange;
+    const requested = requestedPathFrom(location.state);
+    const pathname = requested?.split("?")[0];
+    const authPaths: string[] = [routes.login, routes.passwordChange, routes.forbidden];
+    return requested && pathname && !authPaths.includes(pathname) && canOpenRoute(pathname, hasPermission)
+      ? requested
+      : entryRoute(hasPermission);
+  };
+  // ログインに成功すると、この再描画で移る。
   if (auth.status === "authenticated") {
-    return (
-      <Navigate
-        to={
-          auth.user?.force_password_change
-            ? routes.passwordChange
-            : requested && requested !== routes.login
-              ? requested
-              : entryRoute(auth.hasPermission)
-        }
-        replace
-      />
-    );
+    return <Navigate to={destination(auth.user, auth.hasPermission)} replace />;
   }
 
   const handleSubmit = async (event: FormEvent) => {
@@ -121,14 +125,7 @@ export function LoginPage({ brand, routes, entryRoute, messages, describeLoginEr
     setError("");
     try {
       const current = await auth.login(loginUserId, password);
-      navigate(
-        current.force_password_change
-          ? routes.passwordChange
-          : requested && requested !== routes.login
-            ? requested
-            : entryRoute(auth.permissionCheckFor(current)),
-        { replace: true },
-      );
+      navigate(destination(current, auth.permissionCheckFor(current)), { replace: true });
     } catch (cause) {
       // 認証失敗は利用者の入力ミスなので、調査用のリクエスト ID は表示しない
       setError(describeLoginError?.(cause) || errorText(cause, m.loginError));

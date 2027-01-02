@@ -41,7 +41,7 @@ function SessionCheckError({
 
 /**
  * 認証が必要な画面の入口（NL2SQL の App から移設。#220）。
- * 確認中は読み込み表示、確認の失敗（5xx・通信断）は失敗と再試行（#1061）、未認証はログインへ（元の URL を state.from に載せる）、
+ * 確認中は読み込み表示、確認の失敗（5xx・通信断）は失敗と再試行（#1061）、未認証はログインへ（期限切れなら元の URL を state.from に載せる）、
  * 強制パスワード変更中はパスワード変更へ、権限が無ければ権限なしの画面へ移す。
  */
 export function RequireAuth({ routes, requiredPermission, messages, children }: RequireAuthProps) {
@@ -70,7 +70,9 @@ export function RequireAuth({ routes, requiredPermission, messages, children }: 
     );
   }
   if (auth.status === "unauthenticated") {
-    return <Navigate to={routes.login} state={{ from: location.pathname }} replace />;
+    // ログアウトの後は、次にログインする利用者が別の人でもよいよう、開いていた画面を渡さない（#7708）。
+    const from = auth.signedOut ? undefined : location.pathname + location.search;
+    return <Navigate to={routes.login} state={from ? { from } : null} replace />;
   }
   if (auth.user?.force_password_change) {
     return <Navigate to={routes.passwordChange} replace />;
