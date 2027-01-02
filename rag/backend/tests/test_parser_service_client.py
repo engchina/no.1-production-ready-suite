@@ -387,13 +387,13 @@ def test_runner_fail_fast_classifies_invalid_input(
             "docling",
             "docling_adapter_password_protected",
             "adapter_password_protected",
-            ("パスワードで保護されている", "保護を外した PDF を登録し直してください"),
+            ("パスワードで保護されている", "保護を外したファイルを登録し直してください"),
         ),
         (
             "unstructured",
             "unstructured_adapter_password_protected",
             "adapter_password_protected",
-            ("パスワードで保護されている", "保護を外した PDF を登録し直してください"),
+            ("パスワードで保護されている", "保護を外したファイルを登録し直してください"),
         ),
         (
             "xml_tree_json",

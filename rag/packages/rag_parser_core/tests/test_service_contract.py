@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from rag_parser_core import service as service_module
 from rag_parser_core.extraction import DocumentElement, StructuredExtraction
+from rag_parser_core.input_errors import is_encrypted_office
 from rag_parser_core.registry import ParserRegistryResult
 from rag_parser_core.result import ParseResponse, service_failure_warning
 from rag_parser_core.service import create_parse_app
@@ -255,3 +256,16 @@ def test_service_failure_warning_separates_password_protected_pdf() -> None:
     assert service_failure_warning("docling", PdfiumError("cannot open", 3)) == (
         "docling_adapter_invalid_input"
     )
+
+
+def test_encrypted_office_is_found_by_structure_not_by_words() -> None:
+    """保護した Office は OLE の目録の項目で見分け、本文に同じ語がある文書とは分ける(#7725)。"""
+    signature = bytes.fromhex("d0cf11e0a1b11ae1")
+    name = "EncryptedPackage\0".encode("utf-16-le")
+    entry = name.ljust(64, b"\0") + len(name).to_bytes(2, "little")
+
+    assert is_encrypted_office(signature.ljust(512, b"\0") + entry)
+    assert not is_encrypted_office(
+        signature.ljust(512, b"\0") + name + "の説明".encode("utf-16-le")
+    )
+    assert not is_encrypted_office(b"PK\x03\x04" + entry)

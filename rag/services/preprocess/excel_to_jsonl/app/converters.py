@@ -21,6 +21,7 @@ from pr_backend_core.spreadsheet import (
     xlrd_available,
 )
 from pydantic import ValidationError
+from rag_parser_core.input_errors import is_encrypted_office
 from rag_parser_core.preprocess import ConvertOutcome
 from rag_parser_core.source import SourceProfile
 from rag_parser_core.structured_records import (
@@ -61,6 +62,8 @@ def convert(
         parsed = ExcelOptions.model_validate(dict(options or {}))
     except ValidationError:
         return ConvertOutcome.passthrough(reason="excel_options_invalid")
+    if is_encrypted_office(source_bytes):
+        return ConvertOutcome.passthrough(reason="excel_encrypted")
     extension = source_profile.extension if source_profile is not None else None
     result = read_excel(source_bytes, extension=extension, options=parsed)
     if result.document is None:
