@@ -7,6 +7,7 @@ import {
   FormSkeleton,
   FormStatus,
   SaveErrorBanner,
+  restoreMovedRowFocus,
   RowActionMenu,
   SelectField,
   Switch,
@@ -140,6 +141,12 @@ export function SectionRulesEditor() {
     setSubmitted(true);
     if (hasErrors) {
       setError(t("sectionRules.error.fix"));
+      const index = errors.findIndex((item) => item.name || item.pattern);
+      const field = document.getElementById(`section-rule-${errors[index].name ? "name" : "pattern"}-${index}`);
+      // 一覧を畳んだまま保存したときも、誤りの欄を見せる。
+      const details = field?.closest("details");
+      if (details) details.open = true;
+      field?.focus();
       return;
     }
     setError("");
@@ -154,20 +161,33 @@ export function SectionRulesEditor() {
     });
   };
 
+  /** 規則を動かし、動かした先の行のメニューへフォーカスを移す（行は位置で区別するので、行き先の行は既にある。#7838）。 */
+  const moveRule = (from: number, to: number) => {
+    update({ rules: move(current.rules, from, to) });
+    restoreMovedRowFocus({
+      current: document.querySelector<HTMLElement>(`[data-testid="section-rule-actions-${to}-trigger"]`),
+    });
+  };
+  const addRule = () => {
+    update({ rules: [...current.rules, { name: "", pattern: "", level: 1, enabled: true }] });
+    // 追加した行の名前へフォーカスを移す（描画の後）。
+    requestAnimationFrame(() => document.getElementById(`section-rule-name-${current.rules.length}`)?.focus());
+  };
+
   const rowActions = (index: number): EntityAction[] => [
     {
       id: "up",
       label: t("sectionRules.action.moveUp"),
       icon: ArrowUp,
       disabled: saving || index === 0,
-      onSelect: () => update({ rules: move(current.rules, index, index - 1) }),
+      onSelect: () => moveRule(index, index - 1),
     },
     {
       id: "down",
       label: t("sectionRules.action.moveDown"),
       icon: ArrowDown,
       disabled: saving || index === current.rules.length - 1,
-      onSelect: () => update({ rules: move(current.rules, index, index + 1) }),
+      onSelect: () => moveRule(index, index + 1),
     },
     {
       id: "delete",
@@ -237,9 +257,9 @@ export function SectionRulesEditor() {
                   const rowErrors = submitted ? errors[index] : undefined;
                   const name = rule.name.trim() || t("sectionRules.untitled");
                   return (
-                    // 並べ替えで行が動くので、位置と名前を key にする（同じ名前の規則も並べられる）。
+                    // 欄の値はすべて下書きが持つので、位置を key にする。名前を key に入れると、1 文字ごとに欄が作り直される。
                     <li
-                      key={`${index}-${rule.name}`}
+                      key={index}
                       className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-action rounded-md border border-border bg-surface p-frame sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_8rem_auto_auto]"
                     >
                       <div className="col-span-3 sm:col-span-1">
@@ -307,9 +327,7 @@ export function SectionRulesEditor() {
               size="sm"
               icon={Plus}
               disabled={saving}
-              onClick={() =>
-                update({ rules: [...current.rules, { name: "", pattern: "", level: 1, enabled: true }] })
-              }
+              onClick={addRule}
             >
               {t("sectionRules.action.add")}
             </Button>
