@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Plus, Power, PowerOff, Rocket, RotateCcw } from "lucide-react";
+import { ArrowLeft, Plus, Power, PowerOff, Rocket, RotateCcw, Trash2 } from "lucide-react";
 import {
   MessageText,
   Button,
@@ -103,6 +103,27 @@ export function AgentsPage() {
     if (ok) publishAgent.mutate(agent);
   }
 
+  const deleteAgent = useMutation({
+    mutationFn: (agentId: string) => agentApi.deleteAgent(agentId),
+    onSuccess: () => {
+      toast.success(t("agent.deleted"));
+      void queryClient.invalidateQueries({ queryKey: ["agents"] });
+    },
+    onError: (error) => toast.error(apiErrorMessage(error, t("common.error.operation"))),
+  });
+
+  async function confirmDelete(agent: AgentProfile) {
+    const ok = await confirm({
+      title: t("agent.deleteTitle", { name: agent.name }),
+      description: t("agent.deleteDescription"),
+      confirmLabel: t("common.delete"),
+      cancelLabel: t("common.cancel"),
+      tone: "danger",
+    });
+    // エディタから削除したら、消えた対象へ戻れないよう履歴を置き換えて一覧へ戻る。
+    if (ok) deleteAgent.mutate(agent.id, { onSuccess: () => editor.removed(agent.id) });
+  }
+
   // 一覧の行と詳細（エディタの概要）で同じ定義を使う（UX 契約 buttons.md §5.1）。
   const agentActions = (agent: AgentProfile): EntityAction[] =>
     managesAgent(agent)
@@ -122,6 +143,15 @@ export function AgentsPage() {
             icon: agent.enabled ? PowerOff : Power,
             disabled: toggleAgent.isPending,
             onSelect: () => toggleAgent.mutate(agent),
+          },
+          {
+            id: "delete",
+            label: t("common.delete"),
+            icon: Trash2,
+            tone: "danger",
+            visible: agent.source !== "builtin",
+            disabled: deleteAgent.isPending,
+            onSelect: () => void confirmDelete(agent),
           },
         ]
       : [];

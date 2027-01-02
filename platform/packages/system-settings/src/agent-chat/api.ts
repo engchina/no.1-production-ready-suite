@@ -345,6 +345,8 @@ export interface AgentProfile {
   /** 資料・データで確かめていない回答の扱い（#5859。既定は注意を付けて表示する）。 */
   ungrounded_answer_policy?: UngroundedAnswerPolicy;
   enabled: boolean;
+  /** 由来。組み込み（builtin）は削除できない。 */
+  source: string;
   created_at: string;
   updated_at: string;
   /** 個人の業務 Agent の持ち主（#2523）。null は組織の業務 Agent。 */

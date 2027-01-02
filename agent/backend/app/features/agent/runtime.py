@@ -559,6 +559,16 @@ class AgentProfile(BaseModel):
         return self.draft_changed or bool(self.skill_updates)
 
 
+class AgentInUseError(ValueError):
+    """終わっていない Run がある業務 Agent を削除しようとした（#7699）。"""
+
+    def __init__(self, active_runs: int) -> None:
+        super().__init__(
+            f"この業務 Agent には終わっていない実行が {active_runs} 件あります。"
+            "実行が終わるか、取り消してから削除してください。"
+        )
+
+
 class AgentNotPublishedError(ValueError):
     """公開した版の無い業務 Agent を、下書きではない Run で実行しようとした（#770）。"""
 
@@ -1861,7 +1871,8 @@ class AgentRuntimeRepositoryContract(Protocol):
         self, agent_id: str, *, from_model_id: str, to_model_id: str, published_by: str | None
     ) -> AgentProfile: ...
     def set_published_version(self, agent_id: str, version: int) -> AgentProfile: ...
-    def delete_agent(self, agent_id: str) -> None: ...
+    def deleted_agent_has_runs(self, agent_id: str) -> bool: ...
+    def delete_agent(self, agent_id: str, *, refuse_active_runs: bool = False) -> None: ...
     def storage_health(self) -> RuntimeStorageHealth: ...
 
 
@@ -5220,15 +5231,35 @@ class AgentRuntimeRepository:
         self._persist_locked()
         return agent.model_copy(deep=True)
 
-    def delete_agent(self, agent_id: str) -> None:
+    def deleted_agent_has_runs(self, agent_id: str) -> bool:
+        """削除した業務 Agent の Run が残っているか（削除しても会話と Run は残る。#7699）。"""
         with self._lock:
-            if agent_id in BUILTIN_AGENT_IDS:
-                raise ValueError("組み込みの業務 Agent は削除できません。")
-            if agent_id not in self._agents:
-                raise KeyError(agent_id)
-            del self._agents[agent_id]
-            self._mark_agent_changed(agent_id)
-            self._persist_locked()
+            return agent_id not in self._agents and any(
+                run.agent_id == agent_id for run in self._runs.values()
+            )
+
+    def delete_agent(self, agent_id: str, *, refuse_active_runs: bool = False) -> None:
+        """業務 Agent を消す。Run と会話は残す。
+
+        `refuse_active_runs` は、終わっていない Run があれば消さずに `AgentInUseError`（#7699。業務
+        Agent が無いと、順番待ち・承認や確認の待ちの Run は再開できずに失敗する）。
+        """
+        with self._lock:
+            self._delete_agent_locked(agent_id, refuse_active_runs=refuse_active_runs)
+
+    def _delete_agent_locked(self, agent_id: str, *, refuse_active_runs: bool) -> None:
+        if agent_id in BUILTIN_AGENT_IDS:
+            raise ValueError("組み込みの業務 Agent は削除できません。")
+        if agent_id not in self._agents:
+            raise KeyError(agent_id)
+        active = refuse_active_runs and sum(
+            run.agent_id == agent_id and not _is_terminal(run.status) for run in self._runs.values()
+        )
+        if active:
+            raise AgentInUseError(active)
+        del self._agents[agent_id]
+        self._mark_agent_changed(agent_id)
+        self._persist_locked()
 
     def _record_fact_locked(self, run: RunState) -> None:
         """Run の事実（集計用。#794）をバックグラウンドの保存のキューに入れる。
@@ -5772,6 +5803,12 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
             lambda: self._publish_agent_locked(
                 agent_id, note=note, published_by=published_by, expected_etag=expected_etag
             )
+        )
+
+    def delete_agent(self, agent_id: str, *, refuse_active_runs: bool = False) -> None:
+        """別のプロセスの Run をそろえてから、終わっていない Run を確かめて消す（#7699）。"""
+        self._storage_transition(
+            lambda: self._delete_agent_locked(agent_id, refuse_active_runs=refuse_active_runs)
         )
 
     def switch_agent_model(

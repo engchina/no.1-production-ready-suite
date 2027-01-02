@@ -298,6 +298,7 @@ export function EvaluationPage() {
       <EvaluationSetEditor
         key={editingSet.data.id}
         evaluationSet={editingSet.data}
+        allAgents={agents.data?.agents}
         agents={usableAgents}
         agentsFailure={agentsFailure}
         defaultAgentId={selectedAgentId}

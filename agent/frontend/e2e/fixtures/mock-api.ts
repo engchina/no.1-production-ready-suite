@@ -2840,6 +2840,29 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       return withEtag(agent);
     }
     // 固定したスキルと今のスキルの差（#1867）。mock は変わったスキルごとに決まった差分を返す。
+    if (method === "DELETE" && at("agents", "*")) {
+      const agent = findOr404(state.agents, "id", second, "agent");
+      requireManagesAgent(state, agent);
+      if (agent.source === "builtin") throw new HttpError(400, "組み込みの業務 Agent は削除できません。");
+      const automations = state.automations.filter((item) => item.agent_id === agent.id && item.enabled);
+      if (automations.length) {
+        throw new HttpError(
+          409,
+          `この業務 Agent は有効な自動実行（${automations.map((item) => item.name).join("、")}）が使っています。自動実行を無効にしてから削除してください。`
+        );
+      }
+      const active = state.runs.filter(
+        (run) => run.agent_id === agent.id && !["completed", "failed", "cancelled"].includes(String(run.status))
+      );
+      if (active.length) {
+        throw new HttpError(
+          409,
+          `この業務 Agent には終わっていない実行が ${active.length} 件あります。実行が終わるか、取り消してから削除してください。`
+        );
+      }
+      state.agents = state.agents.filter((candidate) => candidate !== agent);
+      return { agents: state.agents };
+    }
     if (method === "GET" && at("agents", "*", "skill-updates")) {
       const agent = findOr404(state.agents, "id", second, "agent");
       return {

@@ -292,8 +292,10 @@ from app.features.agent.run_signals import (
 from app.features.agent.runtime import (
     AGENT_MODEL_SWITCH_UNPUBLISHED_MESSAGE,
     AGENT_UNPUBLISHED_MESSAGE,
+    BUILTIN_AGENT_IDS,
     BUILTIN_RUNTIME_ID,
     PERSONAL_DOCUMENTS_OFF_METADATA_KEY,
+    AgentInUseError,
     AgentNotPublishedError,
     AgentProfile,
     AgentProfileCreate,
@@ -4544,6 +4546,12 @@ async def create_agent(
                 "業務 Agent の ID は英数字で始め、英数字・_・-・. の 100 文字以内にしてください。"
             ),
         )
+    # 削除した業務 Agent の ID を使うと、残っている会話と Run が新しい業務 Agent に付く（#7699）。
+    if await run_in_threadpool(runtime_repository.deleted_agent_has_runs, agent_id):
+        raise HTTPException(
+            status_code=400,
+            detail="この ID は前に使われているため使えません。別の ID にしてください。",
+        )
     # 画面・API で作る Agent は下書きから始める（公開するまで利用者の Run には使えない。#770）。
     # 版の項目は送られても使わない。
     policy = _actor_policy(request)
@@ -5088,15 +5096,42 @@ async def patch_agent(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _agent_automation_refusal(request: Request, names: list[str]) -> str:
+    """有効な自動実行がある業務 Agent の削除を断る文。
+
+    自動実行を止められるのは Agent 管理だけ。ほかの利用者（個人の業務 Agent の持ち主）には、
+    見られない自動実行の名前を出さない。
+    """
+    if "admin" in _actor_policy(request).roles:
+        return (
+            f"この業務 Agent は有効な自動実行（{'、'.join(names)}）が使っています。"
+            "自動実行を無効にしてから削除してください。"
+        )
+    return "この業務 Agent は有効な自動実行が使っています。Agent 管理の担当者に連絡してください。"
+
+
 @router.delete("/agents/{agent_id}", response_model=ApiResponse[AgentsData])
 async def delete_agent(
     agent_id: str,
     request: Request,
     _: None = Depends(require_agent_builder),
 ) -> ApiResponse[AgentsData]:
+    """業務 Agent を削除する。会話・Run・評価セットは残る。
+
+    有効な自動実行か、終わっていない Run があれば 409（#7699）。
+    """
     await _managed_agent(request, agent_id)
+    automations = [
+        item.name
+        for item in automation_store.list()
+        if item.enabled and item.agent_id == agent_id and agent_id not in BUILTIN_AGENT_IDS
+    ]
+    if automations:
+        raise HTTPException(status_code=409, detail=_agent_automation_refusal(request, automations))
     try:
-        await run_in_threadpool(runtime_repository.delete_agent, agent_id)
+        await run_in_threadpool(runtime_repository.delete_agent, agent_id, refuse_active_runs=True)
+    except AgentInUseError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except KeyError as exc:

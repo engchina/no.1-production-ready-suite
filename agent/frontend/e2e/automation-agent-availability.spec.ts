@@ -71,10 +71,12 @@ test("業務 Agent が実行できなくなった自動実行は、業務 Agent 
   await expectNoPageHorizontalOverflow(page);
 });
 
-test("消えた業務 Agent の自動実行は ID と「見つかりません」を出す", async ({ page, mockApi }) => {
+test("消えた業務 Agent の自動実行は、一覧と詳細で ID でなく「削除した業務 Agent」を出す（#7699）", async ({ page, mockApi }) => {
   seedAutomation(mockApi, "deleted-agent-927");
+  await page.goto("/automations");
+  await expect(page.getByRole("link", { name: "毎朝の経理の要約 削除した業務 Agent", exact: true })).toBeVisible();
   await page.goto("/automations?id=auto-927");
-  await expect(page.locator("#automation-agent")).toHaveText(/deleted-agent-927（見つかりません）/);
+  await expect(page.locator("#automation-agent")).toHaveText(/削除した業務 Agent/);
 });
 
 test("新規を直接開いても、業務 Agent の一覧が届いたら先頭の業務 Agent を選んで作成できる", async ({ page, mockApi }) => {

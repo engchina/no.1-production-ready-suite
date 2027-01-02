@@ -231,7 +231,6 @@ const agentJa = {
   "automation.agentPlaceholder": "業務 Agent を選ぶ",
   "automation.agentNone": "使える業務 Agent がありません。業務 Agent を公開してから作成してください。",
   "automation.agentUnavailable": "{name}（実行できません）",
-  "automation.agentMissing": "{id}（見つかりません）",
   "automation.agentUnavailableHint": "この業務 Agent は無効・未公開か、削除されています。別の業務 Agent を選ぶか、自動実行を無効にして保存してください。",
   "automation.timezoneInvalid": "タイムゾーンが正しくありません。IANA の名前（例: Asia/Tokyo）で入力してください。",
   "automation.goal": "指示",
@@ -1270,6 +1269,12 @@ const agentJa = {
   "agent.enable": "有効にする",
   "agent.disable": "無効にする",
   "agent.enabledUpdated": "Agent の有効状態を変更しました",
+  "agent.deleted": "業務 Agent を削除しました",
+  "agent.deleteTitle": "「{name}」を削除しますか?",
+  "agent.deleteDescription":
+    "この操作は元に戻せません。会話と実行の記録は残りますが、質問と評価はできなくなり、評価セットも一覧に出なくなります。",
+  // 削除して名前を引けない業務 Agent（#7699）。
+  "agent.deletedName": "削除した業務 Agent",
   "skills.basic": "基本情報",
   "skills.dependencies": "内部依存",
   "skills.list": "スキル一覧",

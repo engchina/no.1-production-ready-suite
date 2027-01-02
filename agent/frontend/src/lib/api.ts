@@ -1505,6 +1505,8 @@ export const agentApi = {
   /** 有効 / 無効の切り替え。下書きの編集と重ならないので、版を付けない。 */
   setAgentEnabled: (agentId: string, enabled: boolean) =>
     request<AgentProfile>(`/api/agents/${agentId}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+  deleteAgent: (agentId: string) =>
+    request<{ agents: AgentProfile[] }>(`/api/agents/${encodeURIComponent(agentId)}`, { method: "DELETE" }),
   /** データの範囲に選べるプロファイル（#1378。編集者として RAG / NL2SQL に問い合わせる）。 */
   listDataScopeCandidates: (connection: AgentDataScopeConnection) =>
     request<DataScopeCandidates>(`/api/agent-data-scopes/${encodeURIComponent(connection)}/candidates`),

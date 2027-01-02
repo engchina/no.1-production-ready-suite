@@ -460,6 +460,7 @@ export const AGENT_CHAT_MESSAGES = {
   "run.events.latest": "最新へ",
   "run.events.truncated": "長い内容は先頭だけを表示しています。",
   "run.fact.agent": "業務 Agent",
+  "run.agentDeleted": "削除した業務 Agent",
   "run.fact.modelCalls": "モデルの呼び出し",
   "run.fact.modelCallsValue": "{requests} 回（入力 {input} / 出力 {output} トークン）",
   "run.filter.all": "すべて",
