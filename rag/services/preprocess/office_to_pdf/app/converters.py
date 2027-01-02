@@ -94,7 +94,7 @@ def _office_to_pdf(source_bytes: bytes, source_profile: SourceProfile | None) ->
     if _extension(source_profile) in _SPREADSHEET_EXTENSIONS:
         return ConvertOutcome.passthrough(reason="office_to_pdf_spreadsheet_not_supported")
     if is_encrypted_office(source_bytes):
-        return ConvertOutcome.passthrough(reason="office_to_pdf_password_protected")
+        return ConvertOutcome.passthrough(reason="office_to_pdf_encrypted")
     soffice = soffice_path()
     if soffice is None:
         return ConvertOutcome.passthrough(reason="libreoffice_unavailable")

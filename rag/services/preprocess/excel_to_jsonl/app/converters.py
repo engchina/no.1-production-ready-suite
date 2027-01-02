@@ -63,7 +63,7 @@ def convert(
     except ValidationError:
         return ConvertOutcome.passthrough(reason="excel_options_invalid")
     if is_encrypted_office(source_bytes):
-        return ConvertOutcome.passthrough(reason="excel_password_protected")
+        return ConvertOutcome.passthrough(reason="excel_encrypted")
     extension = source_profile.extension if source_profile is not None else None
     result = read_excel(source_bytes, extension=extension, options=parsed)
     if result.document is None:

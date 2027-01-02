@@ -161,11 +161,11 @@ class PreprocessServiceClient:
 # 前処理サービスが変換しなかった理由(warning)のうち、原本の側の理由で利用者が対処できるもの(#2068)。
 # サービスの不具合ではないため、ログの確認ではなく処理レシピの変更・文書の分割を案内する。
 _SOURCE_REASON_MESSAGES: dict[str, str] = {
-    "office_to_pdf_password_protected": (
+    "office_to_pdf_encrypted": (
         "ファイル準備の「Office→PDF」: パスワードで保護された文書は変換できないため、"
         "取込を停止しました。保護を外した文書をアップロードし直してください。"
     ),
-    "excel_password_protected": (
+    "excel_encrypted": (
         "ファイル準備の「Excel→JSONL」: パスワードで保護された Excel は読めないため、"
         "取込を停止しました。保護を外したファイルをアップロードし直してください。"
     ),

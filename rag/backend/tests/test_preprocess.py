@@ -228,8 +228,8 @@ _DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document
         ("word_encrypted", "パスワードで保護"),
         ("word_input_too_large", "64 MB"),
         ("word_no_content", "空の文書"),
-        ("office_to_pdf_password_protected", "保護を外した文書"),
-        ("excel_password_protected", "保護を外したファイル"),
+        ("office_to_pdf_encrypted", "保護を外した文書"),
+        ("excel_encrypted", "保護を外したファイル"),
     ],
     ids=["encrypted", "too-large", "empty", "office-protected", "excel-protected"],
 )

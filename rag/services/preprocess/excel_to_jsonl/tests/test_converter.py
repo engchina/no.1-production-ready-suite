@@ -950,4 +950,4 @@ def test_password_protected_workbook_is_reported() -> None:
     profile = SourceProfile.model_construct(extension=".xlsx")
     outcome = convert(ENCRYPTED_OFFICE, "application/octet-stream", "excel_to_jsonl", profile)
     assert outcome.converted is False
-    assert outcome.warnings == ("excel_password_protected",)
+    assert outcome.warnings == ("excel_encrypted",)

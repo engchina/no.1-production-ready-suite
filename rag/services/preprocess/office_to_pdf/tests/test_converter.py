@@ -108,4 +108,4 @@ def test_password_protected_document_is_reported_before_conversion() -> None:
             ENCRYPTED_OFFICE, "application/octet-stream", "office_to_pdf", _profile(extension)
         )
         assert outcome.converted is False
-        assert outcome.warnings == ("office_to_pdf_password_protected",)
+        assert outcome.warnings == ("office_to_pdf_encrypted",)
