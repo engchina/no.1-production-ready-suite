@@ -10627,6 +10627,38 @@ test("glossary and global rules imports use stable errors for non JSON responses
   await expectNoHorizontalScroll(page);
 });
 
+test("データの表示は日付と日時を読みやすい形で出し、CSV も同じ形にする（D-7694）", { tag: "@responsive" }, async ({ page }) => {
+  await mockNl2SqlApi(page);
+  const types = { ORDER_DATE: "DATE", UPDATED: "TIMESTAMP", SENT: "TIMESTAMP WITH TIME ZONE", MEMO: "" };
+  await page.route("**/api/nl2sql/db-admin/preview-data", (route) =>
+    fulfillJson(route, {
+      runtime: "oracle",
+      sql: 'SELECT * FROM "INVOICES"',
+      results: {
+        column_metadata: Object.entries(types).map(([name, data_type]) => ({ name, data_type })),
+        columns: Object.keys(types),
+        rows: [
+          { ORDER_DATE: "2026-11-05T00:00:00", UPDATED: "2026-11-05T13:45:00", SENT: "2026-11-05T13:45:00+09:00", MEMO: "2026-11-05T00:00:00" },
+          { ORDER_DATE: "2026-11-06T00:00:00", UPDATED: "2026-11-06T00:00:00", SENT: null, MEMO: "" },
+        ],
+        total: 2,
+      },
+      warnings: [],
+    })
+  );
+  await page.goto("/data-management");
+  await page.getByRole("button", { name: "APP.INVOICES を選択" }).click();
+  const detail = page.getByTestId("data-preview-detail");
+  await expect(detail.getByRole("cell")).toHaveText([
+    "2026-11-05", "2026-11-05 13:45:00", "2026-11-05 13:45:00+09:00", "2026-11-05T00:00:00",
+    "2026-11-06", "2026-11-06 00:00:00", "NULL", "",
+  ]);
+  const downloading = page.waitForEvent("download");
+  await detail.getByRole("button", { name: "CSV をダウンロード" }).click();
+  const csv = await readFile((await (await downloading).path())!, "utf8");
+  expect(csv).toContain("2026-11-05,2026-11-05 13:45:00,2026-11-05 13:45:00+09:00,2026-11-05T00:00:00");
+});
+
 test("data preparation read results use the shared detail skeleton without stale or empty overlap", async ({ page }) => {
   await mockNl2SqlApi(page);
   await page.setViewportSize({ width: 1280, height: 900 });
