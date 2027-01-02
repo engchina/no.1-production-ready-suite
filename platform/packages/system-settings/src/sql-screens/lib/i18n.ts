@@ -404,6 +404,7 @@ export const sqlScreensJa: Record<string, string> = {
   "nl2sql.sql.copied": "コピーしました",
   "nl2sql.sql.region": "生成 SQL コード",
   "nl2sql.safety.safe": "安全",
+  "nl2sql.safety.skipped": "安全確認を省略",
   "nl2sql.safety.blocked": "ブロック",
   "nl2sql.results.title": "実行結果（{count} 行）",
   "nl2sql.feedback.good": "良い",

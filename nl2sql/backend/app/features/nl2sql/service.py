@@ -441,6 +441,7 @@ from .oracle_adapter import (
     OracleNl2SqlAdapter,
     SelectAiCredentialMissingError,
     SelectAiFeedbackNotFoundError,
+    SelectAiNoSqlError,
     TabularImportValidationError,
     select_ai_object_list_entry,
 )
@@ -778,6 +779,11 @@ _PROFILE_REVALIDATION_REQUIRED_MESSAGE = (
     "管理者に、「オントロジー構築」でこの業務プロファイルの下書きを確認し直して公開するよう"
     "依頼してください。"
 )
+# Select AI が照会の SQL を返さなかった（#7686）。返答（作れない理由）は「詳細」に出す。
+_SELECT_AI_NO_SQL_MESSAGE = (
+    "この質問の SQL を作れませんでした。実行できるのは照会（SELECT）だけなので、"
+    "「詳細」の理由を確かめて質問を変えてください。"
+)
 _SQL_EXECUTION_FAILED_MESSAGE = (
     "生成した SQL の実行に失敗しました。"
     "生成した SQL と「詳細」を確認し、質問を言い換えて実行し直してください。"
@@ -817,6 +823,8 @@ def _job_failure_presentation(exc: BaseException) -> tuple[str, str | None]:
     """
     if isinstance(exc, SchemaCatalogEmptyError):
         return str(exc), None
+    if isinstance(exc, SelectAiNoSqlError):
+        return _SELECT_AI_NO_SQL_MESSAGE, _job_failure_detail(exc)
     scope_changed = _find_business_scope_changed(exc)
     if scope_changed is not None:
         # 業務定義の再検証が要る（#1827）。ゲートの文とコードは管理者が確かめる「詳細」に残す。
@@ -21301,8 +21309,6 @@ class Nl2SqlService:
         if runtime_timeout_seconds is not None:
             select_ai_kwargs["call_timeout_seconds"] = runtime_timeout_seconds
         sql = self._oracle_adapter.generate_select_ai_sql(**select_ai_kwargs)
-        if not sql:
-            raise OracleAdapterError("Select AI から SQL を取得できませんでした。")
         meta.update({"select_ai_profile": profile_name, "runtime": "oracle"})
         if attributes:
             request_instructions = (

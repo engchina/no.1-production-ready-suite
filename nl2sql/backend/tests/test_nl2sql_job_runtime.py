@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from app.features.mcp.tools import _job_error_message
 from app.features.nl2sql.incremental_store import MemoryIncrementalNl2SqlRepository
 from app.features.nl2sql.models import (
     FeedbackRating,
@@ -682,6 +683,32 @@ def test_failed_job_always_has_error_code(
     assert job.error_detail == str(error)
     steps = {step.stage: step.status for step in job.steps}
     assert steps["generate_sql"] == JobStepStatus.ERROR
+
+
+def test_select_ai_response_without_sql_is_not_executed_and_shows_the_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SQL でない返答を Oracle へ送らず、作れない理由を画面と MCP の呼び出し元へ渡す（#7686）。"""
+    response = "with the restriction of using only the listed objects. 該当する列がありません。"
+    owner = _worker(_repository())
+    monkeypatch.delattr(owner, "_generate_sql_once")  # 本物の生成の経路を通す
+    monkeypatch.setattr(owner, "_use_oracle_runtime", lambda: True)
+    monkeypatch.setattr(owner, "_assert_select_ai_scope_ready", lambda _profile: None)
+    monkeypatch.setattr(
+        owner._oracle_adapter, "generate_select_ai_text", lambda **_kwargs: response
+    )
+
+    def execute(**_kwargs: object) -> None:
+        raise AssertionError("SQL でない返答を実行しない")
+
+    monkeypatch.setattr(owner._oracle_adapter, "execute_select", execute)
+    job = _run_owned_job(monkeypatch, owner)
+
+    assert job.status == JobStatus.ERROR
+    assert job.error_message is not None and "照会（SELECT）だけ" in job.error_message
+    assert "時間をおいて" not in job.error_message
+    assert job.error_detail is not None and response in job.error_detail
+    assert response in (_job_error_message(job) or "")
 
 
 def test_long_failure_detail_is_truncated(monkeypatch: pytest.MonkeyPatch) -> None:

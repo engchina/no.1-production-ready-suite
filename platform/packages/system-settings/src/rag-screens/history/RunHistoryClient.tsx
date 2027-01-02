@@ -294,6 +294,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
               : <p className="text-sm text-fg-muted"><MessageText text={t("history.graph.note")} /></p>}
             {seesAllUsers && run.graph_diagnostics && <p className="text-sm text-fg-muted"><MessageText text={t("history.graph.billing")} /></p>}
             {run.graph_search?.partial && <p className="text-sm">{t("graph.partial")}</p>}
+            {run.graph_search?.unbuilt && <p className="text-sm"><MessageText text={t("history.graph.unbuilt")} /></p>}
             {run.graph_search?.truncated && <p className="text-sm">{t("graph.truncated")}</p>}
           </RunDetailSection>
         ) : succeeded && run.surface === "wiki" ? (

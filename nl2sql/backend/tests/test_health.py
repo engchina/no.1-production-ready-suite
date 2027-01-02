@@ -1894,6 +1894,41 @@ def test_extract_select_statement_rejects_unusable_json(raw: str) -> None:
     assert _extract_select_statement(raw) == ""
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "with the restriction of using only the listed objects. 該当する列がありません。",
+        "with the restriction of using only the listed objects.\n\nDELETE FROM APP.T WHERE ID = 1",
+        "with rows from the listed objects only",
+        "I cannot select the rows from that table.",
+        "DELETE FROM APP.T WHERE ID IN (SELECT ID FROM APP.U)",
+        "該当する列がありません。",
+        # 更新の文の SELECT の部分・解析できない文の後半を、別の SQL として返さない。
+        "with the restriction of the listed objects.\nINSERT INTO APP.T SELECT A FROM APP.U",
+        "CREATE TABLE APP.T AS SELECT A FROM APP.U",
+        "SELECT the last rows FROM that table UNION SELECT A FROM APP.T",
+    ],
+)
+def test_extract_select_statement_rejects_text_that_is_not_a_query(raw: str) -> None:
+    assert _extract_select_statement(raw) == ""
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "WITH r(n) AS (SELECT 1 FROM dual UNION ALL SELECT n + 1 FROM r) SELECT n FROM r",
+        "SELECT A FROM APP.T START WITH B IS NULL CONNECT BY PRIOR A = B",
+        # 安全性は確かめない（#1523）。SQL として読めればそのまま返す。
+        "SELECT A FROM APP.T FOR UPDATE",
+        "SELECT DBMS_XMLGEN.GETXML('SELECT 1 FROM DUAL') FROM APP.T",
+    ],
+)
+def test_extract_select_statement_keeps_queries_without_a_safety_check(sql: str) -> None:
+    assert _extract_select_statement(f"{sql};") == sql
+    # 前置きの文に create / insert の語があっても、後ろの照会を返す。
+    assert _extract_select_statement(f"I can create a query, not insert rows. {sql}") == sql
+
+
 def test_referenced_tables_include_quoted_schema_qualified_names() -> None:
     sql = (
         'SELECT * FROM "owner"."trading_partners" t '

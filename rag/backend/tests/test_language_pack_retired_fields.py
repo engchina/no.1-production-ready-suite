@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import re
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -19,6 +20,8 @@ from app.rag.language_pack_retired_fields import (
 from app.rag.oracle_schema import oracle_schema_migration_sections, split_sql_statements
 from app.rag.search_answer_profile_config import SearchAnswerProfileConfig
 from app.rag.system_schema import SystemSchemaManager
+from app.schemas.language_pack_release import LanguagePackRelease
+from tests.test_oracle_adapter import FakeOraclePool
 from tests.test_system_schema_manager import _FakeDatabase
 
 _NAME = "20261109_4666_language_pack_retired_question_cues"
@@ -189,7 +192,7 @@ def test_missing_tables_and_empty_tables_do_not_fail() -> None:
 def test_release_unreadable_for_another_reason_keeps_its_content_and_hash() -> None:
     """廃止項目と、別の項目の値の誤りがある公開版は、本文も hash も書き換えない(#5035)。
 
-    欠けた項目は読むときに補うので読める版として扱う(#5476・#5524)。値の誤りだけが読めない版。
+    欠けた項目は組み込みの値を入れて直す(#7674)。値の誤りだけが読めない版。
     """
     old = _with_retired(builtin_pack().to_dict())
     old["answer_labels"]["deadline_summary"] = "合" * 1000
@@ -604,9 +607,7 @@ def test_5515_structure_labels_are_retired_and_ingest_hash_is_repointed() -> Non
 
 
 def test_release_saved_before_fields_were_added_is_still_stripped() -> None:
-    """項目を足す前の公開版(欠けた項目がある)も、廃止項目を消して hash を計算し直す(#5524)。"""
-    from app.rag.language_pack_contract import stored_pack
-
+    """項目を足す前の公開版(欠けた項目がある)も、廃止項目を消して今の全項目にそろえる(#5524)。"""
     current = builtin_pack().to_dict()
     old = copy.deepcopy(current)
     del old["labels"]["field_id"]
@@ -618,20 +619,123 @@ def test_release_saved_before_fields_were_added_is_still_stripped() -> None:
             {"singleton_id": 1, "draft_revision": 7, "draft_effective_json": current}
         ],
         rag_search_answer_profiles=[],
-        rag_chunk_sets=[],
+        rag_chunk_sets=[
+            {"language_pack_release_id": "r1", "language_pack_ingest_hash": "old-ingest"}
+        ],
         rag_recipe_version_log=[],
     )
 
     remove_retired_language_pack_fields(db)
 
     release = db.tables["RAG_LANGUAGE_PACK_RELEASES"][0]
-    saved = release["effective_json"]
-    assert "removed_section" not in saved["answer_labels"]
-    assert not module.RETIRED_5515_LABEL_FIELDS & saved["labels"].keys()
-    # 欠けた項目は補わずに保存したまま。読むときの hash と保存した hash が一致する。
-    assert "field_id" not in saved["labels"]
-    pack = stored_pack(saved)
+    pack = builtin_pack()
+    assert release["effective_json"] == current
     assert (release["content_hash"], release["ingest_hash"]) == (pack.hash, pack.ingest_hash)
+    # 取込の項目(labels.field_id)を入れたので、前の索引の hash は付け替えない。
+    assert db.tables["RAG_CHUNK_SETS"][0]["language_pack_ingest_hash"] == "old-ingest"
+
+
+def _hash_before_field_was_added(
+    monkeypatch: pytest.MonkeyPatch, pack: dict[str, Any], section: str, key: str
+) -> tuple[str, str]:
+    """項目を足す前のコードが、その項目の無い内容を保存したときの hash。"""
+    import rag_parser_core.language as language
+
+    with monkeypatch.context() as before:
+        specs = tuple(s for s in language.FIELD_SPECS if (s.section, s.key) != (section, key))
+        before.setattr(language, "FIELD_SPECS", specs)
+        before.setattr(language, "_SPECS", {(s.section, s.key): s for s in specs})
+        saved = build_pack(pack)
+    return saved.hash, saved.ingest_hash
+
+
+@pytest.mark.parametrize(
+    ("section", "key", "ingest"),
+    [
+        ("entity_cues", "organization_suffix_min_chars", True),
+        ("answer_labels", "applications_section", False),
+    ],
+)
+def test_7674_missing_fields_are_saved_and_draft_and_release_share_one_hash(
+    monkeypatch: pytest.MonkeyPatch, section: str, key: str, ingest: bool
+) -> None:
+    """項目を足す前の公開版・下書きを全項目で保存し直し、同じ内容なら差分も警告も出ない(D-7674)。"""
+    from app.clients.language_pack_release_store import _state
+    from app.rag.language_pack_releases import compare_releases
+
+    old = builtin_pack().to_dict()
+    del old[section][key]
+    old["answer_labels"]["gaps_section"] = "合成の保存済みの文言"
+    content_hash, ingest_hash = _hash_before_field_was_added(monkeypatch, old, section, key)
+    row = _release(copy.deepcopy(old), content_hash=content_hash) | {
+        "ingest_hash": ingest_hash,
+        "published_at": datetime(2026, 1, 1, tzinfo=UTC),
+    }
+    db = _Db(
+        rag_language_pack_releases=[row],
+        rag_language_pack_state=[
+            {
+                "singleton_id": 1,
+                "draft_revision": 7,
+                "draft_effective_json": copy.deepcopy(old),
+                "current_release_id": "r1",
+            }
+        ],
+        rag_search_answer_profiles=[],
+        rag_chunk_sets=[
+            {"language_pack_release_id": "r1", "language_pack_ingest_hash": ingest_hash}
+        ],
+        rag_recipe_version_log=[],
+    )
+
+    remove_retired_language_pack_fields(db)
+    updates = db.updates
+    remove_retired_language_pack_fields(db)
+    assert db.updates == updates == 2
+
+    pool = FakeOraclePool(execute_results=[db.tables["RAG_LANGUAGE_PACK_STATE"], [row]])
+    state = _state(pool.connection)
+    current = state.current
+    assert state.draft_revision == 7
+    assert state.draft_effective == current.effective
+    assert current.effective["answer_labels"]["gaps_section"] == "合成の保存済みの文言"
+    assert current.effective[section][key] == builtin_pack().value(section, key) or (
+        tuple(current.effective[section][key]) == builtin_pack().value(section, key)
+    )
+
+    def draft(effective: dict[str, Any]) -> LanguagePackRelease:
+        pack = build_pack(effective)
+        return current.model_copy(
+            update={
+                "id": "draft",
+                "effective": pack.to_dict(),
+                "hash": pack.hash,
+                "ingest_hash": pack.ingest_hash,
+            }
+        )
+
+    same = draft(state.draft_effective)
+    assert (same.hash, same.ingest_hash) == (current.hash, current.ingest_hash)
+    comparison = compare_releases(current, same)
+    assert (comparison.differences, comparison.ingest_changed) == ([], False)
+    # 取込の項目を変えた下書きでは、差分と警告の両方が出る。
+    edited = copy.deepcopy(state.draft_effective)
+    edited["entity_cues"]["organization_suffix_min_chars"] = ["部=3"]
+    comparison = compare_releases(current, draft(edited))
+    assert [item.key for item in comparison.differences] == ["organization_suffix_min_chars"]
+    assert comparison.ingest_changed
+    # 取込の項目を入れた版の索引は付け替えず、「再処理を推奨」にする。
+    used = db.tables["RAG_CHUNK_SETS"][0]["language_pack_ingest_hash"]
+    assert used == ingest_hash
+    assert (used != current.ingest_hash) is ingest
+
+
+def test_7674_migration_is_applied_without_approval() -> None:
+    """値を足すだけで消さないので、通常の更新で承認なしに当てる。"""
+    section = oracle_schema_migration_sections()[-1]
+    assert section.name == "20270102_7674_language_pack_all_fields"
+    assert section.data_step is remove_retired_language_pack_fields
+    assert not section.destructive
 
 
 def test_support_guide_fields_are_removed_from_synthetic_rows() -> None:

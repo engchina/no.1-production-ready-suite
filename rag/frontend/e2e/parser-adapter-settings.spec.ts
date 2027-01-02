@@ -776,7 +776,7 @@ test("図・画像の読み取りプロンプトは Vision の項目の中で編
 });
 
 test("hash 付きの URL で解析後の処理の項目へ移動する", async ({ page }) => {
-  // レシピの「グローバル設定を開く」と設定の概要のリンクの移動先(#528)。読み込み後に描画される節にも届く。
+  // レシピの「全体の設定を開く」と設定の概要のリンクの移動先(#528)。読み込み後に描画される節にも届く。
   await mockParserAdaptersWithPostParse(page, {
     vision_enabled: false,
     field_extraction_enabled: false,

@@ -100,92 +100,6 @@ async def test_invalid_paging_does_not_connect(limit: int, offset: int) -> None:
     assert pool.acquire_calls == 0
 
 
-_COMPAT_KEYS = ("guide_acquisition_incomplete_template",)
-
-
-def _stored_hash(effective: dict[str, object]) -> str:
-    canonical = json.dumps(
-        [
-            [section, key, value]
-            for section, fields in sorted(effective.items())
-            if isinstance(fields, dict)
-            for key, value in sorted(fields.items())
-        ],
-        ensure_ascii=False,
-    )
-    return hashlib.sha256(f"{effective['locale']}\n{canonical}".encode()).hexdigest()[:16]
-
-
-def legacy_release_row(mask: int = (1 << len(_COMPAT_KEYS)) - 1) -> dict[str, object]:
-    """旧形式の項目集合から独立に元の保存 hash を計算する。"""
-    row = release_row()
-    effective = builtin_pack().to_dict()
-    effective["answer_labels"]["gaps_section"] = "合成の保存済み文言"
-    effective["answer_labels"]["insufficient_evidence_summary"] = "合成の保存済み注記"
-    for index, key in enumerate(_COMPAT_KEYS):
-        if mask & (1 << index):
-            del effective["answer_labels"][key]
-    row["effective_json"] = effective
-    row["content_hash"] = _stored_hash(effective)
-    return row
-
-
-@pytest.mark.parametrize("ingest", [True, False])
-def test_release_saved_before_field_added_reads_builtin_value_with_stored_hash(
-    monkeypatch: pytest.MonkeyPatch, ingest: bool
-) -> None:
-    """組み込みに項目を足したあと、その項目の無い保存済みの公開版を読む(#5476)。
-
-    欠けた項目は組み込みの値になり、hash は保存時の値のまま(取込済みの文書の関係を変えない)。
-    """
-    import rag_parser_core.language as language
-
-    from app.rag.language_pack_releases import pack_from_release
-
-    added = next(spec for spec in language.FIELD_SPECS if spec.ingest is ingest)
-    builtin = builtin_pack().to_dict()
-    effective = deepcopy(builtin)
-    del effective[added.section][added.key]
-    # 項目を足す前のコードで保存した公開版(その時の項目の集合で hash を計算)。
-    with monkeypatch.context() as before_added:
-        before_added.setattr(
-            language, "FIELD_SPECS", tuple(s for s in language.FIELD_SPECS if s != added)
-        )
-        before_added.setattr(
-            language, "_SPECS", {k: v for k, v in language._SPECS.items() if v != added}
-        )
-        saved = language.build_pack(effective)
-    row = {
-        **release_row(),
-        "effective_json": effective,
-        "content_hash": saved.hash,
-        "ingest_hash": saved.ingest_hash,
-    }
-    untouched = deepcopy(row)
-    release = _release(row)
-    assert release.effective == builtin
-    assert (release.hash, release.ingest_hash) == (saved.hash, saved.ingest_hash)
-    pack = pack_from_release(release)
-    assert (pack.hash, pack.ingest_hash) == (saved.hash, saved.ingest_hash)
-    assert pack.value(added.section, added.key) == builtin_pack().value(added.section, added.key)
-    assert row == untouched
-
-
-@pytest.mark.parametrize("mask", range(1 << len(_COMPAT_KEYS)))
-def test_release_missing_fields_keeps_custom_values(mask: int) -> None:
-    from app.rag.language_pack_releases import pack_from_release
-
-    row = legacy_release_row(mask)
-    untouched = deepcopy(row)
-    release = _release(row)
-    pack = pack_from_release(release)
-    assert pack.text("answer_labels", "gaps_section") == "合成の保存済み文言"
-    for key in _COMPAT_KEYS:
-        assert pack.text("answer_labels", key) == builtin_pack().text("answer_labels", key)
-    assert pack.hash == row["content_hash"]
-    assert row == untouched
-
-
 def test_invalid_saved_value_is_rejected_with_field_name_only() -> None:
     row = release_row()
     effective = row["effective_json"]
@@ -221,7 +135,7 @@ def test_legacy_release_does_not_weaken_integrity(mutation: str) -> None:
     with pytest.raises(ValueError):
         _release(row)
     if mutation in ("hash", "ingest"):
-        # hash の照合は保存先の読み取り(_release)が行う。pack_from_release は公開版の hash を使う。
+        # hash の照合は保存先の読み取り(_release)が行う。
         return
     broken = original.model_copy(
         update={
@@ -234,17 +148,19 @@ def test_legacy_release_does_not_weaken_integrity(mutation: str) -> None:
         pack_from_release(broken)
 
 
-@pytest.mark.parametrize("missing_extra", [False, True])
-def test_draft_missing_fields_reads_builtin_values_without_writes(missing_extra: bool) -> None:
+@pytest.mark.parametrize("target", ["release", "draft"])
+def test_missing_field_is_rejected_with_field_name_without_writes(target: str) -> None:
+    """欠けた項目は読み取りで補わず、項目の名前つきで失敗する。直すのは migration(#7674)。"""
     from app.clients.language_pack_release_store import _state
 
     row = release_row()
+    incomplete = builtin_pack().to_dict()
+    del incomplete["entity_cues"]["organization_suffix_min_chars"]
     draft = builtin_pack().to_dict()
-    draft["answer_labels"]["gaps_section"] = "合成の下書きの文言"
-    del draft["answer_labels"]["insufficient_evidence_summary"]
-    if missing_extra:
-        del draft["grounding_cues"]["citation_unit_words"]
-    original_draft = deepcopy(draft)
+    if target == "release":
+        row["effective_json"] = incomplete
+    else:
+        draft = incomplete
     pool = FakeOraclePool(
         execute_results=[
             [
@@ -257,11 +173,8 @@ def test_draft_missing_fields_reads_builtin_values_without_writes(missing_extra:
             [row],
         ]
     )
-    state = _state(pool.connection)
-    expected = builtin_pack().to_dict()
-    expected["answer_labels"]["gaps_section"] = "合成の下書きの文言"
-    assert state.draft_effective == expected
-    assert draft == original_draft
+    with pytest.raises(ValueError, match=r"entity_cues\.organization_suffix_min_chars"):
+        _state(pool.connection)
     assert all(call.statement.lstrip().startswith("SELECT") for call in pool.connection.calls)
 
 
