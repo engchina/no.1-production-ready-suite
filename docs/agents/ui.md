@@ -128,7 +128,7 @@ updated: 2027-01-01
 | 正常で利用者のすることが無い状態 | 何も出さない。確かめていない接続を「利用できます」と書かない | messaging.md §10（#7447） |
 | ほかの製品で作る対象が無いとき | 作るボタンを出さず、製品名と画面名を文で示す | messaging.md §10・[D-7516](../decisions/D-7516-product-changes-only-by-menu.md) |
 | 説明つきの選択肢（`RadioOptionGroup`） | 列の数を決めない。選んだカードの内容を下の箱で繰り返さない | [decisions-controls.md](../../platform/docs/design-system/decisions-controls.md)（#7523） |
-| 行ごとに並ぶ同じ欄 | 画面のラベルに番号を付けず、読み上げの名前だけに付ける | [components-fields.md](../../platform/docs/design-system/components-fields.md)（#7432） |
+| 行ごとに並ぶ同じ欄 | 画面のラベルに番号を付けず、読み上げの名前だけに付ける | [components-fields-select.md](../../platform/docs/design-system/components-fields-select.md)（#7432） |
 | 応答の後に対象を開く・閉じる処理 | `useAfterNavigation` / `useRemovedTarget` を使う | [components-layout.md](../../platform/docs/design-system/components-layout.md)（#7499・#7531） |
 | サイドバーの開閉 | 利用者が閉じたセクションは、製品を移っても閉じたまま | [decisions-layout.md](../../platform/docs/design-system/decisions-layout.md)（#7517） |
 | サイドバーのスクロール | 現在地と開いたセクションは共通の `Sidebar` が自動で見せる。製品側でナビを動かさない | 同上（#7590） |
