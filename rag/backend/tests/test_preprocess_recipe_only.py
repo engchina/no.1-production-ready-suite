@@ -10,6 +10,7 @@ from rag_parser_core.preprocess import SourceDerivation
 
 from app.clients import oracle as om
 from app.clients.oracle import OracleClient, StoredDocument
+from app.config import Settings
 from app.rag.ingestion import IngestionPipeline
 from app.rag.request_context import (
     AuditRequestContext,
@@ -74,6 +75,7 @@ async def one(mode: str) -> dict[str, Any]:
         oracle = SimpleNamespace(save_preprocess_artifact=save)
     helper = IngestionPipeline.__new__(IngestionPipeline)
     helper._oracle = oracle
+    helper._settings = Settings()
     helper._recipe_id = "synthetic-recipe" if mode == "formal_recipe" else None
     helper._fence_kwargs = {}
     with pytest.MonkeyPatch.context() as mp:

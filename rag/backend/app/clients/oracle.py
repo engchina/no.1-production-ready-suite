@@ -2707,11 +2707,16 @@ class OracleClient:
         """選択文書の実在するレシピだけを、同じ利用範囲で一度に読む。"""
         if not document_ids:
             return []
-        return await self._fetch_all(
+        rows = await self._fetch_all(
             """
             SELECT d.document_id, d.file_name, r.recipe_id, r.slot_no, r.config_revision,
                 cs.language_pack_release_id AS used_release_id,
-                cs.language_pack_ingest_hash AS used_ingest_hash
+                cs.language_pack_ingest_hash AS used_ingest_hash,
+                r.processing_config, r.status, r.preprocess_artifact,
+                r.active_extraction_recipe_id, r.created_at, r.updated_at,
+                cs.chunk_set_id AS active_chunk_set_id, cs.recipe_subset AS active_recipe_subset,
+{output_config_sql}
+                d.file_name AS document_file_name, d.content_type AS document_content_type
             FROM rag_documents d
             JOIN rag_document_recipes r ON r.document_id = d.document_id
             LEFT JOIN rag_chunk_sets cs ON cs.recipe_id = r.recipe_id AND cs.is_active = 1
@@ -2724,9 +2729,19 @@ class OracleClient:
             """.format(
                 access_sql=_oracle_access_predicate_sql(alias="d"),
                 name_order=natural_name_order_sql("d.file_name"),
+                output_config_sql=_recipe_output_config_columns_sql(),
             ),
             _with_tenant_bind({"selected_ids": json.dumps(list(dict.fromkeys(document_ids)))}),
         )
+        return [
+            {
+                **_document_recipe_row(row),
+                "file_name": row["file_name"],
+                "used_release_id": row["used_release_id"],
+                "used_ingest_hash": row["used_ingest_hash"],
+            }
+            for row in rows
+        ]
 
     async def evaluation_corpus_rows(
         self, knowledge_base_ids: Sequence[str]
@@ -2794,24 +2809,7 @@ class OracleClient:
                     WHERE e.document_id = r.document_id
                       AND e.extraction_recipe_id = r.active_extraction_recipe_id
                 ) AS extraction_quality_warnings,
-                (
-                    SELECT p.chunk_set_id FROM rag_chunk_sets p
-                    WHERE p.recipe_id = r.recipe_id AND {chunked_sql} AND p.is_active = 0
-                    ORDER BY p.updated_at DESC, p.chunk_set_id DESC
-                    FETCH FIRST 1 ROWS ONLY
-                ) AS pending_chunk_set_id,
-                (
-                    SELECT JSON_QUERY(h.metrics_json, '$.activation_hold') FROM rag_chunk_sets h
-                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
-                      AND h.retired_at IS NULL AND {held_sql}
-                    FETCH FIRST 1 ROWS ONLY
-                ) AS activation_hold,
-                (
-                    SELECT h.recipe_subset FROM rag_chunk_sets h
-                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
-                      AND h.retired_at IS NULL AND {held_sql}
-                    FETCH FIRST 1 ROWS ONLY
-                ) AS candidate_recipe_subset,
+{output_config_sql}
                 (
                     SELECT h.chunk_set_id FROM rag_chunk_sets h
                     WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
@@ -2827,8 +2825,7 @@ class OracleClient:
             ORDER BY r.slot_no
             """.format(
                 document_access_sql=_oracle_access_predicate_sql(alias="d"),
-                held_sql=_held_candidate_sql("h."),
-                chunked_sql=_chunked_result_sql("p."),
+                output_config_sql=_recipe_output_config_columns_sql(),
                 discarded_sql=_discarded_candidate_sql("h."),
             ),
             _with_tenant_bind({"document_id": document_id}),
@@ -2866,24 +2863,7 @@ class OracleClient:
                     WHERE e.document_id = r.document_id
                       AND e.extraction_recipe_id = r.active_extraction_recipe_id
                 ) AS extraction_quality_warnings,
-                (
-                    SELECT p.chunk_set_id FROM rag_chunk_sets p
-                    WHERE p.recipe_id = r.recipe_id AND {chunked_sql} AND p.is_active = 0
-                    ORDER BY p.updated_at DESC, p.chunk_set_id DESC
-                    FETCH FIRST 1 ROWS ONLY
-                ) AS pending_chunk_set_id,
-                (
-                    SELECT JSON_QUERY(h.metrics_json, '$.activation_hold') FROM rag_chunk_sets h
-                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
-                      AND h.retired_at IS NULL AND {held_sql}
-                    FETCH FIRST 1 ROWS ONLY
-                ) AS activation_hold,
-                (
-                    SELECT h.recipe_subset FROM rag_chunk_sets h
-                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
-                      AND h.retired_at IS NULL AND {held_sql}
-                    FETCH FIRST 1 ROWS ONLY
-                ) AS candidate_recipe_subset,
+{output_config_sql}
                 (
                     SELECT h.chunk_set_id FROM rag_chunk_sets h
                     WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
@@ -2899,8 +2879,7 @@ class OracleClient:
               AND {document_access_sql}
             """.format(
                 document_access_sql=_oracle_access_predicate_sql(alias="d"),
-                held_sql=_held_candidate_sql("h."),
-                chunked_sql=_chunked_result_sql("p."),
+                output_config_sql=_recipe_output_config_columns_sql(),
                 discarded_sql=_discarded_candidate_sql("h."),
             ),
             _with_tenant_bind({"document_id": document_id, "recipe_id": recipe_id}),
@@ -16237,6 +16216,46 @@ def _output_config(config: object) -> dict[str, object]:
     }
 
 
+def _recipe_output_config_columns_sql() -> str:
+    """レシピの成果物と、それぞれを作った設定の列(``r`` がレシピ、``cs`` が検索に出している版)。"""
+    return """
+                (
+                    SELECT e.recipe_subset FROM rag_document_extractions e
+                    WHERE e.document_id = r.document_id
+                      AND e.extraction_recipe_id = r.active_extraction_recipe_id
+                ) AS working_extraction_subset,
+                (
+                    SELECT e.recipe_subset FROM rag_document_extractions e
+                    WHERE e.document_id = r.document_id
+                      AND e.extraction_recipe_id = cs.extraction_recipe_id
+                ) AS active_extraction_subset,
+                (
+                    SELECT p.chunk_set_id FROM rag_chunk_sets p
+                    WHERE p.recipe_id = r.recipe_id AND {chunked_sql} AND p.is_active = 0
+                    ORDER BY p.updated_at DESC, p.chunk_set_id DESC
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS pending_chunk_set_id,
+                (
+                    SELECT p.recipe_subset FROM rag_chunk_sets p
+                    WHERE p.recipe_id = r.recipe_id AND {chunked_sql} AND p.is_active = 0
+                    ORDER BY p.updated_at DESC, p.chunk_set_id DESC
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS pending_recipe_subset,
+                (
+                    SELECT JSON_QUERY(h.metrics_json, '$.activation_hold') FROM rag_chunk_sets h
+                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
+                      AND h.retired_at IS NULL AND {held_sql}
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS activation_hold,
+                (
+                    SELECT h.recipe_subset FROM rag_chunk_sets h
+                    WHERE h.recipe_id = r.recipe_id AND h.is_active = 0
+                      AND h.retired_at IS NULL AND {held_sql}
+                    FETCH FIRST 1 ROWS ONLY
+                ) AS candidate_recipe_subset,
+""".strip("\n").format(chunked_sql=_chunked_result_sql("p."), held_sql=_held_candidate_sql("h."))
+
+
 def _document_recipe_row(row: Mapping[str, object]) -> dict[str, object]:
     """Oracle のレシピ行を API 組み立て用の小文字 dict へ正規化する。"""
     normalized = {str(key).lower(): value for key, value in row.items()}
@@ -16258,7 +16277,11 @@ def _document_recipe_row(row: Mapping[str, object]) -> dict[str, object]:
         "document_content_type": _optional_str(normalized.get("document_content_type")),
         "document_personal": bool(_int_value(normalized.get("document_personal"))),
         "extraction_quality_warnings": _json_list(normalized.get("extraction_quality_warnings")),
+        "working_extraction_subset": _json_loads(normalized.get("working_extraction_subset"))
+        or None,
+        "active_extraction_subset": _json_loads(normalized.get("active_extraction_subset")) or None,
         "pending_chunk_set_id": _optional_str(normalized.get("pending_chunk_set_id")),
+        "pending_recipe_subset": _json_loads(normalized.get("pending_recipe_subset")) or None,
         "activation_hold": _json_loads(normalized.get("activation_hold")) or None,
         "candidate_recipe_subset": _json_loads(normalized.get("candidate_recipe_subset")) or None,
         "discarded_chunk_set_id": _optional_str(normalized.get("discarded_chunk_set_id")),

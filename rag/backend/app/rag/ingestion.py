@@ -1869,7 +1869,12 @@ class IngestionPipeline:
             extraction_recipe_id = compute_isolated_extraction_id(
                 extraction_recipe_id, self._build_id
             )
-        recipe = extraction_recipe_subset(recipe_settings)
+        recipe = {
+            **extraction_recipe_subset(recipe_settings),
+            # ID には入れないが、抽出の結果を変える。再利用してよいかの判定に使う(#7700)。
+            "rag_field_extraction_enabled": recipe_settings.rag_field_extraction_enabled,
+            "rag_navigation_summary_enabled": recipe_settings.rag_navigation_summary_enabled,
+        }
         await self._oracle.upsert_document_extraction_artifact(
             document_id=document_id,
             extraction_recipe_id=extraction_recipe_id,
@@ -2453,6 +2458,12 @@ class IngestionPipeline:
             original_file_name=original_file_name,
             original_object_storage_path=original_object_storage_path,
             fallback_content_type=fallback_content_type,
+        ).model_copy(
+            update={
+                "excel_options": preprocess_options(
+                    self._settings, source_derivation.preprocess_profile
+                )
+            }
         )
         await self._update_recipe_status(
             recipe_id=self._recipe_id,

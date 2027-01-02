@@ -10,7 +10,7 @@ import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { LanguagePackComparison } from "@/components/settings/LanguagePackHistoryCard";
 import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
-import { phaseLabelKey } from "./DocumentWorkspace.logic";
+import { canStartFrom, phaseLabelKey } from "./DocumentWorkspace.logic";
 import {
   languagePackDisplayVersion,
   languagePackNeedsAction,
@@ -111,7 +111,7 @@ function LanguagePackDetails({ documentId, fileName, use, recipe, state, default
   const comparison = useQuery({ queryKey: ["language-pack-comparison", pair?.beforeId, pair?.afterId], queryFn: () => api.compareLanguagePackReleases(pair!.beforeId, pair!.afterId), enabled: reviewed && pair !== null, retry: false });
   // 比較元の版を現在の契約で読めない（409）ときは比較できないが、ファイル準備か抽出からの再処理で作り直せる。
   const unreadable = comparison.isError && isUnreadableReleaseError(comparison.error);
-  const startPhase = selectablePhase(phase, unreadable);
+  const startPhase = selectablePhase(phase, unreadable, recipe.latest_start_phase);
   const processing = target !== null || recipe.steps.some((step) => step.status === "RUNNING" || step.status === "QUEUED");
   const canReprocess = reviewed && ((state.kind === "built" && (state.relation === "different" || unreadable)) || (state.kind === "unrecorded" && target === null));
   const enqueue = useMutation({ mutationFn: (start: IngestionJobPhase) => api.enqueueDocumentRecipeJob(documentId, recipe.recipe_id, start, use.current_release_id, recipe.config_revision), onSuccess: () => { void qc.invalidateQueries({ queryKey: ["documents", documentId] }); } });
@@ -136,7 +136,7 @@ function LanguagePackDetails({ documentId, fileName, use, recipe, state, default
     {reviewed && !pair ? <Banner severity="warning" title={t("settings.language.release.unrecordedActive")}>{t("settings.language.release.unrecordedHelp")}</Banner>
       : reviewed && pair ? comparison.isPending ? <TimedLoadingState label={t("settings.language.history.loading")} operationKey="document-language-diff"><Skeleton className="h-20 w-full" /></TimedLoadingState> : comparison.isError ? unreadable ? <Banner severity="warning" title={t("settings.language.release.unreadableTitle")}>{t("settings.language.release.unreadableHelp")}</Banner> : <ApiErrorState error={comparison.error} fallback={t("settings.language.history.loadError")} onRetry={() => void comparison.refetch()} /> : <LanguagePackComparison comparison={comparison.data} /> : null}
     {canReprocess ? <div className="space-y-block">
-      <SelectField id={`recipe-${recipe.recipe_id}-language-phase`} label={t("settings.language.release.startPhase")} value={startPhase} required width="md" options={[{ value: "", label: t("settings.language.release.selectPhase") }, ...(unreadable ? UNREADABLE_START_PHASES : ALL_START_PHASES).map((value) => ({ value, label: t(phaseLabelKey(value)) }))]} onValueChange={(value) => setPhase(value as IngestionJobPhase)} helper={t("settings.language.release.processingHelp")} />
+      <SelectField id={`recipe-${recipe.recipe_id}-language-phase`} label={t("settings.language.release.startPhase")} value={startPhase} required width="md" options={[{ value: "", label: t("settings.language.release.selectPhase") }, ...(unreadable ? UNREADABLE_START_PHASES : ALL_START_PHASES).map((value) => ({ value, label: t(phaseLabelKey(value)), ...(canStartFrom(value, recipe.latest_start_phase) ? {} : { disabled: true, disabledReason: recipe.start_phase_reason ?? undefined }) }))]} onValueChange={(value) => setPhase(value as IngestionJobPhase)} helper={t("settings.language.release.processingHelp")} />
       <Button variant="secondary" icon={RefreshCw} disabled={!startPhase || processing || (comparison.isError && !unreadable) || comparison.isFetching} loading={enqueue.isPending} onClick={() => void execute()}>{t("flow.reprocess.confirm")}</Button>
     </div> : null}
     <OperationErrorBanner error={enqueue.isError ? enqueue.error : null} operation={t("settings.language.release.reprocessError")} onRetry={() => { void qc.invalidateQueries({ queryKey: ["documents", documentId] }); setReview(null); enqueue.reset(); }} testId="document-language-pack-reprocess-error" />

@@ -1627,7 +1627,8 @@ test("データ管理の対象ピッカーはヘッダーで並び替えでき�
     "APP.M_EMPTY",
     "BILLING.Z_PAYMENTS",
   ]);
-  await expect(csvList.locator("tbody tr").first()).toHaveAttribute("aria-current", "true");
+  // アップロード先も自動で選ばない（#7692）。
+  await expect(csvList.locator("tbody tr[aria-current]")).toHaveCount(0);
 
   await csvList.getByRole("button", { name: /対象名/ }).click();
   await expect.poll(() => pickerRowNames(csvList)).toEqual([
@@ -1635,7 +1636,7 @@ test("データ管理の対象ピッカーはヘッダーで並び替えでき�
     "APP.M_EMPTY",
     "APP.B_AUDIT",
   ]);
-  await expect(csvList.locator("tbody tr").first()).toHaveAttribute("aria-current", "true");
+  await expect(csvList.locator("tbody tr[aria-current]")).toHaveCount(0);
 
   await csvList.getByRole("button", { name: /行数/ }).click();
   await expect.poll(() => pickerRowNames(csvList)).toEqual([

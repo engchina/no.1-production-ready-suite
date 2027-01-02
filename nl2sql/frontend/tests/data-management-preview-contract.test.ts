@@ -193,8 +193,8 @@ test("データ管理プレビューは全幅の一覧 → 全幅の詳細で、
     dataManagementSource,
     /useWorkspaceUrlSelection\(PREVIEW_OBJECT_PARAM, \{\s*enabled: activeView === "preview",\s*singlePane: true,\s*\}\)/u
   );
-  // 先頭の行を自動で選ばない（一覧の変化で選択を置き換える selectedVisibleStringKey を使わない）。
-  assert.doesNotMatch(dataManagementSource, /selectedVisibleStringKey\(previewObject/u);
+  // 先頭の行を自動で選ばない（一覧の変化で選択を置き換える selectedVisibleKey を使わない。取込のタブも同じ。#7692）。
+  assert.doesNotMatch(dataManagementSource, /selectedVisibleKey/u);
   assert.doesNotMatch(dataManagementSource, /useWorkspaceState\("previewObject"/u);
   // 詳細の「一覧へ戻る」は PageHeader の back。
   assert.match(dataManagementSource, /const showingPreviewDetail = activeView === "preview" && Boolean\(previewObject\)/u);
