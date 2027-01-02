@@ -12913,14 +12913,41 @@ test("サンプルの種類変更中・取得失敗時は旧 SQL を実行でき
   } finally { gate.release(); }
   await expect(page.getByText("サンプルの取得に失敗しました。表示を更新してください。", { exact: true })).toBeVisible();
   await expectSelectFieldValue(selector, "sales");
-  await expect(page.getByRole("button", { name: "取り込み実行", exact: true })).toBeDisabled();
-  await expect(page.locator("pre")).not.toContainText("DEPARTMENT");
+  // 確認語・対象・SQL は取得した情報の中にある。無いときは、語の欠けた案内や「全 0 件」を出さない（#7706）。
+  await expect(page.getByTestId("execution-confirmation-field")).toHaveCount(0);
+  await expect(page.getByTestId("sample-data-object-toolbar")).toHaveCount(0);
+  await expect(page.getByRole("tab")).toHaveCount(0);
+  await expect(page.locator("pre")).toHaveCount(0);
   fail = false;
-  await clickPageHeaderAction(page, "sample-data-actions", "最新情報を取得");
+  await page.getByRole("button", { name: "再試行", exact: true }).click();
   await expect(page.locator("pre")).toContainText("SALES_ORDER");
   await expect(page.getByLabel("実行確認語")).toHaveValue("");
+  // 取り直しに失敗したときは前の対象と SQL を残し、実行できない確認語の欄だけを出さない。
+  fail = true;
+  await clickPageHeaderAction(page, "sample-data-actions", "最新情報を取得");
+  await expect(page.getByRole("button", { name: "再試行", exact: true })).toBeVisible();
+  await expect(page.locator("pre")).toContainText("SALES_ORDER");
+  await expect(page.getByTestId("execution-confirmation-field")).toHaveCount(0);
   expect(mutations).toBe(0);
   await expectNoHorizontalScroll(page);
+});
+
+test("選択中のサンプルデータの種類を選び直しても、対象・SQL・確認語が残り実行できる", async ({ page }) => {
+  // #7706: 同じ種類の選択で情報を消すと、取得は種類が変わったときだけ始まるので、実行できないまま止まる。
+  await mockNl2SqlApi(page);
+  await page.goto("/sample-data");
+  const selector = page.getByRole("combobox", { name: "サンプルデータの種類" });
+  const confirmation = page.getByLabel("実行確認語");
+  await expect(page.locator("pre")).toContainText("DEPARTMENT");
+  await confirmation.fill("ADMIN_EXECUTE");
+  const objects = await page.getByTestId("sample-data-object").count();
+  expect(objects).toBeGreaterThan(0);
+  await chooseSelectFieldOption(selector, "hr");
+  await expect(selector).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("sample-data-object")).toHaveCount(objects);
+  await expect(page.locator("pre")).toContainText("DEPARTMENT");
+  await expect(confirmation).toHaveValue("ADMIN_EXECUTE");
+  await expect(page.getByRole("button", { name: "取り込み実行", exact: true })).toBeEnabled();
 });
 
 test("サンプルの取込が成功した後の取り直しの失敗は、実行の失敗として出さずスキーマの更新を追う", async ({ page }) => {
