@@ -101,9 +101,12 @@ from app.features.agent.confirmation import (
 from app.features.agent.confirmation import METADATA_KEYS as CONFIRMATION_METADATA_KEYS
 from app.features.agent.data_scope import (
     RAG_CONNECTION_ID,
+    THREAD_PROFILES_METADATA_KEY,
     AgentDataScopes,
     narrowed_to_profile,
     normalize_data_scopes,
+    pinned_to_thread,
+    thread_profiles,
 )
 from app.features.agent.file_scope import (
     BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY,
@@ -867,6 +870,8 @@ RESERVED_RUN_METADATA_KEYS = frozenset(
         BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY,
         # 会話で選んだ分岐（#7236）。分岐の選択の操作から作る。
         "thread_selection",
+        # 会話で固定したプロファイル（D-7716）。成功したツールの呼び出しから作る。
+        THREAD_PROFILES_METADATA_KEY,
     }
 )
 
@@ -1040,6 +1045,12 @@ class ThreadNotFoundError(LookupError):
 
 class FileScopeError(ValueError):
     """資料を選んで送り直す質問の範囲を、会話に当てられない（#6057）。"""
+
+
+SELECTED_FILES_OUTSIDE_THREAD_PROFILE_MESSAGE = (
+    "選んだファイルは、この会話で使っている検索・回答プロファイルのものではありません。"
+    "「新しい会話」で質問するか、選んだファイルを外してください。"
+)
 
 
 class ThreadKindMismatchError(ThreadNotFoundError):
@@ -1767,6 +1778,7 @@ class AgentRuntimeRepositoryContract(Protocol):
     def select_thread_branch(
         self, thread_id: str, run_id: str, *, user_uuid: str | None
     ) -> ThreadData: ...
+    def bind_thread_profile(self, run_id: str, connection: str, profile_id: str) -> str: ...
     def rename_thread(
         self, thread_id: str, *, user_uuid: str | None, title: str, all_users: bool = False
     ) -> ThreadSummary: ...
@@ -3152,6 +3164,15 @@ class AgentRuntimeRepository:
             thread_seq = max(item.thread_seq or 0 for item in thread_runs) + 1
             ancestors = _ancestor_runs(thread_runs, request.parent_run_id)
         excluded, file_scope = self._file_scope_locked(request, ancestors)
+        fixed_profiles = self._thread_profiles_locked(request.thread_id)
+        fixed_rag = fixed_profiles.get(RAG_CONNECTION_ID)
+        if (
+            fixed_rag
+            and file_scope is not None
+            and file_scope.search_answer_profile_id not in {None, fixed_rag}
+        ):
+            # 選んだファイルのために、会話のプロファイルを変えない（D-7716）。
+            raise FileScopeError(SELECTED_FILES_OUTSIDE_THREAD_PROFILE_MESSAGE)
         run = RunState(
             id=f"run_{uuid4().hex}",
             goal=request.goal,
@@ -3205,6 +3226,7 @@ class AgentRuntimeRepository:
                     if request.thread_id is not None
                     else {}
                 ),
+                **({THREAD_PROFILES_METADATA_KEY: fixed_profiles} if fixed_profiles else {}),
             },
         )
         # 会話が先へ進んだら、前の回答の回答前の確認（ツールの結果。#1839）は古い確認にする（画面は
@@ -3280,6 +3302,38 @@ class AgentRuntimeRepository:
                 or (source.id if source else None),
             }
         )
+
+    def _thread_profiles_locked(self, thread_id: str | None) -> dict[str, str]:
+        """会話で固定したプロファイル（接続 → ID。分岐に依らず会話に 1 つ。D-7716）。"""
+        profiles: dict[str, str] = {}
+        for run in self._thread_runs_locked(thread_id) if thread_id else []:
+            profiles = {**thread_profiles(run.metadata), **profiles}
+        return profiles
+
+    def _sync_thread_profiles_locked(self, run: RunState) -> None:
+        """作った後に同じ会話の別の質問が固定したプロファイルを、始める Run に写す（D-7716）。"""
+        fixed = self._thread_profiles_locked(run.thread_id)
+        if fixed and fixed != thread_profiles(run.metadata):
+            run.metadata[THREAD_PROFILES_METADATA_KEY] = fixed
+
+    def bind_thread_profile(self, run_id: str, connection: str, profile_id: str) -> str:
+        """会話でまだ固定していなければ `profile_id` に固定し、固定したものを返す（D-7716）。
+
+        同じ会話の質問が同時に動いても 1 つに決まるよう、別のプロセスの変更をそろえてから決める。
+        """
+
+        def bind() -> str:
+            run = self._require_run(run_id)
+            # 会話を消した後の Run（`thread_id` が無い）は、自分の固定だけを見る。
+            fixed = self._thread_profiles_locked(run.thread_id) or thread_profiles(run.metadata)
+            fixed.setdefault(connection, profile_id)
+            if fixed != thread_profiles(run.metadata):
+                run.metadata[THREAD_PROFILES_METADATA_KEY] = fixed
+                self._mark_run_changed(run)
+                self._persist_locked()
+            return fixed[connection]
+
+        return self._thread_transition(bind)
 
     def _excluded_documents_locked(self, branch: Sequence[RunState]) -> dict[str, str]:
         """分岐の末端の Run の後に、会話で外している資料（#6057・#7236）。"""
@@ -3834,6 +3888,7 @@ class AgentRuntimeRepository:
                     "評価の開始後に実行条件が変わったため、実行しません。評価し直してください。",
                 )
                 return None
+        self._sync_thread_profiles_locked(run)
         self._set_builtin_running_locked(run, "実行を開始しました。", claim)
         return run.model_copy(deep=True), agent_for_run(agent, run)
 
@@ -3879,6 +3934,7 @@ class AgentRuntimeRepository:
             }
         )
         run.metadata.pop(_BUILTIN_STATE_KEY, None)
+        self._sync_thread_profiles_locked(run)
         self._set_builtin_running_locked(
             run, "承認・確認の答えを反映して実行を再開しました。", claim
         )
@@ -7629,17 +7685,15 @@ def agent_for_run(agent: AgentProfile, run: RunState) -> AgentProfile:
     下書きではなく公開中の版で続ける（利用者の Run に公開していない下書きを使わない）。
     利用者がチャットでモデルを選んだ Run は、承認・確認の後の再開も含めてそのモデルを使う（#7234）。
     ファイルを選んだ質問の Run は、RAG の範囲をそのファイルを選んだプロファイルに狭める（#7352）。
+    会話でプロファイルを固定していれば、そのプロファイルに狭める（D-7716）。
     """
     agent = _agent_version_for_run(agent, run)
+    scopes = agent.data_scopes
     scope = run_file_scope(run.metadata)
-    if scope is None or scope.search_answer_profile_id is None:
-        return agent
+    if scope is not None and scope.search_answer_profile_id is not None:
+        scopes = narrowed_to_profile(scopes, RAG_CONNECTION_ID, scope.search_answer_profile_id)
     return agent.model_copy(
-        update={
-            "data_scopes": narrowed_to_profile(
-                agent.data_scopes, RAG_CONNECTION_ID, scope.search_answer_profile_id
-            )
-        }
+        update={"data_scopes": pinned_to_thread(scopes, thread_profiles(run.metadata))}
     )
 
 

@@ -532,12 +532,13 @@ def test_scope_is_sent_to_the_product_as_a_token_claim(
     model = _script(
         monkeypatch,
         [
-            function_call("nl2sql__nl2sql_query", {"question": "売上"}, call_id="call-1"),
+            # 推薦を先に呼ぶ（照会が成功すると、会話のプロファイルが 1 つに決まる。D-7716）。
             function_call(
                 "nl2sql__nl2sql_recommend_profile",
                 {"question": "原価", "profile_ids": ["profile-cost", "profile-hr"]},
                 call_id="call-2",
             ),
+            function_call("nl2sql__nl2sql_query", {"question": "売上"}, call_id="call-1"),
             function_call("rag__rag_search", {"query": "契約"}, call_id="call-3"),
         ],
         [assistant_message("売上は 1200 です。")],

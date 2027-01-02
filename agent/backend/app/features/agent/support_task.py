@@ -46,6 +46,7 @@ from app.features.agent.clarification_cancel import (
     kind_label,
 )
 from app.features.agent.confirmation import CONFIRMATION_TOOL as AGENT_CONFIRMATION_TOOL
+from app.features.agent.data_scope import used_profile
 from app.features.agent.job_cancel import RUN_CANCEL_TRACE_PREFIX
 from app.features.agent.task_steps import TASK_STEPS_TOOL, is_work_call
 from app.features.agent.tools import MCP_TOOL_SEPARATOR, mcp_base_tool_name
@@ -134,13 +135,13 @@ _RUN_BUDGET_LABELS: dict[str, str] = {
     KIND_NL2SQL: "NL2SQL の問い合わせ",
     KIND_SANDBOX: "Sandbox でのコマンドの実行",
 }
-# 前の Run で使ったプロファイル（#1880）: プロファイルを引数に取るツール → 種類と引数の名前。
+# 前の Run で使ったプロファイル（#1880）: プロファイルを引数に取るツール → 種類。
 # 成功した呼び出しの値を、MCP 接続ごとに最後の値として状態の `profiles` に残す（会話の続きの
 # 質問で同じプロファイルを使わせ、指示語のままの質問で推薦し直させない）。
-_PROFILE_ARGUMENTS: dict[str, tuple[str, str]] = {
-    RAG_SEARCH: (KIND_RAG, "search_answer_profile_id"),
-    RAG_CHAT: (KIND_RAG, "search_answer_profile_id"),
-    NL2SQL_QUERY: (KIND_NL2SQL, "profile_id"),
+_PROFILE_KINDS: dict[str, str] = {
+    RAG_SEARCH: KIND_RAG,
+    RAG_CHAT: KIND_RAG,
+    NL2SQL_QUERY: KIND_NL2SQL,
 }
 # 種類ごとのプロファイルの呼び方と、推薦のツール（素の名前）。
 _PROFILE_NOUNS: dict[str, str] = {
@@ -2038,11 +2039,12 @@ class _StateBuilder:
                 return
         self.pending = [*self._other_pending(KIND_NL2SQL), *([pending] if pending else [])]
 
-    def apply_profile(self, call_name: str, arguments: JsonObject) -> None:
+    def apply_profile(self, call_name: str, arguments: JsonObject, output: JsonObject) -> None:
         """成功した呼び出しのプロファイルを、接続ごとの最後の値にする（#1880）。"""
         base = mcp_base_tool_name(call_name)
-        kind, argument = _PROFILE_ARGUMENTS[base]
-        profile_id = _text(arguments.get(argument), 128)
+        kind = _PROFILE_KINDS[base]
+        # 呼び先が選び直したときは、送った ID ではなく実際に使った方（D-7716）。
+        profile_id = _text(used_profile(base, arguments, output), 128)
         connection = _connection_of(call_name)
         if not profile_id or not connection:
             return
@@ -2233,8 +2235,8 @@ def build_support_task(
             builder.apply_evidence(output)
         if (query := nl2sql_calls.get(step.id)) is not None:
             builder.apply_nl2sql(query[0], query[1], result)
-        if base in _PROFILE_ARGUMENTS and output is not None:
-            builder.apply_profile(call.name, call.arguments)
+        if base in _PROFILE_KINDS and output is not None:
+            builder.apply_profile(call.name, call.arguments, output)
     if not ask_rag:
         builder.set_rag_pending([])
     if not ask_nl2sql:

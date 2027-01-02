@@ -32,7 +32,7 @@ import functools
 import json
 import logging
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext, suppress
 from contextvars import ContextVar
@@ -1790,6 +1790,9 @@ class _ToolRecorder:
         self.known_conditions: dict[str, str] = {}
         # 業務 Agent のデータの範囲（#1378。接続 → 使えるプロファイル）。空は範囲なし。
         self.data_scopes: data_scope.AgentDataScopes = {}
+        # 会話のプロファイルが決まるまで、プロファイルを使う呼び出しを接続ごとに 1 つずつ動かす
+        # （D-7716）。
+        self.profile_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         # 回答前の確認（#1839）。利用者に確認しない Run では、RAG の確認の次の手を「前提を示して
         # 答える」に変える。
         self.confirmation: ConfirmationBudget | None = None
@@ -2200,11 +2203,25 @@ class _ToolRecorder:
         entry = self.entries.get(name)
         contract = entry.definition if entry and entry.handler else tool_registry.get(name)
         async with self.barrier.enter(contract, call_id) as ready:
-            result = await self._invoke_after_wait(name, arguments, call_id, ready=ready)
+            result = await self._invoke_in_profile_order(name, arguments, call_id, ready=ready)
             if name == TASK_STEPS_TOOL:
                 # 手順の一覧は作業ではない。拒否されても、後ろの操作を止めない（#7266）。
                 self.barrier.succeeded(call_id)
             return result
+
+    async def _invoke_in_profile_order(
+        self, name: str, arguments: str, call_id: str, *, ready: bool
+    ) -> str | list[Any]:
+        """プロファイルが 1 つに決まるまでは、それを使う呼び出しを 1 つずつ動かす（D-7716）。
+
+        同じ応答の並行の呼び出しが、別々のプロファイルで答えないようにする。決まった後は並行に動かす。
+        """
+        connection = data_scope.profile_connection(name)
+        if connection and connection not in data_scope.fixed_profile_connections(self.data_scopes):
+            async with self.profile_locks[connection]:
+                if connection not in data_scope.fixed_profile_connections(self.data_scopes):
+                    return await self._invoke_after_wait(name, arguments, call_id, ready=ready)
+        return await self._invoke_after_wait(name, arguments, call_id, ready=ready)
 
     async def _invoke_after_wait(
         self, name: str, arguments: str, call_id: str, *, ready: bool
@@ -2813,6 +2830,8 @@ class _ToolRecorder:
                         },
                     }
                 )
+        if definition is not None:
+            result = await self.keep_thread_profile(call, result)
         documents = self.document_scope(definition)
         if documents is not None and result.success and isinstance(result.output, dict):
             # 文書を指定しない呼び出しの結果は、範囲の外の文書の項目を外してから記録し、モデルへ
@@ -2847,6 +2866,71 @@ class _ToolRecorder:
         else:
             runtime_repository.finish_builtin_tool_step(self.run_id, step_id, result)
         return result
+
+    async def keep_thread_profile(self, call: ToolCall, result: ToolResult) -> ToolResult:
+        """最初に使ったプロファイルを会話に固定し、違うプロファイルの結果は失敗にする（D-7716）。
+
+        範囲は Run の実行・再開が同じ辞書を見るので、その場で書き換える（承認に出す引数も揃う）。
+        """
+        from app.features.agent.runtime import runtime_repository
+
+        connection = data_scope.profile_connection(call.name)
+        if connection is None:
+            return result
+        fixed = data_scope.thread_profile(self.data_scopes, connection)
+        if not result.success or not isinstance(result.output, dict):
+            if not fixed:
+                return result
+            gone = await asyncio.to_thread(
+                data_scope.profile_gone,
+                connection,
+                fixed,
+                result.error_details,
+                user_uuid=runtime_repository.get_run(self.run_id).created_by_user_uuid,
+            )
+            return self._thread_profile_failure(connection, result) if gone else result
+        tool = mcp_base_tool_name(call.name)
+        used = data_scope.used_profile(tool, call.arguments, result.output)
+        if fixed:
+            # 固定した ID を送ったのに、呼び先が別のプロファイルを選び直した。
+            return result if used == fixed else self._thread_profile_failure(connection, result)
+        if not used or not data_scope.fixes_thread_profile(tool):
+            return result
+        bound = await asyncio.to_thread(
+            runtime_repository.bind_thread_profile, self.run_id, connection, used
+        )
+        self.data_scopes.update(data_scope.pinned_to_thread(self.data_scopes, {connection: bound}))
+        if bound == used:
+            return result
+        return self._thread_profile_failure(connection, result, conflict=True)
+
+    def _thread_profile_failure(
+        self, connection: str, result: ToolResult, *, conflict: bool = False
+    ) -> ToolResult:
+        """会話のプロファイルで答えられない呼び出し（呼び先の結果・理由は残さない。D-7716）。"""
+        code = (
+            data_scope.THREAD_PROFILE_CONFLICT_CODE
+            if conflict
+            else data_scope.THREAD_PROFILE_UNAVAILABLE_CODE
+        )
+        logger.info(
+            "builtin_runtime_thread_profile_rejected",
+            extra={"run_id": self.run_id, "tool_name": result.name, "error_code": code},
+        )
+        return ToolResult(
+            name=result.name,
+            success=False,
+            error=data_scope.thread_profile_conflict_message(connection)
+            if conflict
+            else data_scope.thread_profile_unavailable_message(connection),
+            error_code=code,
+            started_at=result.started_at,
+            completed_at=result.completed_at,
+            duration_ms=result.duration_ms,
+            policy_decision=result.policy_decision,
+            approval_required=result.approval_required,
+            approval_id=result.approval_id,
+        )
 
     def deliver_images(self, call: ToolCall, result: ToolResult) -> ToolResult:
         """結果の画像のうちモデルに添付するものを決め、参照と監査に残す（#2650）。
@@ -3170,7 +3254,9 @@ def build_function_tools(
     recorder = _ToolRecorder(run_id, budget)
     recorder.approved_faq_choice = dict(approved_faq_choice) if approved_faq_choice else None
     recorder.image_input = image_input
-    recorder.data_scopes = dict(data_scopes or {})
+    # 会話のプロファイルを固定したら、承認に出す引数・後始末にも効くよう、Run の範囲と同じ辞書を
+    # 使う（D-7716）。
+    recorder.data_scopes = data_scopes if data_scopes is not None else {}
     recorder.report_enabled = report_enabled
     recorder.confirmation = confirmation
     entries: list[tuple[ToolDefinition, ToolHandler | None]] = []

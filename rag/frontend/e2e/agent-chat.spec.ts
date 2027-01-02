@@ -79,6 +79,39 @@ test("個人用の資料が無ければ切り替えを出さず、何も選ば�
   await expect(page.locator("#chat-agent")).toBeEnabled();
 });
 
+// 会話で使っている検索・回答プロファイルと違うファイルの質問は、サーバーが 422 で断る（D-7716）。
+for (const width of [1440, 375]) {
+  test(`別のプロファイルで選んだファイルの質問は断り、新しい会話でそのまま送れる（${width}px）`, async ({ page }, testInfo) => {
+    const reason = "選んだファイルは、この会話で使っている検索・回答プロファイルのものではありません。「新しい会話」で質問するか、選んだファイルを外してください。";
+    await page.setViewportSize({ width, height: 812 });
+    await selectFiles(page);
+    const chat = await open(page);
+    await page.goto("/chat");
+    await send(page, "前の質問");
+    await expect(page.getByTestId("chat-conversation").getByText("合成の回答です。")).toBeVisible();
+    chat.refusal = reason;
+    await send(page, "合成の質問");
+    const failure = page.getByTestId("chat-send-failure");
+    await expect(failure).toContainText(reason);
+    await expectNoPageOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath(`refused-${width}.png`) });
+    chat.refusal = "";
+    await page.getByRole("button", { name: "新しい会話", exact: true }).click();
+    await expect(failure).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "質問", exact: true })).toHaveValue("合成の質問");
+    await expect(page.getByTestId("chat-selected-files").getByRole("listitem")).toHaveCount(2);
+    await page.screenshot({ path: testInfo.outputPath(`new-conversation-${width}.png`) });
+    await page.getByTestId("chat-send").click();
+    await expect(page.getByTestId("chat-conversation").getByText("合成の回答です。").last()).toBeVisible();
+    expect(chat.sent.map((body) => [body.goal, Boolean(body.thread_id)])).toEqual([
+      ["前の質問", false],
+      ["合成の質問", true],
+      ["合成の質問", false],
+    ]);
+    expect(chat.sent[2].file_scope).toEqual(chat.sent[1].file_scope);
+  });
+}
+
 test("過去の質問を編集すると、その質問の検索の範囲に戻り、やめると今の範囲に戻る（#7236）", async ({ page }) => {
   await selectFiles(page);
   await open(page, {}, 1);

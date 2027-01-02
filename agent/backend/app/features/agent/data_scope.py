@@ -31,6 +31,10 @@ Agent の範囲は利用者の権限を広げない（呼び先は今までど�
 
 範囲の無い Agent でモデルが ``profile_id`` / ``search_answer_profile_id`` を渡さない・使えない値を
 渡したときは、呼び先が質問から選ぶ（NL2SQL は ``"default"`` には落とさない。#1379・#2355）。
+
+会話で最初に使ったプロファイルは、RAG と NL2SQL のそれぞれで、その会話に固定する（D-7716）。固定は
+Run の metadata（``THREAD_PROFILES_METADATA_KEY``）に持ち、範囲を 1 つに狭めるのと同じ仕組みで
+引数に効かせる（``pinned_to_thread``）。
 """
 
 from __future__ import annotations
@@ -74,6 +78,11 @@ MAX_PROFILE_ID_CHARS = 128
 
 # 範囲の外のプロファイルを指定したツールのエラー（呼び先へは送らない）。
 DATA_SCOPE_VIOLATION_CODE = "agent_data_scope_violation"
+# 会話で固定したプロファイルが使えない・同時に動いた別の質問が先に固定した（D-7716）。
+THREAD_PROFILE_UNAVAILABLE_CODE = "agent_thread_profile_unavailable"
+THREAD_PROFILE_CONFLICT_CODE = "agent_thread_profile_conflict"
+# Run の metadata: 会話で固定したプロファイル（接続 → ID）。サーバーだけが書き、次の Run に写す。
+THREAD_PROFILES_METADATA_KEY = "thread_profiles"
 # 推薦の候補の一覧の引数（範囲を設定したら範囲の ID を入れる。#1379）。
 RECOMMEND_CANDIDATES_ARGUMENT = "profile_ids"
 
@@ -105,6 +114,10 @@ _PROFILE_ARGUMENTS: dict[str, dict[str, str]] = {
         "rag_graph_get_evidence": "search_answer_profile_id",
     },
 }
+# 表の定義を読むだけで、質問には答えない（会話のプロファイルを固定しない。D-7716）。
+_PROFILE_LOOKUP_TOOLS: frozenset[str] = frozenset({"nl2sql_get_profile_schema"})
+# 呼び先が選び直したプロファイルを示す、結果の項目（#2355。契約の outputSchema）。
+_AUTO_SELECTED_KEYS = ("auto_selected_search_answer_profile", "auto_selected_profile")
 # RAG の、ナレッジベースを直接指定できるツール（範囲を設定したら使わない）。
 KNOWLEDGE_BASE_ARGUMENT = "knowledge_base_ids"
 _KNOWLEDGE_BASE_TOOLS: dict[str, frozenset[str]] = {
@@ -145,6 +158,8 @@ class AgentDataScope(BaseModel):
     default_profile_id: str = ""
     # 質問で選んだファイルのプロファイルに固定しただけで、業務 Agent は範囲を決めていない（#7352）。
     _question_only: bool = PrivateAttr(default=False)
+    # 会話で固定したプロファイル（D-7716）。`profile_ids` に無ければ、この会話では使えない。
+    _thread_profile: str = PrivateAttr(default="")
 
     @field_validator("profile_ids")
     @classmethod
@@ -208,8 +223,107 @@ def narrowed_to_profile(
     if current is not None and current.profile_ids and profile_id not in current.profile_ids:
         return scopes
     narrowed = AgentDataScope(profile_ids=[profile_id], default_profile_id=profile_id)
-    narrowed._question_only = current is None or not current.profile_ids
+    narrowed._question_only = current is None or not current.profile_ids or current._question_only
     return {**scopes, connection: narrowed}
+
+
+def thread_profiles(metadata: Mapping[str, Any]) -> dict[str, str]:
+    """Run の metadata の、会話で固定したプロファイル（接続 → ID。D-7716）。"""
+    raw = metadata.get(THREAD_PROFILES_METADATA_KEY)
+    return {
+        connection: profile_id
+        for connection in DATA_SCOPE_CONNECTIONS
+        if isinstance(raw, dict) and isinstance(profile_id := raw.get(connection), str)
+    }
+
+
+def pinned_to_thread(scopes: AgentDataScopes, profiles: Mapping[str, str]) -> AgentDataScopes:
+    """範囲を、会話で固定したプロファイルに狭める（D-7716）。
+
+    固定したプロファイルが範囲の外（業務 Agent の範囲を変えた・別のプロファイルのファイルを選んだ）
+    なら範囲は広げず、プロファイルを使う呼び出しを `enforce` が断る。NL2SQL は、呼び先が別の
+    プロファイルを選び直さないよう claim にも入れる（RAG は個人用の資料が外れるので入れない）。
+    """
+    pinned = dict(scopes)
+    for connection, profile_id in profiles.items():
+        scope = narrowed_to_profile(pinned, connection, profile_id)[connection].model_copy()
+        scope._thread_profile = profile_id
+        if connection == NL2SQL_CONNECTION_ID:
+            scope._question_only = False
+        pinned[connection] = scope
+    return pinned
+
+
+def thread_profile(scopes: AgentDataScopes, connection: str) -> str:
+    """会話で固定したプロファイル（まだ固定していなければ空。D-7716）。"""
+    scope = scopes.get(connection)
+    return scope._thread_profile if scope is not None else ""
+
+
+def profile_connection(function_name: str) -> str | None:
+    """プロファイルを引数に取るツールの接続（それ以外のツールは None）。"""
+    return _connection_of(function_name) if takes_profile(function_name) else None
+
+
+def used_profile(tool: str, arguments: JsonObject, output: JsonObject) -> str:
+    """成功した呼び出しで、呼び先が実際に使ったプロファイル（分からなければ空。D-7716）。
+
+    呼び先が選び直したときは、送った ID ではなく選んだ方。NL2SQL の確認の続きは ID を送らなくても
+    よく、そのときは結果の ID。
+    """
+    for key in _AUTO_SELECTED_KEYS:
+        selected = output.get(key)
+        if isinstance(selected, dict) and isinstance(selected.get("id"), str):
+            return str(selected["id"])
+    argument = next((items[tool] for items in _PROFILE_ARGUMENTS.values() if tool in items), "")
+    used = arguments.get(argument) or output.get(argument)
+    return used.strip() if isinstance(used, str) else ""
+
+
+def fixes_thread_profile(tool: str) -> bool:
+    """成功したら、使ったプロファイルを会話に固定するツールか（D-7716）。"""
+    return tool not in _PROFILE_LOOKUP_TOOLS
+
+
+def thread_profile_unavailable_message(connection: str) -> str:
+    """固定したプロファイルが使えないときの案内（理由は書かない。権限のこともある。D-7716）。"""
+    noun = _PROFILE_NOUNS[connection]
+    return (
+        f"この会話で使っている{noun}は、今は使えません。別の{noun}では調べられません。"
+        "続けるには「新しい会話」を始めるよう、利用者に案内してください。"
+    )
+
+
+def thread_profile_conflict_message(connection: str) -> str:
+    """同時に動いた別の質問が、別のプロファイルを先に固定したときの案内（D-7716）。"""
+    noun = _PROFILE_NOUNS[connection]
+    return (
+        f"この会話で使う{noun}が、同時に送られた別の質問で決まったため、この結果は使えません。"
+        f"もう一度呼ぶと、決まった{noun}で調べます。"
+    )
+
+
+# プロファイルが使えないときに呼び先が返す status（無い・権限が無い・アーカイブ済み）。文書や章節が
+# 無いときも同じ status になるので、`profile_gone` が一覧で確かめる。
+_PROFILE_GONE_STATUSES = frozenset({403, 404, 409})
+
+
+def profile_gone(
+    connection: str, profile_id: str, error_details: JsonObject, *, user_uuid: str | None
+) -> bool:
+    """失敗した呼び出しの原因が、プロファイルが使えなくなったことか（D-7716。同期）。
+
+    利用者が使えるプロファイルの一覧に無いかで決める。一覧を読めない・全件を返していないときは
+    False（呼び先のエラーをそのまま返す）。
+    """
+    if error_details.get("status") not in _PROFILE_GONE_STATUSES:
+        return False
+    try:
+        usable = list_candidates(connection, user_uuid=user_uuid).profiles
+    except DataScopeCandidatesError:
+        return False
+    [list_tool] = _LIST_TOOLS[connection].values()
+    return len(usable) < list_tool.max_limit and all(item.id != profile_id for item in usable)
 
 
 def _connection_of(function_name: str) -> str | None:
@@ -362,12 +476,16 @@ class ScopeEnforcement:
     arguments: JsonObject
     note: JsonObject
     error: str | None = None
+    # 会話で固定したプロファイルが使えない（D-7716。範囲の中の ID を案内しない）。
+    thread_unavailable: bool = False
     # 一覧のツールで、モデルが求めた件数（範囲で絞った後にこの件数に切る）。
     result_limit: int | None = None
     _list_tool: _ListTool | None = field(default=None, repr=False)
 
     def error_payload(self) -> JsonObject:
         """モデルへ返すツールのエラー（使えるプロファイルの案内つき）。"""
+        if self.thread_unavailable:
+            return {"error": self.error, "error_code": THREAD_PROFILE_UNAVAILABLE_CODE}
         return {
             "error": self.error,
             "error_code": DATA_SCOPE_VIOLATION_CODE,
@@ -464,6 +582,11 @@ def _enforce_profile(enforcement: ScopeEnforcement, argument: str) -> None:
     note["argument"] = argument
     if requested_id:
         note["requested_profile_id"] = requested_id
+    if scope._thread_profile and scope._thread_profile not in scope.profile_ids:
+        note["action"] = "rejected"
+        enforcement.error = thread_profile_unavailable_message(enforcement.connection)
+        enforcement.thread_unavailable = True
+        return
     action: ScopeAction
     if len(scope.profile_ids) == 1:
         chosen = scope.profile_ids[0]

@@ -950,6 +950,11 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   }
 
   function startNewThread() {
+    // この会話で受け付けなかった質問は、新しい会話で送れるよう空の入力欄に戻す（D-7716）。
+    if (pending?.status === "failed" && !send.variables?.clarificationCancel) {
+      setDraft((current) => (current.trim() ? current : pending.content));
+      attachments.putBack(pendingAttachments.items);
+    }
     leaveThread();
     setThreadId(null);
     // 新しい会話はすぐ書き始められるよう、入力欄へフォーカスする（RAG と同じ）。
