@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: ページの骨格"
-version: 1.5.0
+version: 1.6.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # 共有 UI の部品の参照: ページの骨格
@@ -219,6 +219,7 @@ export declare const DEFAULT_TAB_INVALID_LABEL: string;
 | sm 未満は primary と変更を破棄を全幅で縦に積み、sm 以上は横に並べる | フォームの末尾のほかの行（設定のカード）と同じ |
 | 直置きのボタンは mousedown でフォーカスを動かさず、click でボタンへフォーカスを移してから操作する | 押した瞬間の入力欄の blur の検証でエラーが出て行が動き、クリックが外れるのを防ぐ。キーボード・押した後のフォーカス（loading の間もボタンに残る。#835）は変わらない |
 | 直置きのボタンがフォーカスを持ったまま押せなくなったら（保存の成功・変更を破棄で `disabled: !dirty` になったときなど）、ネイティブの `disabled` にせず `aria-disabled` で止めてフォーカスを残す。フォーカスが離れたら `disabled` に戻す（#6313） | 押したボタンのフォーカスが `body` へ外れると、キーボードの利用者が位置を失う（buttons.md §8。#355）。離れた後は Tab の順から外す |
+| `status`（状態・失敗の文）は 20rem の幅を基準にし、操作の横に残る幅が足りなければ、操作の下の行へ全幅で回す。「その他の操作」がある行では、いつも下の行に出す（#7663） | 置き場所の幅で決まるので、2 段組みの狭い欄でも文が 1 語ずつ折り返さない。メニューは行の右端から動かない。3 製品のすべてのテストの終わりに `form-action-status-fixture.ts` が確かめる |
 | 行の目印は `data-form-action-bar` | e2e の `findFloatingFormActionBars`（`packages/ui/e2e/layout-checks.ts`）が、本文を上から下までスクロールして行が画面に貼り付かず、`PageHeader` の上に描かれないことを確かめる |
 
 - 単体テストは `packages/ui/tests/action-components.test.tsx`（sticky / fixed / z を持たない・区切り線・並び・既定に戻すの位置）。
