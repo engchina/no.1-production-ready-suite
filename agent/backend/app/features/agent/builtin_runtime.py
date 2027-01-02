@@ -175,7 +175,7 @@ from app.features.agent.answer_evidence import (
 )
 from app.features.agent.answer_identifiers import identifier_index
 from app.features.agent.answer_notice import answer_takes_notice, current_answer_notice
-from app.features.agent.answer_outcome import answer_outcome
+from app.features.agent.answer_outcome import NEEDS_CLARIFICATION, answer_outcome
 from app.features.agent.answer_passages import is_clarification_only
 from app.features.agent.answer_references import (
     cited_chunk_ids,
@@ -6092,7 +6092,8 @@ async def _finish(
         answer = _answer_text(result.final_output)
         steps = runtime_repository.get_run(run_id).steps
         tool_confirmations = _tool_confirmations(task, state_content, steps)
-        if tool_confirmations and not answer.strip():
+        candidates_only = bool(tool_confirmations) and not answer.strip()
+        if candidates_only:
             # 登録済みQ&Aの候補（回答は空）。カードの問いの文にする。
             answer = card_answer(tool_confirmations)
         content = rag_answer_evidence(steps)
@@ -6101,6 +6102,9 @@ async def _finish(
                 run_id, kind=ANSWER_EVIDENCE_KIND, name=ANSWER_EVIDENCE_NAME, content=content
             )
         outcome = _answer_outcome(run_id, answer, None, rag_answer=True)
+        confirmation_only = candidates_only or _card_asks_all(
+            tool_confirmations, state_content, outcome
+        )
         answer = _guarded_answer(run_id, answer)
         runtime_repository.complete_builtin_run(
             run_id,
@@ -6112,6 +6116,7 @@ async def _finish(
                 if answer_takes_notice(outcome, confirmations=bool(tool_confirmations))
                 else None
             ),
+            confirmation_only=confirmation_only,
         )
         return
     if output_contract is not None:
@@ -6153,7 +6158,8 @@ async def _finish(
         trusted_sources=_citable_source_ids(data_run),
     ).render(answer)
     tool_confirmations = _tool_confirmations(task, state_content, data_run.steps)
-    if tool_confirmations and is_confirmation_payload(answer):
+    confirmation_only = bool(tool_confirmations) and is_confirmation_payload(answer)
+    if confirmation_only:
         # 確認のツールの引数の JSON を本文に書いた（#2236）。カードの問いの文にする。
         answer = card_answer(tool_confirmations)
     # 調べるのに使ったツール・プロファイル・内部の ID だけを述べる行は外す（#2328。使ったツールと
@@ -6170,6 +6176,7 @@ async def _finish(
     coverage = _coverage(runtime_repository.get_run(run_id), model_answer, task)
     if coverage is not None and coverage["status"] == COVERAGE_INCOMPLETE:
         answer = with_unread_sections_notice(answer, coverage["sections"])
+        confirmation_only = False  # 読めていない章節の案内は本文にだけある（#7678）。
         logger.info(
             "builtin_runtime_unread_sections_noticed",
             extra={
@@ -6194,6 +6201,7 @@ async def _finish(
         outcome=outcome,
         confirmations=tool_confirmations,
         notice=notice,
+        confirmation_only=confirmation_only,
     )
 
 
@@ -6312,6 +6320,26 @@ def _pending_key(entry: Mapping[str, Any]) -> tuple[str, str, str]:
         str(entry.get("condition_id") or ""),
         str(entry.get("requirement_session_id") or ""),
     )
+
+
+def _card_asks_all(
+    confirmations: Sequence[ConfirmationRequest],
+    content: Mapping[str, Any] | None,
+    outcome: Mapping[str, Any] | None,
+) -> bool:
+    """そのまま返す RAG の返答が確認だけで、その問いが全部カードにあるか（#7678）。
+
+    カードに出ない問い（前から残る問い・件数の上限を超えた分）があれば、本文にしか無いので False。
+    """
+    if outcome is None or outcome.get("rag_outcome") != NEEDS_CLARIFICATION:
+        return False
+    asked = {item.id for request in confirmations for item in request.items}
+    pending = [
+        entry.get("condition_id")
+        for entry in (content or {}).get("pending_clarifications") or []
+        if isinstance(entry, Mapping) and entry.get("kind") != KIND_NL2SQL
+    ]
+    return bool(pending) and asked.issuperset(pending)
 
 
 def _tool_confirmations(

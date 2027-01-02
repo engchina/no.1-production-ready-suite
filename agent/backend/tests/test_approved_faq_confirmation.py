@@ -41,6 +41,7 @@ from app.features.agent.confirmation import (
     RESPONSE_METADATA_KEY,
     ConfirmationAnswer,
     approved_faq_choice,
+    card_answer,
     rag_conditions,
 )
 from app.features.agent.runtime import (
@@ -48,9 +49,13 @@ from app.features.agent.runtime import (
     AgentProfile,
     AgentProfilePatch,
     RunCreateRequest,
+    RunFeedback,
+    RunNotRatableError,
     RunState,
     RunStatus,
     RunStep,
+    RunView,
+    RunViewer,
     run_support_task,
     runtime_repository,
 )
@@ -471,11 +476,21 @@ def test_chat_candidates_end_the_run_with_the_card(
     [item] = card.items
     assert item.reason == APPROVED_FAQ_REASON
     assert [option.label for option in item.options][-1] == "どれでもない（通常どおり回答）"
-    assert _answer_text(first)
+    # 画面の無い呼び出し（MCP・ダウンロード・共有）のために、本文には確認の文を残す。
+    assert _answer_text(first) == card_answer(first.confirmations)
     assert (_outcome(first)["value"], _outcome(first)["basis"]) == (
         "needs_clarification",
         "approved_faq_candidates",
     )
+    # 確認だけの返答である印を残し、本人の評価も管理者の評価も受け付けない（#7678）。
+    content = next(item for item in first.artifacts if item.kind == "answer").content
+    assert content["confirmation_only"] is True
+    assert RunView.of(first, RunViewer()).ratable is False
+    for admin in (False, True):
+        with pytest.raises(RunNotRatableError):
+            runtime_repository.set_run_feedback(
+                first.id, RunFeedback(rating="helpful"), admin=admin
+            )
 
 
 def test_chat_chosen_faq_answer_is_the_final_answer(
@@ -505,6 +520,7 @@ def test_chat_chosen_faq_answer_is_the_final_answer(
     # 登録済みの回答が、そのまま Run の回答になる（モデルは書かない）。
     assert _answer_text(second) == FAQ_ANSWER
     assert second.confirmations == []
+    assert RunView.of(second, RunViewer()).ratable is True
     recorded = _outcome(second)
     assert (recorded["value"], recorded["basis"]) == ("answered", "rag_chat")
     assert "approved_faq" in recorded["signals"]
