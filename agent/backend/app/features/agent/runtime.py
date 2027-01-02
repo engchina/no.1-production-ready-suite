@@ -5309,36 +5309,42 @@ class AgentRuntimeRepository:
     def set_published_version(self, agent_id: str, version: int) -> AgentProfile:
         """公開中の版だけを前の版にする（まとめての再公開を戻す。下書きは変えない。#1867）。"""
         with self._lock:
-            agent = self._agents.get(agent_id)
-            if agent is None:
-                raise KeyError(agent_id)
-            if not any(item.version == version for item in agent.versions):
-                raise KeyError(f"{agent_id}@{version}")
-            agent.published_version = version
-            agent.updated_at = _now()
-            self._mark_agent_changed(agent.id)
-            self._persist_locked()
-            return agent.model_copy(deep=True)
+            return self._set_published_version_locked(agent_id, version)
+
+    def _set_published_version_locked(self, agent_id: str, version: int) -> AgentProfile:
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            raise KeyError(agent_id)
+        if not any(item.version == version for item in agent.versions):
+            raise KeyError(f"{agent_id}@{version}")
+        agent.published_version = version
+        agent.updated_at = _now()
+        self._mark_agent_changed(agent.id)
+        self._persist_locked()
+        return agent.model_copy(deep=True)
 
     def restore_agent_version(
         self, agent_id: str, version: int, *, published_by: str | None = None
     ) -> AgentProfile:
         """前の版を公開し直し、下書きもその内容にする（ロールバック。#770）。"""
         with self._lock:
-            agent = self._agents.get(agent_id)
-            if agent is None:
-                raise KeyError(agent_id)
-            target = next((item for item in agent.versions if item.version == version), None)
-            if target is None:
-                raise KeyError(f"{agent_id}@{version}")
-            for field in AGENT_VERSIONED_FIELDS:
-                setattr(agent, field, deepcopy(getattr(target, field)))
-            agent.published_version = version
-            agent.updated_at = _now()
-            agent.draft_updated_at = agent.updated_at
-            self._mark_agent_changed(agent.id)
-            self._persist_locked()
-            return agent.model_copy(deep=True)
+            return self._restore_agent_version_locked(agent_id, version)
+
+    def _restore_agent_version_locked(self, agent_id: str, version: int) -> AgentProfile:
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            raise KeyError(agent_id)
+        target = next((item for item in agent.versions if item.version == version), None)
+        if target is None:
+            raise KeyError(f"{agent_id}@{version}")
+        for field in AGENT_VERSIONED_FIELDS:
+            setattr(agent, field, deepcopy(getattr(target, field)))
+        agent.published_version = version
+        agent.updated_at = _now()
+        agent.draft_updated_at = agent.updated_at
+        self._mark_agent_changed(agent.id)
+        self._persist_locked()
+        return agent.model_copy(deep=True)
 
     def owned_agent_ids(self, user_uuid: str | None) -> frozenset[str]:
         """利用者が持ち主の個人の業務 Agent（#2523。対象範囲に足す）。"""
@@ -6056,6 +6062,20 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
             lambda: self._publish_agent_locked(
                 agent_id, note=note, published_by=published_by, expected_etag=expected_etag
             )
+        )
+
+    def set_published_version(self, agent_id: str, version: int) -> AgentProfile:
+        """別のプロセスの公開・共有の変更をそろえてから、公開中の版を変える。"""
+        return self._storage_transition(
+            lambda: self._set_published_version_locked(agent_id, version)
+        )
+
+    def restore_agent_version(
+        self, agent_id: str, version: int, *, published_by: str | None = None
+    ) -> AgentProfile:
+        """別のプロセスの公開・共有の変更をそろえてから、前の版を公開し直す。"""
+        return self._storage_transition(
+            lambda: self._restore_agent_version_locked(agent_id, version)
         )
 
     def request_agent_share(self, agent_id: str, *, note: str) -> AgentProfile:

@@ -492,6 +492,24 @@ def test_share_decision_sees_what_another_process_published() -> None:
     assert approved.owner_user_uuid is None
 
 
+@pytest.mark.parametrize("operation", ["restore_agent_version", "set_published_version"])
+def test_returning_to_an_older_version_keeps_the_share_decision(operation: str) -> None:
+    """前の版に戻す操作も、別のプロセスが書いた共有の承認を読んでから行う。"""
+    table = CheckpointTable()
+    owner = _published_agent(table)
+    owner._agents["agent_versions"].owner_user_uuid = "owner"
+    owner.publish_agent("agent_versions")
+    requested = owner.request_agent_share("agent_versions", note="")
+    _process(table).approve_agent_share("agent_versions", expected_etag=requested.sharing_etag())
+
+    getattr(owner, operation)("agent_versions", 1)
+
+    stored = next(item for item in table.snapshot().agents if item.id == "agent_versions")
+    assert stored.owner_user_uuid is None
+    assert stored.share_request is not None
+    assert (stored.share_request.status, stored.published_version) == ("approved", 1)
+
+
 def test_admin_review_can_be_saved_again_after_the_store_failed() -> None:
     """管理者の評価を書けなかったら、評価も版も変えない。同じ版で保存し直せる（D-7584）。"""
     run = _run("reviewed", RunStatus.COMPLETED)

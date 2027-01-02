@@ -25,6 +25,7 @@ from uuid import uuid4
 
 import oracledb
 import pytest
+from pr_backend_core.api.edit_version import EditConflictError
 
 from app.features.agent import artifact_file_store, run_claim, runtime
 from app.features.agent import runtime_checkpoint_store as checkpoint_store
@@ -87,6 +88,34 @@ def _head(checkpoint_key: str) -> tuple[dict[str, Any], int, str]:
         row = cursor.fetchone()
         assert row is not None
         return json.loads(row[0].read()), int(row[1]), str(row[2])
+
+
+def test_share_decision_and_version_changes_are_serialized_by_the_store(
+    checkpoint_key: str,
+) -> None:
+    """共有の承認と版の変更は、別のプロセスが書いた行を読んでから同じ transaction で書く。"""
+    owner = AgentRuntimeOracleCheckpointRepository(checkpoint_key=checkpoint_key)
+    created = owner.create_agent(AgentProfile(name="業務 Agent A", owner_user_uuid="owner"))
+    requested = owner.request_agent_share(created.id, note="")
+    reviewer = AgentRuntimeOracleCheckpointRepository(checkpoint_key=checkpoint_key)
+    owner.publish_agent(created.id)
+
+    with pytest.raises(EditConflictError):
+        reviewer.approve_agent_share(created.id, expected_etag=requested.sharing_etag())
+    renewed = owner.request_agent_share(created.id, note="")
+    reviewer.approve_agent_share(created.id, expected_etag=renewed.sharing_etag())
+    owner.restore_agent_version(created.id, 1)
+
+    stored = next(
+        item
+        for item in AgentRuntimeOracleCheckpointRepository(
+            checkpoint_key=checkpoint_key
+        ).list_agents()
+        if item.id == created.id
+    )
+    assert stored.owner_user_uuid is None
+    assert stored.share_request is not None
+    assert (stored.share_request.status, stored.published_version) == ("approved", 1)
 
 
 def test_run_full_body_survives_thread_delete_and_follows_entity_tombstone(
