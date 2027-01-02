@@ -52,6 +52,7 @@ import {
   sortTableRows,
   useEditableForm,
 } from "@production-ready/ui";
+import { ToolDescription } from "@/components/tools/ToolDescription";
 import {
   SettingsTestResultPanel,
   toSettingsTestResultDetails,
@@ -422,7 +423,7 @@ function McpToolsList({
       key: "description",
       header: t("settings.mcpDiscovery.descriptionColumn"),
       className: "max-w-sm text-fg-muted",
-      render: (tool) => tool.description || "-",
+      render: (tool) => (tool.description ? <ToolDescription name={tool.name} text={tool.description} /> : "-"),
     },
     {
       key: "approval",
@@ -475,7 +476,11 @@ function McpToolsList({
               <p className="min-w-0 break-words font-mono text-xs font-medium text-fg">{tool.name}</p>
               <McpToolApprovalBadge tool={tool} trusted={trusted} protocol={protocol} />
             </div>
-            <p className="text-sm leading-6 text-fg-muted">{tool.description || "-"}</p>
+            {tool.description ? (
+              <ToolDescription name={tool.name} text={tool.description} />
+            ) : (
+              <p className="text-xs text-fg-muted">-</p>
+            )}
             <dl className="grid grid-cols-1 gap-action text-xs">
               <McpToolMeta label={t("settings.mcpConnections.functionName")} value={tool.function_name ?? "-"} mono={Boolean(tool.function_name)} />
               <McpToolMeta label={t("settings.mcpDiscovery.inputSchema")} value={schemaSummary(tool.input_schema)} />

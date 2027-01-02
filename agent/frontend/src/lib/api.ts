@@ -153,6 +153,8 @@ export type {
 /** ツール権限の画面のツール（Control Plane のツールと MCP 接続のツール。#1814）。 */
 export interface ToolPolicyTool {
   name: string;
+  /** 人が読む表示名（モデルには渡さない）。 */
+  title?: string | null;
   description: string;
   /** `control-plane`（組み込みのツール）か MCP 接続の ID。 */
   server_id: string;

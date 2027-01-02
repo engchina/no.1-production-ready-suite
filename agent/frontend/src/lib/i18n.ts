@@ -1331,6 +1331,7 @@ const agentJa = {
   "automation.history.run": "実行 ID",
   "skills.reloadFailed": "スキルの最新情報を取得できませんでした",
   "settings.mcpDiscovery.schemaSummary": "{type}・{count} 項目",
+  "tool.fullDescription": "説明の全文",
   "tool.outputSchema": "出力の形式",
   "status.sideEffects": "副作用あり",
 

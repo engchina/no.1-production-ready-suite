@@ -426,6 +426,7 @@ QA に事前共有してください。
 | 398 | **個人用の資料の詳細に、Excel の表頭を推定できなかったことを出す**（#7679。`PersonalDocumentDetailPage`） | 何も出ずに、列の名前を読み違えたまま検索に使われる → 該当するシートの名前を、詳細の先頭の警告（`Banner`）に出す | 個人用の資料は確認で止めないので、取込の結果で知らせる |
 | 399 | **NL2SQL のテーブル・ビュー・データの管理が、未取得・失敗・一部の失敗を区別して出す**（#7709・#7698・#7690・#7692） | 未取得でも「テーブルがありません」→「DB 構造をまだ取得していません」と「DB 構造を再取得」。削除・「データを空にする」の失敗は英語の DB の文だけ → 操作の文・日本語の原因と対処・「詳細」。アップロードは失敗の行があっても緑の通知 → 警告・エラーの案内と行数。アップロード先は先頭の表が選択中 → 未選択で始まる | 表が無い・成功した・選んだと、事実と違うことを伝えていた |
 | 400 | **処理の設定を変えた後は、前の成果物を使う工程を理由つきで選べなくする**（#7700。文書の詳細の「その他の操作」と承認、言語資源の再処理の「再処理を始める工程」） | どの工程からでも再処理でき、変えた設定が結果に反映されない → 設定が変わった工程より後は選べず、選択肢の下（承認は操作の結果の欄）に始める工程を出す。`SelectField` の補足と選べない理由は、選択肢の名前の幅で折り返す → 行の幅で折り返す | 前の設定で作った結果を、今の設定で作ったものと見せないため |
+| 411 | **ツールの説明を、一覧では 2 行まで、詳細では Markdown で出す**（#7681。Agent のツール権限・外部接続のツールの一覧・ツールの詳細） | モデルに渡す説明の全文が「## Step 1: …」の記号ごと 1 つの段落で出て、1 行が画面の高さを大きく使う → 一覧は先頭の段落を 2 行までと「説明の全文」（開くと見出し・段落・箇条書きで出る）、詳細は最初から Markdown。表示名のあるツールは名前の下に添える | 一覧でツールの役割を見比べられるようにするため。モデルに渡す文は変えない |
 
 確認カードの質問見出しは、青い外枠を表示しない。読み上げのための自動フォーカスと操作部品のキーボードフォーカス表示は維持する（#3118）。
 
@@ -433,6 +434,7 @@ QA に事前共有してください。
 
 | 対象 | 変更 |
 |---|---|
+| `ClampedText`（#7681） | **省略可の prop** `onClampedChange` を足した。渡さなければ今までと同じ |
 | `createUiStore` / `Sidebar` / `productLinks`（#7351） | **非互換。** `createUiStore()` は引数を取らない（`CreateUiStoreOptions` を**削除**。保存の key は `UI_STORAGE_KEY` の 1 つ。製品ごとの前の保存は読まない）。`Sidebar` に `products?: ProductLink[]`、`SidebarLabels` に `switchProduct?` を追加。**新規 export** `productLinks` / `ProductId` / `ProductLink`。`@production-ready/system-settings` の `QUESTION_TEMPLATES_NAV_ITEM` を**削除**し、`aiUseNavItems` に置き換える |
 | `EvidenceReader` / `SourceDownloadLink`（#7271） | **非互換。** `EvidenceReader` の `downloadUrl` を**削除**。**新規 export** `SourceDownloadLink`（`href`）。根拠の原文を出す画面は、形式によらず原文の上に 1 つ置く |
 | `SearchField` / `ListPickerSheet`（#6298） | **非互換。** `SearchFieldProps` から `labelHidden` を**削除**（常に見えるラベルを出さない。渡していた所は消す）。`label` は読み上げの名前で、`placeholder` を省くと `label` を placeholder に出す。`ListPicker` / `ListPickerSheet` の `search` も同じ型。e2e の検査に**新規** `findToolbarLabelViolations` / `ToolbarLabelViolation`（`packages/ui/e2e/layout-checks.ts`）と fixture `withToolbarLabelCheck`（`packages/ui/e2e/toolbar-label-fixture.ts`） |
