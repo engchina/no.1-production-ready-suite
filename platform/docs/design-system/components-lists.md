@@ -157,7 +157,7 @@ export interface RowTitleButtonProps
 | `type="button"` の文字だけのボタン（共有 `Button` は使わない）。`aria-label`・`aria-describedby`・`data-*`・`disabled`・`ref` はそのまま渡す | 情報一覧の構造コントロールで、アクションボタンの枠・高さを持たせない。詳細を閉じたときのフォーカスの戻り先を `data-*` や `ref` で探せる |
 | 選択の状態は `aria-current="true"` だけ。見た目は行（`DataTable` の `selectedRowKey`）やカードが持つ | 行とボタンの両方が同じ意味の「現在の項目」を持つ（行は背景と左バー、ボタンは Tab で届いたときの読み上げ）。`DataTable` は行の中のボタンのクリックで `onRowClick` を重ねて呼ばない |
 | `maxLines` の切り詰めは `ResizeObserver` で `scrollHeight > clientHeight` を測り、切り詰めているときだけ `Tooltip`（`describe={false}`）を有効にする。文言は `rowTitleTooltipText`（先頭 120 文字 + 「…」） | 切り詰めていない題名に同じ文言の吹き出しを出さない。読み上げ名は全文なので説明として二重に結び付けない。長い全文の吹き出しで一覧を覆わない |
-| 広い幅で列に出す補足は `wideFrom` で隠す。`subtitle` の中身に `lg:hidden` を書かない（#7673） | 中身だけを隠すと補足の上の余白が残り、題名が同じ行のほかの列より上にずれる |
+| 広い幅で列に出す補足は `wideFrom` で隠す。`subtitle` の全体に `lg:hidden` を書かない（#7673） | 中身だけを隠すと補足の上の余白が残り、題名が同じ行のほかの列より上にずれる |
 | class は `pr-touch-target relative`（タッチ端末の当たり判定）と、題名の `group-hover/row-title:underline` | Button の `--button-height-*` と同じく入力方式で判定し、見た目は変えない |
 
 - 製品の置き換え（#421）: RAG（フィードバック・検索・回答プロファイルの管理・検索・回答プロファイルの用語 / ルール）、Agent（エージェント・承認・ツール・メモリ・MCP サーバー・Skill・Plugin・マーケットプレイス・Run）、NL2SQL（プロファイル・DB 管理のオブジェクト一覧・データ管理の対象の選択・フィードバック管理のエントリ）、system-settings（ユーザー・ロール・ロール権限。`SecurityIdentityRowTitleButton`）。

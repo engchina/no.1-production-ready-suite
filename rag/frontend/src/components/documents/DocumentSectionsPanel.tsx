@@ -325,8 +325,8 @@ export function DocumentSectionsPanel({
               {draft.map((section, index) => {
                 const fieldErrors = submitted ? errors.get(section.id) : undefined;
                 const title = section.title.trim() || t("sections.untitled");
-                // ページの欄は数字の幅しか無いので、範囲の誤りは行の下に全幅で 1 つにまとめる（#7663）。
-                const pageError = [...new Set([fieldErrors?.page_start, fieldErrors?.page_end])].filter(Boolean).join("");
+                // ページの欄は数字の幅しか無いので、範囲の誤りは行の下に全幅でまとめる（#7663）。
+                const pageError = [fieldErrors?.page_start, fieldErrors?.page_end].filter(Boolean).join("");
                 const pageErrorId = `section-pages-error-${section.id}`;
                 const pageErrorProps = (error: string | undefined) =>
                   error ? { "aria-invalid": true, "aria-describedby": pageErrorId } : {};

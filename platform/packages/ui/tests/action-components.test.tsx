@@ -188,6 +188,8 @@ describe("FormActionBar", () => {
           dangerActions={danger ? [{ id: "delete", label: "削除", onClick: noop }] : []}
         />
       );
+    // 結果がまだ無く、渡した部品が何も描かないときは、空の行の余白を残さない。
+    expect(html(true)).toMatch(/data-form-action-status="" class="[^"]*\bempty:hidden\b/);
     expect(html(false)).toMatch(/data-form-action-status="" class="[^"]*sm:flex-\[1_1_20rem\]/);
     expect(html(true)).toMatch(/data-form-action-status="" class="[^"]*sm:basis-full/);
     expect(html(true).indexOf(">その他の操作<")).toBeLessThan(html(true).indexOf("失敗の文"));
