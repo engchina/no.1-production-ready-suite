@@ -2258,7 +2258,7 @@ const nl2sqlJa = {
   "dataMgmt.csv.partialSummary": "一部の行をアップロードできませんでした。",
   "dataMgmt.csv.partialDetail": "成功 {success} 行・失敗 {failed} 行。失敗した行だけを直して、もう一度アップロードしてください。",
   "dataMgmt.csv.unchanged": "テーブルのデータは変わっていません。",
-  "dataMgmt.csv.unmatchedSummary": "テーブルに無い列は取り込んでいません。下の「不一致列」を確かめてください。",
+  "dataMgmt.csv.unmatchedSummary": "テーブルに無い列は取り込んでいません。「不一致列」を確かめてください。",
   "dataMgmt.csv.rowErrors": "行エラー(先頭 5 件)",
   "dataMgmt.csv.preview": "プレビュー(先頭 5 行)",
   "dataMgmt.section.importHint": "Excel/CSV から新規テーブルを作成または追記します。",
