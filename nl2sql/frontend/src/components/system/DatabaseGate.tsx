@@ -17,6 +17,8 @@ import {
   supersedeDatabaseUnavailableProbe,
   type DatabaseOperationalFailure,
 } from "@production-ready/system-settings/sql-screens/lib/database-load-error";
+import { CAPABILITY_PERMISSIONS } from "@production-ready/system-settings/sql-screens/lib/permissions";
+import { useAuth } from "@/features/security/AuthProvider";
 import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import {
@@ -50,7 +52,10 @@ export function DatabaseGate({ children }: { children: ReactNode }) {
   );
 }
 
-/** 保存領域（persisted snapshot / incremental store）の確認と自動復旧。 */
+/**
+ * 保存領域（persisted snapshot / incremental store）の確認と自動復旧。復旧の権限が無い利用者には復旧を送らず
+ * （403 で権限なしの画面へ移る）、案内と状態の取り直しだけにする（#7654）。
+ */
 function PersistenceGate({
   children,
   renderNotice,
@@ -59,6 +64,7 @@ function PersistenceGate({
   const queryClient = useQueryClient();
   const persistence = usePersistenceStatus();
   const recover = useRecoverPersistence();
+  const canRecover = useAuth().hasPermission(CAPABILITY_PERMISSIONS.persistenceRecover);
 
   // 業務 API の失敗から保存領域の不通を確かめた通知で、今の状態を置き換える。
   useEffect(() => {
@@ -75,17 +81,17 @@ function PersistenceGate({
   }, [queryClient]);
 
   useEffect(() => {
-    if (!persistence.data || persistence.data.ready || recover.isPending || recover.isError) {
+    if (!canRecover || !persistence.data || persistence.data.ready || recover.isPending || recover.isError) {
       return;
     }
     recover.mutate();
-  }, [persistence.data, recover]);
+  }, [canRecover, persistence.data, recover]);
 
   const retry = async () => {
     supersedeDatabaseUnavailableProbe();
     recover.reset();
     const result = await persistence.refetch();
-    if (result.data?.ready) return;
+    if (result.data?.ready || !canRecover) return;
     try {
       await recover.mutateAsync();
     } catch {

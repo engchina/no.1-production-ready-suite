@@ -4,7 +4,7 @@ import pytest
 
 from app.rag.ingestion_quality import (
     build_ingestion_quality_report,
-    requires_review,
+    review_required_warnings,
 )
 from app.schemas.extraction import (
     DocumentElement,
@@ -120,7 +120,7 @@ def test_new_quality_report_preserves_review_required_warning(
         warnings=[warning] if warning else [],
     )
     report = build_ingestion_quality_report(extraction)
-    assert requires_review(report) is expected_review
+    assert bool(review_required_warnings(report.quality_warnings)) is expected_review
 
 
 def test_risk_level_ignores_exception_type_suffix_on_warning_codes() -> None:

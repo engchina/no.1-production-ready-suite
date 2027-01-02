@@ -27,6 +27,9 @@ export const personalDocumentsJa = {
   "personalDocuments.delete.done": "「{name}」を削除しました。",
   "personalDocuments.delete.failed": "資料を削除できませんでした。",
   "personalDocuments.detail.failed": "取り込めませんでした",
+  "personalDocuments.detail.headerUnread": "Excel の表頭を推定できませんでした",
+  "personalDocuments.detail.headerUnreadBody":
+    "シート「{sheets}」の列の名前を正しく読めていない可能性があります。表頭の行を付けたファイルを登録し直してください。",
   "personalDocuments.switch": "個人用の資料も検索",
   "personalDocuments.badge": "個人用",
   "personalDocuments.history": "個人用の資料",

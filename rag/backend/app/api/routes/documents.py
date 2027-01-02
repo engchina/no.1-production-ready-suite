@@ -144,6 +144,7 @@ from app.rag.ingestion import (
 from app.rag.ingestion_attempt_receipts import AttemptReceipt, attempt_receipt_scope
 from app.rag.ingestion_language import artifact_language_compatible, ingestion_release_scope
 from app.rag.ingestion_progress import track_ingestion_progress
+from app.rag.ingestion_quality import review_required_warnings
 from app.rag.ingestion_worker import request_ingestion_worker_wakeup
 from app.rag.kb_adapter_config import (
     KbAdapterConfigError,
@@ -1362,6 +1363,24 @@ _RECIPE_STEP_MATRIX: dict[FileStatus, tuple[DocumentRecipeStepStatus, ...]] = {
 _AUTO_ADVANCE_HANDOFF_GRACE = timedelta(seconds=30)
 
 
+def _recipe_review_warnings(row: Mapping[str, object]) -> list[str]:
+    """レシピの今の抽出の品質の warning のうち、抽出の確認で止める理由になるもの。"""
+    warnings = row.get("extraction_quality_warnings")
+    return review_required_warnings(warnings) if isinstance(warnings, list) else []
+
+
+def _advances_to_chunk(row: Mapping[str, object], settings: Settings) -> bool:
+    """抽出の後、確認を待たずに Chunk 作成へ進むか（job の投入と工程の表示の両方が使う）。
+
+    「抽出後に Chunk 作成へ進む」が有効でも、確認が要る品質の warning（表頭を推定できない Excel
+    など。#1229）があれば止める。個人用の資料は確認する画面が無いので、止めずに進めて結果に理由を
+    出す（D-7274）。
+    """
+    if row.get("document_personal"):
+        return True
+    return settings.rag_auto_chunk_after_extract_enabled and not _recipe_review_warnings(row)
+
+
 def _recipe_steps(
     row: Mapping[str, object],
     jobs: list[IngestionJob],
@@ -1602,10 +1621,11 @@ async def _document_recipe_view(
         needs_reprocessing=revision_changed or bool(changed_fields),
         reprocessing_changed_fields=changed_fields,
         error_message=(str(row["error_message"]) if row.get("error_message") else None),
+        review_warnings=_recipe_review_warnings(row),
         steps=_recipe_steps(
             row,
             jobs,
-            auto_chunk_after_extract=recipe_settings.rag_auto_chunk_after_extract_enabled,
+            auto_chunk_after_extract=_advances_to_chunk(row, recipe_settings),
             queue_positions=queue_positions,
             queue_concurrency=get_settings().ingestion_queue_concurrency(),
         ),
@@ -3391,10 +3411,10 @@ async def _materialize_experiment_candidate(
     candidate_settings = apply_staging_runtime(candidate_settings, job.settings_overrides or {})
     if detail.personal:
         # 個人用の資料には工程を進める画面が無いので、確認で止めずに検索できるまで進める（#7274）。
+        # 抽出の後は _advances_to_chunk が決める。
         candidate_settings = candidate_settings.model_copy(
             update={
                 "rag_auto_parse_after_preprocess_enabled": True,
-                "rag_auto_chunk_after_extract_enabled": True,
                 "rag_auto_index_after_chunk_enabled": True,
             }
         )
@@ -3437,7 +3457,6 @@ async def _materialize_experiment_candidate(
         build_id=f"{job.id}:{job.attempt_count}",
         job_fence=job_fence,
     )
-    extraction_recipe_id = compute_extraction_recipe_id(detail.content_sha256, candidate_settings)
     # 解析後の本文が正本の文書と同じなら、重複として止める(#5313)。
     duplicate_gate = extracted_text_duplicate_gate(
         oracle,
@@ -3609,10 +3628,6 @@ async def _materialize_experiment_candidate(
                 else detail.content_type or "application/octet-stream"
             ),
             source_profile=source_profile,
-            chunk_set_id=candidate_chunk_set_id,
-            # 成功の監査は active への切り替えの後に記録する(REVIEW / PREPROCESSED で止まる場合は
-            # 索引まで進まないため、記録するものが無い)。
-            record_outcome=False,
             original_object_storage_path=detail.object_storage_path,
             prepared_artifact=prepared_artifact,
             manage_document_state=False,
@@ -3623,27 +3638,16 @@ async def _materialize_experiment_candidate(
             extracted_text_gate=duplicate_gate,
         )
         recipe_row = await oracle.get_document_recipe(job.document_id, recipe_id)
-        recipe_status = (
-            FileStatus(str(recipe_row.get("status")))
-            if recipe_row is not None
-            else FileStatus.ERROR
+        # pipeline.ingest はファイル準備の後(PREPROCESSED)か抽出の後(REVIEW)で止まる。
+        # 現在の EXTRACT ジョブがまだ RUNNING のため、ここで CHUNK ジョブを作ると
+        # レシピ行ロックのガード(同一レシピの QUEUED/RUNNING 拒否)で弾かれる。
+        # 投入は呼び出し側が現在ジョブ SUCCEEDED 後に行うので、決定だけ返す。
+        advances = (
+            recipe_row is not None
+            and recipe_row.get("status") == FileStatus.REVIEW.value
+            and _advances_to_chunk(recipe_row, candidate_settings)
         )
-        if (
-            recipe_status == FileStatus.REVIEW
-            and candidate_settings.rag_auto_chunk_after_extract_enabled
-        ):
-            # 現在の EXTRACT ジョブがまだ RUNNING のため、ここで CHUNK ジョブを作ると
-            # レシピ行ロックのガード(同一レシピの QUEUED/RUNNING 拒否)で弾かれる。
-            # 投入は呼び出し側が現在ジョブ SUCCEEDED 後に行うので、決定だけ返す。
-            return _RecipeJobResult(next_phase=IngestionJobPhase.CHUNK)
-        if recipe_status in {FileStatus.PREPROCESSED, FileStatus.REVIEW}:
-            return _RecipeJobResult()
-        active_extraction_recipe_id = (
-            recipe_row.get("active_extraction_recipe_id") if recipe_row is not None else None
-        )
-        if active_extraction_recipe_id is None:
-            raise IngestionUserError("索引対象の抽出結果が見つかりません。")
-        extraction_recipe_id = str(active_extraction_recipe_id)
+        return _RecipeJobResult(next_phase=IngestionJobPhase.CHUNK if advances else None)
 
     chunk_count = await oracle.count_chunk_set_chunks(candidate_chunk_set_id)
     await oracle.upsert_chunk_set(

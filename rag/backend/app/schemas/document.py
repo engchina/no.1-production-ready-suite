@@ -785,6 +785,10 @@ class DocumentRecipeView(BaseModel):
         default_factory=list, description="配信中の索引の記録から違いを確認できた処理設定の項目。"
     )
     error_message: str | None = None
+    review_warnings: list[str] = Field(
+        default_factory=list,
+        description="抽出の品質の warning のうち、抽出の確認で止める理由になるもの。",
+    )
     steps: list[DocumentRecipeStep] = Field(default_factory=list)
     created_at: UtcDatetime
     updated_at: UtcDatetime
