@@ -14,7 +14,7 @@ export const uploadJa = {
   "upload.openFileList": "文書インデックスを開く",
   "upload.reselectFailed": "失敗した {count} 件を選び直す",
   "upload.leaveNote": "ほかの画面へ移っても送信は続きます。タブを閉じるか再読み込みすると止まります。",
-  "upload.cancelled": "送信を中止しました。送り終えたファイルはありません。選んだファイルは残しています。",
+  "upload.cancelled": "送信を中止しました。保存したファイルはありません。選んだファイルは残しています。",
   "upload.cancelled.notSent": "送信を中止したため、送っていません。",
   "upload.away.failed": "{count} 件をアップロードできませんでした。",
   "upload.away.done": "{count} 件をアップロードしました。",
