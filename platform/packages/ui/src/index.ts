@@ -75,6 +75,7 @@ export {
 } from "./lib/tabular-data";
 export {
   excerptHasTable,
+  excerptDisplayText,
   excerptPlainText,
   parseExcerpt,
   type ExcerptBlock,

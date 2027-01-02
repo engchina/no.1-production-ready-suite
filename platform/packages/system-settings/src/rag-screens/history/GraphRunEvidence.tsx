@@ -1,4 +1,4 @@
-import { Banner, Button, Disclosure } from "@production-ready/ui";
+import { Banner, Button, Disclosure, ExcerptContent } from "@production-ready/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { BookOpen, Route } from "lucide-react";
@@ -65,7 +65,7 @@ export function GraphRunEvidence({ runId }: { runId: string }) {
           summaryProps={{ id: prefix + item.id }}
           summary={`[${index + 1}] ${names.get(item.kb_id) ?? ""}`}
           description={t("graph.source", { document: item.document_id, chunk: item.chunk_id })}>
-          <p className="whitespace-pre-wrap">{item.text}</p>
+          <ExcerptContent text={item.text} />
         </Disclosure>)}
       </section>
     </div>}

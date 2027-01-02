@@ -79,7 +79,7 @@ function evidenceItem(chunkId: string, overrides: Record<string, unknown> = {}) 
   };
 }
 
-function seedRun(mockApi: MockApi, excerptA?: string) {
+function seedRun(mockApi: MockApi, excerptA?: string, quoteA = "申請は 30 日前までに行います。") {
   mockApi.state.runs.push({
     id: RUN_ID,
     goal: GOAL,
@@ -118,7 +118,7 @@ function seedRun(mockApi: MockApi, excerptA?: string) {
           cited: 2,
           markers: [{ text: "【証拠 ID: 0f3a9c2…:7】", chunk_ids: [CHUNK_A] }],
           references: [
-            { quote: "申請は 30 日前までに行います。", chunk_ids: [CHUNK_A] },
+            { quote: quoteA, chunk_ids: [CHUNK_A] },
             { quote: "承認は担当の部署が行います。", chunk_ids: [CHUNK_B] },
           ],
           citation_lines: [],
@@ -297,16 +297,51 @@ for (const viewport of VIEWPORTS) {
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
 
-    // 根拠のカードの 3 行の抜粋は「セル | セル」の行の文字。
+    // 根拠のカードの 3 行の抜粋は「セル / セル」の行の文字。
     const evidence = turn.getByTestId("answer-citations");
     await evidence.locator("summary").click();
     const card = evidence.getByTestId("evidence-card").nth(0);
     await expect(card.getByTestId("citation-text")).toHaveText(
-      "見出し A\n項目 | 記録内容 | 備考\n区分 X | 合成の記録の本文。長い文の折り返しを確かめるための合成の文です。 | なし\n区分 Y | A&B 二行目 | 合成"
+      "見出し A\n項目 / 記録内容 / 備考\n区分 X / 合成の記録の本文。長い文の折り返しを確かめるための合成の文です。 / なし\n区分 Y / A&B 二行目 / 合成"
     );
     await expect(card.getByRole("table")).toHaveCount(0);
     await card.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`evidence-table-card-${viewport.name}.png`) });
+  });
+}
+
+const TABLE_ROWS = ["| 受付 | 月曜 | 1201 |", "| 点検 | 火曜 | 1302 |", "| 貸出 | 木曜 | 1405 |"];
+const TABLE_HEADER = "| 係 | 担当曜日 | 内線 |\n| --- | --- | --- |";
+
+for (const viewport of VIEWPORTS) {
+  test(`根拠の Markdown の表を、参考情報・サイドパネルでは表、カードでは行の文字で出す（#7682。${viewport.name}）`, { tag: "@responsive" }, async ({ page, mockApi }) => {
+    seedRun(mockApi, `3 章 連絡先\n${TABLE_HEADER}\n${TABLE_ROWS.join("\n")}`, `${TABLE_HEADER}\n${TABLE_ROWS[1]}`);
+    await serveSourcePreviews(page);
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await page.goto("/chat");
+    await openThread(page);
+    const turn = page.getByTestId(`chat-turn-${RUN_ID}`);
+    const reference = turn.getByTestId(`chat-answer-${RUN_ID}`).getByTestId("answer-section").last();
+    await expect(reference.getByRole("table").getByRole("columnheader")).toHaveText(["係", "担当曜日", "内線"]);
+    await expect(reference.getByRole("table").getByRole("cell")).toHaveText(["点検", "火曜", "1302"]);
+    await expect(reference).not.toContainText(/\||---/);
+    await expect(reference).toContainText("「承認は担当の部署が行います。」");
+
+    await reference.getByTestId("answer-citation-link").first().click();
+    const sheet = page.getByRole("dialog", { name: "回答の根拠" });
+    await sheet.getByTestId("evidence-excerpt-toggle").click();
+    const excerpt = sheet.getByTestId("evidence-source-summary").getByTestId("citation-text");
+    await expect(excerpt.getByRole("table").getByRole("row")).toHaveCount(4);
+    await expect(excerpt).not.toContainText(/\||---/);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+
+    const evidence = turn.getByTestId("answer-citations");
+    await evidence.locator("summary").click();
+    await expect(evidence.getByTestId("evidence-card").nth(0).getByTestId("citation-text")).toHaveText(
+      "3 章 連絡先\n係 / 担当曜日 / 内線\n受付 / 月曜 / 1201\n点検 / 火曜 / 1302\n貸出 / 木曜 / 1405"
+    );
+    await expectNoHorizontalOverflow(page);
   });
 }
 

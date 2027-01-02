@@ -1,5 +1,4 @@
-import { Disclosure } from "@production-ready/ui";
-import type { ReactNode } from "react";
+import { Disclosure, ExcerptContent } from "@production-ready/ui";
 import { t } from "../lib/i18n";
 import type { Result } from "./graph";
 
@@ -40,8 +39,10 @@ export function sourceHeadings(result: Result, known: ReadonlyMap<string, string
 }
 
 /** 原文の引用の枠。Wiki 検索の原文と同じ見た目（#7146）。 */
-export function SourceQuote({ lang, children }: { lang?: string; children: ReactNode }) {
-  return <p lang={lang} className="wiki-source-prose whitespace-pre-wrap rounded-md border-l-2 border-accent-fg bg-surface-sunken p-frame text-sm [overflow-wrap:anywhere]">{children}</p>;
+export function SourceQuote({ text }: { text: string }) {
+  return <div className="wiki-source-prose rounded-md border-l-2 border-accent-fg bg-surface-sunken p-frame text-sm [overflow-wrap:anywhere]">
+    <ExcerptContent text={text} />
+  </div>;
 }
 
 export function GraphSource({ heading, source, documentOnly = false }: {

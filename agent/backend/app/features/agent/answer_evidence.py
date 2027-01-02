@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import functools
+import itertools
 import re
 import sys
 import unicodedata
@@ -527,6 +528,12 @@ _PAGE = re.compile(
 # 抜粋の中の HTML の印（表の抜粋）と、原文を文に分ける区切り。
 _TAG = re.compile(r"<[^>]+>")
 _SENTENCE_END = re.compile(r"(?<=[。！？!?])|\n+")
+# 文書の表の行のセルの区切り（`\|` は文字）と、区切りの行のセル、Markdown の見出しの行。
+_CELL_SEPARATOR = re.compile(r"(?<!\\)\|")
+_TABLE_RULE = re.compile(r":?-+:?")
+_MARKDOWN_HEADING = re.compile(r"\s*#{1,6}\s+\S")
+# 表の引用のセルを縮めるときの最小の長さ。
+_MIN_QUOTE_CELL_CHARACTERS = 20
 _MIN_FILE_STEM_CHARS = 3
 
 
@@ -631,26 +638,81 @@ def _text_bound(answer: str, items: Sequence[Mapping[str, Any]]) -> dict[str, li
     return bound
 
 
+def _table_cells(line: str) -> list[str] | None:
+    """`|` で始まる行（文書の表の行。終わりで切れた行を含む）のセル。表の行でなければ None。"""
+    row = line.strip()
+    if not row.startswith("|"):
+        return None
+    cells = [cell.strip() for cell in _CELL_SEPARATOR.split(row[1:])]
+    return (cells if cells[-1] else cells[:-1]) or None
+
+
+def _table_quotes(rows: list[list[str]]) -> list[tuple[str, str]]:
+    """表のデータの行ごとの（照合に使う行の文, 引用）。引用は見出しの行と組にする（#7682）。
+
+    画面が表として描けるよう、改行と区切りの行を付けた Markdown の表にする。長いときは行を切らずに
+    セルを縮める。区切りの行の無い表は、画面と同じく先頭の行を見出しとして扱う。データの行が無ければ空。
+    """
+    separated = len(rows) > 1 and all(_TABLE_RULE.fullmatch(cell) for cell in rows[1])
+    limit = max(_MIN_QUOTE_CELL_CHARACTERS, REFERENCE_QUOTE_CHARACTERS // max(map(len, rows)))
+
+    def line(cells: list[str]) -> str:
+        shown = (cell if len(cell) <= limit else cell[:limit].rstrip() + "…" for cell in cells)
+        return "| " + " | ".join(shown) + " |"
+
+    header = f"{line(rows[0])}\n{line(['---'] * len(rows[0]))}"
+    return [
+        (" ".join(cells), f"{header}\n{line(cells)}")
+        for cells in rows[2 if separated else 1 :]
+        if any(cells)
+    ]
+
+
+def _quote_candidates(excerpt: str) -> list[tuple[str, str]]:
+    """抜粋の引用の候補（照合に使う文, 引用）。文は 1 文ずつ、表はデータの行ごと。
+
+    見出しの行だけの引用は値が無く読めないので、表の見出しの行は候補にしない（#7682）。Markdown の
+    見出しの行と、見出しかデータか決まらない 1 行だけの表は、ほかに候補が無いときだけ使う。どれも
+    行の形だけで見分ける。
+    """
+    found: list[tuple[str, str]] = []
+    headings: list[tuple[str, str]] = []
+    for is_table, group in itertools.groupby(
+        excerpt.split("\n"), key=lambda line: _table_cells(line) is not None
+    ):
+        lines = list(group)
+        if is_table:
+            rows = [_table_cells(line) or [] for line in lines]
+            found.extend(_table_quotes(rows))
+            if len(rows) == 1 and (row := " ".join(filter(None, rows[0]))):
+                headings.append((row, row))
+            continue
+        for line in lines:
+            target = headings if _MARKDOWN_HEADING.match(line) else found
+            sentences = (" ".join(part.split()) for part in _SENTENCE_END.split(line))
+            target.extend((sentence, sentence) for sentence in sentences if sentence)
+    return found or headings
+
+
 def _reference_quote(item: Mapping[str, Any], passages: Sequence[str]) -> str:
     """「参考情報」に出す根拠の原文（抜粋の中で、結び付けた段落と最も多くの特徴が当たる文）。
 
-    当たる文が無ければ抜粋の先頭の文。`REFERENCE_QUOTE_CHARACTERS` を超えたら縮めて「…」を付ける。
-    原文の文字は変えない（表の抜粋の HTML の印だけを除き、空白をつめる）。
+    当たる文が無ければ抜粋の先頭の候補（`_quote_candidates`）。文が `REFERENCE_QUOTE_CHARACTERS` を
+    超えたら縮めて「…」を付ける。原文の文字は変えない（表の抜粋の HTML の印だけを除き、空白を
+    つめる）。表の行は見出しの行と組にした Markdown の表で返す。引用にできる行が無ければ空の文字列。
     """
-    excerpt = _TAG.sub(" ", str(item.get("excerpt") or ""))
-    sentences = [" ".join(part.split()) for part in _SENTENCE_END.split(excerpt)]
-    sentences = [sentence for sentence in sentences if sentence]
-    if not sentences:
+    candidates = _quote_candidates(_TAG.sub(" ", str(item.get("excerpt") or "")))
+    if not candidates:
         return ""
     features = [answer_features(passage) for passage in passages]
-    best, score = sentences[0], 0
-    for sentence in sentences:
+    best, score = candidates[0][1], 0
+    for text, quote in candidates:
         evidence = EvidenceText()
-        evidence.add(sentence, [])
+        evidence.add(text, [])
         found = sum(len(matched_features(feature, evidence)) for feature in features)
         if found > score:
-            best, score = sentence, found
-    if len(best) > REFERENCE_QUOTE_CHARACTERS:
+            best, score = quote, found
+    if "\n" not in best and len(best) > REFERENCE_QUOTE_CHARACTERS:
         return best[:REFERENCE_QUOTE_CHARACTERS].rstrip() + "…"
     return best
 
