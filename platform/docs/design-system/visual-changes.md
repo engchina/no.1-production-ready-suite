@@ -451,6 +451,7 @@ QA に事前共有してください。
 | 423 | **RAG の回答の「根拠：」の行から原文を開ける**（#7758。チャット・実行の詳細・共有された会話） | 行が本文と同じ黒い文字で、押しても何も開かない → 本文が RAG 検索と同じ部品になり、強調色で番号の付いた行を押すと、その行の原文が右のシートで開く。節の見出しは太字、「・」の項目は箇条書きになる。今の権限で見られない資料だけを指す行は出さない | RAG が決めた行ごとの根拠が、チャットの画面まで届いていなかったため |
 | 424 | **業務 Agent を画面から削除する**（#7699。Agent の業務 Agent の一覧と詳細。名前の表示は自動実行・品質評価・実行の詳細） | 削除の操作が無く、無効にするだけ → 一覧の行の「…」と詳細の「その他の操作」に「削除」（組み込みには出さない）。確認の窓を通し、有効な自動実行か終わっていない実行があれば理由を Toast で出す。削除した業務 Agent の名前は、ID や「見つかりません」→「削除した業務 Agent」 |
 | 425 | **業務 Agent が削除された・使えない自分の会話に「ダウンロード」と「削除」を出す**（#7699・D-7699。共通のチャット。3 製品） | 閲覧だけで、会話の上端の行は「新しい会話」だけ → 「ダウンロード」と、履歴の行と同じ「削除」（確認のダイアログつき）が並び（375px では操作のボタンを 2 行目に分ける）、回答にも「ダウンロード」が出る。案内の文は「会話の閲覧・ダウンロード・削除だけできます。…」。ほかの利用者の会話（system_admin の閲覧）と質問の可否は今までどおり |
+| 520 | **狭い画面のチャットで、回答を読む領域が画面の高さの 4 割以上になる**（#7676。1024px 未満の 3 製品のチャットと NL2SQL の DB 管理チャット。1024px 以上は変わらない） | 見出しが最大 3 段、設定が 3 段で、回答の領域は約 2 割、画面の下に空きが残る → 領域が画面の下まで伸びる。見出しは 1 段で、共有・ダウンロード・削除は「…」（会話の操作）。質問テンプレート・回答するモデル・個人用の資料と、変えられない間の業務 Agent は「設定」に畳み、今のモデルの名前を横に出す。入力欄は 1 行から始まり、送信は右に並ぶ。高さ 480px 未満の横向きの画面はページ全体でスクロールする | 機能を足すたびに固定の段が増え、残りが回答の領域になっていた |
 
 確認カードの質問見出しは、青い外枠を表示しない。読み上げのための自動フォーカスと操作部品のキーボードフォーカス表示は維持する（#3118）。
 
@@ -458,6 +459,7 @@ QA に事前共有してください。
 
 | 対象 | 変更 |
 |---|---|
+| `ChatLayout` / `ChatComposer` / `ChatShareButton`（#7676） | **非互換。** `ChatLayout` の `download` は `ChatDownloadMenu` でなく `{ onDownload, disabled? }`、`share` / `remove` は `{ button, action, panel? }`（`ChatLayoutAction`）を受ける。`ChatShareButton` を**削除**し、`useChatShare` に置き換える。`ChatComposer` に `settings`・`narrowPlaceholder`、`FieldActionRow` に `inline`、`useChatHistoryActions` に `deleteAction` を追加。**新規 export** `ChatComposerSettings` / `chatModelSummary` |
 | `ClampedText`（#7681） | **省略可の prop** `onClampedChange` を足した。渡さなければ今までと同じ |
 | `createUiStore` / `Sidebar` / `productLinks`（#7351） | **非互換。** `createUiStore()` は引数を取らない（`CreateUiStoreOptions` を**削除**。保存の key は `UI_STORAGE_KEY` の 1 つ。製品ごとの前の保存は読まない）。`Sidebar` に `products?: ProductLink[]`、`SidebarLabels` に `switchProduct?` を追加。**新規 export** `productLinks` / `ProductId` / `ProductLink`。`@production-ready/system-settings` の `QUESTION_TEMPLATES_NAV_ITEM` を**削除**し、`aiUseNavItems` に置き換える |
 | `EvidenceReader` / `SourceDownloadLink`（#7271） | **非互換。** `EvidenceReader` の `downloadUrl` を**削除**。**新規 export** `SourceDownloadLink`（`href`）。根拠の原文を出す画面は、形式によらず原文の上に 1 つ置く |

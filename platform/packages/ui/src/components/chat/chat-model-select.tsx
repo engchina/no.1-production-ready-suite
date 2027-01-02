@@ -97,6 +97,13 @@ const LABEL = "回答するモデル";
 const DEFAULT_OPTION = "既定";
 const UNAVAILABLE = "前に選んだモデルは使えなくなりました。選び直してください。";
 
+/** 畳んだ「設定」に出す今のモデルの名前（`ChatComposer` の `settings.summary`。#7676）。選べるモデルが無ければ無し。 */
+export function chatModelSummary(selection: ChatModelSelection, defaultModelName?: string): string | undefined {
+  const { modelId, options } = selection;
+  if (options.length === 0) return undefined;
+  return options.find((model) => model.model_id === modelId)?.display_name ?? (modelId ? undefined : (defaultModelName ?? DEFAULT_OPTION));
+}
+
 /**
  * 入力欄の上の「回答するモデル」（`ChatComposer` の `options`。3 製品共通。#7234）。
  *

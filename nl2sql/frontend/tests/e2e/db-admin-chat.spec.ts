@@ -7,8 +7,9 @@
 // LLM・Oracle・会話の保存は page.route の決定論の mock に置き換える（表・列の名前は合成のもの）。
 // 各 test は playwright.config の desktop（1280px）と mobile-375 の両方で動く。
 import { checkChatHistorySearch, mockChatHistorySearch } from "../../../../platform/packages/ui/e2e/chat-history-search-scenario";
+import { expectChatMenuKeyboard, expectNarrowChatLayout, hasChatMenu, openChatSettings } from "../../../../platform/packages/ui/e2e/chat-narrow-scenario";
 import { chooseChatModel } from "../../../../platform/packages/ui/e2e/chat-model-scenario";
-import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../../platform/packages/ui/e2e/chat-download-scenario";
+import { answerDownloadPlacement, downloadChat, downloadConversation, mockChatDownloads } from "../../../../platform/packages/ui/e2e/chat-download-scenario";
 import { expect, test, type Page, type Request, type Route } from "./_helpers/test";
 import { mockDatabaseGateReady, systemAdminMe } from "./_helpers/database-gate";
 import { openSidebarNav } from "./_helpers/sidebar-nav";
@@ -1585,12 +1586,12 @@ test("会話全体と 1 つの回答を Word・Excel で保存する（#7302）"
   });
   const downloads = await mockChatDownloads(page);
   await page.goto("/db-admin-chat");
-  const whole = page.getByRole("button", { name: "ダウンロード（会話全体）" });
-  await expect(whole).toBeDisabled();
+  const narrow = await hasChatMenu(page, "db-admin-chat");
+  await expect(page.getByTestId(narrow ? "db-admin-chat-menu-trigger" : "chat-download-conversation")).toBeDisabled();
   await openFromHistory(page, "会話 A");
   const turns = page.getByTestId("db-admin-chat-turn");
   await expect(turns).toHaveCount(2);
-  expect(await downloadChat(page, whole, "Word")).toBe("合成の会話.docx");
+  expect(await downloadConversation(page, "Word", "db-admin-chat")).toBe("合成の会話.docx");
   const one = turns.nth(1).getByRole("button", { name: "ダウンロード（この回答）" });
   expect(await answerDownloadPlacement(one)).toEqual({ sameRow: true, rightEnd: true, separate: true });
   expect(await downloadChat(page, one, "Excel")).toBe("合成の会話.xlsx");
@@ -1630,6 +1631,7 @@ test("回答するモデルはチャットと同じ欄で選び、生成とエ�
   });
   await page.goto("/db-admin-chat");
   const model = page.getByTestId("chat-model-row").getByRole("combobox");
+  await openChatSettings(page);
   await expect(model).toContainText("既定（既定のモデル）");
   await chooseChatModel(page, "モデル B");
   await ask(page, "版を見る");
@@ -1672,4 +1674,18 @@ test("会話の履歴の行は「日時・N 往復」を 1 行で出す（#7510�
   await expect(meta).toHaveText(/^2026\/10\/17 \d{2}:30・1 往復$/);
   expect(await meta.evaluate((node) => node.getClientRects().length)).toBe(1);
   await expectNoHorizontalOverflow(page);
+});
+
+test("狭い画面でも、回答を読む領域が画面の高さの 4 割以上ある（#7676）", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  test.skip(!isMobile, "タッチ端末の大きさで確かめる");
+  const turns = Array.from({ length: 4 }, (_, index) => storedTurn(`turn-${index}`, `質問 ${index}`, generated(plan("SELECT 1 FROM DUAL"))));
+  await setup(page, {
+    conversations: [savedConversation("conversation-a", "会話 A", turns)],
+    models: [{ model_id: "model-b", display_name: "モデル B" }],
+  });
+  await page.goto("/db-admin-chat");
+  await openFromHistory(page, "会話 A");
+  await expect(page.getByTestId("db-admin-chat-turn")).toHaveCount(4);
+  await expectNarrowChatLayout(page, expect, "db-admin-chat");
+  await expectChatMenuKeyboard(page, expect, "db-admin-chat");
 });

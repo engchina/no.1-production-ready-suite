@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
+import { openChatSettings } from "../../../platform/packages/ui/e2e/chat-narrow-scenario";
 import { mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
 import { dbUser } from "./fixtures/auth";
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
@@ -170,5 +171,6 @@ test("「回答するモデル」の「既定」は、公開中の版でなく�
   });
   mockApi.state.modelDisplayNames = { "": "モデル C", "model-a": "モデル A", "model-b": "モデル B" };
   await openTryTab(page);
+  await openChatSettings(page);
   await expect(page.getByTestId("chat-model-row").getByRole("combobox")).toHaveText("既定（モデル A）");
 });

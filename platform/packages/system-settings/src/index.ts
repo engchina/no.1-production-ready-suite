@@ -568,7 +568,7 @@ export { OracleCredentialCard, type OracleCredentialCardProps } from "./oracle-c
 export { ORACLE_CREDENTIAL_MESSAGES, type OracleCredentialMessages } from "./oracle-credential/messages";
 export type { OracleCredentialCreateRequest, OracleCredentialData } from "./oracle-credential/types";
 // 会話の共有（3 製品で共有。D-7303）
-export { ChatShareButton, type ChatShareButtonProps } from "./chat-sharing/ChatShareButton";
+export { useChatShare, type ChatShareOptions } from "./chat-sharing/ChatShareButton";
 export {
   ChatHistoryTabs,
   SharedChatContent,

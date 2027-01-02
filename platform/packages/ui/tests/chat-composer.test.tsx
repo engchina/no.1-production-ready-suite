@@ -3,7 +3,7 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ChatComposer, ChatComposerOption } from "../src";
+import { ChatComposer, ChatComposerOption, type ChatComposerSettingsValue } from "../src";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -14,12 +14,14 @@ function Harness({
   initial = "",
   running = false,
   submitBlocked = false,
+  settings,
   onSubmit,
   onStop,
 }: {
   initial?: string;
   running?: boolean;
   submitBlocked?: boolean;
+  settings?: ChatComposerSettingsValue;
   onSubmit: () => void;
   onStop: () => void;
 }) {
@@ -33,6 +35,8 @@ function Harness({
       onStop={onStop}
       running={running}
       submitBlocked={submitBlocked}
+      settings={settings}
+      narrowPlaceholder="質問を入力"
       label="質問"
       placeholder="質問を入力（Enter で送信、Shift+Enter で改行）"
       sendLabel="送信"
@@ -154,5 +158,40 @@ describe("ChatComposer", () => {
     expect(textarea().disabled).toBe(false);
     act(() => send().click());
     expect(onStop).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("lg 未満の入力欄（#7676）", () => {
+  const stub = (matches: boolean) =>
+    vi.stubGlobal("matchMedia", () => ({ matches, addEventListener: () => undefined, removeEventListener: () => undefined }));
+  const draw = (settings: ChatComposerSettingsValue) =>
+    act(() => root.render(<Harness settings={settings} onSubmit={() => undefined} onStop={() => undefined} />));
+  const toggle = () => host.querySelector<HTMLElement>('[data-testid="chat-settings-toggle"]');
+  const details = () => host.querySelector<HTMLDetailsElement>('[data-testid="chat-settings"]')!;
+  const content = <p data-testid="content">質問テンプレート</p>;
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("1 行から始まり、設定は今のモデルの名前を添えた「設定」1 つに畳む", () => {
+    stub(false);
+    draw({ content, summary: "モデル A" });
+    expect(Number(textarea().rows)).toBe(1);
+    expect(textarea().placeholder).toBe("質問を入力");
+    expect(toggle()!.textContent).toBe("設定モデル A");
+    expect(details().open).toBe(false);
+  });
+
+  it("選んだモデルが使えなくなったら、開いて理由を見せる", () => {
+    stub(false);
+    draw({ content, summary: "モデル A" });
+    draw({ content, attention: true });
+    expect(details().open).toBe(true);
+  });
+
+  it("lg 以上は畳まず、行のまま出す", () => {
+    stub(true);
+    draw({ content, summary: "モデル A" });
+    expect(toggle()).toBeNull();
+    expect(host.querySelector('[data-testid="content"]')).not.toBeNull();
+    expect(textarea().placeholder).toContain("Enter で送信");
   });
 });

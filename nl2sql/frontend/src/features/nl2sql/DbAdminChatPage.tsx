@@ -11,7 +11,9 @@ import {
   Button,
   ChatAnswer,
   ChatAnswerBody,
+  ChatDownloadMenu,
   ChatModelSelect,
+  chatModelSummary,
   ChatProgress,
   RunUsedModels,
   RunProcessDetails,
@@ -58,11 +60,11 @@ import { ProgressLegacyNotice } from "@production-ready/system-settings/sql-scre
 import {
   Nl2SqlChatComposer,
   Nl2SqlChatHistoryList,
-  Nl2SqlChatDownload,
   Nl2SqlChatLayout,
   Nl2SqlChatPage,
   Nl2SqlPendingTurn,
   SQL_BLOCK_LABELS,
+  chatDownload,
   othersConversationIds,
 } from "./components/ChatScaffold";
 import { ChatLastExecutionText, ChatQueryResult, formatLastExecutedAt } from "./components/ChatSqlExecution";
@@ -193,6 +195,7 @@ export function DbAdminChatPage() {
     lastModelId: lastTurn && (lastTurn.chat_model_id || null),
   });
   const { modelId } = modelSelection;
+  const defaultModelName = chatModels.data?.default_model_name ?? undefined;
   const atLimit = turns.length >= DB_ADMIN_CHAT_TURN_LIMIT;
   const blocked =
     generating ||
@@ -395,13 +398,12 @@ export function DbAdminChatPage() {
         conversationTitleLoading={Boolean(conversationId) && conversation.isPending}
         download={
           // 他の利用者の会話では出さない（持ち主だけ。#7302）。空の会話・生成中は押せない。
-          readOnly ? null : (
-            <Nl2SqlChatDownload
-              scope="conversation"
-              path={`/api/nl2sql/db-admin-chat/conversations/${conversationId}/export`}
-              disabled={!conversationId || !turns.length || generating}
-            />
-          )
+          readOnly
+            ? null
+            : {
+                onDownload: chatDownload(`/api/nl2sql/db-admin-chat/conversations/${conversationId}/export`),
+                disabled: !conversationId || !turns.length || generating,
+              }
         }
         onNewConversation={() => {
           history.clearSearch();
@@ -427,12 +429,20 @@ export function DbAdminChatPage() {
               textareaRef={composerRef}
               submitBlocked={blocked}
               sendTestId={`${TEST_ID}-send`}
-              options={
-                <ChatModelSelect
-                  selection={modelSelection}
-                  defaultModelName={chatModels.data?.default_model_name ?? undefined}
-                  disabled={generating}
-                />
+              settings={
+                modelSelection.options.length > 0 || modelSelection.unavailable
+                  ? {
+                      summary: chatModelSummary(modelSelection, defaultModelName),
+                      attention: modelSelection.unavailable,
+                      content: (
+                        <ChatModelSelect
+                          selection={modelSelection}
+                          defaultModelName={defaultModelName}
+                          disabled={generating}
+                        />
+                      ),
+                    }
+                  : null
               }
               footer={atLimit ? <Banner severity="info">{t("chat.limit")}</Banner> : null}
             />
@@ -836,9 +846,11 @@ function DbAdminChatTurn({
           className="flex flex-col gap-block space-y-0"
           actions={
             readOnly ? undefined : (
-              <Nl2SqlChatDownload
+              <ChatDownloadMenu
                 scope="answer"
-                path={`/api/nl2sql/db-admin-chat/conversations/${conversationId}/turns/${turn.turn_id}/export`}
+                onDownload={chatDownload(
+                  `/api/nl2sql/db-admin-chat/conversations/${conversationId}/turns/${turn.turn_id}/export`,
+                )}
               />
             )
           }

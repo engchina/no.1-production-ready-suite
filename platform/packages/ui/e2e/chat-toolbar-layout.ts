@@ -1,6 +1,6 @@
 /**
  * 対象選択・共有（#7303）・ダウンロード（#7302）・新しい会話が等間隔で隣り合うことを、製品の assertion で確認する。
- * 狭い幅（28rem 未満）では、「共有」から後ろのボタンを 2 行目に置く。
+ * lg 未満は 1 段で、共有・ダウンロードは「会話の操作」にまとめる（#7676）。
  */
 import type { EvaluatePage } from "./layout-checks";
 
@@ -14,29 +14,26 @@ export async function expectChatToolbarActionsAdjacent(page: EvaluatePage, expec
   const measured = await page.evaluate(() => {
     const toolbar = document.querySelector<HTMLElement>("[data-chat-toolbar]");
     const target = toolbar?.querySelector<HTMLElement>("[data-chat-target-selector]");
-    const button = toolbar?.lastElementChild?.lastElementChild;
+    const menu = toolbar?.querySelector<HTMLElement>('[data-testid$="-menu-trigger"]');
+    const button = toolbar?.querySelector<HTMLElement>('button[aria-label="新しい会話"]');
     const download = toolbar?.querySelector<HTMLElement>('[data-testid="chat-download-conversation"]');
     const share = toolbar?.querySelector<HTMLElement>('[data-testid="chat-share-open"]');
-    if (!toolbar || !target || !share || !download || !(button instanceof HTMLButtonElement)) {
-      return { found: false, rowsMatch: false, gapDifference: Infinity, targetWidth: 0, fitsPage: false };
+    const items = innerWidth < 1024 ? [target, button, menu] : [target, share, download, button];
+    if (!toolbar || !items.every((item) => item instanceof HTMLElement)) {
+      return { found: false, oneRow: false, gapDifference: Infinity, targetWidth: 0, fitsPage: false };
     }
-    const boxes = [target, share, download, button].map((item) => item.getBoundingClientRect());
+    const boxes = items.map((item) => item.getBoundingClientRect());
     const gap = parseFloat(getComputedStyle(toolbar).columnGap);
-    const style = getComputedStyle(toolbar);
-    const inner = toolbar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const narrow = inner < 28 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const twoRows = boxes[0].bottom <= boxes[1].top;
-    const row = twoRows ? boxes.slice(1) : boxes;
     return {
       found: true,
-      rowsMatch: narrow === twoRows,
-      gapDifference: Math.max(...row.slice(1).map((box, index) => Math.abs(box.left - row[index].right - gap))),
+      oneRow: boxes.every((box) => box.top < boxes[0].bottom && box.bottom > boxes[0].top),
+      gapDifference: Math.max(...boxes.slice(1).map((box, index) => Math.abs(box.left - boxes[index].right - gap))),
       targetWidth: boxes[0].width,
       fitsPage: document.documentElement.scrollWidth <= innerWidth,
     };
   }, undefined);
   expect(measured.found).toBe(true);
-  expect(measured.rowsMatch).toBe(true);
+  expect(measured.oneRow).toBe(true);
   expect(measured.gapDifference).toBeLessThan(2);
   // 狭い幅でも、選んだ対象の名前を読める幅を残す。
   expect(120).toBeLessThan(measured.targetWidth);

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { apiErrorMessage } from "../../lib/api-error";
 import { saveFile } from "../../lib/save-file";
 import { toast } from "../../store/toast-store";
-import { ActionMenuButton } from "../data/object-actions";
+import { ActionMenuButton, type EntityAction } from "../data/object-actions";
 
 /** 会話の書き出しの形式（3 製品の API の `format`）。 */
 export type ChatDownloadFormat = "docx" | "xlsx";
@@ -17,6 +17,9 @@ export interface ChatDownloadLabels {
   downloadAnswer: string;
   formatDocx: string;
   formatXlsx: string;
+  /** 「…」のメニューに並べる会話全体の項目（lg 未満。#7676）。 */
+  conversationDocx: string;
+  conversationXlsx: string;
   downloaded: string;
   downloadFailed: string;
   retryLater: string;
@@ -29,6 +32,8 @@ export const DEFAULT_CHAT_DOWNLOAD_LABELS: ChatDownloadLabels = {
   downloadAnswer: "ダウンロード（この回答）",
   formatDocx: "Word",
   formatXlsx: "Excel",
+  conversationDocx: "会話 Word をダウンロード",
+  conversationXlsx: "会話 Excel をダウンロード",
   downloaded: "ダウンロードしました",
   downloadFailed: "ダウンロードできませんでした",
   retryLater: "時間をおいて、もう一度お試しください。",
@@ -44,23 +49,12 @@ export interface ChatDownloadMenuProps {
   testId?: string;
 }
 
-/**
- * チャットの「ダウンロード」（Word / Excel。3 製品共通。UX 契約 page-archetypes.md §6、#7302）。
- *
- * 会話全体は上端の行の「新しい会話」の左、1 つの回答は見出し「回答」の行の右端に置く。上端の行が狭いときは
- * 会話の名前に場所を残すため、文言を読み上げだけにする（アイコンは残す）。
- */
-export function ChatDownloadMenu({
-  scope,
-  onDownload,
-  disabled = false,
-  labels: labelOverrides,
-  testId = `chat-download-${scope}`,
-}: ChatDownloadMenuProps) {
-  const labels = { ...DEFAULT_CHAT_DOWNLOAD_LABELS, ...labelOverrides };
+/** 書き出しの要求・ファイルの保存・結果の Toast（ボタンのメニューと、上端の行の「…」で共通）。 */
+function useChatDownload(onDownload: ChatDownloadMenuProps["onDownload"] | undefined, labels: ChatDownloadLabels) {
   const [pending, setPending] = useState(false);
 
   async function download(format: ChatDownloadFormat) {
+    if (!onDownload) return;
     setPending(true);
     try {
       const { blob, fileName } = await onDownload(format);
@@ -72,6 +66,45 @@ export function ChatDownloadMenu({
       setPending(false);
     }
   }
+  return { pending, download };
+}
+
+/** 上端の行の「…」に並べる、会話全体のダウンロードの項目（lg 未満。`ChatLayout` が使う。#7676）。 */
+export function useChatDownloadActions(
+  menu: Pick<ChatDownloadMenuProps, "onDownload" | "disabled"> | null | undefined
+): { pending: boolean; actions: EntityAction[] } {
+  const labels = DEFAULT_CHAT_DOWNLOAD_LABELS;
+  const { pending, download } = useChatDownload(menu?.onDownload, labels);
+  const item = (format: ChatDownloadFormat, label: string, icon: EntityAction["icon"]): EntityAction => ({
+    id: format,
+    label,
+    icon,
+    disabled: menu?.disabled || pending,
+    onSelect: () => download(format),
+  });
+  return {
+    pending,
+    actions: menu
+      ? [item("docx", labels.conversationDocx, FileText), item("xlsx", labels.conversationXlsx, FileSpreadsheet)]
+      : [],
+  };
+}
+
+/**
+ * チャットの「ダウンロード」（Word / Excel。3 製品共通。UX 契約 page-archetypes.md §6、#7302）。
+ *
+ * 会話全体は上端の行の「新しい会話」の左（lg 未満は「…」の項目。#7676）、1 つの回答は見出し「回答」の行の右端に置く。上端の行が狭いときは
+ * 会話の名前に場所を残すため、文言を読み上げだけにする（アイコンは残す）。
+ */
+export function ChatDownloadMenu({
+  scope,
+  onDownload,
+  disabled = false,
+  labels: labelOverrides,
+  testId = `chat-download-${scope}`,
+}: ChatDownloadMenuProps) {
+  const labels = { ...DEFAULT_CHAT_DOWNLOAD_LABELS, ...labelOverrides };
+  const { pending, download } = useChatDownload(onDownload, labels);
 
   return (
     <ActionMenuButton

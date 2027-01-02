@@ -7,6 +7,7 @@ import {
   Banner,
   Button,
   compareNames,
+  confirmReturnFocus,
   DataLoadFailureState,
   DISPLAY_DATE_TIME,
   displayDateTimeFormat,
@@ -17,6 +18,7 @@ import {
   TimedLoadingState,
   toast,
   useConfirm,
+  type ChatLayoutAction,
 } from "@production-ready/ui";
 
 import { USERS_ROLES_MESSAGES as common } from "../users-roles/messages";
@@ -27,7 +29,7 @@ import type { ChatSharingApi, ShareCandidates, SharePerson, ShareState } from ".
 const KEYWORD_MIN_CHARS = 2;
 const dateFormatter = displayDateTimeFormat(DISPLAY_DATE_TIME);
 
-export interface ChatShareButtonProps {
+export interface ChatShareOptions {
   api: ChatSharingApi;
   /** 開いている会話。無い間（新しい会話）は押せない。 */
   conversationId: string | null;
@@ -52,14 +54,29 @@ const personDetail = (person: SharePerson) => [person.login_user_id, person.affi
  * 会話の「共有」と、相手を選ぶ右のパネル（3 製品共通。`ChatLayout` の `share` に渡す。D-7303）。
  * 権限「チャットの共有」を持つ人の、自分の会話だけに置く。
  */
-export function ChatShareButton({ api, conversationId, turnId, disabled = false }: ChatShareButtonProps) {
+export function useChatShare({ api, conversationId, turnId, disabled = false }: ChatShareOptions): ChatLayoutAction {
   const sheetId = useId();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  // 「…」の項目から開いたときは、閉じた後に「…」へ戻す（項目はメニューと一緒に消える。#7676）。
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   // 会話を替えたら、開いているパネルを閉じる（別の会話の相手を出さない）。
   const [openFor, setOpenFor] = useState<string | null>(null);
   const open = openFor !== null && openFor === conversationId;
-  return (
-    <>
+  const unavailable = disabled || !conversationId || !turnId;
+  const show = () => {
+    returnFocusRef.current = triggerRef.current ?? confirmReturnFocus();
+    setOpenFor(conversationId);
+  };
+  return {
+    action: {
+      id: "share",
+      label: m.share,
+      icon: Share2,
+      disabled: unavailable,
+      testId: "chat-share-open",
+      onSelect: show,
+    },
+    button: (
       <Button
         ref={triggerRef}
         type="button"
@@ -68,15 +85,17 @@ export function ChatShareButton({ api, conversationId, turnId, disabled = false 
         icon={Share2}
         aria-label={m.share}
         tooltip={m.share}
-        disabled={disabled || !conversationId || !turnId}
+        disabled={unavailable}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? sheetId : undefined}
         data-testid="chat-share-open"
-        onClick={() => setOpenFor(conversationId)}
+        onClick={show}
       >
         <span className="sr-only @3xl/chat-toolbar:not-sr-only">{m.share}</span>
       </Button>
+    ),
+    panel: (
       <SideSheet
         id={sheetId}
         open={open}
@@ -87,13 +106,13 @@ export function ChatShareButton({ api, conversationId, turnId, disabled = false 
         size="md"
         fullScreenBelowSm
         initialFocus="dialog"
-        returnFocusRef={triggerRef}
+        returnFocusRef={returnFocusRef}
         data-testid="chat-share-panel"
       >
         {open && turnId ? <SharePanel api={api} conversationId={openFor} turnId={turnId} /> : null}
       </SideSheet>
-    </>
-  );
+    ),
+  };
 }
 
 function SharePanel({ api, conversationId, turnId }: { api: ChatSharingApi; conversationId: string; turnId: string }) {

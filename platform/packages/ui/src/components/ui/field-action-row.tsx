@@ -18,6 +18,8 @@ export interface FieldActionRowProps {
    * 並べる（既定 false は、欄が行の残りの幅を埋める。チャットの入力欄など `full` の欄）。
    */
   fit?: boolean;
+  /** sm 未満でも縦に積まず、操作を入力欄の右に置く（チャットの送信。低い画面で会話を読む高さを残す。#7676）。 */
+  inline?: boolean;
   className?: string;
   "data-testid"?: string;
 }
@@ -28,12 +30,12 @@ export interface FieldActionRowProps {
  * - 操作は入力欄の**下端にそろえる**（`items-end`）。上に見えるラベルがある欄でも、1 行の入力欄と
  *   複数行の入力欄（チャットの入力欄）でも、ボタンの下端が入力欄の下端に合う。
  * - 高さは呼び出し側が入力欄と Button に**同じ `size`** を渡してそろえる（既定はどちらも md）。
- * - sm（640px）未満は縦に積み、操作は全幅にする（製品で `w-full sm:w-auto` を書かない）。
+ * - sm（640px）未満は縦に積み、操作は全幅にする（製品で `w-full sm:w-auto` を書かない）。`inline` は積まない。
  * - 欄の `helper` / `error` は使わず `footer` に渡す（欄の下に文があると、下端でそろえた操作が文の下端に合ってしまう）。
  * - `FormGrid` の 2 列で行に 1 つの項目なら、外枠を置き場所（カード）の行の幅まで広げ（`--form-grid-row-extend`。
  *   `styles/structure/form-grid.css`）、`footer` の補足をその幅で折り返す。入力欄と操作の行は広げない（#5817）。
  */
-export function FieldActionRow({ children, actions, footer, fit = false, className, ...props }: FieldActionRowProps) {
+export function FieldActionRow({ children, actions, footer, fit = false, inline = false, className, ...props }: FieldActionRowProps) {
   return (
     <div
       className={cn(
@@ -44,12 +46,20 @@ export function FieldActionRow({ children, actions, footer, fit = false, classNa
       data-testid={props["data-testid"]}
     >
       <div
-        className="flex min-w-0 max-w-[calc(100%_-_var(--field-row-extend,0px))] flex-col gap-action sm:flex-row sm:items-end"
+        className={cn(
+          "flex min-w-0 max-w-[calc(100%_-_var(--field-row-extend,0px))] gap-action",
+          inline ? "items-end" : "flex-col sm:flex-row sm:items-end"
+        )}
         data-field-action-row=""
       >
         <div className={fit ? "min-w-0 max-w-full" : "min-w-0 flex-1 [&>*]:w-full"}>{children}</div>
         {actions === null || actions === undefined || actions === false ? null : (
-          <div className="flex shrink-0 flex-col gap-action sm:flex-row sm:items-end [&>*]:w-full sm:[&>*]:w-auto">
+          <div
+            className={cn(
+              "flex shrink-0 gap-action",
+              inline ? "items-end" : "flex-col sm:flex-row sm:items-end [&>*]:w-full sm:[&>*]:w-auto"
+            )}
+          >
             {actions}
           </div>
         )}

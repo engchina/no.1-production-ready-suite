@@ -3,6 +3,8 @@
  *
  * `@playwright/test` は import しない（`layout-checks.ts` と同じ理由）。
  */
+import { hasChatMenu, type NarrowChatPage } from "./chat-narrow-scenario";
+
 interface MockRoute {
   request: () => { url: () => string };
   fulfill: (response: { status?: number; json?: unknown; body?: string; headers?: Record<string, string> }) => Promise<void>;
@@ -11,9 +13,10 @@ interface Element {
   click(): Promise<void>;
   evaluate<T>(callback: (element: HTMLElement) => T): Promise<T>;
 }
-interface DownloadPage {
+interface DownloadPage extends NarrowChatPage {
   route: (url: RegExp, handler: (route: MockRoute) => Promise<void>) => Promise<unknown>;
   getByRole(role: "menuitem", options: { name: string; exact: boolean }): Element;
+  getByTestId(id: string): Element;
   waitForEvent(event: "download"): Promise<{ suggestedFilename(): string }>;
 }
 
@@ -41,6 +44,15 @@ export async function downloadChat(page: DownloadPage, button: Element, format: 
   await button.click();
   const downloaded = page.waitForEvent("download");
   await page.getByRole("menuitem", { name: format, exact: true }).click();
+  return (await downloaded).suggestedFilename();
+}
+
+/** 会話全体を保存する。狭い画面では「会話の操作」の項目（#7676）。`prefix` は `ChatLayout` の testid の接頭辞。 */
+export async function downloadConversation(page: DownloadPage, format: "Word" | "Excel", prefix = "chat") {
+  if (!(await hasChatMenu(page, prefix))) return downloadChat(page, page.getByTestId("chat-download-conversation"), format);
+  await page.getByTestId(`${prefix}-menu-trigger`).click();
+  const downloaded = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: `会話 ${format} をダウンロード`, exact: true }).click();
   return (await downloaded).suggestedFilename();
 }
 
