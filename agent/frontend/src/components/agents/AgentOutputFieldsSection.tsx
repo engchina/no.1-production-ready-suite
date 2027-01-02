@@ -108,27 +108,31 @@ export function AgentOutputFieldsSection({
                     options={TYPES.map((type) => ({ value: type, label: t(`agent.output.type.${type}`) }))}
                     onValueChange={(type) => update(index, type === "text" ? { type } : { type, match: "exact" })}
                   />
-                  <div className="flex items-end gap-block">
-                    <label className="flex min-h-9 items-center gap-action text-sm text-fg">
-                      <Switch
-                        checked={field.required}
-                        aria-label={t("agent.output.requiredOf", { label: field.label || field.key })}
-                        onCheckedChange={(required) => update(index, { required })}
-                        disabled={readOnly}
-                      />
-                      {t("agent.output.required")}
-                    </label>
-                    {!readOnly ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        iconOnly
-                        icon={Trash2}
-                        aria-label={t("agent.output.remove", { label: field.label || field.key })}
-                        onClick={() => remove(index)}
-                        data-testid={`agent-output-remove-${index}`}
-                      />
-                    ) : null}
+                  {/* 欄のラベルと同じ高さの空行で入力欄の行にそろえる。下端でそろえると、隣の欄の補足・エラーの分だけずれる（#7704）。 */}
+                  <div className="space-y-action">
+                    <div aria-hidden className="hidden text-sm font-medium md:block">&nbsp;</div>
+                    <div className="flex items-center gap-block">
+                      <label className="flex min-h-[var(--control-height-md)] items-center gap-action text-sm text-fg">
+                        <Switch
+                          checked={field.required}
+                          aria-label={t("agent.output.requiredOf", { label: field.label || field.key })}
+                          onCheckedChange={(required) => update(index, { required })}
+                          disabled={readOnly}
+                        />
+                        {t("agent.output.required")}
+                      </label>
+                      {!readOnly ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          iconOnly
+                          icon={Trash2}
+                          aria-label={t("agent.output.remove", { label: field.label || field.key })}
+                          onClick={() => remove(index)}
+                          data-testid={`agent-output-remove-${index}`}
+                        />
+                      ) : null}
+                    </div>
                   </div>
                   {field.type === "text" ? (
                     <SelectField<AgentOutputFieldMatch>

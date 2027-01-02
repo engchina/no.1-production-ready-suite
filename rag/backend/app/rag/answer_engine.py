@@ -50,7 +50,11 @@ from rag_engine.resources.deadline import Deadline, check_deadline, current_dead
 from rag_engine.resources.runtime import saved_prompt_overrides
 from rag_engine.resources.tracing import CallObservation, observe_call
 from rag_engine.retrieval.evidence_selection import ARTICLE_UNIT_KEY
-from rag_engine.retrieval.expansion_merge import EXPANSION_EVIDENCE_REASON
+from rag_engine.retrieval.expansion_merge import (
+    EXPANSION_EVIDENCE_REASON,
+    GRAPH_EXPANSION_KEY,
+    GRAPH_RELATIONS_KEY,
+)
 from rag_engine.retrieval.search_stages import (
     CONTEXT_SIBLINGS_STAGE,
     DERIVED_SOURCE_STAGE,
@@ -1421,52 +1425,6 @@ class AnswerEngine:
                     None,
                 )
                 raise RuntimeError("すべての検索一覧の取得に失敗しました。") from cause
-        # プロファイル付きの主検索だけで原文を合流させる。明示参照と Wiki は別に扱う。
-        if (
-            not state.graph_checked
-            and self._expand
-            and self._settings.rag_graph_search_enabled
-            and request.search_answer_profile_id
-            and not page_ranges
-        ):
-            state.graph_checked = True
-            remaining = state.deadline.remaining() if state.deadline is not None else None
-            timeout = (
-                remaining - _reference_generation_reserve_seconds(self._settings)
-                if remaining is not None
-                else None
-            )
-            try:
-                if timeout is not None and timeout <= 0:
-                    raise TimeoutError
-                async with asyncio.timeout(timeout):
-                    state.graph_answer = await graph_answer(
-                        self._oracle, request, depth=depth, per_document=per_document
-                    )
-            except Exception as exc:
-                state.record_degraded("graph", exc)
-            if state.graph_answer:
-                if state.graph_answer.error:
-                    state.record_degraded("graph", state.graph_answer.error)
-                for rank, hit in enumerate(state.graph_answer.chunks, 1):
-                    state.add_search_hit(hit)
-                    state.retrieval_channels.setdefault(hit.chunk_id, set()).add("graph")
-                    fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + 1 / (k + rank)
-                    chunk = state.chunks[hit.chunk_id]
-                    state.chunks[hit.chunk_id] = chunk.model_copy(
-                        update={
-                            "metadata": {
-                                **chunk.metadata,
-                                **{
-                                    key: hit.metadata[key]
-                                    for key in ("graph_relations",)
-                                    if key in hit.metadata
-                                },
-                                "rrf_score": fused[hit.chunk_id],
-                                "rrf_k": k,
-                            }
-                        }
-                    )
         if len(state.search_log) < _ZERO_EVIDENCE_SEARCH_LOG_LIMIT:
             state.search_log.append(
                 {
@@ -1653,14 +1611,16 @@ class AnswerEngine:
         rag_engine が検索ごとに rerank・下限・文書ごとの上限・``top_k`` の切りの後に、切った起点の
         ID(``anchors``。rerank の後の順)と、その検索の条件で呼ぶ。集めた
         chunk は rerank にかけず、最後の根拠の並びへ合わせる(#5162)。頁に絞った検索は ``_search`` と
-        同じく参照・目次・実体を辿らない。
+        同じく参照・目次・実体・Graph を辿らない。
         """
         from rag_engine.retrieval.weighted_rrf import unique_queries
 
-        seeds = [state.chunks[chunk_id] for chunk_id in anchors if chunk_id in state.chunks]
         queries = unique_queries(retrieval_queries)
         if not queries or state.filters is None:
             return []
+        # 起点にも印と関係を付けるので、起点の chunk を取り出す前に探す。
+        graph_chunks = await self._graph_sources(request, state, anchors, page_ranges=page_ranges)
+        seeds = [state.chunks[chunk_id] for chunk_id in anchors if chunk_id in state.chunks]
         context_scope = (
             (_with_page_ranges(state.filters, page_ranges) or {}) if page_ranges else state.filters
         ).get(PAGE_RANGES_FILTER_KEY, "")
@@ -1682,6 +1642,7 @@ class AnswerEngine:
             ("reference", found.referenced),
             ("outline_selection", found.outline_chunks),
             ("entity", found.entity_chunks),
+            ("graph", graph_chunks),
         ):
             for chunk in chunks:
                 if chunk.chunk_id in expansions:
@@ -1702,6 +1663,70 @@ class AnswerEngine:
             }
         )
         return list(expansions.values())
+
+    async def _graph_sources(
+        self,
+        request: SearchRequest,
+        state: _SearchState,
+        anchors: Sequence[str],
+        *,
+        page_ranges: Sequence[Mapping[str, Any]],
+    ) -> list[RetrievedChunk]:
+        """公開中の Graph で見つけた原文(#7164)。プロファイル付きの主検索で 1 回だけ探す。
+
+        関係をたどって見つけた原文には質問の言葉が無く、rerank の点が下限に届かない。そこで
+        ほかの検索拡張と同じく、rerank と起点の切りの後に合わせる(#7742)。切った起点
+        (``anchors``)にもある原文は、印と関係(``graph_relations``)だけを付ける。起点が 0 件の
+        ときは、ほかの検索拡張と同じく根拠なしになるので探さない。
+        """
+        if (
+            state.graph_checked
+            or not self._expand
+            or not self._settings.rag_graph_search_enabled
+            or not request.search_answer_profile_id
+            or page_ranges
+            or not anchors
+        ):
+            return []
+        state.graph_checked = True
+        remaining = state.deadline.remaining() if state.deadline is not None else None
+        timeout = (
+            remaining - _reference_generation_reserve_seconds(self._settings)
+            if remaining is not None
+            else None
+        )
+        try:
+            if timeout is not None and timeout <= 0:
+                raise TimeoutError
+            async with asyncio.timeout(timeout):
+                graph = await graph_answer(
+                    self._oracle,
+                    request,
+                    depth=self._settings.rag_retrieval_query_limit,
+                    per_document=self._settings.rag_retrieval_max_candidates_per_document,
+                    held=anchors,
+                )
+        except Exception as exc:
+            # Graph は補助。足さずに回答を続ける。
+            state.record_degraded("graph", exc)
+            return []
+        state.graph_answer = graph
+        if graph is None:
+            return []
+        if graph.error:
+            state.record_degraded("graph", graph.error)
+        found: list[RetrievedChunk] = []
+        for rank, hit in enumerate(graph.chunks, 1):
+            state.add_search_hit(hit)
+            state.retrieval_channels.setdefault(hit.chunk_id, set()).add("graph")
+            chunk = state.chunks[hit.chunk_id]
+            marks: dict[str, Any] = {GRAPH_EXPANSION_KEY: {"rank": rank}}
+            if relations := hit.metadata.get(GRAPH_RELATIONS_KEY):
+                marks[GRAPH_RELATIONS_KEY] = relations
+            chunk = chunk.model_copy(update={"metadata": {**chunk.metadata, **marks}})
+            state.chunks[hit.chunk_id] = chunk
+            found.append(chunk)
+        return found
 
     async def _search_expansions(
         self,
@@ -4150,15 +4175,20 @@ class AnswerEngine:
             _effective_search_filters(request, state),
             spans,
         )
-        return [
-            {
-                **row,
-                "first_chunk": _stored_child(row["first_chunk"], rrf_score=0.0)
-                if row["first_chunk"] is not None
-                else None,
-            }
-            for row in rows
-        ]
+
+        def first_chunk(chunk: RetrievedChunk | None) -> Any:
+            if chunk is None:
+                return None
+            # 先頭の chunk は、根拠にある同じ原文と置き換わる。Graph で見つけた関係を写して
+            # 残す(1 つの chunk だけの文書では、写さないと関係がモデルに届かない。#7742)。
+            known = state.chunks.get(chunk.chunk_id)
+            if known and (relations := known.metadata.get(GRAPH_RELATIONS_KEY)):
+                chunk = chunk.model_copy(
+                    update={"metadata": {**chunk.metadata, GRAPH_RELATIONS_KEY: relations}}
+                )
+            return _stored_child(chunk, rrf_score=0.0)
+
+        return [{**row, "first_chunk": first_chunk(row["first_chunk"])} for row in rows]
 
     async def _materialize_images(
         self, chunks: Sequence[RetrievedChunk], state: _SearchState
@@ -4931,7 +4961,7 @@ def _stored_child(
     metadata["document_id"] = chunk.document_id
     # Wiki の経路の原文の印と、目録の文書の版の属性(#4941・#5044)、辿りで見た原文の間の関係
     # (#5500)。原文の本文・座標は変えない。
-    for key in (*_WIKI_MARK_KEYS, "graph_relations"):
+    for key in (*_WIKI_MARK_KEYS, GRAPH_RELATIONS_KEY, GRAPH_EXPANSION_KEY):
         if key in chunk.metadata:
             metadata[key] = chunk.metadata[key]
     if (wiki_score := chunk.metadata.get("wiki_rerank_score")) is not None:

@@ -63,6 +63,14 @@ class RetrievedContext(str):
             refs.add(object_match_key(node.technical_name))
         return refs
 
+    @classmethod
+    def uses_only_tables(cls, node: OntologyNode, tables: set[str]) -> bool:
+        """ノードが指す表がすべて tables（`object_match_key`。所有者なしも可）にあるか。"""
+        refs = [split_match_key(ref)[:2] for ref in cls.node_references(node)]
+        return bool(refs) and all(
+            ".".join(parts) in tables or parts[-1] in tables for parts in refs
+        )
+
     def matches_node(self, node: OntologyNode) -> bool:
         refs = self.node_references(node)
         return bool(refs) and refs <= self.references
