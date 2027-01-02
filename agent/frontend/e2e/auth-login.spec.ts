@@ -269,6 +269,43 @@ for (const viewport of VIEWPORTS) {
       await expect(turn.getByText("合成の質問", { exact: true })).toBeVisible();
       await turn.getByRole("button", { name: "再送信", exact: true }).click();
       await expect(page.getByText("「合成の質問」への回答です。")).toHaveCount(1);
+
+      // 続きの質問でも同じ。前の回答も残る。
+      expired = true;
+      await composer.fill("合成の続きの質問");
+      await composer.press("Enter");
+      expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+      expired = false;
+      await loginAgain(page, "admin.user", "CorrectPass!123");
+      await expect(page.getByText("「合成の質問」への回答です。")).toHaveCount(1);
+      await expect(turn.getByText("合成の続きの質問", { exact: true })).toBeVisible();
+      await expect(turn.getByText("ログインの期限が切れたため、完了できませんでした。もう一度お試しください。")).toBeVisible();
+      await turn.getByRole("button", { name: "再送信", exact: true }).click();
+      await expect(page.getByText("「合成の続きの質問」への回答です。")).toHaveCount(1);
+    });
+
+    test("業務 Agent の指示を保存するときに期限が切れても、ログインし直すと直した指示が残る（#7944）", async ({ page, mockApi }) => {
+      mockApi.setCurrentUser(ADMIN_USER);
+      await page.goto("/agents?id=default");
+      const instructions = page.getByRole("textbox", { name: "指示", exact: true });
+      await instructions.fill("合成の直した指示");
+      let expired = true;
+      const saved: unknown[] = [];
+      await page.route("**/api/agents/default", async (route) => {
+        if (!["PUT", "PATCH"].includes(route.request().method())) return route.fallback();
+        if (expired) return route.fulfill(UNAUTHORIZED);
+        saved.push(route.request().postDataJSON());
+        await route.fallback();
+      });
+      const save = page.getByTestId("agent-form-actions").getByRole("button", { name: "保存", exact: true });
+      await save.click();
+      expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+      expired = false;
+      await loginAgain(page, "admin.user", "CorrectPass!123");
+      await expect(instructions).toHaveValue("合成の直した指示");
+      expect(saved).toEqual([]);
+      await save.click();
+      await expect.poll(() => saved).toEqual([expect.objectContaining({ instructions: "合成の直した指示" })]);
     });
 
     test("アカウントの欄からアカウントの画面を開き、API キーとパスワード変更のタブを使う（#1873）", async ({

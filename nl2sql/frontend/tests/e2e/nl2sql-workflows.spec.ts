@@ -8,6 +8,7 @@ import {timelineSnapshot, timelineTypography} from "../../../../platform/package
 import { FONT_MONO_FAMILY } from "../../../../platform/packages/ui/e2e/font-checks";
 import { findLoadingStandardViolations } from "../../../../platform/packages/ui/e2e/loading-checks";
 import { findFieldLoadFailureViolations } from "../../../../platform/packages/ui/e2e/field-load-failure";
+import { expiredLoginState, loginAgain, ONLY_EXPIRED_LOGIN } from "../../../../platform/packages/ui/e2e/session-expired-scenario";
 import {jobProgressEvents, jobProgressTraceId, withJobProgress, withRecordedTrace, type JobProgressStep} from "./_helpers/job-progress";
 import { mockTabularPreview } from "./_helpers/tabular-preview";
 import { readFile } from "node:fs/promises";
@@ -16307,6 +16308,34 @@ test("workspace: 一覧の検索条件は戻る・進む・再読込でも保持
   await expect(page).toHaveURL(/\/table-management\?table=APP\.INVOICES$/);
   // 見出しは PageHeader の対象名（#4645）。
   await expect(page.getByRole("heading", { level: 1 })).toContainText("APP.INVOICES");
+});
+
+test("SELECT SQL の実行で期限が切れても、ログインし直すと SQL が残る（#7944）", async ({ page }) => {
+  await mockNl2SqlApi(page);
+  await page.route("**/api/auth/login", (route) => fulfillJson(route, systemAdminMe));
+  let expired = true;
+  await page.route("**/api/nl2sql/execute", (route) =>
+    expired
+      ? route.fulfill({
+          status: 401,
+          json: { data: null, error_messages: ["ログインしてください。"], warning_messages: [], error_code: "SECURITY_AUTHENTICATION_REQUIRED" },
+        })
+      : route.fallback()
+  );
+  await page.goto("/direct-sql");
+  const sql = directSqlInput(page);
+  await sql.fill("SELECT 1 AS SYNTHETIC_VALUE FROM DUAL");
+  const execute = page.getByTestId("nl2sql-direct-sql").getByRole("button", { name: "SQL 実行" });
+  await execute.click();
+  expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+  await expect(sql).toBeHidden();
+  expired = false;
+  await loginAgain(page, "SYSTEM", "CorrectPass!123");
+  await expect(sql).toHaveValue("SELECT 1 AS SYNTHETIC_VALUE FROM DUAL");
+  const failure = page.getByText("ログインの期限が切れたため、完了できませんでした。もう一度お試しください。");
+  await expect(failure.first()).toBeVisible();
+  await execute.click();
+  await expect(failure).toHaveCount(0);
 });
 
 test("workspace: DB context とアカウントを跨いで SQL 草稿と確認を流用しない", async ({ page }) => {
