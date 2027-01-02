@@ -51,6 +51,11 @@ interface SelectFieldProps<T extends string> {
   /** 展開した選択肢の長いラベルを省略せず折り返す。既定は単一行。 */
   wrapOptions?: boolean;
   onValueChange: (value: T) => void;
+  /**
+   * 選択中の値を選び直したとき（値は変わらない）。既定では何も起きず、`onValueChange` も呼ばない（#7706）。
+   * 選び直しに意味がある欄だけが渡す（例: 変わった対象の条件を今の内容で作り直す）。
+   */
+  onReselect?: (value: T) => void;
   helper?: string;
   error?: string;
   /** 必須であることを aria-required と中立色の RequiredBadge「必須」で伝える（検証はアプリ側）。 */
@@ -192,6 +197,7 @@ export function SelectField<T extends string>({
   value,
   options,
   onValueChange,
+  onReselect,
   helper,
   error,
   required,
@@ -346,7 +352,9 @@ export function SelectField<T extends string>({
   function selectOption(option: SelectFieldOption<T>) {
     // 無効の選択肢は強調・読み上げだけで、選ばない（一覧は閉じない。#3374）。
     if (option.disabled) return;
-    onValueChange(option.value);
+    // 選択中の値の選び直しは、値の変更として知らせない（ネイティブの select と同じ。#7706）。
+    if (option.value === value) onReselect?.(value);
+    else onValueChange(option.value);
     closeList();
     window.requestAnimationFrame(() => buttonRef.current?.focus({ preventScroll: true }));
   }
