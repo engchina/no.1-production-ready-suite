@@ -2291,7 +2291,7 @@ def test_plan_ignores_stale_checksum_state() -> None:
     plan = service.plan()
 
     assert plan["has_data_user_password"] is True
-    assert plan["steps"][0]["status"] == "PENDING"  # type: ignore[index]
+    assert cast(list[dict[str, str]], plan["steps"])[0]["status"] == "OUTDATED"
 
 
 def test_plan_marks_stale_application_context_for_reapply() -> None:
@@ -2314,7 +2314,7 @@ def test_plan_marks_stale_application_context_for_reapply() -> None:
     plan = service.plan()
 
     assert plan["steps"][1]["key"] == "application_context"  # type: ignore[index]
-    assert plan["steps"][1]["status"] == "PENDING"  # type: ignore[index]
+    assert cast(list[dict[str, str]], plan["steps"])[1]["status"] == "OUTDATED"
 
 
 def test_apply_application_context_after_stale_checksum_closes_pools(

@@ -460,7 +460,10 @@ function ShowPromptArtifactPanel({
       summary={t("nl2sql.showPrompt.title")}
       data-testid="nl2sql-show-prompt-panel"
     >
-      <CodeBlock label={t("nl2sql.showPrompt.title")}>{artifact.prompt}</CodeBlock>
+      <div className="grid gap-action">
+        <p className="text-xs text-fg-muted">{t("nl2sql.showPrompt.description")}</p>
+        <CodeBlock label={t("nl2sql.showPrompt.title")}>{artifact.prompt}</CodeBlock>
+      </div>
     </Disclosure>
   );
 }

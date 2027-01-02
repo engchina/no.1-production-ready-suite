@@ -136,6 +136,7 @@ function stepStatus(step: DeepSecStep) {
   if (step.status === "APPLIED") return { variant: "success" as const, label: t("security.deepsec.complete") };
   if (step.status === "FAILED") return { variant: "danger" as const, label: t("security.deepsec.failed") };
   if (step.status === "RUNNING") return { variant: "info" as const, label: t("security.deepsec.running") };
+  if (step.status === "OUTDATED") return { variant: "warning" as const, label: t("security.deepsec.outdated") };
   return { variant: "neutral" as const, label: t("security.deepsec.pending") };
 }
 
@@ -949,6 +950,8 @@ export function SecurityDeepSecPage() {
     [plan]
   );
   const foundationReady = foundationSteps.length === 2 && foundationSteps.every((step) => step.status === "APPLIED");
+  const foundationConfigured = plan ? foundationReady : status?.configured === true;
+  const foundationOutdated = foundationSteps.some((step) => step.status === "OUTDATED");
   const foundationPendingSteps = foundationSteps.filter((step) => step.status !== "APPLIED");
   const foundationApplyVisible = Boolean(mayApply && foundationPendingSteps.length > 0);
   const foundationApplyConfirmed =
@@ -960,7 +963,7 @@ export function SecurityDeepSecPage() {
       foundationSteps.some((step) => step.status === "RUNNING")
   );
   const resetAvailable = Boolean(
-    plan?.steps.some((step) => step.status === "APPLIED" || step.status === "FAILED")
+    plan?.steps.some((step) => step.status === "APPLIED" || step.status === "FAILED" || step.status === "OUTDATED")
   );
   const resetConfirmed = resetConfirmation.trim() === ADMIN_EXECUTE_CONFIRMATION;
   const hasSavedDataUserPassword = Boolean(status?.has_data_user_password ?? plan?.has_data_user_password);
@@ -1680,8 +1683,12 @@ export function SecurityDeepSecPage() {
             <PageHeaderStatusBadge variant="info" label={t("security.deepsec.statusChecking")} />
           ) : (
             <PageHeaderStatusBadge
-              variant={status?.configured ? "success" : "warning"}
-              label={status?.configured ? t("security.deepsec.statusConfigured") : t("security.deepsec.statusUnconfigured")}
+              // 基盤構成の手順・「データ権限」の案内と同じ判定から出す（#7693）。
+              // 実行計画を読めないときだけ、DB の状態の確認の結果を出す。
+              variant={foundationConfigured ? "success" : "warning"}
+              label={t(foundationConfigured
+                ? "security.deepsec.statusConfigured"
+                : foundationOutdated ? "security.deepsec.outdated" : "security.deepsec.statusUnconfigured")}
             />
           )
         }
@@ -2048,7 +2055,7 @@ export function SecurityDeepSecPage() {
             {plan && !foundationReady ? (
               <div className="flex flex-col gap-block sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 flex-1">
-                  <Banner severity="info">{t("security.deepsec.prerequisite.foundation")}</Banner>
+                  <Banner severity="info">{t(foundationOutdated ? "security.deepsec.prerequisite.foundationOutdated" : "security.deepsec.prerequisite.foundation")}</Banner>
                 </div>
                 <Button type="button" variant="secondary" size="sm" onClick={() => setActiveView("foundation")}>
                   {t("security.deepsec.actions.openFoundation")}

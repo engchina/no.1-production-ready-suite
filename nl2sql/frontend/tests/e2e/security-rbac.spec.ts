@@ -4167,6 +4167,41 @@ test("DeepSec は3つの管理タブで認証・基盤構成・データ権限�
   await expectNoPageHorizontalScroll(page);
 });
 
+test("DeepSec は適用した SQL が古いとき、見出し・手順・データ権限の案内をそろえて「更新が必要」にする（#7693）", { tag: "@responsive" }, async ({ page }) => {
+  await mockDatabaseGateReady(page);
+  await page.route("**/api/security/deepsec/status", (route) =>
+    fulfill(route, {
+      configured: true,
+      driver_mode: "thin",
+      connection_security: "wallet_mtls",
+      deepsec_enabled: true,
+      data_user: "DEEPSEC_DATA_USER",
+      has_data_user_password: true,
+      objects: { data_grants: 2 },
+      message: "構成済みです。",
+    })
+  );
+  const plan = deepSecPlan(true);
+  await page.route("**/api/security/deepsec/plan", (route) =>
+    fulfill(route, { ...plan, steps: plan.steps.map((step) => (step.step_no === 2 ? { ...step, status: "OUTDATED" } : step)) })
+  );
+  await mockDeepSecDataEntitlements(page);
+  await page.goto("/settings/security/deepsec");
+
+  await page.getByRole("tab", { name: "基盤構成" }).click();
+  await expect(page.getByTestId("security-deepsec-step-1").getByText("適用済み", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("security-deepsec-step-2").getByText("更新が必要", { exact: true })).toBeVisible();
+  // 見出しの印（DOM の先頭）も、手順の印と同じ状態になる。
+  const headerStatus = page.getByText("更新が必要", { exact: true }).first();
+  await expect(headerStatus).toBeVisible();
+  await expect(page.getByTestId("security-deepsec-step-2")).not.toContainText("適用済み");
+  await expect(page.getByText("構成済み", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("未適用", { exact: true })).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "データ権限" }).click();
+  await expect(page.getByText("基盤構成の更新が必要です。「基盤構成」で適用し直してください。")).toBeVisible();
+});
+
 test("DeepSec は構成状態の確認中でも SQL plan を先に表示する", async ({ page }) => {
   await mockDatabaseGateReady(page);
   let releaseStatus = () => {};

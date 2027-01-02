@@ -3644,7 +3644,7 @@ test("公開前の確認は graph の構成と、初回は差分の 1 行だけ�
   await expect(improvements.getByText("v_emp_dept / primary_key / OBJECT_IDENTITY_REQUIRED", { exact: true })).toBeVisible();
   // 初回の公開は「追加」のバッジを並べず、件数の 1 行と確認が要るものだけにする。値型は数えない。
   const changes = check.getByRole("region", { name: "概念ごとの差分", exact: true });
-  await expect(changes.getByTestId("ontology-publication-change-summary")).toHaveText("初めての公開です。7 件の概念を追加します。");
+  await expect(changes.getByTestId("ontology-publication-change-summary")).toHaveText("初めての公開です。7 件の定義（業務概念・属性・結合など）を追加します。");
   await expect(changes.getByText("確認が要る変更はありません。このまま公開できます。", { exact: true })).toBeVisible();
   await expect(changes.getByTestId("ontology-publication-difference")).toHaveCount(0);
   await expect(changes.getByText("追加", { exact: true })).toHaveCount(0);

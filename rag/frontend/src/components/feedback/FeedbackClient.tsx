@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  formatRunDuration,
   notifyRefreshSuccess,
   PageBody,
   Tabs,
@@ -797,7 +798,7 @@ function ExecutionTab({ detail }: { detail: FeedbackDetail }) {
     [t("feedback.filters.searchAnswerProfile"), detail.search_answer_profile_name ?? "—"],
     [t("feedback.list.trace"), detail.trace_id],
     [t("feedback.detail.outcome"), detail.execution.outcome ?? "—"],
-    [t("feedback.detail.elapsed"), detail.execution.elapsed_ms == null ? "—" : t("feedback.detail.elapsedValue", { count: Math.round(detail.execution.elapsed_ms) })],
+    [t("feedback.detail.elapsed"), formatRunDuration(detail.execution.elapsed_ms)],
     [t("feedback.detail.citationCount"), numberOrDash(detail.execution.citation_count)],
   ];
   return (

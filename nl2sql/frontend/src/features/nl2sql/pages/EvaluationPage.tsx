@@ -67,6 +67,7 @@ import { downloadBlob, downloadFilename } from "@/lib/download";
 import { t } from "@/lib/i18n";
 import { listCountLabels } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
 import { APP_ROUTES } from "@/lib/routes";
+import { formatElapsedDuration as formatElapsed } from "@/lib/operationTiming";
 import { useWorkspacePaging } from "@/lib/use-workspace-paging";
 import { useWorkspaceState } from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
 import { XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
@@ -1310,7 +1311,7 @@ const RESULT_COLUMNS: Array<DataTableColumn<QualityEvaluationResult>> = [
     header: t("qualityEvaluation.details.elapsed"),
     sortable: true,
     className: "whitespace-nowrap py-frame align-top text-fg-muted",
-    render: (result) => `${result.total_elapsed_ms} ms`,
+    render: (result) => formatElapsed(result.total_elapsed_ms),
   },
 ];
 const RESULT_SORT_KEYS = RESULT_COLUMNS.filter((column) => column.sortable).map((column) => column.key);
@@ -1367,7 +1368,7 @@ function ResultTable({
               <VerdictBadge verdict={result.verdict} />
             </div>
             <div className="text-xs font-medium text-fg-muted">
-              #{result.repetition_no} / {result.total_elapsed_ms} ms
+              #{result.repetition_no} / {formatElapsed(result.total_elapsed_ms)}
             </div>
             <div className="space-y-text">
               <div className="text-xs font-medium text-fg-muted">

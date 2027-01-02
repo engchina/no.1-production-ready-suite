@@ -1168,6 +1168,9 @@ class DeepSecService:
                 and (not recorded or recorded.get("checksum") == step.checksum)
             ):
                 state = {**state, "status": "APPLIED", "error_message": ""}
+            elif recorded.get("status") == "APPLIED" and not state:
+                # 適用した後に SQL が変わった。「まだ適用していない」と区別する（#7693）。
+                state = {"status": "OUTDATED", "executed_at": recorded.get("executed_at")}
             steps.append(
                 {
                     "step_no": step.step_no,

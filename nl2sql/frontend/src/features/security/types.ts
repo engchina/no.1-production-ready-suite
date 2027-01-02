@@ -208,7 +208,8 @@ export interface DeepSecStep {
   title: string;
   description: string;
   checksum: string;
-  status: "PENDING" | "RUNNING" | "APPLIED" | "FAILED";
+  /** OUTDATED: 適用した後に、適用する SQL が変わった（適用し直しが要る）。 */
+  status: "PENDING" | "RUNNING" | "APPLIED" | "FAILED" | "OUTDATED";
   error_message: string;
   executed_at: string | null;
   sql: string[];
