@@ -302,3 +302,86 @@ async def test_list_documents_status_follows_recipe_status_in_oracle() -> None:
     )
     assert await client.list_documents(status=FileStatus.REVIEW, query=file_name, limit=10) == []
     assert await client.count_documents(status=FileStatus.REVIEW, query=file_name) == 0
+
+
+async def test_knowledge_base_error_count_uses_the_list_status_condition() -> None:
+    """KB の「エラー」の件数は、文書インデックスの「エラー」の絞り込みと同じ条件で数える(#7664)。"""
+    pool = FakeOraclePool(execute_results=[[], [], [{"count_value": 0}]])
+    client = OracleClient(settings=_oci_settings(), pool=pool, db_call_runner=_run_inline)
+
+    await client.list_knowledge_bases(limit=10)
+    await client.get_knowledge_base("kb-1")
+    await client.count_documents(status=FileStatus.ERROR)
+
+    listed, detail, filtered = (" ".join(call.statement.split()) for call in pool.connection.calls)
+    condition = filtered[filtered.index("COALESCE( ( SELECT MIN(r.status)") :].replace(
+        ":status", "'ERROR'"
+    )
+    for statement in (listed, detail):
+        assert condition in statement
+        assert "d.status = 'ERROR'" not in statement
+
+
+@pytest.mark.usefixtures("oracle_db")
+async def test_knowledge_base_error_count_matches_error_filter_in_oracle() -> None:
+    """取込の失敗(レシピの行だけが ERROR)が、KB の一覧・詳細の件数に出る(#7664)。"""
+    client = OracleClient()
+    suffix = uuid4().hex[:12]
+    kb = await client.create_knowledge_base(name=f"synthetic-errors-{suffix}")
+    clean = await client.create_knowledge_base(name=f"synthetic-clean-{suffix}")
+
+    async def document(name: str, knowledge_base_id: str) -> tuple[str, dict[str, object]]:
+        detail = await client.create_document(
+            file_name=f"{name}-{suffix}.txt",
+            object_storage_path=f"local://{name}-{suffix}.txt",
+            content_type="text/plain",
+            knowledge_base_ids=[knowledge_base_id],
+        )
+        return detail.id, await client.ensure_default_document_recipe(detail.id)
+
+    async def fail(recipe: dict[str, object]) -> None:
+        await client.update_document_recipe_status(
+            recipe_id=str(recipe["recipe_id"]), status=FileStatus.ERROR
+        )
+
+    async def assert_error_counts(knowledge_base_id: str, expected: int) -> None:
+        filtered = await client.count_documents(
+            status=FileStatus.ERROR, knowledge_base_id=knowledge_base_id
+        )
+        detail = await client.get_knowledge_base(knowledge_base_id)
+        [listed] = await client.list_knowledge_bases(knowledge_base_ids=[knowledge_base_id])
+        assert detail is not None
+        assert (filtered, detail.error_document_count, listed.error_document_count) == (
+            expected,
+            expected,
+            expected,
+        )
+
+    failed_id, failed_recipe = await document("failed", kb.id)
+    await fail(failed_recipe)
+    # 索引のある文書の再処理の失敗。文書の行は INDEXED のまま検索に出し続ける(#4115)。
+    served_id, served_recipe = await document("served", kb.id)
+    await client.update_document_status(served_id, FileStatus.INDEXED)
+    await fail(served_recipe)
+    await document("waiting", kb.id)
+    await document("clean", clean.id)
+
+    await assert_error_counts(kb.id, 2)
+    await assert_error_counts(clean.id, 0)
+    detail = await client.get_knowledge_base(kb.id)
+    assert detail is not None
+    assert (detail.document_count, detail.indexed_document_count) == (3, 1)
+
+    # 再実行の順番待ちの間は「エラー」と出ないので、件数にも入れない(#2677)。
+    await client.create_ingestion_job(
+        IngestionJob(
+            id=f"job_kb_errors_{uuid4().hex[:16]}",
+            document_id=failed_id,
+            recipe_id=str(failed_recipe["recipe_id"]),
+            recipe_revision=int(str(failed_recipe["config_revision"])),
+            status=IngestionJobStatus.QUEUED,
+            parser_profile="local_text_structure",
+            queued_at=datetime.now(UTC),
+        )
+    )
+    await assert_error_counts(kb.id, 1)

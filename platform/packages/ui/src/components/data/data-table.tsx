@@ -197,11 +197,14 @@ const INTERACTIVE_SELECTOR =
  * 列を出し始める幅ごとの class（#6297）。Tailwind が class を見つけられるよう、文字列のまま書く。
  * `cell` は列の見出しとセル、`summary` は補足の項目（列が見える幅では隠す）。
  */
-const WIDE_FROM_CLASS: Record<DataTableBreakpoint, { cell: string; summary: string }> = {
+export const WIDE_FROM_CLASS: Record<DataTableBreakpoint, { cell: string; summary: string }> = {
   md: { cell: "hidden md:table-cell", summary: "md:hidden" },
   lg: { cell: "hidden lg:table-cell", summary: "lg:hidden" },
   xl: { cell: "hidden xl:table-cell", summary: "xl:hidden" },
 };
+/** 表頭の帯（地の色と下の 1px の線）を、スクロール領域の上端に表頭の高さだけ塗る。 */
+const HEADER_BAND_CLASS =
+  "bg-[linear-gradient(to_bottom,var(--color-surface-sunken)_calc(var(--table-header-height)_-_1px),var(--color-border)_calc(var(--table-header-height)_-_1px)_var(--table-header-height),transparent_var(--table-header-height))] bg-no-repeat forced-colors:bg-none";
 const BREAKPOINT_ORDER: Record<DataTableBreakpoint, number> = { md: 0, lg: 1, xl: 2 };
 const WIDE_FROM_QUERY: Record<DataTableBreakpoint, string> = {
   md: "(min-width: 48rem)",
@@ -411,6 +414,18 @@ export function DataTable<T>({
   // 表の中でスクロールするとき、Tab でフォーカスした行の操作を貼り付いた表頭の下に隠さない（WCAG 2.4.11。#6303）。
   const theadRef = useRef<HTMLTableSectionElement>(null);
   useStickyScrollPadding(theadRef);
+  // 縦スクロールバーのための溝は表の外にあるので、表頭の帯をスクロール領域の背景で溝まで続ける（#7667）。
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const thead = theadRef.current;
+    if (!scroller || !thead) return undefined;
+    const update = () => scroller.style.setProperty("--table-header-height", `${thead.getBoundingClientRect().height}px`);
+    update();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(update);
+    observer.observe(thead);
+    return () => observer.disconnect();
+  }, []);
   const isMd = useMediaQuery(MD_QUERY);
   const rowLimit = resolveVisibleRows(visibleRows, isMd);
   const skeletonRows = loadingRows ?? rowLimit ?? 3;
@@ -586,6 +601,8 @@ export function DataTable<T>({
         // 空の表示を、見えている幅（`100cqw`）に合わせるための入れ物（#7185）。
         showEmpty && "@container",
         scrollWithinParent ? "overflow-visible" : scrollable ? "overflow-auto [scrollbar-gutter:stable]" : "overflow-x-auto",
+        // 固定しない表頭は内容と一緒に動くので、上端に残る帯を付けない。
+        scrollable && !scrollWithinParent && stickyHeader && HEADER_BAND_CLASS,
         scrollAriaLabel && "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
         className
       )}

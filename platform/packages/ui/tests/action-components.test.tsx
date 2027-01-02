@@ -178,6 +178,23 @@ describe("FormActionBar", () => {
     expect(html).not.toContain("保存中");
   });
 
+  it("状態の文は読める幅を基準にし、「その他の操作」の後ろに置いて下の行へ回す（#7663）", () => {
+    const html = (danger: boolean) =>
+      renderToStaticMarkup(
+        <FormActionBar
+          ariaLabel="操作"
+          status={<p>失敗の文</p>}
+          primaryActions={[{ id: "save", label: "保存", onClick: noop }]}
+          dangerActions={danger ? [{ id: "delete", label: "削除", onClick: noop }] : []}
+        />
+      );
+    // 結果がまだ無く、渡した部品が何も描かないときは、空の行の余白を残さない。
+    expect(html(true)).toMatch(/data-form-action-status="" class="[^"]*\bempty:hidden\b/);
+    expect(html(false)).toMatch(/data-form-action-status="" class="[^"]*sm:flex-\[1_1_20rem\]/);
+    expect(html(true)).toMatch(/data-form-action-status="" class="[^"]*sm:basis-full/);
+    expect(html(true).indexOf(">その他の操作<")).toBeLessThan(html(true).indexOf("失敗の文"));
+  });
+
   it("確定の行はフォームの末尾のふつうの行で、画面の下端に貼り付けない（#1786 / #2715）", () => {
     const html = renderToStaticMarkup(
       <FormActionBar

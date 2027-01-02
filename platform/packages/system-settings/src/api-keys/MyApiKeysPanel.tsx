@@ -139,7 +139,9 @@ export function MyApiKeysPanel({
   });
   const revoke = useMutation({
     mutationFn: (key: ApiKey) => api.revoke(key.id),
-    onSuccess: () => {
+    onSuccess: (_, key) => {
+      // 発行直後の案内のキーを削除したら、使えなくなったキーの案内を残さない（#7675）。
+      setCreated((current) => (current?.key.id === key.id ? null : current));
       void queryClient.invalidateQueries({ queryKey: API_KEYS_QUERY_KEY });
       toast.success(t("apiKeys.revoked"));
     },

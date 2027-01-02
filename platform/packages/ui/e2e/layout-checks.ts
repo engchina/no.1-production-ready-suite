@@ -17,6 +17,10 @@
  *   ずれたもの（px。#2371）
  * - `findFloatingFormActionBars`: 本文を上から下へスクロールして、画面に貼り付く・`PageHeader` の上に描かれる
  *   フォームの確定の行（`FormActionBar`。#2715）
+ * - `findNarrowFormActionStatuses`: フォームの操作の行（`FormActionBar`）の状態・失敗の文のうち、min(20rem, 行の幅) より
+ *   狭い所に折り返すもの（#7663）
+ * - `measureRowTitleOffset`: 一覧の行の題名と、同じ行のほかのセルの、文字の大きさと縦の中心のずれ（#7673）
+ * - `findHeaderBandGaps`: 表の縦スクロールバーのための溝で、表頭の帯が切れている一覧の表（#7667）
  * - `findSizeContainersInFieldsetBox`: 中に container query の入れ物（`FormGrid` など）があり、直下が常設の入れ物 1 つに
  *   なっていない `<fieldset>`（箱を作らない `contents` の fieldset も含む。#6065・#6083・#6339）
  * - `findEmptyStatesOffSurface`: 白い面の上に無い・箱が二重の空の表示（`EmptyState`。#6251）
@@ -1283,6 +1287,112 @@ export async function findNarrowTableViolations(page: EvaluatePage): Promise<Nar
     }
     return results;
   }, undefined);
+}
+
+/**
+ * 一覧の行の最初のセルの題名（`RowTitleButton`）と、同じ行のほかのセルの文字との、文字の大きさと縦の中心のずれ（px）の最大
+ * （#7673）。1 行の文字だけの行で使う。
+ */
+export async function measureRowTitleOffset(
+  row: { evaluate<R>(pageFunction: (element: HTMLElement) => R): Promise<R> }
+): Promise<{ fontSize: number; center: number }> {
+  return row.evaluate((element) => {
+    const texts = Array.from(element.querySelectorAll<HTMLElement>("th, td"))
+      .filter((cell) => cell.checkVisibility())
+      .flatMap((cell) => {
+        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const box = range.getBoundingClientRect();
+          // 読み上げだけの文（1px の箱）は数えない。
+          if (!node.textContent?.trim() || box.width < 2 || box.height < 2) continue;
+          return [{ size: Number.parseFloat(getComputedStyle(node.parentElement!).fontSize), center: box.top + box.height / 2 }];
+        }
+        return [];
+      });
+    const [title, ...others] = texts;
+    if (!title || others.length === 0) throw new Error("比べるセルがありません");
+    return {
+      fontSize: Math.max(...others.map((item) => Math.abs(item.size - title.size))),
+      center: Math.max(...others.map((item) => Math.abs(item.center - title.center))),
+    };
+  });
+}
+
+/** 狭い所に折り返す、フォームの操作の行の状態の文（`findNarrowFormActionStatuses`）。 */
+export interface NarrowFormActionStatus {
+  text: string;
+  width: number;
+  expectedMin: number;
+}
+
+/**
+ * フォームの操作の行（`FormActionBar`）の状態・失敗の文のうち、読める幅 min(20rem, 行の幅) より狭い所に置かれたものを返す
+ * （#7663）。操作の横に残った幅まで縮むと、文が数文字ずつ折り返す。
+ */
+export async function findNarrowFormActionStatuses(page: EvaluatePage): Promise<NarrowFormActionStatus[]> {
+  return page.evaluate(() => {
+    const readable = 20 * (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 14);
+    const results: { text: string; width: number; expectedMin: number }[] = [];
+    for (const status of Array.from(document.querySelectorAll<HTMLElement>("[data-form-action-status]"))) {
+      const text = (status.textContent ?? "").trim();
+      // 閉じた SideSheet は画面の外に残る（inert）。利用者に見えないので数えない。
+      if (!text || !status.parentElement || status.closest("[inert]") || !status.checkVisibility()) continue;
+      const width = status.getBoundingClientRect().width;
+      const expectedMin = Math.min(readable, status.parentElement.clientWidth);
+      if (width < expectedMin - 1) {
+        results.push({ text: text.slice(0, 40), width: Math.round(width), expectedMin: Math.round(expectedMin) });
+      }
+    }
+    return results;
+  }, undefined);
+}
+
+/** `findHeaderBandGaps` に渡す page（画素を見るので撮影する）。 */
+export interface ScreenshotPage extends EvaluatePage {
+  screenshot(): Promise<{ toString(encoding: "base64"): string }>;
+}
+
+/**
+ * 表の縦スクロールバーのための溝（`scrollbar-gutter`）で、表頭の帯の色が続いていない一覧の表を、溝の色と表頭の色で返す
+ * （#7667）。スクロールバーが幅を取らない環境（無頭ブラウザーの既定）では何も返さないので、
+ * `ignoreDefaultArgs: ["--hide-scrollbars"]` を付けた spec で使う。スクロールバーが出ている表は、溝が見えないので見ない。
+ */
+export async function findHeaderBandGaps(page: ScreenshotPage): Promise<{ table: string; gutter: string; header: string }[]> {
+  const image = (await page.screenshot()).toString("base64");
+  return page.evaluate(async (data) => {
+    const picture = new Image();
+    picture.src = `data:image/png;base64,${data}`;
+    await picture.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = picture.width;
+    canvas.height = picture.height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("canvas を使えません");
+    context.drawImage(picture, 0, 0);
+    const scale = picture.width / window.innerWidth;
+    const color = (x: number, y: number) =>
+      Array.from(context.getImageData(Math.floor(x * scale), Math.floor(y * scale), 1, 1).data.slice(0, 3)).join(",");
+    const results: { table: string; gutter: string; header: string }[] = [];
+    for (const scroller of Array.from(document.querySelectorAll<HTMLElement>("[data-data-table]"))) {
+      const head = scroller.querySelector("thead");
+      const gutter = scroller.offsetWidth - scroller.clientWidth - scroller.clientLeft * 2;
+      if (!head || gutter < 2 || scroller.scrollHeight > scroller.clientHeight) continue;
+      const box = scroller.getBoundingClientRect();
+      const band = head.getBoundingClientRect();
+      const gutterX = box.right - scroller.clientLeft - gutter / 2;
+      // 帯の中ほどと、下の 1px の線。表頭の左の余白（文字の無い所）の色と比べる。
+      for (const y of [band.top + band.height / 2, band.bottom - 0.5]) {
+        const header = color(band.left + 3, y);
+        const found = color(gutterX, y);
+        if (found !== header) {
+          results.push({ table: scroller.querySelector("table")?.getAttribute("aria-label") ?? "", gutter: found, header });
+        }
+      }
+    }
+    return results;
+  }, image);
 }
 
 /** 画面の下端まで伸びない主な一覧の表（`findShortMainLists`）。 */

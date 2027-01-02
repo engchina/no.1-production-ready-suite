@@ -999,13 +999,15 @@ function JobTable({
               title={formatDate(job.created_at)}
               // 狭い幅では列を畳み、業務プロファイル・状態・正解率を日時の下にまとめる。
               subtitle={
-                <span className="lg:hidden">
+                <>
                   {profileRecordDisplayLabel(job)} · {statusLabel(job.status)}
                   {job.correct_rate == null
                     ? ""
                     : ` · ${t("qualityEvaluation.summary.correctRate")} ${formatPercent(job.correct_rate)}`}
-                </span>
+                </>
               }
+              wideFrom="lg"
+              titleSize="inherit"
               href={evaluationJobHref(job.job_id)}
               current={job.job_id === currentJobId}
               aria-label={t("qualityEvaluation.recent.open", { time: formatDate(job.created_at) })}
