@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { LanguagePackDocumentUse, LanguagePackRecipeUse } from "@/lib/api";
+import type { DocumentRecipeView, LanguagePackDocumentUse, LanguagePackRecipeUse } from "@/lib/api";
 
 import {
   languagePackBuildNotice,
@@ -18,27 +18,31 @@ const served = (release: string, version: number, relation: LanguagePackRecipeUs
 // status は backend が決める（画面の判定はこの値を使うだけ。#4601）。ここでは要約の行の判定に使わない。
 const documentUse = (...recipes: LanguagePackRecipeUse[]): LanguagePackDocumentUse => ({ current_release_id: "release-3", current_version: 3, recipes, superseded: false, status: "not_built" });
 
+// 構築中かどうかは、レシピの工程（QUEUED / RUNNING）から決まる（#7665）。
+const recipeWith = (status: DocumentRecipeView["steps"][number]["status"]) => ({ recipe_id: "recipe-1", steps: [{ phase: "PREPROCESS" as const, status, started_at: null, finished_at: null, error_message: null }] });
+const activeRecipe = recipeWith("RUNNING");
+
 describe("languagePackPanelState", () => {
   it("索引も構築中の job も無ければ未構築にし、比較を作らない", () => {
-    expect(languagePackPanelState(documentUse(), "recipe-1")).toEqual({ kind: "notBuilt" });
+    expect(languagePackPanelState(documentUse(), activeRecipe)).toEqual({ kind: "notBuilt" });
     // 他のレシピの索引・構築は、このレシピの状態にしない。
-    expect(languagePackPanelState(documentUse({ ...served("release-3", 3, "current"), recipe_id: "recipe-2", target_release_id: "release-3" }), "recipe-1")).toEqual({ kind: "notBuilt" });
+    expect(languagePackPanelState(documentUse({ ...served("release-3", 3, "current"), recipe_id: "recipe-2", target_release_id: "release-3" }), activeRecipe)).toEqual({ kind: "notBuilt" });
   });
 
   it("索引が無く構築中なら初回構築として対象版だけを返す", () => {
-    expect(languagePackPanelState(documentUse({ ...empty, target_release_id: "release-3", target_version: 3 }), "recipe-1")).toEqual({ kind: "firstBuild", target: { releaseId: "release-3", version: 3 } });
+    expect(languagePackPanelState(documentUse({ ...empty, target_release_id: "release-3", target_version: 3 }), activeRecipe)).toEqual({ kind: "firstBuild", target: { releaseId: "release-3", version: 3 } });
     // 版の行が無ければ版番号を推定しない。
-    expect(languagePackPanelState(documentUse({ ...empty, target_release_id: "release-x" }), "recipe-1")).toEqual({ kind: "firstBuild", target: { releaseId: "release-x", version: null } });
+    expect(languagePackPanelState(documentUse({ ...empty, target_release_id: "release-x" }), activeRecipe)).toEqual({ kind: "firstBuild", target: { releaseId: "release-x", version: null } });
   });
 
   it("使用中と構築の対象が同じ版なら換版として扱わない", () => {
-    const state = languagePackPanelState(documentUse({ ...served("release-3", 3, "current"), target_release_id: "release-3", target_version: 3 }), "recipe-1");
+    const state = languagePackPanelState(documentUse({ ...served("release-3", 3, "current"), target_release_id: "release-3", target_version: 3 }), activeRecipe);
     expect(state.kind).toBe("sameVersionBuild");
     expect(state).not.toHaveProperty("comparison");
   });
 
   it("使用中と構築の対象が別の版なら、使用中 → 構築の対象を比較する", () => {
-    const state = languagePackPanelState(documentUse({ ...served("release-1", 1, "different"), target_release_id: "release-2", target_version: 2 }), "recipe-1");
+    const state = languagePackPanelState(documentUse({ ...served("release-1", 1, "different"), target_release_id: "release-2", target_version: 2 }), activeRecipe);
     expect(state).toMatchObject({ kind: "differentVersionBuild", target: { releaseId: "release-2", version: 2 }, comparison: { beforeId: "release-1", afterId: "release-2" } });
   });
 
@@ -48,14 +52,14 @@ describe("languagePackPanelState", () => {
     ["版の行が無い", { version: null }],
   ])("索引はあるが%sときは判定不可にし、別の版として扱わない", (_name, missing) => {
     const active = { ...served("release-1", 1, "different"), ...missing, target_release_id: "release-2", target_version: 2 };
-    const state = languagePackPanelState(documentUse(active), "recipe-1");
+    const state = languagePackPanelState(documentUse(active), activeRecipe);
     expect(state).toMatchObject({ kind: "unrecorded", target: { releaseId: "release-2", version: 2 } });
     expect(state).not.toHaveProperty("comparison");
-    expect(languagePackPanelState(documentUse({ ...active, target_release_id: null, target_version: null }), "recipe-1")).toMatchObject({ kind: "unrecorded", target: null });
+    expect(languagePackPanelState(documentUse({ ...active, target_release_id: null, target_version: null }), activeRecipe)).toMatchObject({ kind: "unrecorded", target: null });
   });
 
   it("構築中でなく版が記録されていれば、使用中 → 現在版を比較する", () => {
-    expect(languagePackPanelState(documentUse(served("release-2", 2, "equivalent")), "recipe-1")).toMatchObject({ kind: "built", relation: "equivalent", comparison: { beforeId: "release-2", afterId: "release-3" } });
+    expect(languagePackPanelState(documentUse(served("release-2", 2, "equivalent")), activeRecipe)).toMatchObject({ kind: "built", relation: "equivalent", comparison: { beforeId: "release-2", afterId: "release-3" } });
   });
 });
 
@@ -71,7 +75,7 @@ describe("languagePackStatus（要約の行のバッジ）", () => {
     ["取込設定に差分あり", [served("release-1", 1, "different")], "different", 1],
     ["使用版を判定できない", [{ ...served("release-1", 1, "different"), ingest_hash: null }], "unrecorded", null],
   ])("%s", (_name, recipes, status, version) => {
-    const state = languagePackPanelState(documentUse(...recipes), "recipe-1");
+    const state = languagePackPanelState(documentUse(...recipes), activeRecipe);
     expect(languagePackStatus(state)).toBe(status);
     // 構築中は対象版、記録済みの索引はその版。判定できない索引の版は出さない。
     expect(languagePackDisplayVersion(state)).toBe(version);
@@ -86,7 +90,7 @@ describe("languagePackStatus（要約の行のバッジ）", () => {
   it("旧版の文書は、レシピの使用版にかかわらず対象外にする（一覧の列・絞り込みとそろえる）", () => {
     for (const recipe of [{ ...served("release-1", 1, "different"), ingest_hash: null }, served("release-1", 1, "different"), { ...empty, target_release_id: "release-3" }]) {
       const use = { ...documentUse(recipe), superseded: true, status: "superseded" as const };
-      const state = languagePackPanelState(use, "recipe-1");
+      const state = languagePackPanelState(use, activeRecipe);
       expect(languagePackRecipeSummaryStatus(use, state)).toBe("superseded");
       expect(languagePackRecipeSummaryStatus({ ...use, superseded: false }, state)).toBe(languagePackStatus(state));
     }
@@ -95,13 +99,28 @@ describe("languagePackStatus（要約の行のバッジ）", () => {
 
 describe("languagePackBuildNotice（状態メッセージの枠の構築中の案内）", () => {
   it("選んだレシピを構築中のときだけ対象版を返し、既存の索引を使い続けるかを分ける", () => {
-    expect(languagePackBuildNotice(documentUse(served("release-3", 3, "current")), "recipe-1")).toBeNull();
-    expect(languagePackBuildNotice(documentUse({ ...empty, target_release_id: "release-3", target_version: 3 }), "recipe-1")).toEqual({ version: 3, keepsActive: false });
-    expect(languagePackBuildNotice(documentUse({ ...served("release-1", 1, "different"), target_release_id: "release-3", target_version: 3 }), "recipe-1")).toEqual({ version: 3, keepsActive: true });
+    expect(languagePackBuildNotice(documentUse(served("release-3", 3, "current")), activeRecipe)).toBeNull();
+    expect(languagePackBuildNotice(documentUse({ ...empty, target_release_id: "release-3", target_version: 3 }), activeRecipe)).toEqual({ version: 3, keepsActive: false });
+    expect(languagePackBuildNotice(documentUse({ ...served("release-1", 1, "different"), target_release_id: "release-3", target_version: 3 }), activeRecipe)).toEqual({ version: 3, keepsActive: true });
     // 他のレシピの構築・レシピ未選択・言語資源の情報なしは案内しない。
-    expect(languagePackBuildNotice(documentUse({ ...empty, recipe_id: "recipe-2", target_release_id: "release-3" }), "recipe-1")).toBeNull();
+    expect(languagePackBuildNotice(documentUse({ ...empty, recipe_id: "recipe-2", target_release_id: "release-3" }), activeRecipe)).toBeNull();
     expect(languagePackBuildNotice(documentUse({ ...empty, target_release_id: "release-3" }), null)).toBeNull();
-    expect(languagePackBuildNotice(null, "recipe-1")).toBeNull();
+    expect(languagePackBuildNotice(null, activeRecipe)).toBeNull();
+  });
+});
+
+// 文書の応答だけが前の時点の構築中を持つ場合（#7665）。
+describe("レシピの工程と文書の応答の時点が違うとき", () => {
+  const building = documentUse({ ...served("release-1", 1, "different"), target_release_id: "release-3", target_version: 3 });
+
+  it.each(["FAILED", "SUCCEEDED", "PENDING", "NEEDS_REVIEW"] as const)("工程が %s だけなら、対象版が残っていても構築中にしない", (status) => {
+    expect(languagePackStatus(languagePackPanelState(building, recipeWith(status)))).toBe("different");
+    expect(languagePackBuildNotice(building, recipeWith(status))).toBeNull();
+  });
+
+  it.each(["QUEUED", "RUNNING"] as const)("工程が %s なら構築中を出す", (status) => {
+    expect(languagePackStatus(languagePackPanelState(building, recipeWith(status)))).toBe("building");
+    expect(languagePackBuildNotice(building, recipeWith(status))).toEqual({ version: 3, keepsActive: true });
   });
 });
 

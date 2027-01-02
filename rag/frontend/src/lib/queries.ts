@@ -514,8 +514,15 @@ export function useCreateDocumentRecipe() {
   return useMutation({
     mutationFn: ({ id, copyFrom }: { id: string; copyFrom: string | null }) =>
       api.createDocumentRecipe(id, copyFrom),
-    onSuccess: (_recipe, variables) =>
-      invalidateDocumentRecipeQueries(qc, variables.id),
+    onSuccess: (recipe, variables) => {
+      // 取り直しの応答を待つ間も、追加したレシピを一覧から選べるようにする（#7658）。
+      qc.setQueryData(
+        queryKeys.documentRecipes(variables.id),
+        (current: Array<typeof recipe> | undefined) =>
+          current && [...current, recipe].sort((a, b) => a.slot_no - b.slot_no),
+      );
+      invalidateDocumentRecipeQueries(qc, variables.id);
+    },
   });
 }
 

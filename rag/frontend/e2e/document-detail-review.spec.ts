@@ -296,6 +296,16 @@ test("言語資源: 差分があれば「再処理を推奨」で詳細を自動
   await expectNoPageOverflow(page);
 });
 
+test("言語資源: 失敗したレシピには、文書の応答に前の時点の構築中が残っていても構築中を出さない（#7665）", { tag: "@responsive" }, async ({ page }) => {
+  await mockWorkspace(page, "ERROR", "解析に失敗しました。");
+  await page.route(`**/api/documents/${DOC_ID}`, route => route.fulfill(ok({ ...documentDetail("ERROR"), file_name: "sample.txt", language_pack: { current_release_id: "release-2", current_version: 2, recipes: [{ ...noIndexUse, target_release_id: "release-2", target_version: 2 }] } })));
+  await page.goto(`/documents/${DOC_ID}`);
+  const panel = page.getByTestId("document-language-pack");
+  await expectBadge(panel, "未構築", "neutral");
+  await expect(page.getByTestId("document-language-pack-building")).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
 test("言語資源: 設定が変わった工程より後は、始める工程の選択肢で理由を出して選べなくする（#7700）", { tag: "@responsive" }, async ({ page }) => {
   const reason = "文書解析の設定が変わっています。抽出から再処理してください。";
   const { details } = await openLanguagePackState(page, [servingUse("release-1", 1, "different")], { startPhase: { latest_start_phase: "EXTRACT", start_phase_reason: reason } });
