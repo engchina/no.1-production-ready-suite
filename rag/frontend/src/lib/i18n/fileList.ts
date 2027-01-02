@@ -14,6 +14,8 @@ export const fileListJa = {
   "fileList.col.category": "文書種別",
   "fileList.superseded": "旧版",
   "fileList.supersededTitle": "新しい版に置き換えた文書です。回答の検索の対象から外れています。",
+  "fileList.duplicate": "重複",
+  "fileList.duplicateTitle": "同じ内容の文書があります。重複元は文書の詳細で確認できます。",
   "fileList.layersRebuild": "作り直しが必要",
   "fileList.layersRebuildTitle":
     "項目抽出などの作成後に、項目の定義などが変わりました。文書の詳細で「再処理」すると作り直せます。",

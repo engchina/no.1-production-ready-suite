@@ -1402,6 +1402,7 @@ function annotationOverwritesItem(pageId: string, overwrites: AnnotationOverwrit
           getRowKey={(row) => `${row.object_name}.${row.column_name}.${row.annotation_name}`}
           tableClassName="w-full min-w-[36rem] table-fixed"
           scrollAriaLabel={t("metadataSql.overwrites.scrollLabel")}
+          stickyHeader
           visibleRows={INFORMATION_TABLE_FIXED_VISIBLE_ROWS}
           dense
         />

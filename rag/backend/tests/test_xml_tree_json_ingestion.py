@@ -11,6 +11,7 @@ fixture は合成の XML ツリー JSON(rag_parser_core の tests/fixtures/xml_t
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any, cast
 
@@ -34,6 +35,7 @@ from app.rag.variant_keys import extraction_recipe_subset
 from app.rag.xml_tree_source_urls import apply_xml_tree_source_urls
 from app.schemas.document import SourceProfile
 from app.schemas.search import RetrievedChunk
+from tests.parser_service_support import serve_parse_in_process
 
 FIXTURE = (
     Path(__file__).resolve().parents[2]
@@ -79,9 +81,7 @@ def _pipeline(settings: Settings) -> IngestionPipeline:
     )
 
 
-def _patch_runner(
-    monkeypatch: pytest.MonkeyPatch, called: list[str], *, supported: bool = True
-) -> None:
+def _patch_runner(monkeypatch: pytest.MonkeyPatch, called: list[str]) -> None:
     def _runner(
         self: object,
         backend: str,
@@ -92,14 +92,6 @@ def _patch_runner(
         fail_fast: bool = False,
     ) -> ParserRegistryResult:
         called.append(backend)
-        if not supported:
-            return ParserRegistryResult(
-                extraction=None,
-                parser_backend=backend,
-                fallback_used=True,
-                template=f"{backend}_fallback",
-                warnings=("xml_tree_json_unsupported_tree",),
-            )
         return ParserRegistryResult(
             extraction=xml_tree_json_extraction(source_bytes),
             parser_backend=backend,
@@ -171,20 +163,27 @@ def test_partition_source_uses_xml_tree_service_when_selected(
 def test_unsupported_json_with_xml_tree_engine_stops_with_clear_message(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """解析サービスの応答から取込の失敗の文まで、実際の取込と同じ経路で通す(#7661)。"""
     from app.rag.ingestion import IngestionUserError
 
-    called: list[str] = []
-    _patch_runner(monkeypatch, called, supported=False)
-    pipeline = _pipeline(_settings(rag_parser_adapter_backend="xml_tree_json"))
     data = b'{"items": [1]}'
-    result = pipeline._partition_source(
-        parse_bytes=data, source_profile=_profile(data), content_type="application/json"
-    )
+    serve_parse_in_process(monkeypatch, data, "application/json")
+    pipeline = _pipeline(_settings(rag_parser_adapter_backend="xml_tree_json"))
     with pytest.raises(IngestionUserError) as exc_info:
-        pipeline._raise_if_selected_parser_was_not_used(result)
+        asyncio.run(
+            pipeline._partition_whole_source(
+                trace_id="synthetic",
+                parse_bytes=data,
+                source_profile=_profile(data),
+                content_type="application/json",
+                attributes={},
+                progress=None,
+            )
+        )
     message = str(exc_info.value)
     assert "tag / attr / children" in message
     assert "xml_tree_json_unsupported_tree" in message
+    assert "ログ" not in message
 
 
 def _extraction() -> Any:
@@ -300,8 +299,6 @@ def test_extraction_recipe_includes_xml_tree_flag_only_for_its_engine() -> None:
 
 def test_enqueue_guard_blocks_json_with_docling() -> None:
     """取込の投入でも、Docling の既定のまま JSON を始めない(原本の中身は読まない。#2042)。"""
-    import asyncio
-
     from fastapi import HTTPException
 
     from app.api.routes import documents as documents_route

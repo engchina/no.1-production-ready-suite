@@ -8,11 +8,11 @@ import {
 import { ApiError } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { APP_ROUTES } from "@/lib/routes";
-import { defaultEntryRoute } from "./route-permissions";
+import { canOpenRoute, defaultEntryRoute } from "./route-permissions";
 
 // ログイン・パスワード変更・権限なしの画面は platform の共通部品（#220）。NL2SQL は wordmark とルートだけを渡す。
 const brand = { line1: t("app.sidebarTitle.line1"), line2: t("app.sidebarTitle.line2") };
-const routes = { login: APP_ROUTES.login, passwordChange: APP_ROUTES.passwordChange };
+const routes = { login: APP_ROUTES.login, passwordChange: APP_ROUTES.passwordChange, forbidden: APP_ROUTES.forbidden };
 
 /** 認証失敗は利用者の入力ミスなので、request ID を含まない本文だけを出す。 */
 function describeLoginError(cause: unknown): string | undefined {
@@ -25,6 +25,7 @@ export function LoginPage() {
       brand={brand}
       routes={routes}
       entryRoute={defaultEntryRoute}
+      canOpenRoute={canOpenRoute}
       describeLoginError={describeLoginError}
     />
   );

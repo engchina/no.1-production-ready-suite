@@ -63,7 +63,7 @@ afterEach(() => {
 
 describe("認証の欄の入力の目的と貼り付け（1.3.5・3.3.8）", () => {
   it("ログインは username と current-password を持ち、貼り付けを止めず、読み取り専用にしない", () => {
-    render(<LoginPage brand={brand} routes={routes} entryRoute={() => "/"} />);
+    render(<LoginPage brand={brand} routes={routes} entryRoute={() => "/"} canOpenRoute={() => true} />);
     const userId = input("auth-login-user-id");
     const password = input("auth-login-password");
     expect(userId.getAttribute("autocomplete")).toBe("username");

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 from pathlib import Path
 from types import ModuleType
@@ -32,6 +33,7 @@ from rag_parser_core.structured_records import (
 
 from app.rag.chunking import CHUNKING_STRATEGIES, Chunk, chunk_extraction_with_strategy
 from app.schemas.extraction import StructuredExtraction
+from tests.parser_service_support import serve_parse_in_process
 
 BACKEND = "structured_records_jsonl"
 
@@ -415,21 +417,27 @@ def test_converted_legacy_excel_is_parsed_not_stopped_by_original_format(
 def test_invalid_jsonl_with_structured_records_engine_stops_with_clear_message(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """解析サービスの応答から取込の失敗の文まで、実際の取込と同じ経路で通す(#7661)。"""
     from app.rag.ingestion import IngestionUserError
 
-    called: list[str] = []
-    _patch_runner(monkeypatch, called)
+    data = b'{"items": [1]}\n'
+    serve_parse_in_process(monkeypatch, data, STRUCTURED_RECORDS_CONTENT_TYPE)
     pipeline = _pipeline(_settings(rag_parser_adapter_backend=BACKEND))
-    result = pipeline._partition_source(
-        parse_bytes=b'{"items": [1]}\n',
-        source_profile=None,
-        content_type=STRUCTURED_RECORDS_CONTENT_TYPE,
-    )
     with pytest.raises(IngestionUserError) as exc_info:
-        pipeline._raise_if_selected_parser_was_not_used(result)
+        asyncio.run(
+            pipeline._partition_whole_source(
+                trace_id="synthetic",
+                parse_bytes=data,
+                source_profile=None,
+                content_type=STRUCTURED_RECORDS_CONTENT_TYPE,
+                attributes={},
+                progress=None,
+            )
+        )
     message = str(exc_info.value)
-    assert "構造化レコード JSONL" in message
+    assert "構造化レコードの JSONL だけを解析できます" in message
     assert "structured_records_invalid:unknown_schema@line1" in message
+    assert "ログ" not in message
 
 
 def test_record_boundary_failure_message_names_the_reason() -> None:

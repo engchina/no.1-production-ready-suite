@@ -15,6 +15,7 @@ import {
   prepareEvaluationRun,
   uploadEvaluationExcel,
 } from "./_evaluation-jobs";
+import { measureRowTitleOffset } from "../../../platform/packages/ui/e2e/layout-checks";
 import { expectNoPageOverflow, mockDatabaseReady, mockLocalAuth } from "./_helpers";
 
 const envelope = (data: unknown) => ({ data, error_messages: [], warning_messages: [] });
@@ -551,4 +552,15 @@ test("始まる前に別の画面へ移っても引き戻さず、戻ると始�
   await navigation.getByRole("link", { name: "品質評価", exact: true }).click();
   await expect(page.getByTestId("evaluation-run-job")).toContainText("完了");
   await expect(page).toHaveURL(/\/evaluation$/);
+});
+
+test("過去の評価の実行日時は、同じ行のほかの列と文字の大きさと縦の中心がそろう", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockEvaluationScreen(page);
+  await page.goto("/evaluation");
+  const row = page.getByTestId("evaluation-history-row-jobmine");
+  await expect(row).toBeVisible();
+  const offset = await measureRowTitleOffset(row);
+  expect(offset.fontSize).toBe(0);
+  expect(offset.center).toBeLessThanOrEqual(1);
 });

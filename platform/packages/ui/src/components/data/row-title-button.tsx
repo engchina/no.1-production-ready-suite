@@ -12,6 +12,7 @@ import {
 
 import { cn } from "../../lib/utils";
 import { Tooltip } from "../ui/tooltip";
+import { WIDE_FROM_CLASS, type DataTableBreakpoint } from "./data-table";
 
 /** 長い題名を切り詰めるときの最大行数（既定は切り詰めずに折り返す）。 */
 export type RowTitleButtonMaxLines = 1 | 2 | 3;
@@ -54,6 +55,13 @@ export interface RowTitleButtonProps
   title: ReactNode;
   /** 対象名の下の補足（ID・日時・説明など）。`--color-fg-muted` の 12px。 */
   subtitle?: ReactNode;
+  /** 補足の内容を別の列で出し始める幅（`DataTable` の列の `wideFrom` と同じ）。この幅から補足を余白ごと出さない（#7673）。 */
+  wideFrom?: DataTableBreakpoint;
+  /**
+   * 題名の文字の大きさ。既定 `sm` は 14px。`inherit` は置き場所（表の 12px など）に合わせる。
+   * 名前ではない値（日時など）を題名にする列だけで使う。
+   */
+  titleSize?: "sm" | "inherit";
   /**
    * 詳細に表示中の対象か。`aria-current="true"` を付ける（読み上げで「現在の項目」と伝える）。
    * 見た目の選択の状態は、行（`DataTable` の `selectedRowKey`）やカードが持つ。
@@ -122,6 +130,8 @@ export function isClampedOverflow(element: Pick<HTMLElement, "scrollHeight" | "c
 export function RowTitleButton({
   title,
   subtitle,
+  wideFrom,
+  titleSize = "sm",
   current = false,
   maxLines,
   fullTitle,
@@ -170,7 +180,8 @@ export function RowTitleButton({
         id={contentId}
         ref={titleRef}
         className={cn(
-          "block text-sm font-medium leading-5 underline-offset-2 [overflow-wrap:anywhere]",
+          "block font-medium underline-offset-2 [overflow-wrap:anywhere]",
+          titleSize === "sm" && "text-sm leading-5",
           asLink ? "group-hover/row-title:underline" : "group-enabled/row-title:group-hover/row-title:underline",
           maxLines && LINE_CLAMP_CLASS[maxLines]
         )}
@@ -184,8 +195,16 @@ export function RowTitleButton({
       */}
       {subtitle ? " " : null}
       {subtitle ? (
-        <span id={subtitleId} className="block pt-text text-xs leading-5 text-fg-muted [overflow-wrap:anywhere]">
-          {subtitle}
+        // id は外側に付ける（隠れた要素を aria-labelledby で直接指すと、読み上げ名に入ってしまう）。
+        <span id={subtitleId}>
+          <span
+            className={cn(
+              "block pt-text text-xs leading-5 text-fg-muted [overflow-wrap:anywhere]",
+              wideFrom && WIDE_FROM_CLASS[wideFrom].summary
+            )}
+          >
+            {subtitle}
+          </span>
         </span>
       ) : null}
     </>
