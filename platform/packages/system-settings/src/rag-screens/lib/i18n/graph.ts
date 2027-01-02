@@ -22,6 +22,8 @@ export const graphJa = {
   "graph.searching": "Graph を検索しています",
   "graph.paths.running": "経路を検索しています",
   "graph.partial": "一部のナレッジベースの結果を取得できませんでした。",
+  "graph.unbuilt": "Graph が未構築のナレッジベースは含みません: {names}",
+  "graph.unbuiltMore": "{names} ほか {count} 件",
   "graph.truncated": "一部を読み切れなかったため、途中までを表示しています。",
   "graph.paths": "経路",
   "graph.from": "始点",

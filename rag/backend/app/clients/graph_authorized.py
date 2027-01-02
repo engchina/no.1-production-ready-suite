@@ -78,6 +78,8 @@ class AuthorizedGraph:
     partial: bool
     # 根拠の行の上限に達し、残りを読んでいない。
     truncated: bool = False
+    # 公開中の Graph が無い KB。読めなかった KB とは分ける（#7672）。
+    unbuilt: tuple[str, ...] = field(default=(), kw_only=True)
     # 出典の表示は画面専用。各項目の署名に使う Evidence は変更しない。
     labels: dict[tuple[str, str, str, str, str], SourceLabel | None] = field(
         default_factory=dict, kw_only=True, repr=False
@@ -446,7 +448,7 @@ def _projection(
 ) -> Iterator[AuthorizedGraph | None]:
     head = _head(connection, kb)
     if not head:
-        yield AuthorizedGraph((), (), True)
+        yield AuthorizedGraph((), (), False, unbuilt=(kb,))
         return
     settings = _settings(head)
     roles = settings.display.for_types(settings.config)
@@ -610,5 +612,6 @@ def load_authorized_graph(
         tuple(edge for kb in keys for edge in graphs[kb].edges),
         any(graph.partial for graph in graphs.values()),
         remaining <= 0,
+        unbuilt=tuple(kb for key in keys for kb in graphs[key].unbuilt),
         labels={key: label for graph in graphs.values() for key, label in graph.labels.items()},
     )
