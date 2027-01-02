@@ -1022,7 +1022,7 @@ const agentJa = {
   "run.form.goal": "目標",
   // 状態の絞り込みの「応答待ち」（承認待ち・確認待ち）と、期間の絞り込み（#1955）。
   // Run のきっかけ（実行履歴・監査ログの列。#1874）。
-  "run.form.goalDefault": "外部データを確認して要点を整理する",
+  "run.form.goalPlaceholder": "例: 外部データを確認して要点を整理する",
   "run.goalRequired": "目標を入力してください。",
   "run.form.submit": "実行を作成",
   "run.noRunnableAgents": "実行できる業務 Agent がありません。業務 Agent を有効にし、版を公開してください。",
@@ -1335,6 +1335,7 @@ const agentJa = {
   "automation.history.run": "実行 ID",
   "skills.reloadFailed": "スキルの最新情報を取得できませんでした",
   "settings.mcpDiscovery.schemaSummary": "{type}・{count} 項目",
+  "tool.fullDescription": "説明の全文",
   "tool.outputSchema": "出力の形式",
   "status.sideEffects": "副作用あり",
 

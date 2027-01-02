@@ -1473,6 +1473,7 @@ function toolPolicyTools(state: MockApiState): Json {
   };
   const tools: Json[] = (state.tools as Json[]).map((tool) => ({
     name: tool.name,
+    title: tool.title ?? null,
     description: tool.description,
     server_id: "control-plane",
     server_label: "",
@@ -3125,7 +3126,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
           };
         }
         return {
-          tools: MOCK_MCP_TOOLS.map((tool) => ({
+          tools: (state.mcpConnectionTools[third] ?? MOCK_MCP_TOOLS).map((tool) => ({
             ...tool,
             server_id: third,
             function_name: `${third}__${tool.name}`,

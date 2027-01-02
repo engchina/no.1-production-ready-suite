@@ -43,6 +43,7 @@ import {
   INFORMATION_TABLE_ROW_CLASS,
   INFORMATION_TABLE_VISIBLE_ROWS,
   RowTitleButton,
+  StatusBadge,
   ListPicker,
   type ListPickerGroup,
   type ListPickerItem,
@@ -55,6 +56,7 @@ import { RoleNameBadges } from "@production-ready/system-settings";
 import { ErrorState } from "@/components/StateViews";
 
 import { PageHeaderStatusBadge } from "@production-ready/system-settings/sql-screens/components/PageHeaderStatusBadge";
+import { profileTarget } from "@production-ready/system-settings/sql-screens/profileDisplay";
 import { OperationErrorBanner, PageNotice } from "@production-ready/system-settings/sql-screens/components/page-notice";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
@@ -467,17 +469,23 @@ function ProfileList({
               sortable: true,
               className: "align-top",
               render: (profile) => (
-                <RowTitleButton
-                  // 375px では名前列が狭く、区切りのない名前（PROFILE_EMP 等）の min-content が隣の列へはみ出すため、
-                  // `_` の位置を優先して折り返し、最後の手段として任意位置で折り返す。
-                  // プロファイルの名前は利用者が付けた名前なので、等幅にしない（題名の書体のまま）。
-                  title={<IdentifierText value={profile.name} className="font-sans" />}
-                  subtitle={<span className="line-clamp-2">{profile.category || "-"}</span>}
-                  current={profile.id === selectedProfileId}
-                  aria-label={t("profiles.action.selectProfile", { name: profile.name })}
-                  href={profileHref(profile)}
-                  onClick={() => onSelect(profile)}
-                />
+                <div className="grid justify-items-start gap-text">
+                  <RowTitleButton
+                    // 375px では名前列が狭く、区切りのない名前（PROFILE_EMP 等）の min-content が隣の列へはみ出すため、
+                    // `_` の位置を優先して折り返し、最後の手段として任意位置で折り返す。
+                    // プロファイルの名前は利用者が付けた名前なので、等幅にしない（題名の書体のまま）。
+                    title={<IdentifierText value={profile.name} className="font-sans" />}
+                    subtitle={<span className="line-clamp-2">{profile.category || "-"}</span>}
+                    current={profile.id === selectedProfileId}
+                    aria-label={t("profiles.action.selectProfile", { name: profile.name })}
+                    href={profileHref(profile)}
+                    onClick={() => onSelect(profile)}
+                  />
+                  {/* 公開版のオントロジーが使えない業務プロファイルの印。選択欄の候補と同じ文（#7701）。 */}
+                  {profileTarget(profile).meta ? (
+                    <StatusBadge variant="warning" label={profileTarget(profile).meta ?? ""} />
+                  ) : null}
+                </div>
               ),
             },
             {

@@ -73,6 +73,10 @@ test("個人用の資料が無ければ切り替えを出さず、何も選ば�
   await expect(page.getByTestId("chat-personal-documents-switch")).toHaveCount(0);
   await send(page, "合成の質問");
   expect(chat.sent).toEqual([{ goal: "合成の質問", agent_id: "default", client_request_id: expect.any(String) }]);
+  // 会話が始まったら業務 Agent を変えられない（D-7715）。
+  await expect(page.locator("#chat-agent")).toBeDisabled();
+  await page.getByRole("button", { name: "新しい会話", exact: true }).click();
+  await expect(page.locator("#chat-agent")).toBeEnabled();
 });
 
 test("過去の質問を編集すると、その質問の検索の範囲に戻り、やめると今の範囲に戻る（#7236）", async ({ page }) => {

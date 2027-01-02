@@ -8,6 +8,7 @@ import {
   CardTitle,
   EmptyState,
   ListToolbar,
+  MarkdownText,
   TableSkeleton,
   PageHeader,
   Section,
@@ -130,11 +131,13 @@ function ToolCard({ tool }: { tool: ToolDefinition }) {
       <CardHeader className="flex-row items-start justify-between gap-block">
         <div className="min-w-0 space-y-text">
           <CardTitle>{tool.name}</CardTitle>
-          <CardDescription>{tool.description}</CardDescription>
+          {tool.title ? <CardDescription>{tool.title}</CardDescription> : null}
         </div>
         <StatusBadge {...permissionView(tool.permission_level)} icon={false} />
       </CardHeader>
       <CardContent>
+        {/* モデルに渡す説明の全文（#7681）。カードの見出し（h2）の下なので最上位の見出しは h3。 */}
+        <MarkdownText text={tool.description} headingLevel={3} testId="tool-description" />
         <div className="flex flex-wrap gap-action">
           {tool.audit_tags.map((tag) => (
             <span key={tag} className="min-w-0 max-w-full rounded-md border border-border px-action py-text text-xs text-fg-muted [overflow-wrap:anywhere]">
