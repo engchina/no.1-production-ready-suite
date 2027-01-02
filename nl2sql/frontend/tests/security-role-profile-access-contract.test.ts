@@ -40,6 +40,11 @@ const securityApiSource = readFileSync(
   new URL("../src/features/security/api.ts", import.meta.url),
   "utf8"
 );
+// ロールの基本情報の API は 3 製品で 1 つ（#7779）。
+const sharedSecurityApiSource = readFileSync(
+  new URL("../../../platform/packages/system-settings/src/security-api.ts", import.meta.url),
+  "utf8"
+);
 const securityTypesSource = readFileSync(
   new URL("../src/features/security/types.ts", import.meta.url),
   "utf8"
@@ -62,10 +67,11 @@ test("permissions are saved through the permission endpoint, role basics through
     securityApiSource,
     /updateRolePermissions:[\s\S]*apiPut<SecurityRole>\(`\/api\/security\/roles\/\$\{role\.role_id\}\/permissions`/u
   );
-  const updateRole = securityApiSource.slice(
-    securityApiSource.indexOf("updateRole: (role: SecurityRole)"),
-    securityApiSource.indexOf("updateRolePermissions:")
+  const updateRole = sharedSecurityApiSource.slice(
+    sharedSecurityApiSource.indexOf("updateRole: (role: R)"),
+    sharedSecurityApiSource.indexOf("archiveRole:")
   );
+  assert.match(updateRole, /jsonRequest\("PATCH"/u);
   assert.doesNotMatch(updateRole, /permissions|allowed_profile_ids/u);
   assert.doesNotMatch(rolesPageSource, /allowed_profile_ids|profileAccess|togglePermission/u);
 });
