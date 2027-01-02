@@ -118,6 +118,7 @@ import type {
   SelectAiFeedbackEntry,
   SelectAiFeedbackMutationData,
 } from "../types";
+import { runtimeLabel } from "../components/DbAdminShared";
 import { formatElapsedDuration as formatElapsed } from "@/lib/operationTiming";
 import { searchableSelectLabels } from "@production-ready/system-settings/sql-screens/lib/searchable-select-labels";
 
@@ -1048,7 +1049,7 @@ export function FeedbackManagementPage() {
                               icon={false}
                               variant={feedback?.runtime === "oracle" ? "success" : "neutral"}
                               label={t("feedbackManagement.entries.runtimeBadge", {
-                                value: feedback?.runtime || dbProfiles?.runtime || "-",
+                                value: runtimeLabel(feedback?.runtime || dbProfiles?.runtime || "-"),
                               })}
                             />
                           </dd>
@@ -1453,7 +1454,10 @@ export function FeedbackManagementPage() {
                           </p>
                         </div>
                         <div className="space-y-text rounded-md border border-border bg-surface p-frame">
-                          <p className="text-xs font-medium text-fg-muted">{t("feedbackManagement.appFeedback.createdAt")}</p>
+                          {/* 評価の無い履歴の日時は、実行の日時と分かる名前で出す（#7693）。 */}
+                          <p className="text-xs font-medium text-fg-muted">
+                            {t(selectedAppFeedback.feedback_updated_at ? "feedbackManagement.appFeedback.createdAt" : "feedbackManagement.appFeedback.executedAt")}
+                          </p>
                           <p className="text-sm font-semibold text-fg">{formatDateTime(selectedAppFeedback.feedback_updated_at || selectedAppFeedback.created_at)}</p>
                           {/* 処理時間（一覧の行には出さない。#2283）。 */}
                           <p className="text-xs text-fg-muted" data-testid="app-feedback-selected-elapsed">
@@ -1982,7 +1986,9 @@ function FeedbackHistoryList({
   sort: DataTableSort | null;
   onSortChange: (sort: DataTableSort) => void;
 }) {
-  const ratedAt = (item: FeedbackListItem) => formatDateTime(item.feedback_updated_at || item.created_at);
+  const ratedAt = (item: FeedbackListItem) => item.feedback_updated_at
+    ? formatDateTime(item.feedback_updated_at)
+    : t("feedbackManagement.appFeedback.executedAtValue", { value: formatDateTime(item.created_at) });
   const badges = (item: FeedbackListItem) => (
     <>
       <StatusBadge
@@ -2041,7 +2047,7 @@ function FeedbackHistoryList({
         },
         {
           key: "rated_at",
-          header: t("feedbackManagement.appFeedback.createdAt"),
+          header: t("feedbackManagement.appFeedback.at"),
           sortable: true,
           narrow: "hidden",
           wideFrom: "lg",

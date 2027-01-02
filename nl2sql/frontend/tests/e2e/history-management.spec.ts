@@ -631,7 +631,7 @@ const CANCELLED_ITEMS = [
 for (const [id, text] of [
   ["history-cancel-mcp", "管理 花子 · MCP（合成のキー A）"],
   ["history-cancel-agent", "自分 · Agent の実行から"],
-  ["history-cancel-screen", "削除済みのユーザー · 画面"],
+  ["history-cancel-screen", "（削除済みのユーザー） · 画面"],
 ] as const) {
   test(`停止した実行の詳細は概要に取り消した人と入口を出し、SQL と結果の節を出さない (${id})`, { tag: "@responsive" }, async ({ page }, testInfo) => {
     await mockHistory(page, { items: [...CANCELLED_ITEMS, ...historyItems] });

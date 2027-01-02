@@ -658,7 +658,7 @@ def test_verify_fails_when_predicate_table_grants_are_missing(
         if item["key"] == "predicate_table_grants"
     )
     assert predicate_check["passed"] is False
-    assert "PLATFORM_USER_ROLES" in predicate_check["detail"]
+    assert predicate_check["values"] == [{"label": "権限の無い表", "value": "PLATFORM_USER_ROLES"}]
 
 
 @pytest.mark.parametrize(
@@ -749,8 +749,12 @@ def test_verify_requires_managed_data_grant_on_data_role(
         if item["key"] == "data_grant:entitlement-sales"
     )
     assert data_grant_check["passed"] is expected_passed
-    assert f"data_role_rows={1 if expected_passed else 0}" in data_grant_check["detail"]
-    assert f"direct_end_user_rows={0 if expected_passed else 1}" in data_grant_check["detail"]
+    # 内部の値は「詳細」に畳む項目で返し、説明は日本語の文だけにする（#7707）。
+    values = {item["label"]: item["value"] for item in data_grant_check["values"]}
+    assert values["DATA ROLE への付与"] == f"{1 if expected_passed else 0} 件"
+    assert values["END USER への直接の付与"] == f"{0 if expected_passed else 1} 件"
+    for check in cast(list[dict[str, str]], result["checks"]):
+        assert "=" not in check["detail"]
 
 
 def test_verify_fails_when_target_has_enabled_vpd_policy(
@@ -837,7 +841,7 @@ def test_verify_fails_when_target_has_enabled_vpd_policy(
         if item["key"] == "vpd_policy:entitlement-sales"
     )
     assert vpd_check["passed"] is False
-    assert "SQL_ASSIST_VPD_LEGACY_POL" in vpd_check["detail"]
+    assert "SQL_ASSIST_VPD_LEGACY_POL" in vpd_check["values"][0]["value"]
     data_grant_check = next(
         item
         for item in result["checks"]  # type: ignore[attr-defined]
@@ -2287,7 +2291,7 @@ def test_plan_ignores_stale_checksum_state() -> None:
     plan = service.plan()
 
     assert plan["has_data_user_password"] is True
-    assert plan["steps"][0]["status"] == "PENDING"  # type: ignore[index]
+    assert cast(list[dict[str, str]], plan["steps"])[0]["status"] == "OUTDATED"
 
 
 def test_plan_marks_stale_application_context_for_reapply() -> None:
@@ -2310,7 +2314,7 @@ def test_plan_marks_stale_application_context_for_reapply() -> None:
     plan = service.plan()
 
     assert plan["steps"][1]["key"] == "application_context"  # type: ignore[index]
-    assert plan["steps"][1]["status"] == "PENDING"  # type: ignore[index]
+    assert cast(list[dict[str, str]], plan["steps"])[1]["status"] == "OUTDATED"
 
 
 def test_apply_application_context_after_stale_checksum_closes_pools(
@@ -3356,7 +3360,7 @@ def test_data_pool_uses_thin_driver_and_data_user_credentials(
     ]
 
 
-def test_data_pool_invalid_credentials_points_to_data_user_password_sync(
+def test_data_pool_invalid_credentials_returns_neutral_message(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class FailingOracleDb(_FakeOracleDb):
@@ -3372,9 +3376,7 @@ def test_data_pool_invalid_credentials_points_to_data_user_password_sync(
         pass
 
     message = str(exc_info.value)
-    assert "DeepSec DATA USER の Oracle ログインに失敗しました" in message
-    assert "DATA USER パスワードを保存し直し" in message
-    assert "DeepSecret!123" not in message
+    assert message == oracle_runtime.DATA_CONNECTION_FAILED_MESSAGE
     assert fake_oracledb.pool_kwargs[0]["user"] == "DEEPSEC_DATA_USER"
     # 新しい接続ごとに result cache を無効にする（ADB の内部エラーを避ける。#333）。
     assert fake_oracledb.pool_kwargs[0]["session_callback"] is init_oracle_session
@@ -3529,7 +3531,10 @@ def test_context_clear_failure_drops_connection_and_fails_closed(
     manager = OraclePoolManager(_settings())
     _use_pool(monkeypatch, manager, lambda: pool)
 
-    with pytest.raises(Exception, match="context"), manager.data_connection("user-a"):
+    with (
+        pytest.raises(Exception, match="^" + oracle_runtime.DATA_CONNECTION_FAILED_MESSAGE),
+        manager.data_connection("user-a"),
+    ):
         pass
     assert pool.dropped == [connection]
 
@@ -3544,7 +3549,9 @@ def test_context_clear_failure_is_not_masked_by_close_failure(
     _use_pool(monkeypatch, manager, lambda: pool)
 
     with (
-        pytest.raises(OracleAdapterError, match="DeepSec context"),
+        pytest.raises(
+            OracleAdapterError, match="^" + oracle_runtime.DATA_CONNECTION_FAILED_MESSAGE
+        ),
         manager.data_connection("user-a"),
     ):
         pass
@@ -3574,7 +3581,7 @@ def test_data_connection_close_failure_after_success_drops_without_failing_reque
 
 
 @pytest.mark.parametrize(
-    ("oracle_error", "expected_message"),
+    ("oracle_error", "admin_message"),
     [
         ("ORA-28000: The account is locked.", oracle_runtime.DEEPSEC_DATA_USER_LOCKED_MESSAGE),
         (
@@ -3585,9 +3592,9 @@ def test_data_connection_close_failure_after_success_drops_without_failing_reque
     ids=["account_locked", "invalid_credential"],
 )
 def test_data_user_login_failure_fails_fast_without_retrying_login(
-    monkeypatch: pytest.MonkeyPatch, oracle_error: str, expected_message: str
+    monkeypatch: pytest.MonkeyPatch, oracle_error: str, admin_message: str
 ) -> None:
-    """DATA USER のログインの失敗は日本語の文で返し、期間内は要求ごとにログインし直さない。"""
+    """DATA USER のログインの失敗は中立の文で返し、期間内はログインし直さない（D-7707）。"""
 
     class LockedPool(_FakePool):
         def __init__(self) -> None:
@@ -3617,7 +3624,7 @@ def test_data_user_login_failure_fails_fast_without_retrying_login(
 
     with pytest.raises(OracleAdapterError) as first, manager.data_connection("user-a"):
         pass
-    assert str(first.value) == expected_message
+    assert str(first.value) == "データベースに接続できません。管理者に連絡してください。"
     assert "DeepSecret" not in str(first.value)
     # 失敗した pool は捨てる（次は新しい pool で試す）。共有の pool は force で閉じない（#6104）。
     assert fake_oracledb.pools[0].closed_force_values == [False]
@@ -3625,7 +3632,7 @@ def test_data_user_login_failure_fails_fast_without_retrying_login(
     # 期間内の要求は、接続を試さずにすぐ同じ文で失敗する（ログインの失敗の回数を増やさない）。
     clock[0] += oracle_runtime.DATA_USER_LOGIN_FAILURE_BACKOFF_SECONDS - 1
     with (
-        pytest.raises(OracleAdapterError, match="DeepSec DATA USER"),
+        pytest.raises(OracleAdapterError, match="^データベースに接続できません"),
         manager.data_connection("user-b"),
     ):
         pass
@@ -3635,7 +3642,7 @@ def test_data_user_login_failure_fails_fast_without_retrying_login(
     # 期間を過ぎたら 1 回だけ試し直す。
     clock[0] += 2
     with (
-        pytest.raises(OracleAdapterError, match="DeepSec DATA USER"),
+        pytest.raises(OracleAdapterError, match="^データベースに接続できません"),
         manager.data_connection("user-a"),
     ):
         pass
@@ -3644,7 +3651,12 @@ def test_data_user_login_failure_fails_fast_without_retrying_login(
 
     # DeepSec の設定の保存（`close_oracle_pools` → `close`）で忘れる。
     manager.close()
-    assert manager._data_login_failure is None
+    assert manager._data_login_failed_at is None
+
+    # 管理者の「Oracle へ同期」の確認には、対処の案内を出す。
+    with pytest.raises(OracleAdapterError) as admin:
+        manager.validate_data_user_login()
+    assert str(admin.value) == admin_message
 
 
 def test_data_connection_other_errors_are_not_remembered(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -3659,4 +3671,4 @@ def test_data_connection_other_errors_are_not_remembered(monkeypatch: pytest.Mon
 
     with pytest.raises(RuntimeError, match="DPY-4005"), manager.data_connection("user-a"):
         pass
-    assert manager._data_login_failure is None
+    assert manager._data_login_failed_at is None

@@ -30,16 +30,15 @@ class OracleStatementExecutor:
         ignored_error_codes: frozenset[str] = frozenset(),
         stop_on_error: bool = False,
         query_indexes: frozenset[int] = frozenset(),
-        query_reader: Callable[[Any], tuple[int, Any]] | None = None,
+        query_reader: Callable[[Any, str], tuple[int, Any]] | None = None,
     ) -> list[dict[str, Any]]:
         """statement 群を順に実行する。
 
         `stop_on_error=True` なら最初の error で止め、後続の statement を実行しない。
         DDL は暗黙 commit で rollback できないため、順序で安全を保つ処理（DeepSec の
         Data Grant の付け外しなど）は、失敗した工程の後ろを実行してはならない（#1022）。
-        `query_indexes`（1 始まりの番号）の文は SELECT として実行し、`query_reader` で同じ cursor
-        から
-        行を読む（返す `(行数, 結果)` の結果は `select_result` に入れる）。
+        `query_indexes`（1 始まりの番号）の文は SELECT として、`query_reader` が同じ cursor で
+        実行して行を読む（返す `(行数, 結果)` の結果は `select_result` に入れる）。
         同じトランザクションの中なので、
         前の文の commit 前の変更が見える（DB 管理チャットの「すべて実行」。#2333）。
         """
@@ -63,9 +62,8 @@ class OracleStatementExecutor:
                 if include_sql:
                     result["sql"] = normalized
                 try:
-                    cursor.execute(normalized)
                     if query_reader is not None and index in query_indexes:
-                        selected_count, selected = query_reader(cursor)
+                        selected_count, selected = query_reader(cursor, normalized)
                         result.update(
                             status="success",
                             row_count=selected_count,
@@ -78,6 +76,7 @@ class OracleStatementExecutor:
                         )
                         results.append(result)
                         continue
+                    cursor.execute(normalized)
                     row_count = getattr(cursor, "rowcount", None)
                     message = output_reader(cursor) if output_reader else ""
                     result.update(

@@ -24,6 +24,7 @@ import {
   MetricTile,
 } from "@production-ready/ui";
 
+import { deletedUserLabel } from "@production-ready/system-settings";
 import { listTotal } from "@/components/ListFilters";
 import { PagedDataTable, QueryState } from "@/components/ListViews";
 import { ReportSourceNote } from "@/components/ReportSourceNote";
@@ -204,13 +205,13 @@ function UsageContent({
                 <BreakdownTable
                   rows={report.by_user}
                   total={totals.total_tokens}
-                  rowKey={(row) => row.user_uuid ?? "none"}
+                  rowKey={(row) => row.user_uuid ?? (row.deleted ? "deleted" : "none")}
                   label={t("usage.table.user")}
                   nameHeader={t("usage.column.user")}
                   resetKey={`user:${report.days}`}
                   name={(row) => (
                     <span className="font-medium text-fg [overflow-wrap:anywhere]">
-                      {row.user_uuid ? row.display_name || t("usage.userUnknown") : t("usage.userNone")}
+                      {row.deleted ? deletedUserLabel() : row.user_uuid ? row.display_name : t("usage.userNone")}
                     </span>
                   )}
                 />

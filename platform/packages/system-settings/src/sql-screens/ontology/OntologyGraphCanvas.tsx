@@ -363,7 +363,6 @@ function OntologyFlow({
   const { viewportStore } = useReactFlowStoreApi();
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
-  const legendRef = useRef<HTMLDivElement>(null);
   const [canvasVisible, setCanvasVisible] = useState(false);
   // カードの画布は全体の表示（探索の画布）から切り替えたときに作られるので、要素ごとに測り直す。
   const [canvasElement, setCanvasElement] = useState<HTMLDivElement | null>(null);
@@ -592,13 +591,12 @@ function OntologyFlow({
       return;
     }
     // 明示的な全体表示だけは、読める縮尺よりも図の収まりを優先する。
-    // 操作部と凡例が折り返すため、表示した時点の高さから空いている領域を求める。
+    // 操作部が折り返すため、表示した時点の高さから空いている領域を求める。
     const controls = controlsRef.current?.firstElementChild?.getBoundingClientRect();
-    const legend = legendRef.current?.firstElementChild?.getBoundingClientRect();
     const minimap = canvas.querySelector(".react-flow__minimap")?.getBoundingClientRect();
     const padding = {
       top: controls ? controls.bottom - frame.top + 12 : 24,
-      bottom: Math.max(24, ...[legend, minimap].map((rect) => rect?.height ? frame.bottom - rect.top + 12 : 0)),
+      bottom: minimap?.height ? frame.bottom - minimap.top + 12 : 24,
       left: 16, right: 16,
     };
     void flow.setViewport(graphReadableViewport({
@@ -1117,6 +1115,13 @@ function OntologyFlow({
           />
         </div>
       ) : (
+      <div className="grid min-w-0 gap-action">
+      {/* 凡例は画布の外（上の行）に置く。画布に重ねると、小地図とノードを隠す（#7691）。 */}
+      <OntologyGraphLegend
+        presentGroupIds={presentLegendGroupIds}
+        disabledGroupIds={disabledLegendGroups}
+        onToggleGroup={toggleLegendGroup}
+      />
       <GraphCanvasFrame ref={attachCanvas} data-testid="ontology-graph-canvas">
       {canvasVisible && <GraphCanvas
         nodes={nodes}
@@ -1167,14 +1172,8 @@ function OntologyFlow({
           />
         </div>
       </GraphCanvas>}
-      <div ref={legendRef} className="contents">
-        <OntologyGraphLegend
-          presentGroupIds={presentLegendGroupIds}
-          disabledGroupIds={disabledLegendGroups}
-          onToggleGroup={toggleLegendGroup}
-        />
-      </div>
       </GraphCanvasFrame>
+      </div>
       )}
       </TabPanel>
       {/* スクリーンリーダー向け: 選択されたノードを読み上げる(視覚は selected 枠で表現済み) */}

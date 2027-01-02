@@ -311,17 +311,14 @@ export const flowJa = {
   "flow.reprocess.index": "Embedding / 索引を再処理",
   "flow.reprocess.confirm": "再処理する",
   "flow.reprocess.PREPROCESS.title": "ファイル準備から再処理しますか?",
-  "flow.reprocess.PREPROCESS.description":
-    "処理後ファイル、抽出、Chunk、Embedding / 索引の結果を削除して、原本から再処理します。",
+  "flow.reprocess.PREPROCESS.description": "ファイル準備から作り直します。",
   "flow.reprocess.EXTRACT.title": "抽出から再処理しますか?",
-  "flow.reprocess.EXTRACT.description":
-    "処理後ファイルは保持し、抽出、Chunk、Embedding / 索引の結果を削除して再処理します。",
+  "flow.reprocess.EXTRACT.description": "抽出から作り直します。",
   "flow.reprocess.CHUNK.title": "Chunk から再処理しますか?",
-  "flow.reprocess.CHUNK.description":
-    "抽出結果は保持し、Chunk と Embedding / 索引の結果を削除して再処理します。",
+  "flow.reprocess.CHUNK.description": "Chunk から作り直します。",
   "flow.reprocess.INDEX.title": "Embedding / 索引を再処理しますか?",
-  "flow.reprocess.INDEX.description":
-    "Chunk は保持し、Embedding / 索引の結果を削除して再処理します。",
+  "flow.reprocess.INDEX.description": "Embedding / 索引を作り直します。",
+  "flow.reprocess.keepsIndex": "成功するまで現在の検索用索引を保持します。",
   "flow.retry.preprocess": "ファイル準備を再実行",
   "flow.retry.extract": "抽出を再実行",
   "flow.retry.chunk": "Chunk 作成を再実行",

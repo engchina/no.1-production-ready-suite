@@ -122,6 +122,23 @@ def test_evidence_marks_become_source_numbers(
     assert not any(f"{HIDDEN}.pdf" in str(value) for value in row.values())
 
 
+def test_line_without_saved_evidence_is_kept_unless_it_names_a_hidden_source(
+    evidence_people: test_evidence_read_authz.People, rag: FakeProductMcp
+) -> None:
+    """根拠を保存していない行は残し、見られない資料の名前を書く行だけを除く（#7758）。"""
+    run = test_evidence_read_authz._seed_evidence_run(evidence_people)
+    kept, hidden = f"根拠：{READABLE}.pdf p.9", f"根拠：{HIDDEN}.pdf p.9"
+    run.artifacts[0].content["text"] = f"一。\n{kept}\n二。\n{hidden}"
+    evidence = run.artifacts[2].content
+    evidence["passages"] = [{"text": kept}, {"text": hidden}]
+    evidence["citation_lines"] = [kept, hidden]
+    headers = test_evidence_read_authz._headers(evidence_people, "owner")
+    path = f"/api/threads/{run.thread_id}/export"
+    assert _rows(_get(path, headers))[0]["回答"] == f"一。\n{kept}\n二。\n{hidden}"
+    rag.unreadable_documents = {HIDDEN}
+    assert _rows(_get(path, headers))[0]["回答"] == f"一。\n{kept}\n二。"
+
+
 def test_uncited_sources_do_not_replace_a_hidden_citation(
     evidence_people: test_evidence_read_authz.People, rag: FakeProductMcp
 ) -> None:

@@ -508,20 +508,17 @@ def test_encrypted_doc_is_rejected() -> None:
     assert _reason(encrypted, ".doc") == "word_encrypted"
 
 
-def test_encrypted_ooxml_package_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    class _Encrypted:
-        def __enter__(self) -> _Encrypted:
-            return self
+# 保護した OOXML の形: OLE の複合文書で、目録に EncryptedPackage がある（合成。中身は無い）。
+ENCRYPTED_OFFICE = (
+    bytes.fromhex("d0cf11e0a1b11ae1").ljust(512, b"\0")
+    + "EncryptedPackage\0".encode("utf-16-le").ljust(64, b"\0")
+    + (34).to_bytes(2, "little")
+)
 
-        def __exit__(self, *args: object) -> None:
-            return None
 
-        def exists(self, name: str) -> bool:
-            return name in {"EncryptedPackage", "EncryptionInfo"}
-
-    monkeypatch.setattr(olefile, "OleFileIO", lambda *args, **kwargs: _Encrypted())
-    # 暗号化した .docx は OLE の複合文書になる（拡張子に関係なく先頭のバイトで判定する）。
-    assert _reason(SYNTHETIC_DOC.read_bytes(), ".docx") == "word_encrypted"
+def test_encrypted_ooxml_package_is_rejected() -> None:
+    # 保護した .docx は OLE の複合文書になる（拡張子に関係なく先頭のバイトで判定する）。
+    assert _reason(ENCRYPTED_OFFICE, ".docx") == "word_encrypted"
 
 
 def test_ole_that_is_not_word_is_rejected() -> None:

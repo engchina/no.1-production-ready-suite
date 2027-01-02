@@ -1,9 +1,7 @@
 import { AnswerFooter, ChatAnswer, ChatAnswerBody, ChatTurn } from "@production-ready/ui";
 
-import { AnswerEvidenceBlock, StructuredAnswer } from "./AnswerEvidenceView";
-import { AnswerBody } from "./ResultTables";
+import { AnswerEvidenceBlock, RunAnswerText } from "./AnswerEvidenceView";
 import { runAnswerEvidence } from "./answer-evidence";
-import { answerStructureTitles, structureAnswer } from "./answer-structure";
 import type { RunState, ThreadData } from "./api";
 import { t } from "./messages";
 import { answerNoticeText, answerText } from "./run-artifacts";
@@ -23,23 +21,12 @@ export function SharedThread({ thread }: { thread: ThreadData }) {
 function SharedTurn({ run }: { run: RunState }) {
   const answer = answerText(run.artifacts) ?? "";
   const evidence = runAnswerEvidence(run.artifacts);
-  const blocks = evidence ? structureAnswer(answer, evidence, answerStructureTitles()) : null;
   const withheld = run.withheld_evidence_count ?? 0;
   return (
     <ChatTurn question={run.goal} testId="shared-chat-turn">
       <ChatAnswer>
         <ChatAnswerBody>
-          {blocks ? (
-            <StructuredAnswer
-              runId={run.id}
-              blocks={blocks}
-              evidence={evidence}
-              markdownHeadingLevel={4}
-              testId={`chat-answer-${run.id}`}
-            />
-          ) : (
-            <AnswerBody text={answer} headingLevel={4} testId={`chat-answer-${run.id}`} />
-          )}
+          <RunAnswerText runId={run.id} text={answer} evidence={evidence} headingLevel={4} testId={`chat-answer-${run.id}`} />
         </ChatAnswerBody>
         <AnswerFooter
           notice={answerNoticeText(run.artifacts)}

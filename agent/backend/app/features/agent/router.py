@@ -292,8 +292,10 @@ from app.features.agent.run_signals import (
 from app.features.agent.runtime import (
     AGENT_MODEL_SWITCH_UNPUBLISHED_MESSAGE,
     AGENT_UNPUBLISHED_MESSAGE,
+    BUILTIN_AGENT_IDS,
     BUILTIN_RUNTIME_ID,
     PERSONAL_DOCUMENTS_OFF_METADATA_KEY,
+    AgentInUseError,
     AgentNotPublishedError,
     AgentProfile,
     AgentProfileCreate,
@@ -2036,11 +2038,9 @@ async def get_approval(
     if not _filter_runs_for_actor(request, [run]) or not _run_approvable_by(request, run):
         raise HTTPException(status_code=404, detail=APPROVAL_NOT_FOUND_MESSAGE)
     approval = next(item for item in run.approvals if item.id == approval_id)
-    names = (
-        await run_in_threadpool(login_display_names, [approval.decided_by])
-        if approval.decided_by
-        else {}
-    )
+    decided = [(approval.decided_by, approval.decided_at)] if approval.decided_by else []
+    found = await run_in_threadpool(login_display_names, decided) if decided else {}
+    names = {login: name for (login, _), name in found.items()}
     return ApiResponse(
         data=ApprovalDetailData(approval=approval, run=run_summary(run), user_display_names=names)
     )
@@ -2209,7 +2209,7 @@ async def _check_file_scope(
         rag_scope = version.data_scopes.get(RAG_CONNECTION_ID)
         if rag_scope is not None and scope.search_answer_profile_id not in rag_scope.profile_ids:
             raise HTTPException(status_code=422, detail=SELECTED_PROFILE_FORBIDDEN_MESSAGE)
-    source = _readable_run(request, scope.source_run_id) if scope.source_run_id else None
+    source = _operable_run(request, scope.source_run_id) if scope.source_run_id else None
     viewer = _run_creator_user_uuid(request) or ""
     limit = await run_in_threadpool(selection_limit, source, viewer)
     if limit is None:
@@ -2347,7 +2347,7 @@ async def get_thread(
         )
     except ThreadNotFoundError as exc:
         raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
-    _require_agent_access(request, thread.agent_id)
+    _require_agent_readable(request, thread.agent_id, thread.owner_user_uuid)
     return ApiResponse(data=await _thread_view(request, thread))
 
 
@@ -2395,7 +2395,7 @@ async def _own_thread(thread_id: str, request: Request, run_id: str | None) -> T
         raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
     if run_id and run_id not in {run.id for run in thread.runs}:
         raise HTTPException(status_code=404, detail="会話が見つかりません。")
-    _require_agent_access(request, thread.agent_id)
+    _require_agent_readable(request, thread.agent_id, thread.owner_user_uuid)
     return thread
 
 
@@ -2552,7 +2552,7 @@ async def delete_thread(thread_id: str, request: Request) -> ApiResponse[None]:
         thread = await run_in_threadpool(
             runtime_repository.get_thread, thread_id, user_uuid=user_uuid, all_users=all_users
         )
-        _require_agent_access(request, thread.agent_id)
+        _require_agent_readable(request, thread.agent_id, thread.owner_user_uuid)
         await run_in_threadpool(
             runtime_repository.delete_thread,
             thread_id,
@@ -2663,7 +2663,7 @@ async def put_run_feedback(
     付けられない（403。#3244）。ほかの利用者の Run は 404。RAG を使った回答は、評価だけを先に
     保存し、理由は後から足せる（資料を選んで送り直す面と同じ場所で評価する。#6057）。
     """
-    run = _readable_run(request, run_id)
+    run = _operable_run(request, run_id)
     if not _run_content_addable_by(request, run):
         _raise_others_content_forbidden()
     user_uuid = _run_creator_user_uuid(request)
@@ -3430,7 +3430,7 @@ async def list_evaluations(
 ) -> ApiResponse[EvaluationJobsData]:
     """評価の履歴（既定は新しい順のページ。利用できる業務 Agent の評価だけ。無期限。#3235）。
 
-    実行者の表示名を引けなくても、一覧は返す（名前は空。D-7494）。
+    実行者の表示名を引けなくても、一覧は返す（削除済みの人は空、記録の無い評価は null）。
     """
     page = evaluation_store.page(
         set_id=set_id or None,
@@ -3442,7 +3442,9 @@ async def list_evaluations(
     users = sorted({job.created_by_user_uuid for job in page.items if job.created_by_user_uuid})
     names = await run_in_threadpool(user_display_names, users) if users else {}
     items = [
-        job.model_copy(update={"actor_display_name": names.get(job.created_by_user_uuid or "")})
+        job.model_copy(update={"actor_display_name": names.get(job.created_by_user_uuid, "")})
+        if job.created_by_user_uuid
+        else job
         for job in page.items
     ]
     return ApiResponse(data=page.model_copy(update={"items": items}))
@@ -3873,9 +3875,13 @@ async def _run_cancellations(
     if not records:
         return {}
     principal = _request_principal(request)
-    logins = sorted({item.cancelled_by for item in records.values() if item.cancelled_by})
+    actors = {
+        run_id: (item.cancelled_by, item.cancelled_at)
+        for run_id, item in records.items()
+        if item.cancelled_by
+    }
     key_ids = sorted({item.api_key_id for item in records.values() if item.api_key_id})
-    names = await run_in_threadpool(login_display_names, logins) if logins else {}
+    names = await run_in_threadpool(login_display_names, list(actors.values())) if actors else {}
     key_names: dict[str, str] = {}
     if key_ids and principal is not None:
         try:
@@ -3888,7 +3894,7 @@ async def _run_cancellations(
     return {
         run_id: RunCancellationView(
             via=record.via,
-            actor_display_name=names.get(record.cancelled_by, "") if record.cancelled_by else "",
+            actor_display_name=names.get(actors[run_id], "") if run_id in actors else "",
             by_me=bool(record.cancelled_by) and record.cancelled_by == me,
             api_key_name=key_names.get(record.api_key_id, "") if record.api_key_id else "",
         )
@@ -3917,10 +3923,11 @@ async def _operation_run(request: Request, run: RunState) -> RunState:
 
 
 def _readable_run(request: Request, run_id: str) -> RunState:
-    """「AI 活用」の画面が読む・操作する Run（#1889）。
+    """「AI 活用」の画面が読む Run（#1889）。
 
     無い・ほかの利用者の Run（system_admin でない利用者）は 404（存在を漏らさない）、業務 Agent の
-    対象外は 403。実行履歴・承認・チャットの Run の詳細・成果物・イベント・操作が同じ判定を使う。
+    対象外は 403（削除した業務 Agent の自分の Run は読める。D-7699）。実行履歴・承認・チャットの
+    Run の詳細・成果物・イベントが同じ判定を使う。操作は `_operable_run`。
     """
     try:
         run = runtime_repository.get_run(run_id)
@@ -3928,6 +3935,13 @@ def _readable_run(request: Request, run_id: str) -> RunState:
         raise HTTPException(status_code=404, detail=RUN_NOT_FOUND_MESSAGE) from exc
     if not _run_visible_to(request, run):
         raise HTTPException(status_code=OWNER_NOT_FOUND_STATUS, detail=RUN_NOT_FOUND_MESSAGE)
+    _require_agent_readable(request, run.agent_id, run_thread_owner(run))
+    return run
+
+
+def _operable_run(request: Request, run_id: str) -> RunState:
+    """「AI 活用」の画面が操作する Run（読める Run のうち、今使える業務 Agent のもの。D-7699）。"""
+    run = _readable_run(request, run_id)
     _require_agent_access(request, run.agent_id)
     return run
 
@@ -4035,7 +4049,7 @@ async def cancel_run(
     request: Request,
     _: None = Depends(require_operator),
 ) -> ApiResponse[RunState]:
-    run = _readable_run(request, run_id)
+    run = _operable_run(request, run_id)
     try:
         # 終了した Run は取り消さない（完了の結果を取消済みで上書きしない。#911）。
         if run.status in _TERMINAL_RUN_STATUSES:
@@ -4076,7 +4090,7 @@ async def decide_confirmation(
     404）。やめる（取り消し）は運用の操作で、Run を読める利用者ができる（質問は画面が入力欄に
     戻す）。
     """
-    run = _readable_run(request, run_id)
+    run = _operable_run(request, run_id)
     confirmation = next((item for item in run.confirmations if item.id == confirmation_id), None)
     if (
         confirmation is not None
@@ -4160,7 +4174,7 @@ async def resume_run(
     request: Request,
     _: None = Depends(require_operator),
 ) -> ApiResponse[RunState]:
-    run = _readable_run(request, run_id)
+    run = _operable_run(request, run_id)
     # Run の利用者の権限で実行し直すので、承認と同じく実行した利用者と system_admin だけ
     # （会話の持ち主でも、ほかの人が実行した Run は 404。#1928）。
     if not _run_approvable_by(request, run):
@@ -4195,7 +4209,7 @@ async def replay_run(
     confirm_outcome_unknown: bool = False,
     _: None = Depends(require_operator),
 ) -> ApiResponse[RunState]:
-    run = _readable_run(request, run_id)
+    run = _operable_run(request, run_id)
     # 再実行は新しい論理操作（新しい操作の ID）なので、元の Run の結果不明の書き込みは重複を
     # 防げない（#2601）。相手で照合したと明示した（`confirm_outcome_unknown=true`）ときだけ始める。
     # 実行中の書き込み（まだ結果が届いていない）も、再実行から見れば結果不明として扱う。
@@ -4390,20 +4404,24 @@ def _model_display_names(agents: list[AgentProfile]) -> dict[str, str]:
 
 async def _agents_data(agents: list[AgentProfile]) -> AgentsData:
     """業務 Agent の一覧と、版の公開者の表示名（画面は表示名で出す。#1696）。"""
-    publishers = sorted(
-        {
-            version.published_by
-            for agent in agents
-            for version in agent.versions
-            if version.published_by
-        }
+    publishers = {
+        f"{agent.id}:{version.version}": (version.published_by, version.published_at)
+        for agent in agents
+        for version in agent.versions
+        if version.published_by
+    }
+    names = (
+        await run_in_threadpool(login_display_names, list(publishers.values()))
+        if publishers
+        else {}
     )
-    names = await run_in_threadpool(login_display_names, publishers) if publishers else {}
     owners = sorted({agent.owner_user_uuid for agent in agents if agent.owner_user_uuid})
     owner_names = await run_in_threadpool(user_display_names, owners) if owners else {}
     return AgentsData(
         agents=agents,
-        user_display_names=names,
+        publisher_display_names={
+            key: names[record] for key, record in publishers.items() if record in names
+        },
         max_published_versions=max_published_versions(),
         owner_display_names=owner_names,
         model_display_names=_model_display_names(agents),
@@ -4543,6 +4561,12 @@ async def create_agent(
             detail=(
                 "業務 Agent の ID は英数字で始め、英数字・_・-・. の 100 文字以内にしてください。"
             ),
+        )
+    # 削除した業務 Agent の ID を使うと、残っている会話と Run が新しい業務 Agent に付く（#7699）。
+    if await run_in_threadpool(runtime_repository.deleted_agent_has_runs, agent_id):
+        raise HTTPException(
+            status_code=400,
+            detail="この ID は前に使われているため使えません。別の ID にしてください。",
         )
     # 画面・API で作る Agent は下書きから始める（公開するまで利用者の Run には使えない。#770）。
     # 版の項目は送られても使わない。
@@ -5088,15 +5112,42 @@ async def patch_agent(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _agent_automation_refusal(request: Request, names: list[str]) -> str:
+    """有効な自動実行がある業務 Agent の削除を断る文。
+
+    自動実行を止められるのは Agent 管理だけ。ほかの利用者（個人の業務 Agent の持ち主）には、
+    見られない自動実行の名前を出さない。
+    """
+    if "admin" in _actor_policy(request).roles:
+        return (
+            f"この業務 Agent は有効な自動実行（{'、'.join(names)}）が使っています。"
+            "自動実行を無効にしてから削除してください。"
+        )
+    return "この業務 Agent は有効な自動実行が使っています。Agent 管理の担当者に連絡してください。"
+
+
 @router.delete("/agents/{agent_id}", response_model=ApiResponse[AgentsData])
 async def delete_agent(
     agent_id: str,
     request: Request,
     _: None = Depends(require_agent_builder),
 ) -> ApiResponse[AgentsData]:
+    """業務 Agent を削除する。会話・Run・評価セットは残る。
+
+    有効な自動実行か、終わっていない Run があれば 409（#7699）。
+    """
     await _managed_agent(request, agent_id)
+    automations = [
+        item.name
+        for item in automation_store.list()
+        if item.enabled and item.agent_id == agent_id and agent_id not in BUILTIN_AGENT_IDS
+    ]
+    if automations:
+        raise HTTPException(status_code=409, detail=_agent_automation_refusal(request, automations))
     try:
-        await run_in_threadpool(runtime_repository.delete_agent, agent_id)
+        await run_in_threadpool(runtime_repository.delete_agent, agent_id, refuse_active_runs=True)
+    except AgentInUseError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except KeyError as exc:
@@ -5681,6 +5732,24 @@ def _require_agent_access(request: Request, agent_id: str) -> None:
     if _agent_allowed(request, agent_id):
         return
     raise HTTPException(status_code=403, detail=AGENT_FORBIDDEN_MESSAGE)
+
+
+def _require_agent_readable(request: Request, agent_id: str, owner_user_uuid: str | None) -> None:
+    """会話・Run を読む・書き出す・消すときの、業務 Agent の対象範囲の判定（D-7699）。
+
+    削除した業務 Agent は誰の範囲にも入らないので、持ち主本人の会話・Run だけは通す。残っている
+    業務 Agent の範囲から外れた利用者は、自分の会話でも今までどおり 403。
+    """
+    if _agent_allowed(request, agent_id):
+        return
+    viewer = _run_creator_user_uuid(request)
+    if viewer and owner_user_uuid == viewer and _agent_deleted(agent_id):
+        return
+    raise HTTPException(status_code=403, detail=AGENT_FORBIDDEN_MESSAGE)
+
+
+def _agent_deleted(agent_id: str) -> bool:
+    return all(agent.id != agent_id for agent in runtime_repository.list_agents())
 
 
 def _agent_allowed(request: Request, agent_id: str) -> bool:

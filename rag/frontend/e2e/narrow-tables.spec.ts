@@ -38,6 +38,8 @@ test.beforeEach(async ({ page }) => {
 
 test("一覧の表は 375px で主な列と行の操作を横スクロールなしで出し、ほかは補足に畳む", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const narrow = testInfo.project.name === "mobile";
+  // 文書インデックスが全部の列を出すのは 104rem（1664px）から（#7668）。
+  if (!narrow) await page.setViewportSize({ width: 1664, height: 900 });
   for (const path of ["/file-list", "/knowledge-bases", "/search-answer-profiles"]) {
     await page.goto(path);
     const table = page.locator('[data-narrow-layout="collapse"]').first();

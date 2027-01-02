@@ -447,7 +447,7 @@ def test_approval_decider_and_version_publisher_are_shown_by_display_name(
     assert published.status_code == 200, published.text
     assert published.json()["data"]["versions"][-1]["published_by"] == "system_admin"
     agents = client.get("/api/agents", headers=admin).json()["data"]
-    assert agents["user_display_names"] == {"system_admin": "システム管理者"}
+    assert agents["publisher_display_names"] == {f"{AGENT_A}:2": "システム管理者"}
 
     # UUID で記録した利用者も、構成のシステム管理者を表示名で引ける。
     names = user_display_names([CONFIGURED_SYSTEM_ADMIN_USER_UUID, approver.user_uuid, "missing"])
@@ -455,9 +455,51 @@ def test_approval_decider_and_version_publisher_are_shown_by_display_name(
         CONFIGURED_SYSTEM_ADMIN_USER_UUID: "システム管理者",
         approver.user_uuid: "承認 花子",
     }
-    assert login_display_names(["system_admin", "named-approver", "system", "gone"]) == {
-        "system_admin": "システム管理者",
-        "named-approver": "承認 花子",
+    logins = [(login_id, None) for login_id in ("system_admin", "named-approver", "system", "gone")]
+    assert login_display_names(logins) == {
+        ("system_admin", None): "システム管理者",
+        ("named-approver", None): "承認 花子",
+    }
+
+
+def test_deleted_users_are_named_and_not_mixed_with_the_next_owner_of_the_login(
+    auth: ProductionAuth, scope_data: ScopeData
+) -> None:
+    """削除した判断者・公開者は「名前（削除済み）」。同じログイン ID の次の人にしない（#7684）。"""
+    permissions = ["agent.approvals.decide"]
+    old = auth.user_with_permissions("shared-login", permissions, agent_ids=[AGENT_A])
+    auth.store.users[old.user_uuid].display_name = "前の担当"
+    _own(scope_data, old.user_uuid)
+    approval_id = scope_data.run_a1.approvals[0].id
+    decided = client.post(
+        f"/api/approvals/{approval_id}/decision",
+        json={"approved": True},
+        headers=login("shared-login"),
+    )
+    assert decided.status_code == 200, decided.text
+    runtime_repository.publish_agent(AGENT_A, published_by="shared-login")
+    runtime_repository.cancel_run(scope_data.run_a2.id, cancelled_by="shared-login")
+
+    stored = auth.store.users[old.user_uuid]
+    stored.status = "DISABLED"
+    auth.store.delete_user(old.user_uuid, expected_version=stored.version)
+    new = auth.user_with_permissions("shared-login", permissions, agent_ids=[AGENT_A])
+    auth.store.users[new.user_uuid].display_name = "次の担当"
+    runtime_repository.publish_agent(AGENT_A, published_by="shared-login")
+
+    admin = login_configured_admin()
+    detail = client.get(f"/api/approvals/{approval_id}", headers=admin).json()["data"]
+    assert detail["user_display_names"] == {"shared-login": "前の担当（削除済み）"}
+    agents = client.get("/api/agents", headers=admin).json()["data"]
+    assert agents["publisher_display_names"] == {
+        f"{AGENT_A}:2": "前の担当（削除済み）",
+        f"{AGENT_A}:3": "次の担当",
+    }
+    run = client.get(f"/api/runs/{scope_data.run_a2.id}", headers=admin).json()["data"]
+    assert run["cancellation"]["actor_display_name"] == "前の担当（削除済み）"
+    assert user_display_names([old.user_uuid, new.user_uuid]) == {
+        old.user_uuid: "前の担当（削除済み）",
+        new.user_uuid: "次の担当",
     }
 
 

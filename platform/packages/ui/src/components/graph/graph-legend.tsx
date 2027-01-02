@@ -9,11 +9,11 @@ export function GraphLegendSwatch({ fill }: { fill: string }) {
 }
 
 /**
- * 凡例（押すと種類を隠す・出す）。`placement="overlay"`（既定）は画布の左下に重ね、
- * `"inline"` は画布の外（上か下）に置く行で、見出し（`label`）を出す。項目が多く狭い画面で画布を覆う図は `inline` にする（#5520）。
+ * 凡例（押すと種類を隠す・出す）。見出し（`label`）つきの行で、画布の外（上）に置く。画布に重ねると、項目が増えたとき・
+ * 狭い画面で、ノードと小地図を隠す（#5520・#7691）。
  */
 export function GraphLegend({
-  label, items, disabledIds, onToggle, children, testId, placement = "overlay",
+  label, items, disabledIds, onToggle, children, testId,
 }: {
   label: string;
   items: { id: string; label: string; marker?: ReactNode; hint?: string }[];
@@ -21,13 +21,11 @@ export function GraphLegend({
   onToggle: (id: string) => void;
   children?: ReactNode;
   testId?: string;
-  placement?: "overlay" | "inline";
 }) {
-  const inline = placement === "inline";
   return (
-    <div className={cn("pr-graph-legend rounded-md border border-border bg-surface px-action py-action", inline ? "min-w-0" : "absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)] shadow-sm")} role="group" aria-label={label} data-testid={testId}>
+    <div className="pr-graph-legend min-w-0 rounded-md border border-border bg-surface px-action py-action" role="group" aria-label={label} data-testid={testId}>
       <div className="flex flex-wrap items-center gap-x-action gap-y-text text-xs leading-4 text-fg-muted">
-        {inline ? <span aria-hidden="true">{label}</span> : null}
+        <span aria-hidden="true">{label}</span>
         {items.map((item) => <Button type="button" size="sm" variant="ghost" key={item.id}
           aria-pressed={!disabledIds.has(item.id)} tooltip={item.hint} onClick={() => onToggle(item.id)}
           className={cn("text-xs", disabledIds.has(item.id) && "opacity-40 line-through")}

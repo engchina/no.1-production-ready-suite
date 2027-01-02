@@ -208,7 +208,8 @@ export interface DeepSecStep {
   title: string;
   description: string;
   checksum: string;
-  status: "PENDING" | "RUNNING" | "APPLIED" | "FAILED";
+  /** OUTDATED: 適用した後に、適用する SQL が変わった（適用し直しが要る）。 */
+  status: "PENDING" | "RUNNING" | "APPLIED" | "FAILED" | "OUTDATED";
   error_message: string;
   executed_at: string | null;
   sql: string[];
@@ -239,5 +240,11 @@ export interface DeepSecVerification {
   version: string;
   passed: boolean;
   checked_at: string;
-  checks: Array<{ key: string; passed: boolean; detail: string }>;
+  /** key は `<種類>` か `<種類>:<Data Grant の設定の ID>`。values は「詳細」に畳んで出す。 */
+  checks: Array<{
+    key: string;
+    passed: boolean;
+    detail: string;
+    values: Array<{ label: string; value: string }>;
+  }>;
 }

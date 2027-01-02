@@ -8,15 +8,19 @@ import {
   type AnswerSectionsBlock,
   type EvidenceSourceState,
 } from "@production-ready/ui";
+import { useMemo } from "react";
 
+import type { CitationTarget } from "../rag-screens/lib/answer-text";
+import { AnswerText } from "../rag-screens/search/AnswerText";
 import { AnswerBody } from "./ResultTables";
 import { RagSourcePreview } from "./RagSourcePreview";
 import {
   EVIDENCE_LABELS,
   citationLabel,
+  ragAnswerView,
   type AnswerEvidenceData,
 } from "./answer-evidence";
-import type { StructuredBlock } from "./answer-structure";
+import { answerStructureTitles, structureAnswer, type StructuredBlock } from "./answer-structure";
 
 /**
  * 回答の根拠の塊（#2328）。RAG 検索と同じ共有の `AnswerEvidence`（「AI に渡した N 件 ／ 回答で引用 M 件」の
@@ -42,7 +46,7 @@ export function AnswerEvidenceBlock({
   idPrefix: string;
   className?: string;
 }) {
-  const source = useEvidenceSource<number>();
+  const source = useEvidenceSource<CitationTarget>();
   return (
     <>
       <AnswerEvidence
@@ -51,7 +55,7 @@ export function AnswerEvidenceBlock({
         labels={EVIDENCE_LABELS}
         idPrefix={idPrefix}
         className={className}
-        onOpenSource={source.open}
+        onOpenSource={(index) => source.open({ index, position: { kind: "exact" } })}
       />
       {evidence ? (
         <EvidenceSource
@@ -78,18 +82,19 @@ function EvidenceSource({
 }: {
   runId: string;
   evidence: AnswerEvidenceData;
-  source: EvidenceSourceState<number>;
+  source: EvidenceSourceState<CitationTarget>;
   testId: string;
 }) {
   if (!source.mounted || source.shown == null) return null;
-  const entry = evidence.entries[source.shown];
+  const { index, position } = source.shown;
+  const entry = evidence.entries[index];
   const open = source.selected !== null;
   return (
     <EvidenceSourceSheet
       open={open}
       onClose={source.close}
       item={entry?.item ?? null}
-      index={source.shown}
+      index={index}
       labels={EVIDENCE_LABELS}
       data-testid={testId}
     >
@@ -102,6 +107,8 @@ function EvidenceSource({
           chunkId={entry.chunkId}
           fileName={entry.item.fileName}
           quote={entry.item.text}
+          // 位置が確定していない候補は、頁へ移るだけで箇所を強調しない（RAG 検索と同じ。#2710）。
+          highlight={position.kind === "exact"}
           open={open}
         />
       ) : null}
@@ -110,10 +117,56 @@ function EvidenceSource({
 }
 
 /**
+ * 回答の本文（チャット・実行の詳細・共有した会話で同じ）。RAG の回答をそのまま出した回答は RAG 検索と同じ部品で描き、
+ * 本文の「根拠：」の行から原文を開く（#7758）。Agent が書いた回答は、根拠に結び付いた段落・節に組み立て（#2328）、
+ * 結び付けられなければ Markdown のまま描く。
+ */
+export function RunAnswerText({
+  runId,
+  text,
+  evidence,
+  headingLevel,
+  testId,
+}: {
+  runId: string;
+  text: string;
+  evidence: AnswerEvidenceData | null;
+  /** Markdown の最上位の見出しの段（置く場所の見出しの下。チャットは見出し「回答」h3 の下の 4。#3433）。 */
+  headingLevel?: 2 | 3 | 4;
+  testId: string;
+}) {
+  const view = useMemo(
+    () => (evidence?.rag ? ragAnswerView(text, evidence.rag, evidence.entries) : null),
+    [text, evidence]
+  );
+  const blocks = useMemo(
+    () => (view ? null : structureAnswer(text, evidence, answerStructureTitles())),
+    [text, evidence, view]
+  );
+  if (view && evidence) {
+    return (
+      <AnswerText
+        text={view.text}
+        citations={view.citations}
+        diagnostics={{ answer_format: evidence.rag?.format }}
+        renderSource={(source) => (
+          <EvidenceSource runId={runId} evidence={evidence} source={source} testId={`${testId}-citation-sheet`} />
+        )}
+        testId={testId}
+      />
+    );
+  }
+  if (!blocks) return <AnswerBody text={text} headingLevel={headingLevel} testId={testId} />;
+  return (
+    <StructuredAnswer runId={runId} blocks={blocks} evidence={evidence} markdownHeadingLevel={headingLevel} testId={testId} />
+  );
+}
+
+/**
  * 回答の本文の節（RAG の回答と同じ共有の `AnswerSections`。#2328）。段落・項目の下の「根拠：文書 p.N」を
  * 押すと、その根拠を右のサイドパネルで開く（RAG の根拠の行と同じ共通の `EvidenceSourceSheet`。#2360）。
  */
-export function StructuredAnswer({
+function StructuredAnswer({
   runId,
   blocks,
   evidence,
@@ -127,7 +180,7 @@ export function StructuredAnswer({
   markdownHeadingLevel?: 2 | 3 | 4;
   testId: string;
 }) {
-  const source = useEvidenceSource<number>();
+  const source = useEvidenceSource<CitationTarget>();
   const byChunk = new Map((evidence?.entries ?? []).map((entry, index) => [entry.chunkId, { entry, index }]));
   const citations = (chunkIds: readonly string[]): AnswerCitationRef[] => {
     const refs: AnswerCitationRef[] = [];
@@ -142,7 +195,7 @@ export function StructuredAnswer({
         label,
         location: found.entry.citationLocation || undefined,
         ariaLabel: EVIDENCE_LABELS.citationOpen(label),
-        onOpen: () => source.open(found.index),
+        onOpen: () => source.open({ index: found.index, position: { kind: "exact" } }),
       });
     }
     return refs;

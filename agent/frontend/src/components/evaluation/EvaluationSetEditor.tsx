@@ -222,6 +222,7 @@ function toPayload(draft: SetDraft, fields: AgentOutputField[]): EvaluationSetIn
  */
 export function EvaluationSetEditor({
   evaluationSet,
+  allAgents,
   agents,
   agentsFailure,
   defaultAgentId,
@@ -232,6 +233,9 @@ export function EvaluationSetEditor({
   starting,
 }: {
   evaluationSet?: EvaluationSet;
+  /** 名前を引く業務 Agent の全件（無効なものも含む。読み取れるまでは undefined）。 */
+  allAgents?: AgentProfile[];
+  /** 選べる業務 Agent。 */
   agents: AgentProfile[];
   /** 業務 Agent の候補の読み取りの失敗（共有の `DataLoadFailure` の `layout="field"`。欄の直下に出す。#4817）。 */
   agentsFailure?: ReactNode;
@@ -403,7 +407,9 @@ export function EvaluationSetEditor({
       ]
     : [];
   const setAgent = agents.find((agent) => agent.id === draft.agentId);
-  const agentName = setAgent?.name ?? draft.agentId;
+  const agentName = allAgents
+    ? (allAgents.find((agent) => agent.id === draft.agentId)?.name ?? t("agent.deletedName"))
+    : draft.agentId;
   const evaluatedAgent = agents.find((agent) => agent.id === (evaluatedAgentId ?? draft.agentId)) ?? setAgent;
   const canEvaluateDraft = useCanEvaluateDraft(evaluatedAgent);
   const version = usableEvaluationTarget(evaluatedAgent, versionChoice, canEvaluateDraft);
@@ -475,7 +481,8 @@ export function EvaluationSetEditor({
                     id="evaluation-set-evaluated-agent"
                     label={t("evaluation.set.evaluatedAgent")}
                     helper={t("evaluation.set.evaluatedAgentHelper")}
-                    value={evaluatedAgent?.id ?? draft.agentId}
+                    placeholder={t("automation.agentPlaceholder")}
+                    value={evaluatedAgent?.id ?? ""}
                     targets={agents.map(agentTarget)}
                     onValueChange={(value) => {
                       setEvaluatedAgentId(value);

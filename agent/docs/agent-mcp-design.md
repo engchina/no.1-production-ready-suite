@@ -1,10 +1,10 @@
 ---
 title: "Agent の MCP 接続・外部への公開・A2A の設計"
-version: 1.0.2
+version: 1.0.3
 status: approved
 owner: agent
 created: 2026-12-07
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # Agent の MCP 接続・外部への公開・A2A の設計
@@ -37,7 +37,7 @@ RAG の会話のチャットは MCP で提供しない（#787）。RAG の MCP �
 件まで返す。切り詰めた本文と親の本文は `rag_read_source`（検索と同じ見え方の条件。見えない根拠は `source_not_found`、古い版は
 `source_stale`）で読む（#1219）。
 
-**回答の根拠（#2328）**: 組み込み Runtime は回答を確定するときに成果物 `answer_evidence`（「回答の根拠」。`features/agent/answer_evidence.py`）を作る。ほかに、本文の根拠の ID の印と引き当てた根拠（`markers`）と段落ごとの根拠（`passages`）を持ち、画面は印を根拠の行（「根拠：文書 p.N」）に置き換える。Agent には本文の箇所を開く画面が無い（RAG の画面用の API は呼ばない）ので、根拠の行はその根拠のカード（抜粋・場所・スコア）と原文のプレビュー（#2389）を右のシートで開く。画面は「資料により確認できた事項」を作らず、RAG と同じ「参考情報」の節（説明の文「以下は資料の原文です。本質問の条件への該当は確認できていません。」・根拠の原文（`references`）・「根拠：文書 p.N」）で出し、根拠に結び付いた平文の出典の行（`citation_lines`）は本文に重ねない（#2707）。 段落への根拠の結び付けは、段落が書いた根拠の ID の印と決定的な照合で決める（#4714）。
+**回答の根拠（#2328）**: 組み込み Runtime は回答を確定するときに成果物 `answer_evidence`（「回答の根拠」。`features/agent/answer_evidence.py`）を作る。ほかに、本文の根拠の ID の印と引き当てた根拠（`markers`）と段落ごとの根拠（`passages`）を持ち、画面は印を根拠の行（「根拠：文書 p.N」）に置き換える。Agent には本文の箇所を開く画面が無い（RAG の画面用の API は呼ばない）ので、根拠の行はその根拠のカード（抜粋・場所・スコア）と原文のプレビュー（#2389）を右のシートで開く。画面は「資料により確認できた事項」を作らず、RAG と同じ「参考情報」の節（説明の文「以下は資料の原文です。本質問の条件への該当は確認できていません。」・根拠の原文（`references`）・「根拠：文書 p.N」）で出し、根拠に結び付いた平文の出典の行（`citation_lines`）は本文に重ねない（#2707）。RAG の回答をそのまま最終の回答にした Run は、RAG が返した根拠の行と根拠の組（`citation_lines`）を `passages`（`chunk_ids`・位置が未確定の候補 `unresolved_chunk_ids`。保存した根拠に無い行は `chunk_ids` を持たない）と `citation_lines` に、本文の書式の語（`answer_format`）をそのまま写し、Agent は行を数え直さない（#7758）。画面は `answer_format` がある回答を RAG 検索と同じ部品（`AnswerText`）で描き、根拠の行を押せるようにする。今の権限で見られない根拠だけを指す行（空の `chunk_ids`）は出さない。保存した根拠に無い行と、`answer_format` の無い以前の回答の行は、保存した根拠が一部だけで別の頁を開きうるので、ファイル名と頁で探さず文字のまま出す。 段落への根拠の結び付けは、段落が書いた根拠の ID の印と決定的な照合で決める（#4714）。
 
 ツール権限（`/settings/tool-policy`）は `<接続>__<ツール>` の名前で allow / ask / deny を上書きできる。
 画面の一覧は `GET /api/settings/tool-policy/tools`（#1814。`tool_policy_catalog`）で、組み込みのツールに、URL を設定した
@@ -111,7 +111,7 @@ NL2SQL の SQL に書き込みの文があれば `nl2sql.non_readonly_sql_return
   SDK の function tool の timeout は待つ分を足した値にする。外部の MCP 接続のツールは対象外。
 - **NL2SQL の SQL の生成前の確認（#1441）**: `nl2sql_query` は SQL の生成前の確認で
   要件を確かめ、足りない・明確でない情報があれば SQL を作らずに `status=needs_clarification` と `requirement.question`
-  （質問・候補・理由。表・列は物理名）を 1 つだけ返す。確認はジョブの中で行う（#6030）ので、ツールの中の待ちを超えたときは
+  （質問・候補・理由。使う表の候補は業務の名前が先で、物理名は説明。列は物理名）を 1 つだけ返す。確認はジョブの中で行う（#6030）ので、ツールの中の待ちを超えたときは
   モデルが呼んだ `nl2sql_get_job` の結果で返る。Agent はその結果を、ジョブを作った `nl2sql_query` の引数（`question`・
   `profile_id`）で読む（`support_task.nl2sql_query_calls`）。Agent はモデルへの結果に `next_step`（`ask_clarification`。RAG の確認と
   同じ形）を足し、確かめ中の問い（`kind=nl2sql`・`requirement_session_id`・候補）を支援タスクの状態に残す。利用者が答えた次の Run は、

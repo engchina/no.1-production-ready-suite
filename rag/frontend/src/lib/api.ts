@@ -1398,7 +1398,7 @@ export interface EvaluationJob {
   generate_answer: boolean;
   /** 回答したモデルの名前（登録が無ければ ID。生成しない・分からない評価は null。#7472）。 */
   answer_model_name: string | null;
-  /** 実行した利用者の表示名（分からない古い job は null）。 */
+  /** 実行した利用者の表示名（記録の無い古い job は null、削除済みは空）。 */
   actor_display_name: string | null;
   /** 見ている利用者が実行した job か、取り消せるか（本人と system_admin。#4811）。 */
   owned: boolean;

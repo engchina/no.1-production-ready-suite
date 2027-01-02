@@ -614,17 +614,18 @@ async function expectOverview(playground: Locator) {
   await expect.poll(() => canvas.evaluate(element => {
     const frame = element.querySelector(".react-flow")!.getBoundingClientRect();
     const controls = element.querySelector('[data-testid="ontology-graph-reset-layout"]')!.parentElement!.getBoundingClientRect();
-    const legend = element.querySelector('[data-testid="ontology-graph-legend"]')?.getBoundingClientRect();
+    // 凡例は画布の外（#7691）なので、下の端は小地図か画布の下端。
+    const minimap = element.querySelector(".react-flow__minimap")?.getBoundingClientRect();
     const nodes = [...element.querySelectorAll(".react-flow__node")];
     return !!nodes.length && nodes.every(item => {
       const rect = item.getBoundingClientRect();
       return rect.left >= frame.left && rect.right <= frame.right &&
-        rect.top >= controls.bottom && rect.bottom <= (legend?.top ?? frame.bottom);
+        rect.top >= controls.bottom && rect.bottom <= (minimap?.top ?? frame.bottom);
     });
   })).toBe(true);
 }
 
-test("小さい全画面でも明示した全体表示で操作部と凡例の間に収まり、前の表示に戻せる", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("小さい全画面でも明示した全体表示で操作部と小地図の間に収まり、前の表示に戻せる", { tag: "@responsive" }, async ({ page }, testInfo) => {
   // 範囲を合わせる動きを省き、途中の倍率を読まないようにする。
   await page.emulateMedia({ reducedMotion: "reduce" });
   await mockApi(page, { ontologyGraph: erDetailOntologyGraph });
@@ -1326,7 +1327,10 @@ test("Ontology グラフはデスクトップとモバイルで主要ノード�
   await expect(playground.locator(".react-flow__node")).toHaveCount(3);
   await expect(playground.getByTestId("ontology-graph-lane-business")).toContainText("業務概念");
   await expect(ontologyViewTab(playground, "接地パス")).toHaveAttribute("aria-selected", "true");
-  await expect(playground.getByTestId("ontology-graph-legend")).toBeVisible();
+  // 凡例は画布の上の行に置き、ノードと小地図に重ねない（D-7691）。
+  const [legendBox, canvasBox] = await Promise.all(
+    ["ontology-graph-legend", "ontology-graph-canvas"].map((id) => playground.getByTestId(id).boundingBox()));
+  expect(legendBox!.y + legendBox!.height).toBeLessThanOrEqual(canvasBox!.y);
   await expect(playground.locator(".react-flow__node", { hasText: "顧客" })).toBeVisible();
   await expect(playground.locator(".react-flow__node", { hasText: "注文" })).toBeVisible();
   await expectNoHorizontalScroll(page);

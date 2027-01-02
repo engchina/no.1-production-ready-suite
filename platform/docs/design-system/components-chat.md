@@ -1,6 +1,6 @@
 ---
 title: "共有 UI の部品の参照: チャット"
-version: 3.3.0
+version: 3.4.0
 status: approved
 owner: platform
 created: 2026-12-07
@@ -172,7 +172,7 @@ import { ResultTable, toast } from "@production-ready/ui";
 ### ResultTable の props
 
 ```ts
-export interface ResultTableColumn { name: string; type?: string }   // type が number 等なら右寄せ
+export interface ResultTableColumn { name: string; type?: string }   // type が number 等なら右寄せ、DATE・TIMESTAMP… なら日付の形にする
 export interface ResultTableProps {
   renderCell?: (value: unknown, rowIndex: number, columnIndex: number) => React.ReactNode | undefined;  // undefined は既定のセル
   columns: readonly ResultTableColumn[];
@@ -197,7 +197,8 @@ export interface ResultTableProps {
 }
 ```
 
-- あわせて export: `ResultCell`（セルの表示。結果の画面の表も同じ表示にする）、`isNumericResultColumn`、`isNullResultValue`、`resultValueText`、`resultRowsToCsv`（BOM・CRLF・RFC 4180・式の無害化）、`resultSummaryText`、`RESULT_PREVIEW_ROWS`、`RESULT_PAGE_SIZES`、`DEFAULT_RESULT_TABLE_LABELS`。
+- あわせて export: `ResultCell`（セルの表示。結果の画面の表も同じ表示にする）、`isNumericResultColumn`、`isNullResultValue`、`resultValueText`、`readableResultDates`（日付・日時の列の値）、`resultRowsToCsv`（BOM・CRLF・RFC 4180・式の無害化）、`resultSummaryText`、`RESULT_PREVIEW_ROWS`、`RESULT_PAGE_SIZES`、`DEFAULT_RESULT_TABLE_LABELS`。
+- 日付・日時の列（D-7694）: `type` が `DATE`・`TIMESTAMP`（`WITH TIME ZONE` など）の列は、ISO 8601 の値を `2026-11-05`・`2026-11-05 13:45:00` にして、表と CSV に出す。全部の値が 0 時の列は日付だけ、秒未満は値があるときだけ、時差（`+09:00`）は残す。時間帯は変換しない。製品で整形しない。
 - 画面での使い方（#1178）: NL2SQL は API の形（列名をキーにした行）を 共通の画面の `system-settings/src/sql-screens/queryResultTable.ts` の `toResultTableData` で変換し、`components/QueryResultTable.tsx`（表の名前・取得上限と接続の `meta`・CSV のファイル名を渡す薄いラッパー）から出す。製品で `DataTable` + `Pagination` の結果の表を書かない。
 - 単体テストは `packages/ui/tests/result-table.test.tsx`、実ブラウザは NL2SQL の `tests/e2e/db-admin-chat.spec.ts`（DB 管理チャット。desktop / 375px、プレビューの表の中の縦横のスクロール、打ち切り、シートのページ送り、CSV）と `tests/e2e/nl2sql-workflows.spec.ts`（SQL 生成・SELECT SQL・管理 SQL・データの表示）。
 
@@ -276,7 +277,8 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 | `conversationTitle` / `conversationTitleLoading` | `string \| null` / `boolean` | — / `false` | 上端の行の会話の名前。名前が無く読み込み中なら `Skeleton`、どちらでもなければ何も出さない |
 | `newConversation` | `{ label, onClick, disabled?, result? }` | — | 上端の行の右端の「新しい会話」（`MessageSquarePlus`）。`result` は操作の結果（会話を作れなかったときの `ApiErrorBanner` など）で、上端の行の直下に全幅で出す（messaging.md §10.1。#6207） |
 | `share` | `ReactNode` | — | 「ダウンロード」の左に置く `ChatShareButton`（#7303）。「チャットの共有」の権限が無い人・閲覧だけの会話・業務 Agent の「試す」では渡さない。渡すと、上端の行が狭いとき（`@md` 未満）は操作のボタンが 2 行目になる |
-| `download` | `ReactNode` | — | 「新しい会話」の左に置く、会話全体の `ChatDownloadMenu`（#7302）。閲覧だけの会話では渡さない |
+| `download` | `ReactNode` | — | 「新しい会話」の左に置く、会話全体の `ChatDownloadMenu`（#7302）。閲覧だけの会話では渡さない。業務 Agent が削除された・使えない自分の会話には渡す（D-7699） |
+| `remove` | `ReactNode` | — | 「ダウンロード」の右に置く会話の「削除」（D-7699）。業務 Agent が削除された・使えない自分の会話だけで渡す（会話の履歴に並ばないため）。中身は履歴の行と同じ `useChatHistoryActions` の `renderActions`。渡すと、`share` と同じく狭い行では操作のボタンを 2 行目に分ける |
 | `historyToggleDisabled` | `boolean` | `false` | 履歴の開閉を押せない間（対象の一覧の読み込み中など。#1153） |
 | `logLabel` / `logRef` | `string` / `Ref<HTMLDivElement>` | — | 会話の欄（`role="log"`）の名前と要素 |
 | `children` | `ReactNode` | — | 会話の欄の中身 |
@@ -445,7 +447,7 @@ composer={
 |---|---|
 | 行は名前（1 行で省略し `title` で全文）・補足・状態のバッジ。高さは `INFORMATION_LIST_ROW_CLASS`（3.5rem 以上）。開いている会話は `bg-accent-subtle` と `aria-current="true"` | 3 製品で行の形・選択の示し方が違っていた（RAG は 1 行の名前と補足、NL2SQL は ghost のボタン、Agent は 2 行の名前） |
 | 操作のある行は、1 行目が名前と操作、2 行目から下（補足・状態・一致した前後の文）は幅いっぱい（#7510） | 操作の列を行の高さ全体に取ると、普段は見えない操作のために日時と往復の数が折り返した |
-| 行の操作（名前の変更・削除）は sm 以上ではホバー・フォーカスの間と開いている会話で出し、sm 未満は常に出す | 一覧を読みやすくし、タッチ端末ではホバーが無い |
+| 行の操作（名前の変更・削除）は sm 以上ではホバー・フォーカスの間と開いている会話で出し、sm 未満とホバーの無い端末は常に出す。見えない間は押せず、その幅は会話名に使う。行の高さは変えない（#7677） | 一覧を読みやすくし、タッチ端末ではホバーが無い。見えない操作の幅を空けると、会話名が約 8 文字で切れて似た会話を区別できない |
 | 読み込み中は `TimedLoadingState` + 行の形の `ListSkeleton`、失敗は `ApiErrorState`（要約は `labels.error`。「再試行」と閉じた「詳細」。#5937）、0 件は短い文 | 読めていない一覧を 0 件と出さない（messaging.md §3.6）。失敗の詳細は「詳細」に畳み、利用者が開く（§10.3） |
 | 「新しい会話」は一覧に置かない | 会話の領域の上端の行の 1 か所（#889） |
 | 検索は `search` で渡し、文言（`CHAT_HISTORY_SEARCH_LABELS`）・結果なし・一致した前後の文（`match`）の出し方は部品が持つ。検索欄は一覧の状態に関わらず外さない（#7301） | 2 つのチャットで同じにする。読み込み中に外すと、入力の途中でフォーカスと変換を失う |
@@ -657,7 +659,7 @@ onError: (error) => {
 | `ActionMenuButton`（secondary・sm・`Download`）を使い、項目は Word・Excel の 2 つ | 質問テンプレートなどの書き出しと同じ形にする |
 | メニューは画面全体の空きで置く（`boundary="viewport"`） | スマートフォンでは会話の欄が低く、欄の内側に収めると項目が切れる |
 | 会話全体は `ChatLayout` の `download`、1 つの回答は `ChatAnswerBody` の `actions` に置く。完了した回答にだけ出す | 保存する範囲を置き場所で示す。失敗・停止・作成中の回答は、単独で保存する中身が無い（会話全体には理由が入る） |
-| 閲覧だけの会話・業務 Agent の「試す」には出さない | 他の利用者の会話は API も 404（D-3244） |
+| 閲覧だけの会話・業務 Agent の「試す」には出さない。業務 Agent が削除された・使えない自分の会話には出す（D-7699） | 他の利用者の会話は API も 404（D-3244） |
 
 - 単体テストは `packages/ui/tests/chat-download-menu.test.tsx`。e2e は Agent `e2e/chat-branches.spec.ts`・NL2SQL `tests/e2e/db-admin-chat.spec.ts` の「#7302」（desktop と 375px）。
 
@@ -811,7 +813,7 @@ const labels = clarificationLabels({ stage: "SQL の生成", action: "SQL を生
 | prop | 型 | 既定 | 説明 |
 |---|---|---|---|
 | `items` | `ClarificationItem[]` | — | 確認事項（ふつうは 1 件）。`{ id, prompt, reason?, selection?: "single" \| "multiple", options: ClarificationOption[], meta?, optional? }`。`optional` は答えなくても確定できる確認事項（NL2SQL の確認のカードの表の選び直し・直しの自由入力） |
-| `items[].options[]` | `ClarificationOption` | — | `{ id, label, description?, detail?, disabled? }`。`detail` は製品固有の中身（物理名・根拠・章節）。1 回 8 個までを目安にする |
+| `items[].options[]` | `ClarificationOption` | — | `{ id, label, description?, detail?, disabled? }`。`detail` は製品固有の中身（根拠・章節）。NL2SQL の「使う表」の物理名は `description` に出す（#7696）。1 回 8 個までを目安にする |
 | `onConfirm` | `(answers: ClarificationAnswer[]) => void` | — | 「この内容で〈回答〉」。`{ itemId, optionIds, otherText }`（自由入力は前後の空白を除く）。すべての確認事項に答えるまで押せない |
 | `onSkip` | `() => void` | — | 「確認せずに〈回答〉」。確認を終える唯一の操作で、質問は取り消さない（質問を取り消すのは入力欄の「停止」。#2311）。渡さなければ出さない（3 製品とも渡す） |
 | `onSkipWhileConfirming` | `() => void` | — | 確定の後の経過の行に出す「確認せずに〈回答〉」（待たずに進める）。送った答えの処理を取りやめられる製品（NL2SQL の AI の再検査）だけが渡す |

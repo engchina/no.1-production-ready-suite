@@ -82,7 +82,6 @@ export const API_KEYS_MESSAGES = {
   "apiKeys.noExpiry": "無期限",
   "apiKeys.expired": "期限切れ",
   "apiKeys.neverUsed": "未使用",
-  "apiKeys.deletedUser": "削除されたユーザー",
   "apiKeys.revoke": "削除",
   "apiKeys.rowActions": "{name} の操作",
   "apiKeys.revokeTitle": "「{name}」を削除しますか",

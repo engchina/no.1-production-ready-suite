@@ -46,7 +46,7 @@ test("DeepSec 検証結果は 5 件相当の最大高で縦スクロールする
     entitlementsPanel,
     /className=\{`grid gap-action \$\{INFORMATION_LIST_SCROLL_CLASS\} \$\{INFORMATION_TABLE_FOCUS_CLASS\}`\}[\s\S]*data-testid="security-deepsec-verification-results"/u
   );
-  assert.match(entitlementsPanel, /className="flex min-h-\[4\.25rem\] items-start/u);
+  assert.match(entitlementsPanel, /className="min-h-\[4\.25rem\] /u);
 });
 
 test("DeepSec Data Grant editor は preview と独立した固定高 workspace を持つ", () => {

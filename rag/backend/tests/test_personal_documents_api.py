@@ -1,6 +1,7 @@
 """個人用の資料の API: 上限・ファイル名を残さないこと・検索の切り替え（D-7274）。"""
 
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -31,7 +32,7 @@ from app.rag.request_context import (
     PersonalScope,
     current_audit_request_context,
 )
-from app.schemas.document import DocumentDetail
+from app.schemas.document import DocumentDetail, IngestionJob, IngestionJobStatus
 from app.schemas.search import SearchRequest
 from app.security.permissions import MENU_PERSONAL_DOCUMENTS
 from tests.security_support import enable_production_auth, login
@@ -88,12 +89,28 @@ def me(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     return login(client, "me")
 
 
+def _job(
+    document_id: str,
+    status: IngestionJobStatus = IngestionJobStatus.QUEUED,
+    skip_reason: str | None = None,
+) -> IngestionJob:
+    return IngestionJob(
+        id="job-1",
+        document_id=document_id,
+        status=status,
+        skip_reason=skip_reason,
+        parser_profile="default",
+        queued_at=datetime.now(UTC),
+    )
+
+
 @pytest.fixture
 def started(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     ids: list[str] = []
 
-    async def enqueue(document_id: str, **_: Any) -> None:
+    async def enqueue(document_id: str, **_: Any) -> IngestionJob:
         ids.append(document_id)
+        return _job(document_id)
 
     monkeypatch.setattr(shared, "_enqueue_ingestion_job_for_document", enqueue)
     return ids
@@ -134,6 +151,41 @@ def test_upload_starts_ingestion_and_keeps_the_name_out_of_logs(
     assert (entry.target_id, entry.target_name) == (started[0], PERSONAL_DOCUMENT_LABEL)
     assert "内緒" not in repr(entries)
     assert all("内緒" not in repr(record.__dict__) for record in caplog.records)
+
+
+def test_same_content_is_reported_as_a_duplicate(
+    oracle: PersonalOracle, me: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """同じ内容の資料は取り込まないので、始めた件数に入れず、重複元を返す（#7728）。"""
+
+    async def enqueue(document_id: str, **_: Any) -> IngestionJob:
+        return _job(document_id)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shared, "_enqueue_ingestion_job_for_document", enqueue)
+        [source] = _upload(me, "a.txt").json()["data"]["items"]
+    data = _upload(me, "a.txt").json()["data"]
+    assert (data["uploaded_count"], data["duplicate_count"], data["not_started_count"]) == (1, 1, 0)
+
+    [item] = data["items"]
+    detail = client.get(f"/api/personal-documents/{item['id']}", headers=me).json()["data"]
+    assert detail["status"] == "UPLOADED"
+    assert detail["duplicate_source"]["id"] == source["id"]
+    job = client.post(f"/api/personal-documents/{item['id']}/ingestion", headers=me).json()["data"]
+    assert (job["status"], job["skip_reason"]) == ("SKIPPED", "duplicate_content")
+
+
+def test_unsupported_document_is_not_counted_as_started(
+    oracle: PersonalOracle, me: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """重複以外の理由で飛ばした資料も、取り込みを始めた件数に入れない（#7728）。"""
+
+    async def skipped(document_id: str, **_: Any) -> IngestionJob:
+        return _job(document_id, IngestionJobStatus.SKIPPED, "unsupported_format")
+
+    monkeypatch.setattr(shared, "_enqueue_ingestion_job_for_document", skipped)
+    data = _upload(me, "a.txt").json()["data"]
+    assert (data["duplicate_count"], data["not_started_count"]) == (0, 1)
 
 
 def test_failures_do_not_leave_the_name_in_logs(
