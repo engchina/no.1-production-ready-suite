@@ -2,6 +2,7 @@
 
 import io
 from email.message import EmailMessage
+from unittest.mock import create_autospec
 
 import pytest
 from docx import Document
@@ -11,6 +12,8 @@ from pypdf import PdfWriter
 from rag_parser_core.extraction import DocumentElement
 from rag_parser_core.registry import _unstructured_adapter_result, run_external_adapter
 from rag_parser_core.source import SourceModality, SourceProfile
+from unstructured_inference.inference import layout
+from unstructured_inference.models.unstructuredmodel import UnstructuredObjectDetectionModel
 
 PARAGRAPH = (
     "この段落では合成の処理の流れについて説明する。処理の開始時には構成の読み込みと整合の確認を行い、"
@@ -200,8 +203,17 @@ def test_english_wrapped_lines_are_still_joined() -> None:
     ]
 
 
-def test_password_protected_pdf_is_not_reported_as_broken() -> None:
-    """パスワードで保護された PDF は、破損と別の code にする（#7661）。"""
+def test_password_protected_pdf_is_not_reported_as_broken(monkeypatch: pytest.MonkeyPatch) -> None:
+    """パスワードで保護された PDF は、破損と別の code にする（#7661）。
+
+    レイアウトのモデルは PDF を開く前に取得する。CI にモデルは無いので、取得だけを差し替え、PDF は
+    本番と同じ経路で実際の PDFium に開かせる（モデルは、開いた後のページにしか使わない）。
+    """
+    monkeypatch.setattr(
+        layout,
+        "get_model",
+        lambda *_args, **_kwargs: create_autospec(UnstructuredObjectDetectionModel, instance=True),
+    )
     writer = PdfWriter()
     writer.add_blank_page(width=200, height=200)
     writer.encrypt("synthetic", algorithm="RC4-128")
