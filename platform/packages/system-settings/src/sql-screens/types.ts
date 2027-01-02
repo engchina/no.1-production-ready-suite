@@ -178,6 +178,12 @@ export interface Nl2SqlProfile {
 }
 
 
+/**
+ * 公開版のオントロジーが今の範囲で使えるか（SQL 生成と同じ照合。#7701）。
+ * changed = 公開の後に範囲が変わって使えない / unresolved = 使えるか確定できない。
+ */
+export type OntologyPublicationStatus = "none" | "current" | "changed" | "unresolved";
+
 export interface ProfileSummary {
   id: string;
   name: string;
@@ -191,6 +197,7 @@ export interface ProfileSummary {
   version: number;
   etag: string;
   updated_at: string;
+  ontology_status?: OntologyPublicationStatus;
 }
 
 

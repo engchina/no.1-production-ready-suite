@@ -20,6 +20,7 @@ from array import array
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import asdict, dataclass, is_dataclass
+from dataclasses import field as dataclass_field
 from datetime import date, datetime, time
 from decimal import Decimal
 from enum import Enum
@@ -300,10 +301,12 @@ class _CollectionSpec:
     key_fields: tuple[str, ...]
     scalar_columns: Mapping[str, str]
     has_embedding: bool = False
+    # 列を持たない項目の絞り込み（payload から読む式）。書き込みには使わない。
+    filter_expressions: Mapping[str, str] = dataclass_field(default_factory=dict)
 
     @property
     def allowed_filter_fields(self) -> frozenset[str]:
-        return frozenset((*self.key_fields, *self.scalar_columns.keys()))
+        return frozenset((*self.key_fields, *self.scalar_columns, *self.filter_expressions))
 
 
 _SPECS: dict[OntologyCollection, _CollectionSpec] = {
@@ -358,6 +361,10 @@ _SPECS: dict[OntologyCollection, _CollectionSpec] = {
             "session_id": "SESSION_ID",
             "artifact_type": "ARTIFACT_TYPE",
             "content_hash": "CONTENT_HASH",
+        },
+        # 成果物の表は PROFILE_ID の列を持たない（#1743）。
+        filter_expressions={
+            "profile_id": "JSON_VALUE(PAYLOAD_JSON, '$.profile_id' RETURNING VARCHAR2(128))"
         },
     ),
     "proposals": _CollectionSpec(
@@ -1425,7 +1432,7 @@ def _persisted_field_columns(
 def _column_for_field(spec: _CollectionSpec, field: str) -> str:
     if field in spec.key_fields:
         return field.upper()
-    return spec.scalar_columns[field]
+    return spec.scalar_columns.get(field) or spec.filter_expressions[field]
 
 
 def _where_clause(

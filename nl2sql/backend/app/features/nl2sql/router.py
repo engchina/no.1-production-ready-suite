@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import uuid
 from collections.abc import Callable, Mapping
@@ -794,9 +795,18 @@ def search_profiles(
         raise _invalid_cursor(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # 公開版が使えるかは、DB 構造の再取得・公開でも変わる（業務プロファイルの版は同じ。#7701）。
+    statuses = nl2sql_service.profile_ontology_statuses([item.id for item in page.items])
+    for item in page.items:
+        item.ontology_status = statuses.get(item.id, "none")
+    status_digest = hashlib.sha256(
+        json.dumps(statuses, sort_keys=True).encode("utf-8")
+    ).hexdigest()[:12]
     # sort 指定ごとに並びが変わるため ETag にも含める。
     access_digest = _profile_access_digest(request)
-    quoted_etag = f'"profiles-{page.change_token}-{sort}-{direction}-{access_digest}"'
+    quoted_etag = (
+        f'"profiles-{page.change_token}-{sort}-{direction}-{access_digest}-{status_digest}"'
+    )
     if if_none_match == quoted_etag:
         return Response(status_code=304, headers={"ETag": quoted_etag})
     response.headers["ETag"] = quoted_etag

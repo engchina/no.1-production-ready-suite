@@ -1,4 +1,5 @@
 import { findFieldLoadFailureViolations } from "../../../platform/packages/ui/e2e/field-load-failure";
+import { findNarrowFormActionStatuses } from "../../../platform/packages/ui/e2e/layout-checks";
 import { fulfillDocumentInspection } from "./document-inspection-mocks";
 import { expect, type Page, test } from "./fixtures/test";
 import {
@@ -561,6 +562,44 @@ test("修正の後に新しく抽出された章節に印を出し、編集の�
   await expect(panel.getByTestId("sections-editor")).toBeVisible();
 });
 
+for (const width of [1440, 375]) {
+  test(`章節の誤りの文は、行と操作の幅いっぱいに出る (${width}px)`, { tag: "@responsive" }, async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name.includes("mobile") ? width !== 375 : width === 375);
+    await page.setViewportSize({ width, height: 900 });
+    await mockDocumentDetail(page);
+    await mockDocumentSections(page);
+    const panel = await openSections(page);
+    await panel.getByRole("button", { name: "編集" }).click();
+    const editor = panel.getByTestId("sections-editor");
+    const row = editor.getByRole("listitem").filter({ has: page.getByTestId("section-actions-2") });
+    const start = row.getByRole("spinbutton", { name: /の開始ページ$/ });
+    const end = row.getByRole("spinbutton", { name: /の終了ページ$/ });
+    await start.fill("8");
+    await end.fill("9");
+    await panel.getByRole("button", { name: "保存" }).click();
+
+    // ページの範囲の誤りは、欄の名前を入れて行の下に 1 か所で出す。両方の欄と結び付ける。
+    const message = row.locator('[id^="section-pages-error-"]');
+    await expect(message).toContainText("開始ページは 1〜3 で入力してください。");
+    await expect(message).toContainText("終了ページは 1〜3 で入力してください。");
+    for (const field of [start, end]) {
+      await expect(field).toHaveAttribute("aria-invalid", "true");
+      await expect(field).toHaveAccessibleDescription(/開始ページは 1〜3 .*終了ページは 1〜3 /);
+    }
+    const messageBox = await message.boundingBox();
+    expect(Math.abs(messageBox!.width - (await row.boundingBox())!.width)).toBeLessThanOrEqual(1);
+    // 保存の失敗の文は、操作の下の行に全幅で出す。
+    await expect(editor.locator("[data-form-action-status]")).toContainText("入力に問題がある章節があります");
+    expect(await findNarrowFormActionStatuses(page)).toEqual([]);
+    await expectNoHorizontalOverflow(page);
+
+    await start.fill("3");
+    await end.fill("3");
+    await expect(message).toHaveCount(0);
+    await expect(start).not.toHaveAttribute("aria-invalid", "true");
+  });
+}
+
 test("章節を直し・追加・削除して保存し、抽出結果に戻せる", async ({ page }) => {
   await mockDocumentDetail(page);
   const state = await mockDocumentSections(page);
@@ -579,7 +618,7 @@ test("章節を直し・追加・削除して保存し、抽出結果に戻せ�
 
   // 保存の前に、ページ数（3）を超えたページを欄の下で知らせる。
   await panel.getByRole("button", { name: "保存" }).click();
-  await expect(editor.getByText("1〜3 のページを入力してください。")).toBeVisible();
+  await expect(editor.getByText("開始ページは 1〜3 で入力してください。")).toBeVisible();
   expect(state.saved).toHaveLength(0);
   await editor.getByRole("spinbutton", { name: "第3条 期限 の開始ページ" }).fill("3");
 
