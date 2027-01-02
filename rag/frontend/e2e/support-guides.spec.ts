@@ -499,6 +499,8 @@ test("資料を選び、頁かシートと行を入れて保存できる", { tag
     .getByRole("button")
     .boundingBox())!;
   expect(Math.abs(removeBox.y + removeBox.height / 2 - (pagesBox.y + pagesBox.height / 2))).toBeLessThanOrEqual(2);
+  const referenceBox = (await step.getByTestId("support-guide-reference").first().boundingBox())!;
+  expect(removeBox.x + removeBox.width).toBeLessThan(referenceBox.x + referenceBox.width);
 
   await step.getByLabel("頁").fill("３〜５、8");
   // 直した欄のエラーは、保存し直さなくても消える。

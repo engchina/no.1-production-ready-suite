@@ -666,6 +666,8 @@ function SupportGuideForm({
                                 <TextField
                                   id={location}
                                   width={sheets ? "md" : "sm"}
+                                  // エラーの文のために欄の箱が広がると、削除が枠の外に出る（#7704）。
+                                  className="sm:min-w-0"
                                   label={t(sheets ? "supportGuides.field.sheets" : "supportGuides.field.pages")}
                                   placeholder={t(
                                     sheets

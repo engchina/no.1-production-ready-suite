@@ -567,6 +567,8 @@ export function EvaluationSetEditor({
                             id={`${item.key}-id`}
                             label={t("evaluation.set.caseId")}
                             width="sm"
+                            // エラーの文のために欄の箱が広がると、削除がカードの外に出る（#7704）。
+                            className="sm:min-w-0"
                             maxLength={100}
                             // 空のまま保存すると付く ID（#965）。
                             placeholder={caseIds[index]}
@@ -574,7 +576,7 @@ export function EvaluationSetEditor({
                             error={submitted && duplicateIds.has(item.key) ? t("evaluation.set.caseIdDuplicate") : undefined}
                             onValueChange={(value) => updateCase(item.key, { id: value })}
                           />
-                          {/* 欄のラベルと同じ高さの空行を置き、ID のエラーが出ても入力欄の行にそろえる（エラーで欄の箱が広がるので折り返さない。#7704）。 */}
+                          {/* 欄のラベルと同じ高さの空行を置き、ID のエラーが出ても入力欄の行にそろえる（#7704）。 */}
                           <div className="shrink-0 space-y-action">
                             <div aria-hidden className="text-sm font-medium">&nbsp;</div>
                             <Button
