@@ -383,6 +383,7 @@ export function DocumentSectionsPanel({
                         actions={rowActions(index)}
                         ariaLabel={t("sections.actions.aria", { title })}
                         testId={`section-actions-${index}`}
+                        restoreFocusOnSelect
                       />
                     </div>
                     <FieldError id={pageErrorId} message={pageError} className="pt-text" />

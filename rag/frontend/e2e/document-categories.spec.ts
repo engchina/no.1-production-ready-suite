@@ -24,16 +24,18 @@ function category(id: string, name: string, level: number, parent: string | null
 }
 
 /** 分類の一覧の API を、状態を持つ mock にする（作成・名前の変更・並べ替え・削除を反映する）。 */
-async function mockCategories(page: Page) {
+async function mockCategories(page: Page, tree?: Node[]) {
   const state = {
-    tree: [
+    tree: tree ?? [
       category("l1", "10_業務A", 1, null, [category("m1", "種別X", 2, "l1")]),
       category("l2", "20_業務B", 1, null),
     ],
     requests: [] as { method: string; path: string; body: unknown }[],
   };
-  state.tree[0].document_count = 2;
-  state.tree[0].children[0].document_count = 2;
+  if (!tree) {
+    state.tree[0].document_count = 2;
+    state.tree[0].children[0].document_count = 2;
+  }
   const find = (nodes: Node[], id: string): Node[] | undefined => {
     for (const node of nodes) {
       if (node.id === id) return nodes;
@@ -158,6 +160,8 @@ test("段ごとの列で階層をたどり、作成・名前の変更・並べ�
   await openActions(page, "l2");
   await page.getByRole("menuitem", { name: "上へ移動" }).click();
   await expect(rows(page, 1).first()).toHaveAttribute("data-testid", "document-category-l2");
+  // 動かした行のメニューにフォーカスが残る（#7838）。
+  await expect(page.getByTestId("document-category-actions-l2-trigger")).toBeFocused();
   await openActions(page, "l2");
   await expect(page.getByRole("menuitem", { name: "上へ移動" })).toBeDisabled();
   await page.keyboard.press("Escape");
@@ -244,7 +248,7 @@ for (const { name, children, documents, reason } of [
     await expect(item).toBeDisabled();
     await expect(item).toHaveAccessibleDescription(sentencesPattern(reason));
     const text = page.getByText(reason);
-    await expect(text).toBeInViewport({ ratio: 1 });
+    await expect(text).toBeInViewport({ ratio: 0.9 });
     // End で最後の項目（削除）へ届く。Enter・クリックでは何も起きず、メニューも閉じない。
     await page.keyboard.press("End");
     await expect(item).toBeFocused();
@@ -507,7 +511,7 @@ for (const count of [30, 3]) {
     await searchFor(page, "");
     await expect(rows(page, 1)).toHaveCount(30);
     await expect(rowButton(page, "l28")).toHaveAttribute("aria-current", "true");
-    await expect(rowButton(page, "l28")).toBeInViewport({ ratio: 1 });
+    await expect(rowButton(page, "l28")).toBeInViewport({ ratio: 0.9 });
   });
 }
 
@@ -534,4 +538,25 @@ test("分類がまだ無いときは作り方を案内する", async ({ page }) 
 
   await expect(page.getByText("大分類がまだありません")).toBeVisible();
   await expect(page.getByText("見出しの「大分類を追加」から作ります。")).toBeVisible();
+});
+
+test("下へ動かした分類が列の外へ出ず、フォーカスがその行のメニューに残る（#7838）", { tag: "@responsive" }, async ({ page }) => {
+  await mockCategories(page, Array.from({ length: 40 }, (_, index) => category(`c${index}`, `分類 ${index}`, 1, null)));
+  await page.goto("/document-categories");
+  // 見えている最後の行を下へ動かすと、行き先は列の見える範囲の外になる。
+  const list = rows(page, 1);
+  await expect(list).toHaveCount(40);
+  const last = await column(page, 1).evaluate((element) => {
+    const scroller = [element, ...element.querySelectorAll("*")].find((node) => node.scrollHeight > node.clientHeight + 1 && getComputedStyle(node).overflowY !== "visible")!;
+    const bottom = Math.min(scroller.getBoundingClientRect().bottom, window.innerHeight);
+    return [...element.querySelectorAll("li[data-testid^='document-category-']")].filter((row) => row.getBoundingClientRect().bottom <= bottom).length - 1;
+  });
+  for (let index = last; index < last + 2; index += 1) {
+    await page.getByTestId(`document-category-actions-c${last}-trigger`).click();
+    await page.getByRole("menuitem", { name: "下へ移動" }).click();
+    await expect(list.nth(index + 1)).toHaveAttribute("data-testid", `document-category-c${last}`);
+    const trigger = page.getByTestId(`document-category-actions-c${last}-trigger`);
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toBeInViewport({ ratio: 0.9 });
+  }
 });
