@@ -29,6 +29,7 @@ from pr_backend_core.oracle_dsn import (
     apply_cli_connect_mode,
     connect_kwargs_with_retry,
 )
+from pr_backend_core.oracle_errors import oracle_error_codes
 from pr_backend_core.oracle_pool import BoundOraclePool, OraclePoolSize, SharedOraclePool
 from pr_backend_core.oracle_session import (
     init_oracle_session,
@@ -87,6 +88,23 @@ logger = logging.getLogger(__name__)
 
 class OracleAdapterError(RuntimeError):
     """Oracle adapter の実行時エラー。"""
+
+
+# 対象が無い・読む権限が無い（ORA-41900 は 26ai の「READ / SELECT の権限が無い」）。
+_TABLE_NOT_VISIBLE_CODES = frozenset({"ORA-00942", "ORA-01031", "ORA-41900"})
+
+
+def _data_plane_select_failure_message(exc: Exception) -> str:
+    """Deep Data Security の対象の利用者に返す SELECT の失敗の文（D-7707）。
+
+    Oracle の生の文は出さずにコードだけを付ける。読む権限が無い表は、存在しない表と同じ文・
+    同じコードにする（権限で見えないことを知らせない）。
+    """
+    codes = oracle_error_codes(exc)
+    logger.warning("oracle_data_plane_select_failed", extra={"oracle_error_codes": codes})
+    if _TABLE_NOT_VISIBLE_CODES.intersection(codes):
+        return "SELECT の実行に失敗しました。表またはビューが見つかりません: ORA-00942"
+    return "SELECT の実行に失敗しました" + (f": {codes[0]}" if codes else "。")
 
 
 class InvalidObjectNameError(OracleAdapterError):
@@ -1054,7 +1072,10 @@ class OracleNl2SqlAdapter:
             with app_connection() as connection:
                 yield connection
             return
-        from app.clients.oracle_runtime import get_oracle_pool_manager
+        from app.clients.oracle_runtime import (
+            DATA_CONNECTION_FAILED_MESSAGE,
+            get_oracle_pool_manager,
+        )
         from app.security.request_actor import current_actor_context
 
         actor = current_actor_context()
@@ -1063,7 +1084,7 @@ class OracleNl2SqlAdapter:
                 yield connection
             return
         if not actor.user_uuid:
-            raise OracleAdapterError("DeepSec データ接続には認証済み application user が必要です。")
+            raise OracleAdapterError(DATA_CONNECTION_FAILED_MESSAGE)
         with get_oracle_pool_manager().data_connection(actor.user_uuid) as connection:
             yield connection
 
@@ -1986,6 +2007,15 @@ class OracleNl2SqlAdapter:
         pool を使わない単発の接続）で読む。DeepSec の DATA USER・業務の実行の pool は使わない。
         `scalar_binds` は識別子の照合などの通常の文字列値。
         """
+        from app.security.request_actor import current_actor_context
+
+        actor = current_actor_context()
+        vpd_context_enforced = (
+            not admin_control_plane
+            and self.settings.oracle_deepsec_enabled
+            and bool(actor.user_uuid)
+            and not actor.is_system_admin
+        )
         connection_cm = (
             self.connection() if admin_control_plane else self.user_data_connection(read_only=True)
         )
@@ -2000,15 +2030,6 @@ class OracleNl2SqlAdapter:
                 else:
                     cursor.execute(sql)
                 columns, rows, has_more = self._fetch_query_rows(cursor, max_rows)
-            from app.security.request_actor import current_actor_context
-
-            actor = current_actor_context()
-            vpd_context_enforced = (
-                not admin_control_plane
-                and self.settings.oracle_deepsec_enabled
-                and bool(actor.user_uuid)
-                and not actor.is_system_admin
-            )
             return QueryResults(
                 columns=columns,
                 rows=rows,
@@ -2028,6 +2049,8 @@ class OracleNl2SqlAdapter:
         except OracleAdapterError:
             raise
         except Exception as exc:
+            if vpd_context_enforced:
+                raise OracleAdapterError(_data_plane_select_failure_message(exc)) from exc
             raise OracleAdapterError(f"SELECT の実行に失敗しました: {exc}") from exc
 
     def _business_session_time_zone(

@@ -2429,7 +2429,7 @@ async def test_execute_oracle_adapter_error_returns_http_502(
 
     assert resp.status_code == 502
     assert "SELECT の実行に失敗しました" in resp.text
-    assert "実行権限を確認して再試行してください" in resp.text
+    assert "データベースの状態と SQL を確認して再試行してください" in resp.text
     assert "ORA-01031" not in resp.text
     assert "insufficient privileges" not in resp.text
 

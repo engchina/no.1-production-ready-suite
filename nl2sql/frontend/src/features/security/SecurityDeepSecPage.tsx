@@ -41,7 +41,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDatabaseStatus } from "@/lib/queries";
 import {
-  CheckCircle2,
   Clock3,
   Database,
   KeyRound,
@@ -658,6 +657,21 @@ function DeepSecPlanSteps({
       </Card>
     );
   });
+}
+
+/** 検証の項目の表示名。key の `:` の後（Data Grant の設定の ID）は画面に出さない（#7707）。 */
+function verificationCheckTitle(key: string): string {
+  const kind = key.split(":", 1)[0];
+  switch (kind) {
+    case "foundation":
+      return t("security.deepsec.check.foundation");
+    case "predicate_table_grants":
+      return t("security.deepsec.check.predicateTableGrants");
+    case "vpd_policy":
+      return t("security.deepsec.check.vpdPolicy");
+    default:
+      return t("security.deepsec.check.dataGrant");
+  }
 }
 
 export function SecurityDeepSecPage() {
@@ -2748,7 +2762,7 @@ export function SecurityDeepSecPage() {
                       {verification ? (
                         <StatusBadge
                           variant={verification.passed ? "success" : "warning"}
-                          label={verification.passed ? t("security.deepsec.complete") : t("security.deepsec.failed")}
+                          label={t(verification.passed ? "security.deepsec.check.passed" : "security.deepsec.check.failed")}
                         />
                       ) : null}
                       <Button
@@ -2791,12 +2805,29 @@ export function SecurityDeepSecPage() {
                         {verification.checks.map((check) => (
                           <div
                             key={check.key}
-                            className="flex min-h-[4.25rem] items-start gap-action rounded-md border border-border p-frame text-sm"
+                            className="min-h-[4.25rem] rounded-md border border-border p-frame text-sm"
                           >
-                            <CheckCircle2 size={16} className={check.passed ? "text-success-fg" : "text-warning-fg"} aria-hidden />
                             <div className="min-w-0 space-y-text">
-                              <p className="font-mono text-xs font-medium">{check.key}</p>
+                              <div className="flex items-start justify-between gap-action">
+                                <p className="min-w-0 font-medium">{verificationCheckTitle(check.key)}</p>
+                                <StatusBadge
+                                  variant={check.passed ? "success" : "warning"}
+                                  label={t(check.passed ? "security.deepsec.check.passed" : "security.deepsec.check.failed")}
+                                />
+                              </div>
                               <p className="break-words text-fg-muted">{check.detail}</p>
+                              {check.values.length > 0 ? (
+                                <Disclosure variant="plain" size="sm" summary={t("failure.details")}>
+                                  <dl className="grid gap-text text-xs">
+                                    {check.values.map(({ label, value }) => (
+                                      <div key={label} className="flex flex-wrap gap-x-action">
+                                        <dt className="text-fg-muted">{label}</dt>
+                                        <dd className="min-w-0 break-all">{value}</dd>
+                                      </div>
+                                    ))}
+                                  </dl>
+                                </Disclosure>
+                              ) : null}
                             </div>
                           </div>
                         ))}
