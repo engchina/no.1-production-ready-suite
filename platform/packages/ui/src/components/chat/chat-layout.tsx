@@ -2,10 +2,12 @@ import { ArrowDown, MessageSquarePlus, PanelLeftClose, PanelLeftOpen } from "luc
 import { useRef, type ReactNode, type Ref } from "react";
 
 import { cn } from "../../lib/utils";
+import { RowActionMenu, type EntityAction } from "../data/object-actions";
 import { Button } from "../ui/button";
 import { SideSheet } from "../ui/side-sheet";
 import { Skeleton } from "../ui/skeleton";
 import { useToastClearance } from "../ui/use-toast-clearance";
+import { ChatDownloadMenu, useChatDownloadActions, type ChatDownloadMenuProps } from "./chat-download-menu";
 import type { ChatHistoryPanel } from "./use-chat-history-panel";
 
 /** e2e で使う testid。省略したものは `testIdPrefix` から作る（既存の spec の testid を変えないため）。 */
@@ -36,6 +38,14 @@ export interface ChatLayoutNewConversation {
    * （messaging.md §10.1。#6207）。省略・null なら何も描かない。
    */
   result?: ReactNode;
+}
+
+/** 会話の操作 1 つ。lg 以上は上端の行の `button`、lg 未満は「…」のメニューの項目 `action` で出す（#7676）。 */
+export interface ChatLayoutAction {
+  button: ReactNode;
+  action: EntityAction;
+  /** 操作が開くパネル（`SideSheet`）。幅に関係なく描く。 */
+  panel?: ReactNode;
 }
 
 export interface ChatLayoutLatest {
@@ -70,14 +80,14 @@ export interface ChatLayoutProps {
   /** 会話の名前を読み込んでいる（名前の位置に `Skeleton` を出す）。 */
   conversationTitleLoading?: boolean;
   /**
-   * 会話全体の「ダウンロード」（`ChatDownloadMenu` の `scope="conversation"`。「新しい会話」の左。#7302）。
+   * 会話全体の「ダウンロード」（`ChatDownloadMenu`。「新しい会話」の左。#7302）。
    * 閲覧だけの会話・書き出しの無い画面（業務 Agent の「試す」）では渡さない。
    */
-  download?: ReactNode;
-  /** 会話の「共有」（`ChatShareButton`。「ダウンロード」の左。権限の無い人・閲覧だけの会話では渡さない。D-7303）。 */
-  share?: ReactNode;
+  download?: Pick<ChatDownloadMenuProps, "onDownload" | "disabled"> | null;
+  /** 会話の「共有」（`useChatShare`。「ダウンロード」の左。権限の無い人・閲覧だけの会話では渡さない。D-7303）。 */
+  share?: ChatLayoutAction | null;
   /** 会話の履歴に並ばない会話の「削除」（「ダウンロード」の右。D-7699）。 */
-  remove?: ReactNode;
+  remove?: ChatLayoutAction | null;
   /** 上端の行の右端の「新しい会話」。 */
   newConversation: ChatLayoutNewConversation;
   /** 履歴の開閉を押せない間（対象の一覧の読み込み中など。#1153）。 */
@@ -94,7 +104,7 @@ export interface ChatLayoutProps {
   composer: ReactNode;
   /**
    * スクロールするページの中に置く（例: 業務 Agent の編集画面の「試す」。#2515）。lg 以上も高さを 70dvh（最小 28rem）に
-   * 固定し、残りの高さに伸ばさない。既定はチャットの画面の全体を占める形。
+   * 固定し、残りの高さに伸ばさない（lg 未満は会話の欄の下限が高ければ伸びる）。既定はチャットの画面の全体を占める形。
    */
   embedded?: boolean;
   /** testid の接頭辞（既定は `chat`、NL2SQL の DB 管理チャットは `db-admin-chat`）。 */
@@ -102,14 +112,18 @@ export interface ChatLayoutProps {
   testIds?: ChatLayoutTestIds;
 }
 
+/** 文言（3 製品で同じ）。 */
+const MENU_LABEL = "会話の操作";
+
 /**
  * チャットの骨格（3 製品共通。UX 契約 page-archetypes.md §6、#1161）。
  *
  * - 会話の履歴: lg 以上は会話の左に `<aside>`（開くと 20rem の列、閉じている間も描いて `aria-controls` の先を保つ）、
  *   lg 未満はモーダルの `SideSheet`（会話を選ぶ・Escape・scrim・閉じるボタンで閉じ、開閉ボタンへフォーカスを戻す）。
  * - 会話の領域: 上端の行（履歴の開閉・今の会話の名前・「共有」・「ダウンロード」・「新しい会話」）、`role="log"` の会話の欄（中だけスクロール）、
- *   入力欄の領域の 3 段。lg 未満は高さを 70dvh（最小 28rem。入力欄が高いときだけ伸びる）にし、長い会話でページを伸ばさない。
- *   lg 以上は残りの高さ（`embedded` は lg 以上も 70dvh）。拡大・低いウィンドウでも最小 30rem（`embedded` は 28rem）を保ち、足りない分はページでスクロールする。
+ *   入力欄の領域の 3 段。高さは画面の残り（`embedded` は 70dvh）で、長い会話でページを伸ばさない。拡大・低いウィンドウでも
+ *   最小 30rem（lg 未満と `embedded` は 28rem）を保ち、足りない分はページでスクロールする。
+ * - lg 未満（#7676）: 会話の欄に画面の高さの 4 割以上を残す。上端の行は 1 段にし、共有・ダウンロード・削除は「…」にまとめる。
  * - 文言は翻訳済みを受け、業務の語彙を持たない。往復の表示・入力欄・履歴の中身は製品が渡す。
  */
 export function ChatLayout({
@@ -148,7 +162,11 @@ export function ChatLayout({
   // 期間の補足（#2340）。testid は履歴のパネル・シートの testid + `-caption`。
   const captionTestId = `${ids.history}-caption`;
   const captionId = `${history.id}-caption`;
+  const wide = history.inline;
   const splitActions = Boolean(share || remove);
+  const menuDownload = useChatDownloadActions(download);
+  // 「…」の並びは、lg 以上の上端の行と同じ（共有・ダウンロード・削除）。
+  const menuActions = [share?.action, ...menuDownload.actions, remove?.action].filter((item) => item !== undefined);
   // md 以上の通知（右下）を、下端に固定された入力欄の上に出す（#2103）。
   const composerRef = useRef<HTMLDivElement>(null);
   useToastClearance(composerRef);
@@ -158,7 +176,7 @@ export function ChatLayout({
         "grid min-w-0 gap-block",
         "min-h-[28rem]",
         // 会話の途中は対象の選択欄に補足の 1 行が付く（#7715）。その分だけ最小の高さを足し、低い画面で会話の欄を縮めない。
-        embedded ? "lg:h-[70dvh]" : "lg:min-h-[30rem] lg:flex-1",
+        embedded ? "lg:h-[70dvh]" : "flex-[1_0_auto] lg:min-h-[30rem] lg:flex-1",
         history.inline && history.inlineOpen && "lg:grid-cols-[20rem_minmax(0,1fr)]"
       )}
       data-chat-layout=""
@@ -210,11 +228,13 @@ export function ChatLayout({
         aria-label={label}
         data-testid={ids.panel}
         className={cn(
-          "flex min-h-[max(28rem,70dvh)] min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-[var(--shadow-card)] lg:min-h-0"
+          "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-[var(--shadow-card)]",
+          embedded && "max-lg:min-h-[max(28rem,70dvh)]"
         )}
       >
-        {/* 上端の行: 履歴の開閉（左端）・今の会話の名前・共有・ダウンロード・新しい会話（右端）。履歴を閉じていても使える。 */}
-        <div className={cn("@container/chat-toolbar flex shrink-0 items-center gap-action border-b border-border px-frame py-action", splitActions && "flex-wrap")} data-chat-toolbar="">
+        {/* 上端の行: 履歴の開閉（左端）・今の会話の名前・共有・ダウンロード・新しい会話（右端）。履歴を閉じていても使える。
+            lg 未満は 1 段で、共有・ダウンロード・削除を右端の「…」にまとめる（#7676）。 */}
+        <div className={cn("@container/chat-toolbar flex shrink-0 items-center gap-action border-b border-border px-frame py-action", wide && splitActions && "flex-wrap")} data-chat-toolbar="">
           <Button
             ref={history.toggleRef}
             type="button"
@@ -239,11 +259,14 @@ export function ChatLayout({
             ) : null}
             {targetSelector ? <div className="min-w-0 flex-1 @2xl/chat-toolbar:ml-auto @2xl/chat-toolbar:max-w-[28rem]" data-chat-target-selector="">{targetSelector}</div> : null}
           </div>
-          {/* 「共有」「削除」が増えると対象の選択欄の文字が切れるので、狭い行（375px）では操作のボタンを 2 行目に分ける（#7303）。 */}
-          <div className={cn("flex items-center gap-action", splitActions && "basis-full justify-end @md/chat-toolbar:basis-auto")}>
-            {share}
-            {download}
-            {remove}
+          <div className={cn("flex shrink-0 items-center gap-action", wide && splitActions && "basis-full justify-end @md/chat-toolbar:basis-auto")}>
+            {wide ? (
+              <>
+                {share?.button}
+                {download ? <ChatDownloadMenu scope="conversation" {...download} /> : null}
+                {remove?.button}
+              </>
+            ) : null}
             <Button
               type="button"
               variant="secondary"
@@ -256,9 +279,22 @@ export function ChatLayout({
               onClick={newConversation.onClick}
             >
               {/* 「ダウンロード」と並ぶ狭い行では、対象の選択欄の幅を残すため、文言を読み上げだけにする（#7302）。 */}
-              <span className={splitActions ? "sr-only @3xl/chat-toolbar:not-sr-only" : download ? "sr-only @md/chat-toolbar:not-sr-only" : undefined}>{newConversation.label}</span>
+              <span className={wide && splitActions ? "sr-only @3xl/chat-toolbar:not-sr-only" : splitActions || download ? "sr-only @md/chat-toolbar:not-sr-only" : undefined}>{newConversation.label}</span>
             </Button>
+            {!wide && menuActions.length > 0 ? (
+              <RowActionMenu
+                actions={menuActions}
+                ariaLabel={MENU_LABEL}
+                loading={menuDownload.pending}
+                // 空の会話・回答の作成中など、どの操作もできない間は開かない（lg 以上のボタンと同じく無効）。
+                disabled={!menuDownload.pending && menuActions.every((item) => item.disabled)}
+                testId={`${testIdPrefix}-menu`}
+                restoreFocusOnSelect
+              />
+            ) : null}
           </div>
+          {share?.panel}
+          {remove?.panel}
         </div>
         {/* 「新しい会話」の結果は、起点の行の直下に全幅で出す（messaging.md §10.1。#6207）。 */}
         {newConversation.result ? (
@@ -266,8 +302,8 @@ export function ChatLayout({
         ) : null}
 
         {/* 会話の欄。新しいメッセージを role="log" で知らせる（messaging.md §11.4）。 */}
-        {/* lg 未満は、入力欄が案内・添付で高くなっても会話の欄を 10rem 残し、足りない分だけ領域を伸ばす（#7236）。 */}
-        <div className="relative flex min-h-0 flex-1 flex-col max-lg:min-h-40 max-lg:basis-0">
+        {/* lg 未満は、入力欄が案内・添付・設定で高くなっても会話の欄に画面の 4 割を残し、足りない分だけ領域を伸ばす（#7676）。 */}
+        <div className="relative flex min-h-0 flex-1 flex-col max-lg:min-h-[40dvh] max-lg:basis-0">
           <div
             ref={logRef}
             role="log"

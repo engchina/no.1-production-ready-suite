@@ -5,6 +5,7 @@ import { apiErrorMessage } from "../../lib/api-error";
 import { isSubmitEnter } from "../../lib/keyboard";
 import { toast } from "../../store/toast-store";
 import { Button } from "../ui/button";
+import type { EntityAction } from "../data/object-actions-core";
 import { useConfirm } from "../ui/confirm-dialog";
 import { TextField } from "../ui/text-field";
 import type { ChatHistoryItem } from "./chat-history-list";
@@ -85,6 +86,8 @@ export interface UseChatHistoryActionsOptions {
 export interface ChatHistoryActions {
   /** `ChatHistoryList` の `renderActions` に渡す（行の右の「名前の変更」「削除」）。 */
   renderActions: (item: ChatHistoryItem) => ReactNode;
+  /** メニューに並べる「削除」（lg 未満の上端の行の「…」。#7676）。 */
+  deleteAction: (item: ChatHistoryItem) => EntityAction;
   /** `ChatHistoryList` の `renderEditor` に渡す（名前の変更の欄）。 */
   renderEditor: (item: ChatHistoryItem) => ReactNode | null;
   /** 名前を変えている会話（無ければ `null`）。 */
@@ -192,6 +195,15 @@ export function useChatHistoryActions({
   return {
     editingId,
     cancelRename,
+    deleteAction: (item) => ({
+      id: "delete",
+      label: labels.deleteConfirm,
+      ariaLabel: labels.delete(item.title),
+      icon: Trash2,
+      tone: "danger",
+      disabled: disabled || deletingId !== null,
+      onSelect: () => removeConversation(item),
+    }),
     renderEditor: (item) =>
       editingId === item.id && renameAllowed(item) ? (
         <div className="flex items-start gap-text">

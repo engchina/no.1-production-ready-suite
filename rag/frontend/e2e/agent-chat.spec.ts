@@ -1,4 +1,5 @@
 import { mockAgentChat } from "../../../platform/packages/ui/e2e/agent-chat-scenario";
+import { expectChatMenuKeyboard, expectNarrowChatLayout, openChatSettings } from "../../../platform/packages/ui/e2e/chat-narrow-scenario";
 import { apiEnvelope, expectNoPageOverflow, mockAuthUser, mockDatabaseReady } from "./_helpers";
 import { expect, test, type Page } from "./fixtures/test";
 
@@ -47,6 +48,7 @@ for (const width of [1280, 375]) {
       const selected = page.getByTestId("chat-selected-files");
       await expect(selected.getByRole("listitem")).toHaveText(["合成の手引き.md", "合成の規程.md"]);
       await expect(selected.getByTestId("selected-sources-count")).toHaveText("2 件");
+      await openChatSettings(page);
       await page.getByTestId("chat-personal-documents-switch").click();
       await send(page, "合成の質問 1");
       await expect(page.getByTestId("chat-file-scope")).toHaveText("選んだファイル 2 件の中だけを検索");
@@ -136,6 +138,15 @@ test("最後に使った業務 Agent から始まり、ほかのタブで別の�
   chat.runs.push({ ...chat.runs[1], id: "run-other", goal: "ほかのタブの質問", agent_id: "default" });
   await page.reload();
   await expect(page.locator("#chat-agent")).toContainText("資料への質問");
+});
+
+test("狭い画面でも、回答を読む領域が画面の高さの 4 割以上ある（#7676）", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  test.skip(!isMobile, "タッチ端末の大きさで確かめる");
+  await open(page, { runs: [{ id: "run-1", goal: "前の質問", agent_id: "default", status: "completed" }] }, 1);
+  await page.goto("/chat");
+  await send(page, "続きの質問");
+  await expectNarrowChatLayout(page, expect);
+  await expectChatMenuKeyboard(page, expect);
 });
 
 test("Agent に届かないときは理由と再試行を出し、復旧すると開く", async ({ page }) => {

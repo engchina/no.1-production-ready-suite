@@ -1,4 +1,5 @@
 import { chooseChatModel, mockChatModels, sendAndReadBody } from "../../../platform/packages/ui/e2e/chat-model-scenario";
+import { openChatSettings } from "../../../platform/packages/ui/e2e/chat-narrow-scenario";
 import type { Page, Request } from "@playwright/test";
 
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
@@ -37,6 +38,7 @@ test("会話の最後の質問で選んだモデルを次の質問に使い、�
   const { open, isSend } = setup(page, mockApi);
   await open();
   const row = page.getByTestId("chat-model-row");
+  await openChatSettings(page);
   await expect(row.getByRole("combobox")).toContainText("モデル B");
   expect((await sendAndReadBody(page, isSend)).model_id).toBe("model-b");
 
@@ -76,6 +78,7 @@ test("選べるモデルが 1 つでも選べ、「既定」の名前は業務 A
   mockApi.state.modelDisplayNames = { "": "モデル C", "model-a": "モデル A", "model-b": "モデル B" };
   await page.goto("/chat?agent_id=default");
   const model = page.getByTestId("chat-model-row").getByRole("combobox");
+  await openChatSettings(page);
   await expect(model).toHaveText("既定（モデル C）");
   await model.click();
   await expect(page.getByRole("option")).toHaveText(["既定（モデル C）", "モデル A"]);

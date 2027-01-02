@@ -7,7 +7,6 @@ import {
   ApiErrorBanner,
   Button,
   ChatComposer,
-  ChatDownloadMenu,
   ChatGuardrailNotice,
   ChatHistoryList,
   ChatLayout,
@@ -20,10 +19,12 @@ import {
   PageHeader,
   type ChatAutoScroll,
   type ChatComposerProps,
+  type ChatDownloadFormat,
   type ChatHistoryActions,
   type ChatHistoryMatch,
   type ChatHistoryPanel,
   type ChatHistorySearchControl,
+  type ChatLayoutProps,
   type ChatProgressStep,
   type OptimisticChatMessage,
   DISPLAY_DATE_TIME,
@@ -214,7 +215,8 @@ export function Nl2SqlChatPage({
   children: ReactNode;
 }) {
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
+    // lg 未満は会話の領域を画面の残りの高さまで伸ばし、足りない低い画面ではページでスクロールする（チャットと同じ。#7676）。
+    <div className="flex min-h-full shrink-0 flex-col lg:h-full lg:min-h-0 lg:flex-1">
       <PageHeader title={title} subtitle={subtitle} />
       <PageBody className="flex min-h-0 flex-1 flex-col gap-block" data-testid={testId}>
         {children}
@@ -247,8 +249,8 @@ export function Nl2SqlChatLayout({
   conversationTitle?: string | null;
   targetSelector?: ReactNode;
   conversationTitleLoading?: boolean;
-  /** 会話全体の「ダウンロード」（`Nl2SqlChatDownload`。#7302）。 */
-  download?: ReactNode;
+  /** 会話全体の「ダウンロード」（`chatDownload`。#7302）。 */
+  download?: ChatLayoutProps["download"];
   onNewConversation: () => void;
   newConversationDisabled?: boolean;
   autoScroll: ChatAutoScroll;
@@ -289,39 +291,23 @@ export function Nl2SqlChatLayout({
   );
 }
 
-/** 会話か 1 つの回答の「ダウンロード」（Word / Excel。`path` は書き出しの API。#7302）。 */
-export function Nl2SqlChatDownload({
-  scope,
-  path,
-  disabled,
-}: {
-  scope: "conversation" | "answer";
-  path: string;
-  disabled?: boolean;
-}) {
-  return (
-    <ChatDownloadMenu
-      scope={scope}
-      disabled={disabled}
-      onDownload={(format) =>
-        apiDownload(`${path}${path.includes("?") ? "&" : "?"}format=${format}`, `chat.${format}`)
-      }
-    />
-  );
-}
+/** 書き出しの API（`path`）から Word / Excel を取る（会話全体と 1 つの回答で共通。#7302）。 */
+export const chatDownload = (path: string) => (format: ChatDownloadFormat) =>
+  apiDownload(`${path}${path.includes("?") ? "&" : "?"}format=${format}`, `chat.${format}`);
 
 /**
  * NL2SQL のチャットの入力欄（共通の `ChatComposer`。Enter で送信・Shift+Enter で改行・送信中は停止）。
  * 名前・placeholder・送信 / 停止の文言と、入力の上限をここで決める。
  */
 export function Nl2SqlChatComposer(
-  props: Omit<ChatComposerProps, "label" | "placeholder" | "sendLabel" | "stopLabel" | "maxLength">,
+  props: Omit<ChatComposerProps, "label" | "placeholder" | "narrowPlaceholder" | "sendLabel" | "stopLabel" | "maxLength">,
 ) {
   return (
     <ChatComposer
       {...props}
       label={t("chat.query")}
       placeholder={t("chat.placeholder")}
+      narrowPlaceholder={t("chat.narrowPlaceholder")}
       sendLabel={t("chat.send")}
       stopLabel={t("chat.stop")}
       maxLength={10000}

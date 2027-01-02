@@ -276,14 +276,14 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 | `label` | `string` | — | 会話の領域（`<section>`）の名前 |
 | `conversationTitle` / `conversationTitleLoading` | `string \| null` / `boolean` | — / `false` | 上端の行の会話の名前。名前が無く読み込み中なら `Skeleton`、どちらでもなければ何も出さない |
 | `newConversation` | `{ label, onClick, disabled?, result? }` | — | 上端の行の右端の「新しい会話」（`MessageSquarePlus`）。`result` は操作の結果（会話を作れなかったときの `ApiErrorBanner` など）で、上端の行の直下に全幅で出す（messaging.md §10.1。#6207） |
-| `share` | `ReactNode` | — | 「ダウンロード」の左に置く `ChatShareButton`（#7303）。「チャットの共有」の権限が無い人・閲覧だけの会話・業務 Agent の「試す」では渡さない。渡すと、上端の行が狭いとき（`@md` 未満）は操作のボタンが 2 行目になる |
-| `download` | `ReactNode` | — | 「新しい会話」の左に置く、会話全体の `ChatDownloadMenu`（#7302）。閲覧だけの会話では渡さない。業務 Agent が削除された・使えない自分の会話には渡す（D-7699） |
-| `remove` | `ReactNode` | — | 「ダウンロード」の右に置く会話の「削除」（D-7699）。業務 Agent が削除された・使えない自分の会話だけで渡す（会話の履歴に並ばないため）。中身は履歴の行と同じ `useChatHistoryActions` の `renderActions`。渡すと、`share` と同じく狭い行では操作のボタンを 2 行目に分ける |
+| `share` | `ChatLayoutAction \| null` | — | 「ダウンロード」の左に置く `useChatShare` の戻り値（#7303）。`{ button, action, panel? }` で、lg 以上は `button`、lg 未満は「会話の操作」の項目 `action`、`panel` は幅に関係なく描く（#7676）。「チャットの共有」の権限が無い人・閲覧だけの会話・業務 Agent の「試す」では渡さない |
+| `download` | `{ onDownload, disabled? } \| null` | — | 会話全体の書き出し（#7302）。lg 以上は「新しい会話」の左の `ChatDownloadMenu`、lg 未満は「会話の操作」の「会話 Word / Excel をダウンロード」（#7676）。閲覧だけの会話では渡さない。業務 Agent が削除された・使えない自分の会話には渡す（D-7699） |
+| `remove` | `ChatLayoutAction \| null` | — | 「ダウンロード」の右に置く会話の「削除」（D-7699）。業務 Agent が削除された・使えない自分の会話だけで渡す（会話の履歴に並ばないため）。`button` は履歴の行と同じ `useChatHistoryActions` の `renderActions`、`action` は `deleteAction` |
 | `historyToggleDisabled` | `boolean` | `false` | 履歴の開閉を押せない間（対象の一覧の読み込み中など。#1153） |
 | `logLabel` / `logRef` | `string` / `Ref<HTMLDivElement>` | — | 会話の欄（`role="log"`）の名前と要素 |
 | `children` | `ReactNode` | — | 会話の欄の中身 |
 | `composer` | `ReactNode` | — | 入力欄の領域の中身（設定の行・入力欄と送信・通知） |
-| `embedded` | `boolean` | `false` | スクロールするページの中に置く（業務 Agent の編集画面の「試す」。#2515）。lg 以上も全体の高さを 70dvh（最小 28rem）に固定し、残りの高さに伸ばさない（lg 未満はチャットの画面と同じ） |
+| `embedded` | `boolean` | `false` | スクロールするページの中に置く（業務 Agent の編集画面の「試す」。#2515）。lg 以上も全体の高さを 70dvh（最小 28rem）に固定し、残りの高さに伸ばさない（lg 未満は、会話の欄の下限を保つために伸びる） |
 | `testIdPrefix` / `testIds` | `string` / `ChatLayoutTestIds` | `"chat"` | testid。既定は `<prefix>-history`・`-history-toggle`・`-panel`・`-conversation-title`・`-conversation`・`-composer-region`。シートの scrim は `<history>-scrim` |
 
 ### useChatHistoryPanel
@@ -294,19 +294,21 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 |---|---|
 | 履歴は既定で閉じ、lg 以上は開くと 20rem の列で会話の左に並べる。閉じている間も `<aside hidden>` を描く | 多くの利用者は履歴を使わないので会話に面積を渡す（#664）。開閉ボタンの `aria-controls` の先を常に保つ |
 | lg 未満はモーダルの `SideSheet`。開閉は作業状態に残さず、幅が lg を越えたら閉じる | 戻ったとき・再読込でモーダルが画面を塞がない（workspace-state.md）。広げたときにモーダルが残らない |
-| 会話の領域は lg 未満で高さ 70dvh（最小 28rem。入力欄が案内・添付で高くなり、会話の欄が 10rem を切るときだけ伸びる。#7236）、lg 以上で残りの高さ（最小 30rem。対象の選択欄の補足の 1 行の分を含む。#7715）。会話の欄だけがスクロールする | 長い会話でページを伸ばさず、入力欄を常に会話の領域の下に置く（README §4「AppShell」） |
+| 会話の領域は画面の残りの高さ（lg 未満は最小 28rem、lg 以上は最小 30rem。対象の選択欄の補足の 1 行の分を含む。#7715）。会話の欄だけがスクロールする | 長い会話でページを伸ばさず、入力欄を常に会話の領域の下に置く（README §4「AppShell」）。画面の割合で高さを決めると、下に空きが残る（#7676） |
+| lg 未満は、会話の欄に画面の高さの 4 割以上（`40dvh`）を残す。案内・添付・開いた「設定」で足りないときと、高さ 480px 未満の横向きの画面では、領域を伸ばしてページ全体でスクロールする（#7676） | 見出しと入力欄に機能を足しても、回答を読む高さが削られない。端末ごとの例外は作らない |
 | 上端の行は履歴の開閉（左端）・会話の名前と、右端に対象の選択欄・「共有」・「ダウンロード」・「新しい会話」を置く | 会話名が無くても対象の選択欄を「新しい会話」の側に右寄せする。「共有」と「ダウンロード」は行が 48rem、「新しい会話」は「共有」と並ぶとき 48rem・「ダウンロード」だけと並ぶとき 28rem より狭いとアイコンだけにし（名前は Tooltip）、選択欄の幅を残す（#7302・#7303）。狭い幅では選択欄を縮め、横にはみ出さない。「新しい会話」は 1 か所（#889・#3964） |
+| lg 未満の上端の行は 1 段にし、共有・ダウンロード・削除を右端の「…」（`RowActionMenu`。名前は「会話の操作」、testid は `<prefix>-menu`）にまとめる。できる操作が無ければ出さない（#7676） | 段が増えるたびに、回答を読む高さが減る |
 | 文言は翻訳済みを受け、往復の表示・入力欄・履歴の中身は持たない | 業務の語彙と API（SSE・ジョブ・Run）は製品ごとに違う（page-archetypes.md §6.2） |
 
 - 単体テストは `packages/ui/tests/chat-layout.test.tsx`。
-- 実ブラウザは NL2SQL `tests/e2e/db-admin-chat.spec.ts`、Agent `e2e/chat.spec.ts`（履歴の開閉・375px のシート）。
+- 実ブラウザは NL2SQL `tests/e2e/db-admin-chat.spec.ts`、Agent `e2e/chat.spec.ts`（履歴の開閉・375px のシート）。狭い画面の読む高さ・下の空き・はみ出し・横向きは、3 製品のチャットと DB 管理チャットの「#7676」（共通の `packages/ui/e2e/chat-narrow-scenario.ts`）。
 - 使う所: 共通のチャット `system-settings/src/agent-chat/ChatPage.tsx`。
 
 ---
 
 ## ChatComposer / ChatComposerOption — **新規**（#1161）
 
-チャットの入力欄の領域（3 製品共通）。`ChatLayout` の `composer` に渡す。入力欄（`TextareaField`、3.5 行から入力の量に合わせて伸びる。#2008・#7299）と送信 / 停止（`RunStopButton`、lg）を `FieldActionRow` で並べ、上に設定の行（`ChatComposerOption`）、下に通知を置く。
+チャットの入力欄の領域（3 製品共通）。`ChatLayout` の `composer` に渡す。入力欄（`TextareaField`、3.5 行から入力の量に合わせて伸びる。#2008・#7299。lg 未満は 1 行から。#7676）と送信 / 停止（`RunStopButton`、lg）を `FieldActionRow`（`inline`）で並べ、上に設定（`settings`）、下に通知を置く。
 
 ```tsx
 import { ChatComposer, ChatComposerOption } from "@production-ready/ui";
@@ -324,18 +326,16 @@ import { ChatComposer, ChatComposerOption } from "@production-ready/ui";
                                       // 会話の内容の読み込み中は書けて、送信だけ止める（submitBlocked。#1188）
   label={t("chat.composer.label")}    // 「質問」（読み上げだけ）
   placeholder={t("chat.composer.placeholder")}  // 「質問を入力（Enter で送信、Shift+Enter で改行）」
+  narrowPlaceholder={t("chat.composer.narrowPlaceholder")}  // 「質問を入力」（lg 未満の 1 行の欄）
   sendLabel={t("chat.send")}
   stopLabel={t("chat.stop")}
   sendTestId="chat-send"
-  options={
-    <ChatComposerOption
-      label={t("chat.agent")}         // 「業務 Agent」
-      labelDecorative                 // 中の SelectField が同じ名前を labelHidden で持つ
-      info={{ label: t("chat.agent.infoLabel"), content: description, contentId }}
-    >
-      <SelectField id="agent" label={t("chat.agent")} labelHidden size="sm" width="sm" … />
-    </ChatComposerOption>
-  }
+  settings={{                          // lg 以上は行のまま、lg 未満は「設定」1 つに畳む（#7676）。無ければ null
+    content: <><QuestionTemplatePicker … /><ChatModelSelect … /></>,
+    summary: chatModelSummary(modelSelection, defaultModelName),  // 畳んだ行に出す今のモデルの名前
+    attention: modelSelection.unavailable,                        // true になったら開いて理由を見せる
+  }}
+  options={<SelectedFiles … />}        // 送る前に分かる必要があるもの。畳まない
   notices={credentialBlocked ? <SelectAiCredentialPrecondition … /> : null}  // 送信の前の案内（入力欄の上）
   footer={stopError ? <ApiErrorBanner error={stopError} fallback={t("chat.stopFailed")} /> : null}
 />
@@ -346,15 +346,17 @@ import { ChatComposer, ChatComposerOption } from "@production-ready/ui";
 | Enter で送信、Shift+Enter で改行、IME の変換を確定する Enter では送らない（`isSubmitEnter`） | 日本語の入力で変換の確定が送信にならない（#459） |
 | 実行中・送れない間（入力が空・`submitBlocked`）の Enter は何もしない。停止はボタンだけ | Enter の押し間違いで回答を止めない（buttons.md §3.1） |
 | 入力欄は回答の作成中も書ける。書けないのは前提（対象の一覧・会話の内容）の読み込み中（`disabled`）だけ。送れない間の送信のボタンは `aria-disabled`（フォーカスを受ける） | 次の質問を書ける（messaging.md §11.1）。送信の後に入力欄が空になってもフォーカスが外れない（#355） |
-| 入力欄は 3.5 行から入力の量に合わせて伸びる（`TextareaField` の `autoGrow`）。上限は 10 行と、画面の高さから決めた値（lg 以上は 1/4、lg 未満は 30dvh − 7rem）の小さい方で、超えたら欄の中でスクロールする（#7299） | 会話の欄は残りの高さなので、低い画面・375px・拡大では伸びを抑えて会話を読めるように残す |
+| 入力欄は 3.5 行（lg 未満は 1 行。#7676）から入力の量に合わせて伸びる（`TextareaField` の `autoGrow`）。上限は 10 行と、画面の高さから決めた値（lg 以上は 1/4、lg 未満は 60dvh − 23rem。2.5 行は下回らない）の小さい方で、超えたら欄の中でスクロールする（#7299） | 会話の欄は残りの高さなので、低い画面・375px・拡大では伸びを抑えて会話を読めるように残す |
 | 入力欄の名前は「質問」に 3 製品でそろえ、画面には出さない（placeholder で目的を示す） | 製品ごとに「メッセージを入力…」「クエリ」「質問」と違っていた。目的は会話の領域から分かる |
 | 設定の行は「名前・info アイコン・選択」。説明は常設しない | 入力欄の上を説明の文で埋めない（#901） |
+| lg 未満は、質問テンプレート・回答するモデル・個人用の資料を「設定」1 つに畳み（`ChatComposerSettings`。共通の `Disclosure`）、今のモデルの名前を横に出す。会話の業務 Agent を変えられない間（D-7715）は、業務 Agent もこの中に置く（#7676） | 設定は質問のたびには変えないので、回答を読む高さに場所を譲る。その場で開くのは、質問テンプレートが自分の `SideSheet` を開くため |
+| 送信・停止は、幅に関係なく入力欄の右に置く（`FieldActionRow` の `inline`。#7676） | 下に全幅で積むと、1 行の入力欄より送信の段のほうが高い |
 | 送信の前の案内（送ると失敗しうる・送れない条件。Agent の削除されたスキル、DB 管理チャットの事前条件）は `notices`（入力欄の領域の先頭）に出す（#5412） | 案内は起点の操作の前・原因の近くに読ませる。入力欄・送信のボタンの下に出すと、送った後に気づく（NN/g のエラー表示の指針、Carbon の inline notification。チャットの送信の欄の直上は Slack・Teams・ChatGPT と同じ） |
 | 停止の失敗などの操作の後の通知は `footer`（入力欄の下）に出す | 起点の操作（送信 / 停止のボタン）の直下（messaging.md §10） |
 | 閲覧だけの会話（system_admin が開いた他の利用者の会話）では、この部品を置かず `ChatReadOnlyNotice` を置く（#3244。#1954 の送る前の案内 `notice` は外した） | 他の利用者の会話には送れない（backend も 403）。送れない入力欄を無効にして残さない |
 
 - 単体テストは `packages/ui/tests/chat-composer.test.tsx`。伸び縮みの実ブラウザは 3 製品の `composer-auto-grow.spec.ts`（操作は共通の `packages/ui/e2e/composer-auto-grow-scenario.ts`）。
-- 使う所: 3 製品で共通のチャットと、NL2SQL の DB 管理チャット。「回答するモデル」は 3 製品とも `ChatModelSelect`（選べるモデルが 1 つ以上のときだけ出す。「既定」で使うモデルの名前を `defaultModelName` で渡す。状態は `useChatModelSelection`。D-7234）。「質問テンプレート」は 3 製品とも `packages/system-settings` の `QuestionTemplatePicker` を `options` の先頭に置く（質問を書き始める入口なので、送り方の設定の前。順は「質問テンプレート → 回答するモデル」。D-7273。選んだ本文は `onInsert` で入力欄に入るだけで送らない。入力中の文があれば部品が確かめる。固定のテンプレートは `builtIns`）。
+- 使う所: 3 製品で共通のチャットと、NL2SQL の DB 管理チャット。「回答するモデル」は 3 製品とも `ChatModelSelect`（選べるモデルが 1 つ以上のときだけ出す。「既定」で使うモデルの名前を `defaultModelName` で渡す。状態は `useChatModelSelection`。D-7234）。「質問テンプレート」は 3 製品とも `packages/system-settings` の `QuestionTemplatePicker` を `settings` の先頭に置く（lg 未満で「設定」の中に業務 Agent があるときは、その次）（質問を書き始める入口なので、送り方の設定の前。順は「質問テンプレート → 回答するモデル」。D-7273。選んだ本文は `onInsert` で入力欄に入るだけで送らない。入力中の文があれば部品が確かめる。固定のテンプレートは `builtIns`）。
 
 ---
 
@@ -658,20 +660,21 @@ onError: (error) => {
 |---|---|
 | `ActionMenuButton`（secondary・sm・`Download`）を使い、項目は Word・Excel の 2 つ | 質問テンプレートなどの書き出しと同じ形にする |
 | メニューは画面全体の空きで置く（`boundary="viewport"`） | スマートフォンでは会話の欄が低く、欄の内側に収めると項目が切れる |
-| 会話全体は `ChatLayout` の `download`、1 つの回答は `ChatAnswerBody` の `actions` に置く。完了した回答にだけ出す | 保存する範囲を置き場所で示す。失敗・停止・作成中の回答は、単独で保存する中身が無い（会話全体には理由が入る） |
+| 会話全体は `ChatLayout` の `download`（lg 未満は「会話の操作」の項目 2 つ。同じ `useChatDownload` で保存する。#7676）、1 つの回答は `ChatAnswerBody` の `actions` に置く。完了した回答にだけ出す | 保存する範囲を置き場所で示す。失敗・停止・作成中の回答は、単独で保存する中身が無い（会話全体には理由が入る） |
 | 閲覧だけの会話・業務 Agent の「試す」には出さない。業務 Agent が削除された・使えない自分の会話には出す（D-7699） | 他の利用者の会話は API も 404（D-3244） |
 
 - 単体テストは `packages/ui/tests/chat-download-menu.test.tsx`。e2e は Agent `e2e/chat-branches.spec.ts`・NL2SQL `tests/e2e/db-admin-chat.spec.ts` の「#7302」（desktop と 375px）。
 
 ---
 
-## ChatShareButton / ChatHistoryTabs / SharedChatContent — **新規**（#7303）
+## useChatShare / ChatHistoryTabs / SharedChatContent — **新規**（#7303）
 
 会話を選んだ人に閲覧専用で見せる「共有」と、共有された会話の一覧・閲覧（[D-7303](../../../docs/decisions/D-7303-share-chat-with-selected-people.md)）。API を呼ぶので `@production-ready/system-settings` に置く。
 
 ```tsx
+const share = useChatShare({ api: chatSharingApi, conversationId: id, turnId: lastTurnId, disabled: answering });
 <ChatLayout
-  share={canShare ? <ChatShareButton api={chatSharingApi} conversationId={id} turnId={lastTurnId} disabled={answering} /> : null}
+  share={canShare ? share : null}
   historyContent={
     <ChatHistoryTabs
       api={chatSharingApi}
@@ -697,7 +700,7 @@ onError: (error) => {
 | 相手を選ぶのは右の `SideSheet`（`md`。スマートフォンでは全画面）の `SearchableMultiSelect`。2 文字以上で探す | 会話を見ながら選べる。全員の一覧は出さない |
 | 「共有する」と「共有を更新」は `useConfirm` で確かめる。「取り消す」は確かめない | 見せた内容は戻せないが、取り消しはもう一度共有すれば戻る |
 | `turnId` には、画面に出している分岐の最後の往復を渡す | 見せる範囲は、持ち主が画面で見ているものと同じにする |
-| 上端の行が狭いときはアイコンだけにする（`ChatDownloadMenu` と同じ） | 対象の選択欄の幅を変えない |
+| 上端の行が狭いときはアイコンだけにする（`ChatDownloadMenu` と同じ）。lg 未満は「会話の操作」の項目にし、閉じた後のフォーカスは「…」へ戻す（#7676） | 対象の選択欄の幅を変えない |
 | 会話の検索・絞り込みは「自分の会話」の中（`children`）に置く | 共有された会話を検索に混ぜない |
 | 検索中の期間の表示（「全期間」）は、「自分の会話」を見ている間だけ出す（`onReceivedShownChange`） | 共有された会話の一覧は、期間で絞ったままのため |
 | 回答の表・グラフの「ダウンロード」を出さない。`SharedChatContent` が `WithoutDownloads` で包み、`ResultTable`・Agent の `AnswerChart` が `useDownloadsAllowed()` で判定する | 閲覧だけの約束を、製品ごとに書かない。表・グラフに保存の操作を足すときも、同じ判定を使う |

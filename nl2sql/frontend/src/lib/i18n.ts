@@ -11,6 +11,7 @@ const nl2sqlJa = {
   "chat.new": "新しい会話",
   "chat.query": "質問",
   "chat.placeholder": "質問を入力（Enter で送信、Shift+Enter で改行）",
+  "chat.narrowPlaceholder": "質問を入力",
   "chat.send": "送信",
   "chat.stop": "停止",
   "chat.loading": "会話を読み込んでいます",

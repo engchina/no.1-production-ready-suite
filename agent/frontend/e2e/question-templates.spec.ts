@@ -1,3 +1,4 @@
+import { openChatSettings } from "../../../platform/packages/ui/e2e/chat-narrow-scenario";
 import {
   chooseAndEditQuestionTemplate,
   mockQuestionTemplates,
@@ -28,6 +29,7 @@ test("質問テンプレートの一覧を絞ってダウンロードし、共�
   const state = await mockQuestionTemplates(page);
   const toolbar = page.getByTestId("question-templates-toolbar");
   await page.goto("/chat?agent_id=default");
+  await openChatSettings(page);
   await page.getByTestId("question-template-open").click();
   await page.getByRole("link", { name: "テンプレートの一覧を開く" }).click();
   await expect(page.getByRole("heading", { name: "質問テンプレート", level: 1 })).toBeVisible();

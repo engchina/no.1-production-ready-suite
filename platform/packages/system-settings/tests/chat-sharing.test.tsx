@@ -5,7 +5,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { ChatHistoryTabs, ChatShareButton, isSharedChatRef, SharedChatContent, type ChatSharingApi } from "../src";
+import { ChatHistoryTabs, isSharedChatRef, SharedChatContent, useChatShare, type ChatShareOptions, type ChatSharingApi } from "../src";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -58,11 +58,20 @@ function api(state: object = STATE) {
     remove: vi.fn(async () => true),
   };
 }
+function ChatShare(props: ChatShareOptions) {
+  const { button, panel } = useChatShare(props);
+  return (
+    <>
+      {button}
+      {panel}
+    </>
+  );
+}
 const asApi = (value: unknown) => value as ChatSharingApi;
 
 it("相手を探して選び、確かめてから、画面に出している往復までを共有する", async () => {
   const client = api();
-  await render(<ChatShareButton api={asApi(client)} conversationId="c1" turnId="t2" />);
+  await render(<ChatShare api={asApi(client)} conversationId="c1" turnId="t2" />);
   expect(client.get).not.toHaveBeenCalled(); // 開くまで読まない
   await click(testId("chat-share-open"));
   expect(client.get.mock.calls[0][0]).toBe("/api/chat-shares/c1?turn_id=t2");
@@ -97,7 +106,7 @@ it("相手を探して選び、確かめてから、画面に出している往�
 
 it("共有できない会話は理由を出し、いま見られる人の取り消しは残す", async () => {
   await render(
-    <ChatShareButton
+    <ChatShare
       api={asApi(api({ ...STATE, users: [PERSON], has_updates: true, blocked: "personal_documents" }))}
       conversationId="c1"
       turnId="t1"

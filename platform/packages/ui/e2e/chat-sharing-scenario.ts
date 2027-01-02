@@ -4,6 +4,7 @@
  * `@playwright/test` は import しない（`layout-checks.ts` と同じ理由）。
  */
 import { historySearchField } from "./chat-history-search-scenario";
+import { hasChatMenu, type NarrowChatPage } from "./chat-narrow-scenario";
 
 interface MockRoute {
   request: () => { url: () => string; method: () => string; postDataJSON: () => unknown };
@@ -108,12 +109,15 @@ export async function mockChatSharing(page: RoutePage, detail: unknown) {
 
 /** 相手を探して共有し、更新し、取り消す。`capture` は撮影の節目。 */
 export async function shareAndRevokeChat<L extends Element<L>>(
-  page: ChatPage<L>,
+  page: ChatPage<L> & NarrowChatPage,
   expect: Expect<L>,
   { capture }: { capture?: (name: string) => Promise<void> } = {},
 ) {
-  const open = page.getByTestId("chat-share-open");
+  // 狭い画面では「会話の操作」の項目（#7676）。閉じた後は、開いたボタンに戻る。
+  const narrow = await hasChatMenu(page);
+  const open = page.getByTestId(narrow ? "chat-menu-trigger" : "chat-share-open");
   await open.click();
+  if (narrow) await page.getByTestId("chat-share-open").click();
   const panel = page.getByTestId("chat-share-panel");
   await expect(panel.getByTestId("chat-share-viewers").getByRole("listitem")).toHaveCount(1);
   await expect(panel.getByTestId("chat-share-submit")).toBeDisabled();
