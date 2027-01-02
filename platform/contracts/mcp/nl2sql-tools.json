@@ -46,7 +46,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -111,7 +111,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -382,10 +382,15 @@
             "type": "object"
           },
           "ResultColumnMetadata": {
-            "description": "実行結果の列位置に結び付いた、確認済みの単位と物理参照元。",
+            "description": "実行結果の列位置に結び付いた、列の型と、確認済みの単位・物理参照元。",
             "properties": {
               "name": {
                 "title": "Name",
+                "type": "string"
+              },
+              "data_type": {
+                "default": "",
+                "title": "Data Type",
                 "type": "string"
               },
               "unit": {
@@ -434,7 +439,7 @@
         "description": "契約の `Nl2SqlJobResult`（Agent の `external_nl2sql_*` がそのまま通す）。",
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -928,7 +933,7 @@
             "type": "integer"
           },
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "title": "Schema Version",
             "type": "integer"
           }
@@ -1022,7 +1027,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1388,10 +1393,15 @@
             "type": "object"
           },
           "ResultColumnMetadata": {
-            "description": "実行結果の列位置に結び付いた、確認済みの単位と物理参照元。",
+            "description": "実行結果の列位置に結び付いた、列の型と、確認済みの単位・物理参照元。",
             "properties": {
               "name": {
                 "title": "Name",
+                "type": "string"
+              },
+              "data_type": {
+                "default": "",
+                "title": "Data Type",
                 "type": "string"
               },
               "unit": {
@@ -1440,7 +1450,7 @@
         "description": "契約の `Nl2SqlJobResult`（Agent の `external_nl2sql_*` がそのまま通す）。",
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1756,7 +1766,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1863,7 +1873,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"

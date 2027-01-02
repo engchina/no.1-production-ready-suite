@@ -52,6 +52,7 @@ from .models import (
     SELECT_AI_DEFAULT_REGION,
     CsvImportColumn,
     QueryResults,
+    ResultColumnMetadata,
     SchemaAnnotation,
     SchemaCatalog,
     SchemaColumn,
@@ -78,7 +79,11 @@ from .object_visibility import (
     is_user_visible_schema_object,
     user_visible_object_sql_predicate,
 )
-from .oracle_lob import configure_clob_fetch_as_text, configure_connection_clob_fetch_as_text
+from .oracle_lob import (
+    configure_clob_fetch_as_text,
+    configure_connection_clob_fetch_as_text,
+    configure_time_zone_fetch_as_iso,
+)
 from .sql_lexing import _tokens as sql_tokens
 from .sql_semantics import parses_as_query, parses_as_write
 
@@ -278,6 +283,20 @@ def _catalog_column_type(
     if name == "RAW" and data_length:
         return f"RAW({int(data_length)})"
     return name
+
+
+# 結果の列の情報に出す、日付・日時の列の型（driver の型の名前 → DB の型の名前）。
+_RESULT_DATE_TYPES = {
+    "DB_TYPE_DATE": "DATE",
+    "DB_TYPE_TIMESTAMP": "TIMESTAMP",
+    "DB_TYPE_TIMESTAMP_TZ": "TIMESTAMP WITH TIME ZONE",
+    "DB_TYPE_TIMESTAMP_LTZ": "TIMESTAMP WITH LOCAL TIME ZONE",
+}
+
+
+def _result_date_type(description: Sequence[Any]) -> str:
+    type_code = description[1] if len(description) > 1 else None
+    return _RESULT_DATE_TYPES.get(getattr(type_code, "name", ""), "")
 
 
 def _coerce_result_value(value: Any) -> Any:
@@ -1995,11 +2014,13 @@ class OracleNl2SqlAdapter:
                 self._business_session_time_zone(conn, admin_control_plane=admin_control_plane),
                 conn.cursor() as cursor,
             ):
+                configure_time_zone_fetch_as_iso(cursor)
                 if scalar_binds:
                     cursor.execute(sql, dict(scalar_binds))
                 else:
                     cursor.execute(sql)
                 columns, rows, has_more = self._fetch_query_rows(cursor, max_rows)
+                column_metadata = self._query_column_metadata(cursor, columns)
             from app.security.request_actor import current_actor_context
 
             actor = current_actor_context()
@@ -2010,6 +2031,7 @@ class OracleNl2SqlAdapter:
                 and not actor.is_system_admin
             )
             return QueryResults(
+                column_metadata=column_metadata,
                 columns=columns,
                 rows=rows,
                 total=len(rows),
@@ -2044,6 +2066,13 @@ class OracleNl2SqlAdapter:
         if admin_control_plane:
             return nullcontext()
         return local_session_time_zone(connection, session_time_zone_offset(self.settings))
+
+    @staticmethod
+    def _query_column_metadata(cursor: Any, columns: list[str]) -> list[ResultColumnMetadata]:
+        return [
+            ResultColumnMetadata(name=name, data_type=_result_date_type(description))
+            for name, description in zip(columns, cursor.description or [], strict=True)
+        ]
 
     def _fetch_query_rows(
         self, cursor: Any, max_rows: int | None
@@ -2309,6 +2338,7 @@ class OracleNl2SqlAdapter:
         def read_query(cursor: Any) -> tuple[int, QueryResults]:
             columns, rows, has_more = self._fetch_query_rows(cursor, max_rows)
             return len(rows), QueryResults(
+                column_metadata=self._query_column_metadata(cursor, columns),
                 columns=columns,
                 rows=rows,
                 total=len(rows),

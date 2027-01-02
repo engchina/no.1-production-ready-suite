@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
+from datetime import time as dt_time
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
@@ -3230,6 +3231,37 @@ def _write_workbook_cell(sheet: Any, *, row: int, column: int, value: Any) -> No
     cell.value = normalized
     if isinstance(normalized, str):
         cell.data_type = "s"
+
+
+def _workbook_date_column(values: list[Any], data_type: str) -> tuple[list[Any], str]:
+    """日付・日時の列の値を Excel の日付にし、表示形式と返す（日付の列でなければ形式は空）。
+
+    時差つきの値と 1900 年より前の値は、Excel の日付にできないので画面と同じ形の文字にする
+    （D-7694）。
+    """
+    if not data_type:
+        return values, ""
+    parsed: list[Any] = []
+    for value in values:
+        try:
+            parsed.append(datetime.fromisoformat(value) if isinstance(value, str) else value)
+        except ValueError:
+            parsed.append(value)
+    moments = [value for value in parsed if isinstance(value, datetime)]
+    dates_only = all(value.tzinfo is None and value.time() == dt_time.min for value in moments)
+    has_fraction = any(value.microsecond for value in moments)
+    cells: list[Any] = []
+    for value in parsed:
+        if not isinstance(value, datetime):
+            cells.append(value)
+        elif value.tzinfo is not None or value.year < 1900:
+            text = str(value.date() if dates_only else value)
+            cells.append(re.sub(r"(\.\d*?[1-9])0+(?=[+-]|$)", r"\1", text))
+        else:
+            cells.append(value.date() if dates_only else value)
+    if dates_only:
+        return cells, "yyyy-mm-dd"
+    return cells, "yyyy-mm-dd hh:mm:ss" + (".000" if has_fraction else "")
 
 
 class _CsvRow(dict[str, str | None]):
@@ -16916,14 +16948,21 @@ class Nl2SqlService:
         data_sheet.title = "data"
         for column_index, column_name in enumerate(data.results.columns, start=1):
             _write_workbook_cell(data_sheet, row=1, column=column_index, value=column_name)
-        for row_index, result_row in enumerate(data.results.rows, start=2):
-            for column_index, column_name in enumerate(data.results.columns, start=1):
-                _write_workbook_cell(
-                    data_sheet,
-                    row=row_index,
-                    column=column_index,
-                    value=result_row.get(column_name),
-                )
+        data_types = {column.name: column.data_type for column in data.results.column_metadata}
+        for column_index, column_name in enumerate(data.results.columns, start=1):
+            values, number_format = _workbook_date_column(
+                [row.get(column_name) for row in data.results.rows],
+                data_types.get(column_name, ""),
+            )
+            for row_index, value in enumerate(values, start=2):
+                if number_format and isinstance(value, date):
+                    cell = data_sheet.cell(row=row_index, column=column_index)
+                    cell.value = value
+                    cell.number_format = number_format
+                else:
+                    _write_workbook_cell(
+                        data_sheet, row=row_index, column=column_index, value=value
+                    )
         query_sheet = workbook.create_sheet("query")
         _write_workbook_cell(query_sheet, row=1, column=1, value="SQL")
         _write_workbook_cell(query_sheet, row=2, column=1, value=data.sql)
@@ -20398,6 +20437,8 @@ class Nl2SqlService:
             )
             from .result_units import result_column_metadata
 
+            # 単位の情報は作り直すので、DB が返した列の型を引き継ぐ。
+            data_types = [column.data_type for column in results.column_metadata]
             results.column_metadata = result_column_metadata(
                 executable,
                 results.columns,
@@ -20405,6 +20446,9 @@ class Nl2SqlService:
                 allowed=allowed,
                 release_id=business_release_id or "",
             )
+            if data_types:
+                for column, data_type in zip(results.column_metadata, data_types, strict=True):
+                    column.data_type = data_type
             interpretation: Nl2SqlInterpretationArtifact | None = None
             # include_interpretation は処理手順、use_ontology_context は Ontology
             # 接地確認を担う。どちらかが要る場合に artifact を構築し、不要な部分は空にする。

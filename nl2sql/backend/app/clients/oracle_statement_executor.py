@@ -8,6 +8,8 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 
+from app.features.nl2sql.oracle_lob import configure_time_zone_fetch_as_iso
+
 
 class OracleStatementExecutionError(RuntimeError):
     pass
@@ -63,6 +65,8 @@ class OracleStatementExecutor:
                 if include_sql:
                     result["sql"] = normalized
                 try:
+                    if query_reader is not None and index in query_indexes:
+                        configure_time_zone_fetch_as_iso(cursor)
                     cursor.execute(normalized)
                     if query_reader is not None and index in query_indexes:
                         selected_count, selected = query_reader(cursor)

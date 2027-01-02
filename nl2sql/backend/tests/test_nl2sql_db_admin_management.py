@@ -42,6 +42,7 @@ from app.features.nl2sql.models import (
     Nl2SqlProfile,
     ProfileSelectAiProfileRequest,
     QueryResults,
+    ResultColumnMetadata,
     SampleDataMutationRequest,
     SampleDataStep,
     SchemaCatalog,
@@ -3363,6 +3364,54 @@ def test_preview_data_normalizes_special_values_for_api_and_xlsx() -> None:
 
     assert workbook["data"]["C2"].value == "=1+1"
     assert workbook["data"]["C2"].data_type == "s"
+
+
+def test_preview_xlsx_writes_date_columns_as_excel_dates() -> None:
+    """日付の列は Excel の日付にし、時差つき・1900 年より前・型の無い列は文字（D-7694）。"""
+    types = {
+        "D": "DATE",
+        "TS": "TIMESTAMP",
+        "TZ": "TIMESTAMP WITH TIME ZONE",
+        "OLD": "DATE",
+        "TEXT": "",
+    }
+    rows = [
+        {
+            "D": "2026-11-05T00:00:00",
+            "TS": "2026-11-05T13:45:00.500000",
+            "TZ": "2026-11-05T13:45:00.500000+09:00",
+            "OLD": "1899-12-31T10:00:00",
+            "TEXT": "2026-11-05T00:00:00",
+        },
+        dict.fromkeys(types),
+    ]
+    results = QueryResults(
+        column_metadata=[
+            ResultColumnMetadata(name=name, data_type=data_type)
+            for name, data_type in types.items()
+        ],
+        columns=list(types),
+        rows=rows,
+        total=2,
+    )
+    service = _OracleRuntimeService(_FakeAdminSqlAdapter(select_result=results))
+    request = DbAdminDataPreviewRequest(object_name="INVOICES", limit=10)
+
+    assert service.preview_db_admin_data(request).results.rows == rows  # API の値は ISO のまま
+    _filename, content = service.export_db_admin_preview_xlsx(request)
+    openpyxl = importlib.import_module("openpyxl")
+    cells = openpyxl.load_workbook(io.BytesIO(content))["data"][2]
+
+    assert [(cell.data_type, cell.number_format) for cell in cells[:2]] == [
+        ("d", "yyyy-mm-dd"),
+        ("d", "yyyy-mm-dd hh:mm:ss.000"),
+    ]
+    assert cells[1].value == datetime(2026, 11, 5, 13, 45, 0, 500000)
+    assert [(cell.data_type, cell.value) for cell in cells[2:]] == [
+        ("s", "2026-11-05 13:45:00.5+09:00"),
+        ("s", "1899-12-31 10:00:00"),
+        ("s", "2026-11-05T00:00:00"),
+    ]
 
 
 def test_cross_schema_management_resolves_duplicate_object_names() -> None:

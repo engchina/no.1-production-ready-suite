@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any
 
 from fastapi import HTTPException
 
 from .object_identity import OracleObjectIdentity, parse_object_identity
 from .oracle_adapter import OracleNl2SqlAdapter, _coerce_result_value
+from .oracle_lob import configure_time_zone_fetch_as_iso
 from .synthetic_models import SyntheticRun
 from .synthetic_oracle import session_ended
 
@@ -82,6 +84,12 @@ def metadata(cur: Any, name: str) -> dict[str, Any]:
             )
         constraints.append(item)
     return {"columns": columns, "constraints": constraints}
+
+
+def _date_column_type(data_type: str) -> str:
+    """日付・日時の列の型（秒の桁数を除く。`ResultColumnMetadata.data_type`）。ほかの型は空。"""
+    name = re.sub(r"\(\d+\)", "", data_type)
+    return name if name.startswith(("DATE", "TIMESTAMP")) else ""
 
 
 def character_length_columns(cur: Any, name: str) -> dict[str, int]:
@@ -306,6 +314,7 @@ class SyntheticPreview:
     ) -> tuple[str, int, list[Any]]:
         self.check_identity(cur, stage["name"], stage["object_id"])
         sql, binds = self.select_sql(stage)
+        configure_time_zone_fetch_as_iso(cur)
         cur.execute(sql + " ORDER BY ROWID", binds)
         checksum = hashlib.sha256()
         count = 0
@@ -344,6 +353,10 @@ class SyntheticPreview:
             "runtime": "oracle",
             "preview_digest": checksum,
             "results": {
+                "column_metadata": [
+                    {"name": c[0], "data_type": _date_column_type(c[1])}
+                    for c in stage["metadata"]["columns"]
+                ],
                 "columns": columns,
                 "rows": [dict(zip(columns, row, strict=True)) for row in rows],
                 "total": count,

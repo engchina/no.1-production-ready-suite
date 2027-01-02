@@ -134,7 +134,8 @@ SERVER_NAME = "production-ready-nl2sql"
 #    （D-7429）。
 # 8: nl2sql_list_profiles の業務プロファイルに、SQL を生成できない理由（unavailable_reason）を
 #    足した（#7701）。
-MCP_OUTPUT_SCHEMA_VERSION = 8
+# 9: column_metadata に、日付・日時の列の型（data_type）を足した（D-7694）。
+MCP_OUTPUT_SCHEMA_VERSION = 9
 # 公開版のオントロジーの状態（`OntologyPublicationStatus`）ごとの、SQL を生成できない理由。
 _ONTOLOGY_UNAVAILABLE_REASONS = {
     "changed": (

@@ -41,7 +41,12 @@ def test_init_oracle_session_disables_result_cache_parallel_dml_and_pins_utc() -
     # session の時間帯を UTC に固定する（#3255）。並列 DML は 3 製品のすべての接続で使わない
     # （ORA-12838 / ORA-12860。#5314・#5595）。
     assert connection.executed == [SESSION_INIT_SQL, SESSION_SERIAL_DML_SQL]
-    assert SESSION_INIT_SQL == "ALTER SESSION SET RESULT_CACHE_MODE = MANUAL TIME_ZONE = '+00:00'"
+    # 時差つきの値は ISO 8601 の文字で読む（#7694）。
+    assert SESSION_INIT_SQL == (
+        "ALTER SESSION SET RESULT_CACHE_MODE = MANUAL "
+        "NLS_TIMESTAMP_TZ_FORMAT = 'YYYY-MM-DD\"T\"HH24:MI:SS.FF6TZH:TZM' "
+        "TIME_ZONE = '+00:00'"
+    )
     assert SESSION_SERIAL_DML_SQL == "ALTER SESSION DISABLE PARALLEL DML"
 
 

@@ -37,6 +37,15 @@ test("NL2SQL の結果（列名をキーにした行）を共通の結果の表�
   assert.equal(isIncompleteResult({}), false);
 });
 
+test("日付・日時の列の型を共通の結果の表へ渡す（D-7694）", () => {
+  const table = toResultTableData({
+    column_metadata: [{ name: "D", data_type: "DATE" }, { name: "ID", data_type: "" }],
+    columns: ["ID", "D"],
+    rows: [{ ID: 1, D: "2026-11-05T00:00:00" }],
+  });
+  assert.deepEqual(table.columns, [{ name: "ID" }, { name: "D", type: "DATE" }]);
+});
+
 test("実行の接続は既定（deterministic）で VPD が無いときだけ出さない", () => {
   assert.equal(queryResultExecutionContextKey({}), null);
   assert.equal(queryResultExecutionContextKey({ execution_context: "deterministic" }), null);

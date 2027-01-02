@@ -280,8 +280,8 @@ def test_referenced_values_are_copied_from_the_stored_result(run_id: str) -> Non
     assert texts[0] == ["金額（円）", "LABEL", "CREATED_AT", "RATE", "番号"]
     # 値は保存した結果のまま（数値・日付は書式を当てた文字、文字はそのまま）。
     assert texts[1:] == [
-        ["30", "=1+1", "2026-02-10 18:30", "50.0%", "0002"],
-        ["1,200", "record-1", "2026-01-05 00:00", "25.0%", "0001"],
+        ["30", "=1+1", "2026-02-10 18:30:00", "50.0%", "0002"],
+        ["1,200", "record-1", "2026-01-05 00:00:00", "25.0%", "0001"],
         ["", "record-3", "", "", ""],
     ]
     stored = [ROWS[position] for position in (1, 0, 2)]

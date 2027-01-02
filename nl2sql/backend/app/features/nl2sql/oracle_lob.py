@@ -1,8 +1,9 @@
-"""python-oracledb の JSON CLOB を array fetch で文字列化する補助。"""
+"""python-oracledb の列の受け取り方（JSON CLOB を文字列で、時差つきの日時を ISO 8601 で）の補助。"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from importlib import import_module
 from typing import Any
 
@@ -43,3 +44,36 @@ def configure_connection_clob_fetch_as_text(connection: Any) -> None:
     handler = _clob_as_text_handler()
     if handler is not None:
         connection.outputtypehandler = handler
+
+
+def _iso_date_time(value: str | None) -> str | None:
+    """`datetime.isoformat()` と同じ形にそろえる（小数秒は値があるときだけ残す）。"""
+    if value is None:
+        return None
+    try:
+        return datetime.fromisoformat(value).isoformat()
+    except ValueError:
+        return value
+
+
+def configure_time_zone_fetch_as_iso(cursor: Any) -> None:
+    """TIMESTAMP WITH TIME ZONE の列を、時差を残した ISO 8601 の文字列で受け取る（#7694）。
+
+    driver は時差の無い `datetime` で返すため、DB に文字へ変換させる（書式は接続の初期化で決めた
+    `NLS_TIMESTAMP_TZ_FORMAT`。`pr_backend_core.oracle_session`）。
+    """
+    try:
+        oracledb = import_module("oracledb")
+    except Exception:  # pragma: no cover - optional driver boundary
+        return
+
+    def output_type_handler(inner_cursor: Any, metadata: Any) -> Any:
+        if metadata.type_code is not oracledb.DB_TYPE_TIMESTAMP_TZ:
+            return None
+        return inner_cursor.var(
+            oracledb.DB_TYPE_VARCHAR,
+            arraysize=inner_cursor.arraysize,
+            outconverter=_iso_date_time,
+        )
+
+    cursor.outputtypehandler = output_type_handler
