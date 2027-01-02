@@ -2185,7 +2185,7 @@ async def create_run(
 
 SELECTED_PROFILE_FORBIDDEN_MESSAGE = (
     "選んだファイルの検索・回答プロファイルは、この業務 Agent では使えません。"
-    "業務 Agent を選び直すか、選んだファイルを外してください。"
+    "新しい会話で別の業務 Agent を選ぶか、選んだファイルを外してください。"
 )
 
 

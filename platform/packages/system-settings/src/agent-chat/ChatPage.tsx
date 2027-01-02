@@ -327,7 +327,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const agentUndecided = !tryTarget && !agentId && lastThreads.isPending;
   const lastAgentId = lastThreads.data?.items.find((item) => item.owned !== false)?.agent_id;
   // 開いている会話の業務 Agent が削除された・使えない（実行の詳細の「会話を開く」など。#3356）。既定の業務 Agent へ
-  // 黙って切り替えず、会話は閲覧だけで出し、業務 Agent を選び直すか新しい会話を始めてもらう。
+  // 黙って切り替えず、会話は閲覧だけで出し、新しい会話を始めてもらう。
   const conversationAgentUnavailable =
     !tryTarget &&
     agents.isSuccess &&
@@ -1105,6 +1105,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   };
   // 送信と停止は同じボタン。送信の要求中・回答の作成中・承認待ちは同じ位置で「停止」になる（buttons.md §3.1、#805）。
   const stoppable = send.isPending || Boolean(stoppableRun);
+  // 会話の業務 Agent は、最初の質問を送った時から変えない（D-7715）。会話を作れなければ、また選べる。
+  const targetLocked = Boolean(threadId) || send.isPending;
 
   const targetSelector = (<>
 
@@ -1136,10 +1138,11 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 // 開いている会話の業務 Agent が使えず、選んでいないとき（#3356）に出す。
                 placeholder={t("chat.agent.placeholder")}
                 targets={usableAgents.map(agentTarget)}
+                disabled={targetLocked}
+                helper={targetLocked ? t("chat.agent.lockedHint") : undefined}
                 onValueChange={(value) => {
                   leaveThread();
                   setAgentId(value);
-                  setThreadId(null);
                 }}
               />
             )}
