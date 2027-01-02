@@ -11,8 +11,9 @@ import pytest
 from app.api.routes import documents
 from app.rag.ingestion import IngestionPipeline
 from app.rag.ingestion_attempt_receipts import ATTEMPT_RECEIPT_KEY, read_attempt_receipt
+from app.rag.language_pack_releases import active_release
 from app.rag.staging_recipes import RecipeStagingIngestion, read_staging_recipe
-from app.schemas.document import FileStatus, IngestionJobStatus
+from app.schemas.document import DocumentChunkView, FileStatus, IngestionJobStatus
 from tests import test_ingestion_pdf_segments as pdf
 from tests.language_release_support import install_language_release_stub
 from tests.test_document_recipes import _CompletingRecipeOracle
@@ -72,22 +73,38 @@ class FormalOracle(_CompletingRecipeOracle, ParserOracle):
         )
 
     async def upsert_document_extraction_artifact(self, **kwargs: Any) -> None:
+        # 実 Oracle の保存と同じく、処理に使った言語資源の版を抽出に残す。
+        release = active_release()
+        assert release is not None
+        extraction = kwargs["extraction"]
+        artifacts = {
+            **extraction["parser_artifacts"],
+            "language_pack_release_id": release.id,
+            "language_pack_ingest_hash": release.ingest_hash,
+        }
+        kwargs["extraction"] = {**extraction, "parser_artifacts": artifacts}
         await ParserOracle.upsert_document_extraction_artifact(self, **kwargs)
 
     async def get_document_extraction_artifact(self, **kwargs: Any) -> Any:
         return await ParserOracle.get_document_extraction_artifact(self, **kwargs)
 
-    async def save_index(
-        self,
-        document_id: str,
-        extraction: Any,
-        chunks: Any,
-        vectors: Any,
-        chunk_set_id: str | None = None,
+    async def save_chunk_preview(
+        self, document_id: str, extraction: Any, chunks: Any, chunk_set_id: str | None = None
     ) -> None:
         assert chunk_set_id is not None
-        await ParserOracle.save_index(self, document_id, extraction, chunks, vectors, chunk_set_id)
-        self.chunks[chunk_set_id] = list(chunks)
+        self.chunks[chunk_set_id] = [
+            DocumentChunkView(
+                document_id=document_id,
+                chunk_id=f"{chunk_set_id}:{chunk.index}",
+                chunk_index=chunk.index,
+                text=chunk.text,
+                metadata=chunk.metadata,
+            )
+            for chunk in chunks
+        ]
+
+    async def update_chunk_set_embeddings(self, **kwargs: Any) -> None:
+        assert len(self.chunks[kwargs["chunk_set_id"]]) == len(kwargs["embeddings"])
 
     async def count_chunk_set_chunks(self, chunk_set_id: str) -> int:
         return len(self.chunks.get(chunk_set_id, []))

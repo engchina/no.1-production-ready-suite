@@ -34,6 +34,7 @@ from tests.test_ingestion_strategy import (
     FakeOracle,
     _formal_extraction_recipe,
     _pdf_source_profile,
+    _recipe_status,
     _stub_parser_service,  # noqa: F401  (fixture)
     isolated_preprocess_save,  # noqa: F401  (fixture)
 )
@@ -168,7 +169,6 @@ def _pipeline(oracle: FakeOracle, storage: FakeObjectStorage) -> IngestionPipeli
         settings=Settings(
             rag_field_extraction_enabled=False,
             rag_parser_adapter_backend="local",
-            rag_review_gate_enabled=False,
             rag_auto_parse_after_preprocess_enabled=True,
         ),
     )
@@ -197,7 +197,6 @@ async def test_duplicate_gate_stops_before_saving_extraction_and_index() -> None
     assert len(seen) == 1 and seen[0].strip()
     # 抽出の正本の保存・分割・索引へ進まず、文書を ERROR にしない。
     assert oracle.saved_extraction is None
-    assert oracle.atomic_index_save_count == 0
     assert oracle.saved_chunk_count == 0
     assert FileStatus.ERROR not in oracle.statuses
     # 解析の段は成功のまま(重複を無視して取り込むときに使い直せる)。
@@ -205,7 +204,7 @@ async def test_duplicate_gate_stops_before_saving_extraction_and_index() -> None
 
 
 @pytest.mark.usefixtures("isolated_preprocess_save", "_stub_parser_service")
-async def test_passing_gate_lets_ingestion_continue_to_index() -> None:
+async def test_passing_gate_lets_ingestion_save_the_extraction() -> None:
     oracle = FakeOracle()
     storage = FakeObjectStorage()
     seen: list[str] = []
@@ -214,7 +213,7 @@ async def test_passing_gate_lets_ingestion_continue_to_index() -> None:
         assert text is not None
         seen.append(text)
 
-    detail = await _pipeline(oracle, storage).ingest(
+    await _pipeline(oracle, storage).ingest(
         "doc-text-duplicate",
         b"pdfdata",
         content_type="application/pdf",
@@ -222,7 +221,7 @@ async def test_passing_gate_lets_ingestion_continue_to_index() -> None:
         extracted_text_gate=gate,
     )
 
-    assert detail.status == FileStatus.INDEXED
+    assert _recipe_status(oracle, "doc-text-duplicate") == FileStatus.REVIEW.value
     assert len(seen) == 1
     assert oracle.saved_extraction is not None
 

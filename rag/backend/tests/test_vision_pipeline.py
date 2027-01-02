@@ -175,7 +175,6 @@ def _pipeline(reader: Reader, oracle: FakeOracle, storage: FakeObjectStorage) ->
         object_storage=cast(Any, storage),
         settings=Settings(
             rag_parser_adapter_backend="docling",
-            rag_review_gate_enabled=False,
             rag_auto_parse_after_preprocess_enabled=True,
             rag_vision_enabled=True,
             rag_field_extraction_enabled=False,

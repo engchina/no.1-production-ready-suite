@@ -147,6 +147,29 @@ test("取り込めなかった資料は、詳細に理由を出す", { tag: "@re
   await expectNoPageOverflow(page);
 });
 
+// #7679: 抽出の確認で止める理由（表頭を推定できない Excel）があっても、個人用の資料は検索できるまで進める（D-7274）。
+test("表頭を推定できなかった Excel は、詳細に知らせる", { tag: "@responsive" }, async ({ page }) => {
+  await mockPersonal(page, [personalRow(1, "INDEXED", { file_name: "在庫の表.xlsx" }), personalRow(2, "INDEXED", { file_name: "備品の表.xlsx" })]);
+  const recipe = (warnings: string[]) => ({
+    recipe_id: "r-1", document_id: "p-1", slot_no: 1, status: "INDEXED", failed_phase: null, error_message: null, steps: [],
+    processing_config: {}, effective_processing_config: {}, preprocess_artifact: null, active_extraction_recipe_id: null, active_chunk_set_id: null,
+    chunk_count: 0, vector_count: 0, searchable: true, needs_reprocessing: false, review_warnings: warnings, created_at: TIME, updated_at: TIME,
+  });
+  const serve = (id: string, warnings: string[]) =>
+    page.route(`**/api/documents/${id}/**`, (route) =>
+      route.fulfill({ json: apiEnvelope(new URL(route.request().url()).pathname.endsWith("/recipes") ? [recipe(warnings)] : []) }));
+  await serve("p-1", ["excel_header_low_confidence:シート A", "excel_header_low_confidence:シート B"]);
+  await serve("p-2", []);
+  await page.goto("/personal-documents/p-1");
+  await expect(page.getByText("Excel の表頭を推定できませんでした")).toBeVisible();
+  await expect(page.getByText(/シート「シート A、シート B」の列の名前/)).toBeVisible();
+  await expectNoPageOverflow(page);
+
+  await page.goto("/personal-documents/p-2");
+  await expect(page.getByTestId("document-read-only")).toBeVisible();
+  await expect(page.getByText("Excel の表頭を推定できませんでした")).toHaveCount(0);
+});
+
 // ---- 検索の切り替え ----
 
 const PROFILE = { id: "bv-1", name: "プロファイル A", description: "", status: "ACTIVE", knowledge_base_count: 1, created_at: TIME, updated_at: TIME };

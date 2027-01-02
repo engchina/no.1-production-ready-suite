@@ -62,14 +62,23 @@ def _prepared_source_artifact(
     )
 
 
-@pytest.fixture
-def single_pass_ingestion(monkeypatch: MonkeyPatch) -> None:
-    """確認待ちのゲートを外し、`pipeline.ingest` 1 回で索引まで進める(従来互換の設定)。
-
-    取込の各段階(解析 → 分割 → 埋め込み → 索引)を 1 回の呼び出しで観測するテストで使う。
-    既定(ゲートあり)は抽出の後に REVIEW で止まり、分割・索引は後続の job が行う。
-    """
-    monkeypatch.setattr(get_settings(), "rag_review_gate_enabled", False)
+async def _ingest_to_index(
+    pipeline: IngestionPipeline,
+    document_id: str,
+    source: bytes,
+    *,
+    chunk_set_id: str,
+    record_outcome: bool = True,
+    **kwargs: Any,
+) -> None:
+    """取込の工程(解析 → 分割 → 埋め込みと索引)を、job と同じ順に最後まで進める。"""
+    await pipeline.ingest(document_id, source, **kwargs)
+    await pipeline.chunk_reviewed(
+        document_id, chunk_set_id=chunk_set_id, record_outcome=record_outcome
+    )
+    await pipeline.index_chunked(
+        document_id, chunk_set_id=chunk_set_id, record_outcome=record_outcome
+    )
 
 
 def _enqueue_ingestion(
@@ -304,7 +313,6 @@ def _trace_events(caplog: LogCaptureFixture) -> list[dict[str, Any]]:
     ]
 
 
-@pytest.mark.usefixtures("single_pass_ingestion")
 async def test_ingestion_records_trace_spans_without_payload_text(
     monkeypatch: MonkeyPatch,
 ) -> None:
@@ -333,7 +341,8 @@ async def test_ingestion_records_trace_spans_without_payload_text(
         recipe_revision=int(str(recipe["config_revision"])),
     )
 
-    detail = await pipeline.ingest(
+    await _ingest_to_index(
+        pipeline,
         document.id,
         source,
         chunk_set_id=chunk_set_id,
@@ -343,10 +352,10 @@ async def test_ingestion_records_trace_spans_without_payload_text(
         ),
     )
 
-    assert detail.status == FileStatus.INDEXED
     expected_stages = [
         ("source_partition", "success"),
         ("chunking", "success"),
+        ("chunk_save", "success"),
         ("embedding", "success"),
         # 実体・別名索引の構築は全体の既定で有効（#5187）。span には件数だけを残す。
         ("entity_indexing", "success"),
@@ -354,7 +363,8 @@ async def test_ingestion_records_trace_spans_without_payload_text(
     ]
     assert [(event["span_name"], event["outcome"]) for event in observed] == expected_stages
     assert [(stage, outcome) for stage, outcome, _ in stage_metrics] == expected_stages
-    assert len({event["trace_id"] for event in observed}) == 1
+    # 解析・分割・索引は別の job で、trace も工程ごとに分かれる。
+    assert len({event["trace_id"] for event in observed}) == 3
     assert all(seconds >= 0.0 for *_, seconds in stage_metrics)
     assert "秘密の規程" not in str(observed)
     assert "部門長が承認" not in str(observed)
@@ -372,7 +382,6 @@ async def test_ingestion_records_trace_spans_without_payload_text(
     assert indexing_attributes["vector_count"] == indexing_attributes["chunk_count"]
 
 
-@pytest.mark.usefixtures("single_pass_ingestion")
 async def test_ingestion_passes_source_parser_profile_to_extraction_strategy(
     monkeypatch: MonkeyPatch,
 ) -> None:
@@ -419,7 +428,6 @@ async def test_ingestion_passes_source_parser_profile_to_extraction_strategy(
         content_sha256=hashlib.sha256(b"pdfdata").hexdigest(),
     )
     recipe = await oracle.ensure_default_document_recipe(document.id)
-    chunk_set_id = await _formal_chunk_set(oracle, document, str(recipe["recipe_id"]))
     pipeline = IngestionPipeline(
         genai=StubEmbeddingClient(),
         oracle=oracle,
@@ -439,18 +447,16 @@ async def test_ingestion_passes_source_parser_profile_to_extraction_strategy(
         quality_warnings=[],
     )
 
-    detail = await pipeline.ingest(
+    await pipeline.ingest(
         document.id,
         b"pdfdata",
         content_type="application/pdf",
-        chunk_set_id=chunk_set_id,
         source_profile=source_profile,
         prepared_artifact=_prepared_source_artifact(
             document, b"pdfdata", content_type="application/pdf"
         ),
     )
 
-    assert detail.status == FileStatus.INDEXED
     assert captured["backend"] == "docling"
     assert captured["content_type"] == "application/pdf"
     # 原本の profile を解析エンジンへ渡し、失敗を別経路へ縮退させない(fail-fast)で呼ぶ。
@@ -462,7 +468,6 @@ async def test_ingestion_passes_source_parser_profile_to_extraction_strategy(
     assert quality_report["parser_profile"] == "docling"
 
 
-@pytest.mark.usefixtures("single_pass_ingestion")
 async def test_ingestion_records_error_trace_span_without_error_message(
     caplog: LogCaptureFixture,
 ) -> None:
@@ -482,7 +487,8 @@ async def test_ingestion_records_error_trace_span_without_error_message(
         caplog.at_level(logging.INFO, logger="app.trace"),
         pytest.raises(RuntimeError, match="INV-SECRET"),
     ):
-        await pipeline.ingest(
+        await _ingest_to_index(
+            pipeline,
             document.id,
             b"test",
             chunk_set_id=chunk_set_id,
@@ -496,15 +502,15 @@ async def test_ingestion_records_error_trace_span_without_error_message(
     assert [(event["span_name"], event["outcome"]) for event in trace_events] == [
         ("source_partition", "success"),
         ("chunking", "success"),
+        ("chunk_save", "success"),
         ("embedding", "error"),
     ]
     assert trace_events[-1]["error_type"] == "RuntimeError"
-    assert len({event["trace_id"] for event in trace_events}) == 1
+    assert len({event["trace_id"] for event in trace_events}) == 3
     assert "INV-SECRET" not in str(trace_events)
     assert "raw secret detail" not in str(trace_events)
 
 
-@pytest.mark.usefixtures("single_pass_ingestion")
 async def test_ingestion_normalizes_untrusted_document_type_in_logs(
     monkeypatch: MonkeyPatch,
     caplog: LogCaptureFixture,
@@ -545,7 +551,8 @@ async def test_ingestion_normalizes_untrusted_document_type_in_logs(
     )
 
     with caplog.at_level(logging.INFO):
-        detail = await pipeline.ingest(
+        await _ingest_to_index(
+            pipeline,
             document.id,
             b"test",
             chunk_set_id=chunk_set_id,
@@ -555,7 +562,6 @@ async def test_ingestion_normalizes_untrusted_document_type_in_logs(
             ),
         )
 
-    assert detail.status == FileStatus.INDEXED
     audit_event = next(
         cast(Any, record).audit_event
         for record in caplog.records
@@ -588,8 +594,8 @@ def test_ingestion_indexes_documents_with_many_chunks(monkeypatch: MonkeyPatch) 
     assert asyncio.run(OracleClient().count_document_chunks(document_id)) > 1
 
 
-@pytest.mark.usefixtures("single_pass_ingestion")
 async def test_ingestion_redacts_internal_error_messages(
+    monkeypatch: MonkeyPatch,
     caplog: LogCaptureFixture,
 ) -> None:
     """内部例外の本文は document error や監査ログへ保存しない。"""
@@ -597,13 +603,13 @@ async def test_ingestion_redacts_internal_error_messages(
     with audit_request_context():
         document = await _create_text_document(oracle, "internal-error.txt", b"test")
         recipe = await oracle.ensure_default_document_recipe(document.id)
-        chunk_set_id = await _formal_chunk_set(oracle, document, str(recipe["recipe_id"]))
         pipeline = IngestionPipeline(
-            genai=FailingEmbeddingClient(),
+            genai=StubEmbeddingClient(),
             oracle=oracle,
             recipe_id=str(recipe["recipe_id"]),
             recipe_revision=int(str(recipe["config_revision"])),
         )
+        monkeypatch.setattr(pipeline, "_persist_extraction_layer", _fail_with_internal_detail)
 
         with (
             caplog.at_level(logging.INFO, logger="app.audit"),
@@ -612,7 +618,6 @@ async def test_ingestion_redacts_internal_error_messages(
             await pipeline.ingest(
                 document.id,
                 b"test",
-                chunk_set_id=chunk_set_id,
                 source_profile=_generic_source_profile(document),
                 prepared_artifact=_prepared_source_artifact(
                     document, b"test", content_type="application/octet-stream"
@@ -653,10 +658,9 @@ async def test_candidate_mode_isolates_document_state_and_serving(monkeypatch: M
             file_size_bytes=4,
             content_sha256=hashlib.sha256(b"test").hexdigest(),
         )
-        # review ゲート OFF・自動 parse ON で通常取込を INDEXED まで通す。
+        # 自動 parse ON で通常取込を INDEXED まで通す。
         settings = Settings.model_construct(
             rag_parser_adapter_backend="unstructured",
-            rag_review_gate_enabled=False,
             rag_auto_parse_after_preprocess_enabled=True,
         )
         recipe = await oracle.ensure_default_document_recipe(document.id)
@@ -673,7 +677,8 @@ async def test_candidate_mode_isolates_document_state_and_serving(monkeypatch: M
         await oracle.upsert_chunk_set(
             chunk_set_id=serving_cs, document_id=document.id, recipe_id=str(recipe["recipe_id"])
         )
-        await pipeline.ingest(
+        await _ingest_to_index(
+            pipeline,
             document.id,
             b"test",
             chunk_set_id=serving_cs,
@@ -705,7 +710,8 @@ async def test_candidate_mode_isolates_document_state_and_serving(monkeypatch: M
         await oracle.upsert_chunk_set(
             chunk_set_id=candidate_cs, document_id=document.id, recipe_id=str(recipe["recipe_id"])
         )
-        await pipeline.ingest(
+        await _ingest_to_index(
+            pipeline,
             document.id,
             b"test",
             chunk_set_id=candidate_cs,
@@ -765,7 +771,6 @@ async def test_candidate_mode_failure_does_not_error_document() -> None:
             recipe_revision=int(str(recipe["config_revision"])),
             settings=Settings.model_construct(
                 rag_parser_adapter_backend="unstructured",
-                rag_review_gate_enabled=False,
                 rag_auto_parse_after_preprocess_enabled=True,
             ),
         )
@@ -777,7 +782,8 @@ async def test_candidate_mode_failure_does_not_error_document() -> None:
         )
 
         with pytest.raises(RuntimeError, match="INV-SECRET"):
-            await pipeline.ingest(
+            await _ingest_to_index(
+                pipeline,
                 document.id,
                 b"test",
                 chunk_set_id="cs_candidate_fail00",
@@ -828,6 +834,11 @@ class StubEmbeddingClient(OciGenAiClient):
         input_type: str = "SEARCH_DOCUMENT",
     ) -> list[list[float]]:
         return [[1.0] + [0.0] * 1535 for _ in texts]
+
+
+async def _fail_with_internal_detail(*args: object, **kwargs: object) -> Any:
+    """内部情報を含む例外で、抽出の保存の失敗を再現する。"""
+    raise RuntimeError("raw secret detail: INV-SECRET")
 
 
 class FailingEmbeddingClient(OciGenAiClient):

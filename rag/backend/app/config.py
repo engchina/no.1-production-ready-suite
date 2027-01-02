@@ -2247,20 +2247,16 @@ class Settings(
             "ときに古い版から消す（今の版は残す。版の番号は振り直さない）。"
         ),
     )
-    rag_review_gate_enabled: bool = Field(
-        default=True,
-        description=(
-            "True のときファイル処理を段階レビュー式(EXTRACT→CHUNK→INDEX)にする。"
-            "False は従来互換で EXTRACT job 内から最後まで進める。"
-        ),
-    )
     rag_auto_parse_after_preprocess_enabled: bool = Field(
         default=True,
         description="PREPROCESS 完了後に PREPROCESSED で止めず、EXTRACT を自動で続行する。",
     )
     rag_auto_chunk_after_extract_enabled: bool = Field(
         default=True,
-        description="EXTRACT 完了後に REVIEW で止めず、CHUNK job を自動投入する。",
+        description=(
+            "EXTRACT 完了後に REVIEW で止めず、CHUNK job を自動投入する"
+            "（確認が必要な品質の warning があるときは、有効でも REVIEW で止める。#1229）。"
+        ),
     )
     rag_auto_index_after_chunk_enabled: bool = Field(
         default=True,
