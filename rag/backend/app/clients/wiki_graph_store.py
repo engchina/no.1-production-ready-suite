@@ -31,7 +31,7 @@ from app.clients.wiki_graph_index import section_id as section_id
 from app.clients.wiki_reference_index import DocumentNames, ReferenceTargets
 from app.clients.wiki_store import WIKI_PAGE_FROM, WIKI_PUBLISHED_SQL
 from app.rag.cross_references import reference_name_key
-from app.rag.wiki_models import WikiPage
+from app.rag.wiki_models import SameOriginals, WikiPage
 
 
 def graph_scope(kb_id: str, filters: dict[str, str] | None = None) -> tuple[str, dict[str, object]]:
@@ -462,6 +462,7 @@ class WikiGraphStore:
 
         先に渡した単位をすべて並べ、続けて隣を渡した単位の順に並べる（重複は最初の 1 つ）。
         ``owner_id`` は隣を最初に連れてきた単位。隣を単位ごとに照会しないので、往復は 1 回。
+        レシピだけが違う同じ原文は最初の 1 つにまとめ、関係はその単位へ結ぶ（#7857）。
         """
         scope = await self._scope(kb_id)
         ids = [uid for uid in dict.fromkeys(unit_ids) if uid in scope.units]
@@ -491,8 +492,20 @@ class WikiGraphStore:
                 "owner_id": owner,
             }
 
+        same = SameOriginals()
+        retained = {
+            str(ref["id"]): same.retained(
+                unit_id=str(ref["id"]),
+                document_id=str(ref["document_id"]),
+                chunk_set_id=ref["chunk_set_id"],
+                source_hash=ref["source_hash"],
+            )
+            for key in [*(scope.units[uid][0] for uid in ids), *owners]
+            if (ref := refs.get(key))
+        }
         nodes = [node(scope.units[uid][0], None) for uid in ids]
-        nodes += [node(key, owner) for key, owner in owners.items()]
+        nodes += [node(key, retained.get(owner, owner)) for key, owner in owners.items()]
+        nodes = [row for row in nodes if retained.get(row["id"], row["id"]) == row["id"]]
         edges: dict[tuple[str, str, str], str] = {}
         for uid in ids:
             for link in links[uid]:
@@ -503,7 +516,9 @@ class WikiGraphStore:
                 source, target = (
                     (uid, other_id) if link["direction"] == "outgoing" else (other_id, uid)
                 )
-                edges.setdefault((source, target, str(link["relation"])), link["scope"])
+                source, target = retained.get(source, source), retained.get(target, target)
+                if source != target:
+                    edges.setdefault((source, target, str(link["relation"])), link["scope"])
         return {
             "nodes": nodes,
             "connections": [
@@ -521,7 +536,10 @@ class WikiGraphStore:
         limit: int,
         filters: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """原文単位の見出し・章節・案内の部分一致（文書の名前と文書の順）。"""
+        """原文単位の見出し・章節・案内の部分一致（文書の名前と文書の順）。
+
+        レシピだけが違う同じ原文は 1 つの版の単位だけを返す（`SameOriginals` と同じ基準。#7857）。
+        """
         text = match_key(query)
         if not text:
             return {"items": [], "total": 0, "offset": offset}
@@ -531,13 +549,17 @@ class WikiGraphStore:
         )
         where, binds = graph_scope(kb_id, filters)
         rows = await self.oracle._fetch_all(
-            f"""SELECT matched.*,COUNT(*) OVER () AS total_count FROM (
-                SELECT p.unit_id,p.document_id,d.file_name,c.chunk_index,
+            f"""SELECT found.*,COUNT(*) OVER () AS total_count FROM (
+                SELECT matched.*,DENSE_RANK() OVER (
+                    PARTITION BY document_id,source_hash ORDER BY chunk_set_id) AS version_order
+                FROM (
+                SELECT p.unit_id,p.document_id,p.chunk_set_id,d.file_name,c.chunk_index,
+                JSON_VALUE(p.page_json,'$.unit.source_hash') AS source_hash,
                 JSON_VALUE(p.page_json,'$.unit.title' RETURNING VARCHAR2(4000)) AS title,
                 JSON_QUERY(p.page_json,'$.unit.section_path' RETURNING VARCHAR2(4000)) AS path_text,
                 JSON_VALUE(p.page_json,'$.navigation.context' RETURNING VARCHAR2(4000)) AS context
                 {WIKI_PAGE_FROM} WHERE {where}) matched
-            WHERE {matches}
+            WHERE {matches}) found WHERE version_order=1
             ORDER BY file_name,document_id,chunk_index,unit_id
             OFFSET :graph_skip ROWS FETCH NEXT :graph_take ROWS ONLY""",
             {
@@ -554,6 +576,8 @@ class WikiGraphStore:
                     "label": str(row.get("title") or ""),
                     "document_id": str(row["document_id"]),
                     "document_name": str(row.get("file_name") or ""),
+                    "chunk_set_id": str(row["chunk_set_id"]),
+                    "source_hash": str(row["source_hash"]),
                 }
                 for row in rows
             ],
@@ -1045,7 +1069,8 @@ class WikiGraphStore:
             clause, binds = _oracle_in_predicate("p.page_id", "graph_pages", missing)
             with read_lobs_as_values():
                 rows = await self.oracle._fetch_all(
-                    f"""SELECT p.page_id,p.unit_id,p.document_id,d.file_name,
+                    f"""SELECT p.page_id,p.unit_id,p.document_id,p.chunk_set_id,d.file_name,
+                    JSON_VALUE(p.page_json,'$.unit.source_hash') AS source_hash,
                     JSON_VALUE(p.page_json,'$.unit.title') AS title,
                     JSON_QUERY(p.page_json,'$.unit.section_path' RETURNING CLOB) AS section_path
                     FROM rag_wiki_pages p JOIN rag_documents d ON d.document_id=p.document_id
@@ -1059,6 +1084,8 @@ class WikiGraphStore:
                     "document_name": row["file_name"],
                     "label": row.get("title") or "",
                     "path": _json_list(row["section_path"]),
+                    "chunk_set_id": str(row["chunk_set_id"]),
+                    "source_hash": str(row["source_hash"]),
                 }
         return {page: scope.refs[page] for page in page_ids if page in scope.refs}
 

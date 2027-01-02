@@ -23,7 +23,7 @@ from app.clients.oracle import OracleClient, _filter_id_values
 from app.clients.wiki_store import WikiScope, WikiStore
 from app.config import Settings
 from app.rag.span_display import ANSWER_STEP_KIND
-from app.rag.wiki_models import WIKI_RELATION_PRIORITY, WikiPage
+from app.rag.wiki_models import WIKI_RELATION_PRIORITY, SameOriginals, WikiPage
 from app.schemas.search import RetrievedChunk
 
 # 回答の診断に出す原文の chunk ID の数の上限（由来ごとの一覧も。#5518）。数は ``source_count``。
@@ -168,7 +168,8 @@ class WikiRetriever:
         モデルは呼ばない。
         返す値は（足した単位 ID・段ごとの数・読めなかった単位の数・辿りで見た関係）。関係は
         （起点, 終点, 関係の種類）で、終点が起点に対してその役割を持つ（#5500）。``pages`` に
-        読んだ案内を足す。
+        読んだ案内を足す。起点か足した単位と同じ原文（レシピだけが違う）は足さず、関係はその単位へ
+        結ぶ（#7857）。
         """
         opts, store = self.settings, self.store
         budget = opts.rag_wiki_link_max_units
@@ -178,6 +179,8 @@ class WikiRetriever:
         hops: list[dict[str, int]] = []
         missing = 0
         edges: set[tuple[str, str, str]] = set()
+        same = SameOriginals()
+        retained = {uid: same.of(pages[uid].unit) for uid in selected}
         for depth in range(1, opts.rag_wiki_link_depth + 1):
             if not frontier or len(added) >= budget:
                 break
@@ -197,12 +200,17 @@ class WikiRetriever:
                 )
             readable = [uid for uid in ordered if uid in pages]
             missing += len(ordered) - len(readable)
-            chosen = readable[: budget - len(added)]
+            retained.update((uid, same.of(pages[uid].unit)) for uid in readable)
+            chosen = [uid for uid in readable if retained[uid] == uid][: budget - len(added)]
             seen.update(ordered)
             added.extend(chosen)
             frontier = chosen
             hops.append({"depth": depth, "dependency_units": len(chosen)})
-        return added, hops, missing, edges
+        linked = {
+            (retained.get(source, source), retained.get(target, target), relation)
+            for source, target, relation in edges
+        }
+        return added, hops, missing, linked
 
     async def search(
         self,
@@ -309,6 +317,10 @@ class WikiRetriever:
                 limit=opts.rag_retrieval_query_limit,
                 min_similarity=opts.rag_min_similarity,
             )
+        # レシピだけが違う同じ原文は順位の高い方を残す。rerank の前に除き、起点の枠を使わせない
+        # （#7857）。
+        same = SameOriginals()
+        candidates = [page for page in candidates if same.of(page.unit) == page.unit.unit_id]
         # 原文の rerank と関連度の下限を通った単位を、点数の順に起点数まで辿りの起点にする
         # （選択のモデルは呼ばない。#5731・#5831）。
         with _stage("Wiki: 起点の再ランキング", seconds):
