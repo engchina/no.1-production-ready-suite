@@ -1908,6 +1908,8 @@ def test_schema_api_supports_page_and_detail_etag(
 ) -> None:
     from app.features.schema import router as schema_router
 
+    request = Request({"type": "http"})
+
     repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
     catalog = SchemaCatalog(refreshed_at="now", tables=[_table("ORDERS"), _table("PAYMENTS")])
     repository.apply_schema_refresh(
@@ -1920,28 +1922,30 @@ def test_schema_api_supports_page_and_detail_etag(
     monkeypatch.setattr(schema_router, "nl2sql_service", service)
 
     page_response = Response()
-    page = schema_router.search_objects(page_response, CursorParams(cursor=None, limit=1))
+    page = schema_router.search_objects(request, page_response, CursorParams(cursor=None, limit=1))
     page_304 = schema_router.search_objects(
+        request,
         Response(),
         CursorParams(cursor=None, limit=1),
         if_none_match=page_response.headers["etag"],
     )
     cursor_page = schema_router.search_objects(
+        request,
         Response(),
         CursorParams(cursor=page.data.next_cursor, limit=1),  # type: ignore[union-attr]
         include_counts=False,
     )
     detail_response = Response()
-    detail = schema_router.object_detail("APP", "ORDERS", detail_response)
+    detail = schema_router.object_detail("APP", "ORDERS", request, detail_response)
     detail_304 = schema_router.object_detail(
         "APP",
         "ORDERS",
+        request,
         Response(),
         if_none_match=detail_response.headers["etag"],
     )
 
     assert page.data.counts_included is True  # type: ignore[union-attr]
-    assert page_response.headers["etag"] == '"schema-1"'
     assert page_304.status_code == 304  # type: ignore[union-attr]
     assert cursor_page.data.counts_included is False  # type: ignore[union-attr]
     assert cursor_page.data.total is None  # type: ignore[union-attr]
@@ -1953,6 +1957,8 @@ def test_deepsec_schema_picker_hides_management_text_before_search_and_paging(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.features.schema import router as schema_router
+
+    request = Request({"type": "http"})
     from app.settings import get_settings
 
     repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
@@ -1966,18 +1972,18 @@ def test_deepsec_schema_picker_hides_management_text_before_search_and_paging(
     monkeypatch.setattr(schema_router, "nl2sql_service", _incremental_service(repository))
     paging = CursorParams(cursor=None, limit=10)
     previous = Response()
-    schema_router.object_detail("APP", "T1", previous)
+    schema_router.object_detail("APP", "T1", request, previous)
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
-    hidden = schema_router.search_objects(Response(), paging, q=table.comment)
+    hidden = schema_router.search_objects(request, Response(), paging, q=table.comment)
     assert not isinstance(hidden, Response) and hidden.data is not None
     assert hidden.data.total == 0
-    visible = schema_router.search_objects(Response(), paging, q="T1")
+    visible = schema_router.search_objects(request, Response(), paging, q="T1")
     assert not isinstance(visible, Response) and visible.data is not None
     assert visible.data.items[0].comment == ""
-    detail = schema_router.object_detail("APP", "T1", Response(), previous.headers["etag"])
+    detail = schema_router.object_detail("APP", "T1", request, Response(), previous.headers["etag"])
     assert not isinstance(detail, Response) and detail.data is not None
     assert detail.data.table.comment == ""
-    catalog = schema_router.catalog(Response()).data
+    catalog = schema_router.catalog(request, Response()).data
     assert catalog is not None and catalog.tables[0].comment == ""
     assert repository.load_catalog().tables[0].comment == table.comment
 

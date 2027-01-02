@@ -2,12 +2,12 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from pr_backend_core import ApiResponse
 from pr_backend_core.api import CursorParams, InvalidCursorError, cursor_params
 
 from app.api.problems import invalid_cursor_exception
-from app.features.nl2sql.incremental_store import SchemaRefreshActiveJobConflict
+from app.features.nl2sql.incremental_store import SchemaRefreshActiveJobConflict, object_page_etag
 from app.features.nl2sql.models import (
     SchemaCatalog,
     SchemaCatalogHead,
@@ -19,28 +19,58 @@ from app.features.nl2sql.models import (
     SchemaRefreshMode,
     SchemaRefreshRequest,
 )
-from app.features.nl2sql.object_identity import normalize_object_part
+from app.features.nl2sql.object_identity import catalog_match_key, normalize_object_part
 from app.features.nl2sql.object_visibility import runtime_catalog_table
+from app.features.nl2sql.profile_access import assert_profile_access, schema_scope_for_request
 from app.features.nl2sql.service import SchemaRefreshFullRequired, nl2sql_service
 from app.settings import get_settings
 
 router = APIRouter(prefix="/schema", tags=["schema"])
 
 
-@router.get("/owners", response_model=ApiResponse[SchemaOwnersData])
-def owners() -> ApiResponse[SchemaOwnersData]:
-    """現在の接続ユーザーが参照可能な業務 schema 一覧を返す。"""
+def _scope(request: Request) -> set[str] | None:
+    """この利用者が読める DB 構造の範囲。DB 構造を扱う管理者は None（全体）。"""
 
-    return ApiResponse(data=nl2sql_service.get_schema_owners())
+    return schema_scope_for_request(request, nl2sql_service)
+
+
+def _scoped_job(job: SchemaRefreshJob, scope: set[str] | None) -> SchemaRefreshJob:
+    """job の対象の名前を、利用者が読める範囲に絞る。"""
+
+    if scope is None:
+        return job
+    return job.model_copy(
+        update={
+            field: [
+                target
+                for target in getattr(job, field)
+                if catalog_match_key(target.owner, target.object_name) in scope
+            ]
+            for field in ("target_objects", "failed_objects")
+        }
+    )
+
+
+@router.get("/owners", response_model=ApiResponse[SchemaOwnersData])
+def owners(request: Request) -> ApiResponse[SchemaOwnersData]:
+    """利用者が読める業務 schema の一覧を返す。"""
+
+    scope = _scope(request)
+    return ApiResponse(
+        data=nl2sql_service.get_schema_owners()
+        if scope is None
+        else nl2sql_service.scoped_schema_owners(scope)
+    )
 
 
 @router.get("/catalog", response_model=ApiResponse[SchemaCatalog])
-def catalog(response: Response) -> ApiResponse[SchemaCatalog]:
+def catalog(request: Request, response: Response) -> ApiResponse[SchemaCatalog]:
     """NL2SQL の表/列選択 UI が利用する schema catalog を返す。"""
     response.headers["Deprecation"] = "true"
     response.headers["Sunset"] = "Wed, 30 Sep 2026 00:00:00 GMT"
     response.headers["Link"] = '</api/schema/objects>; rel="successor-version"'
-    source = nl2sql_service.get_catalog()
+    scope = _scope(request)
+    source = nl2sql_service.get_catalog() if scope is None else nl2sql_service.scoped_catalog(scope)
     return ApiResponse(
         data=source.model_copy(update={"tables": [runtime_catalog_table(t) for t in source.tables]})
     )
@@ -48,11 +78,17 @@ def catalog(response: Response) -> ApiResponse[SchemaCatalog]:
 
 @router.get("/catalog/head", response_model=ApiResponse[SchemaCatalogHead])
 def catalog_head(
+    request: Request,
     response: Response,
     if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
 ) -> ApiResponse[SchemaCatalogHead] | Response:
     """Catalog 全体を decode せず active metadata だけを返す。"""
-    head = nl2sql_service.get_catalog_head()
+    scope = _scope(request)
+    head = (
+        nl2sql_service.get_catalog_head()
+        if scope is None
+        else nl2sql_service.scoped_catalog_head(scope)
+    )
     quoted_etag = f'"{head.etag}"'
     if head.etag and if_none_match == quoted_etag:
         return Response(status_code=304, headers={"ETag": quoted_etag})
@@ -63,6 +99,7 @@ def catalog_head(
 
 @router.get("/objects", response_model=ApiResponse[SchemaObjectPage])
 def search_objects(
+    request: Request,
     response: Response,
     paging: Annotated[CursorParams, Depends(cursor_params(max_limit=100))],
     q: str = "",
@@ -73,7 +110,9 @@ def search_objects(
     include_counts: bool = True,
     if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
 ) -> ApiResponse[SchemaObjectPage] | Response:
-    """Schema picker 用 keyset page。"""
+    """Schema picker 用 keyset page。業務プロファイルを指定すると、その対象だけを返す。"""
+    if profile_id:
+        assert_profile_access(request, profile_id)
     if row_state not in {"", "all", "with_rows", "empty_rows", "unknown_rows"}:
         raise HTTPException(status_code=422, detail="row_state が不正です。")
     physical = get_settings().oracle_deepsec_enabled
@@ -88,6 +127,7 @@ def search_objects(
             query_scope="physical" if physical else "all",
             row_state=row_state,
             include_counts=include_counts,
+            scope=_scope(request),
         )
     except InvalidCursorError as exc:
         raise invalid_cursor_exception(exc) from exc
@@ -104,8 +144,7 @@ def search_objects(
                 ],
             }
         )
-    suffix = "-physical" if physical else ""
-    quoted_etag = f'"schema-{page.catalog_version}{suffix}"'
+    quoted_etag = object_page_etag(page)
     if if_none_match == quoted_etag:
         return Response(status_code=304, headers={"ETag": quoted_etag})
     response.headers["ETag"] = quoted_etag
@@ -116,6 +155,7 @@ def search_objects(
 def object_detail(
     owner: str,
     object_name: str,
+    request: Request,
     response: Response,
     if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
 ) -> ApiResponse[SchemaObjectDetail] | Response:
@@ -123,13 +163,19 @@ def object_detail(
 
     `owner` / `object_name` は Oracle の引用規則で解釈する（引用なしは大文字、
     `"Mixed_Case"` は大文字小文字を保持）。大文字の同名表と取り違えない（#563）。
+    利用者が読める範囲の外の object は、無い object と同じ 404。
     """
     try:
         catalog_owner = normalize_object_part(owner)
         catalog_object_name = normalize_object_part(object_name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    detail = nl2sql_service.get_schema_object(catalog_owner, catalog_object_name)
+    scope = _scope(request)
+    detail = (
+        nl2sql_service.get_schema_object(catalog_owner, catalog_object_name)
+        if scope is None
+        else nl2sql_service.scoped_schema_object(catalog_owner, catalog_object_name, scope)
+    )
     if detail is None:
         raise HTTPException(status_code=404, detail="Schema object が見つかりません。")
     if get_settings().oracle_deepsec_enabled:
@@ -152,14 +198,16 @@ def object_detail(
     response_model=ApiResponse[SchemaRefreshJob],
     status_code=status.HTTP_202_ACCEPTED,
 )
-def start_refresh_job(payload: SchemaRefreshRequest | None = None) -> ApiResponse[SchemaRefreshJob]:
+def start_refresh_job(
+    request: Request, payload: SchemaRefreshRequest | None = None
+) -> ApiResponse[SchemaRefreshJob]:
     """既存の権限で永続jobを投入し、明示対象は別jobへの合流を拒否する。"""
-    request = payload or SchemaRefreshRequest()
+    refresh = payload or SchemaRefreshRequest()
     try:
         job = nl2sql_service.start_schema_refresh_job(
-            mode=request.mode,
-            target_objects=request.target_objects,
-            allow_coalesce=request.mode != SchemaRefreshMode.TARGETED,
+            mode=refresh.mode,
+            target_objects=refresh.target_objects,
+            allow_coalesce=refresh.mode != SchemaRefreshMode.TARGETED,
         )
     except SchemaRefreshActiveJobConflict as exc:
         raise HTTPException(
@@ -180,24 +228,27 @@ def start_refresh_job(payload: SchemaRefreshRequest | None = None) -> ApiRespons
                 "message_ja": "指定対象を解決できませんでした。対象を確認してください。",
             },
         ) from exc
-    return ApiResponse(data=job)
+    return ApiResponse(data=_scoped_job(job, _scope(request)))
 
 
 @router.get(
     "/refresh-jobs/active",
     response_model=ApiResponse[SchemaRefreshActiveJobData],
 )
-def active_refresh_job() -> ApiResponse[SchemaRefreshActiveJobData]:
+def active_refresh_job(request: Request) -> ApiResponse[SchemaRefreshActiveJobData]:
     """画面移動・再読込後も追跡できる実行中 job を返す。"""
 
+    job = nl2sql_service.get_active_schema_refresh_job()
     return ApiResponse(
-        data=SchemaRefreshActiveJobData(active_job=nl2sql_service.get_active_schema_refresh_job())
+        data=SchemaRefreshActiveJobData(
+            active_job=_scoped_job(job, _scope(request)) if job else None
+        )
     )
 
 
 @router.get("/refresh-jobs/{job_id}", response_model=ApiResponse[SchemaRefreshJob])
-def refresh_job(job_id: str) -> ApiResponse[SchemaRefreshJob]:
+def refresh_job(job_id: str, request: Request) -> ApiResponse[SchemaRefreshJob]:
     job = nl2sql_service.get_schema_refresh_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Schema refresh job が見つかりません。")
-    return ApiResponse(data=job)
+    return ApiResponse(data=_scoped_job(job, _scope(request)))

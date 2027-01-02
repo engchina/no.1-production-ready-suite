@@ -13,7 +13,7 @@ from typing import Protocol
 from fastapi import HTTPException, Request
 
 from app.security.domain import Principal
-from app.security.permissions import PROFILE_MANAGE_PERMISSION
+from app.security.permissions import PROFILE_MANAGE_PERMISSION, SCHEMA_MANAGE_PERMISSIONS
 
 from .models import Nl2SqlProfile
 
@@ -40,6 +40,26 @@ def allowed_profile_ids_for_request(request: Request, service: _ProfileLister) -
     if principal.has_permission(PROFILE_MANAGE_PERMISSION):
         return {profile.id for profile in service.list_profiles(include_archived=False)}
     return set(principal.allowed_profile_ids)
+
+
+class _ProfileScopeResolver(_ProfileLister, Protocol):
+    def profile_object_scope(self, profile_ids: set[str]) -> set[str]: ...
+
+
+def schema_scope_for_request(request: Request, service: _ProfileScopeResolver) -> set[str] | None:
+    """利用者が読める DB 構造の範囲（`OWNER.OBJECT` の集合）。None は全体。
+
+    DB 構造を扱う管理の権限を持つ人は全体、ほかの利用者は使える業務プロファイルの対象の和で、
+    「SQL を直接実行」で実行できる範囲と同じになる。
+    """
+
+    principal = principal_from_request(request)
+    if principal is not None and any(
+        principal.has_permission(code) for code in SCHEMA_MANAGE_PERMISSIONS
+    ):
+        return None
+    profile_ids = allowed_profile_ids_for_request(request, service)
+    return None if profile_ids is None else service.profile_object_scope(profile_ids)
 
 
 def profile_access_denied() -> HTTPException:

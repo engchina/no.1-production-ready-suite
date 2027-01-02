@@ -6,7 +6,14 @@ import re
 
 from app.settings import get_settings
 
-from .models import SchemaCatalog, SchemaColumn, SchemaObjectPage, SchemaTable
+from .models import (
+    SchemaCatalog,
+    SchemaColumn,
+    SchemaObjectPage,
+    SchemaTable,
+    SchemaViewDependency,
+)
+from .object_identity import catalog_match_key
 
 # 名前に含むと Oracle の内部 object とみなす文字（例: Oracle Text の索引の内部表 `DR$…$B`、
 # vector 索引の内部表 `VECTOR$…$HNSW_CHECKPOINTS`。owner 名にも使う）。
@@ -210,6 +217,49 @@ def physical_catalog_table(table: SchemaTable) -> SchemaTable:
             for detail in table.constraint_details
             if detail.constraint_type in {"P", "U", "R"}
         ],
+    )
+
+
+def scoped_catalog_table(
+    table: SchemaTable, dependencies: list[SchemaViewDependency], scope: set[str]
+) -> tuple[SchemaTable, list[SchemaViewDependency]]:
+    """読める範囲（`OWNER.OBJECT` の集合）の外の object の名前を含む項目を除く。
+
+    外部キーは参照先、ビューの定義は参照する object がすべて範囲の中にあるときだけ残す。
+    """
+
+    hidden_keys = {
+        detail.constraint_name
+        for detail in table.constraint_details
+        if detail.constraint_type == "R"
+        and catalog_match_key(detail.referenced_owner or table.owner, detail.referenced_table or "")
+        not in scope
+    }
+    visible = [
+        item
+        for item in dependencies
+        if catalog_match_key(item.referenced_owner, item.referenced_name) in scope
+    ]
+    # 参照する object が分からない定義も残さない。
+    keep_definition = bool(dependencies) and len(visible) == len(dependencies)
+    return (
+        table.model_copy(
+            update={
+                "constraint_details": [
+                    detail
+                    for detail in table.constraint_details
+                    if detail.constraint_name not in hidden_keys
+                ],
+                # 制約の文は「名前 種類(列)」。
+                "constraints": [
+                    text
+                    for text in table.constraints
+                    if not any(f"{text} ".startswith(f"{name} ") for name in hidden_keys)
+                ],
+                "view_definition": table.view_definition if keep_definition else "",
+            }
+        ),
+        visible,
     )
 
 

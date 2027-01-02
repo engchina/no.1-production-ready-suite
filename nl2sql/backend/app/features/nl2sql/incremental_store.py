@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, suppress
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Literal, NamedTuple, Protocol, cast
 
 from pr_backend_core.api import (
     InvalidCursorError,
@@ -41,6 +41,7 @@ from pr_backend_core.text_match import contains_match, match_contains_sql, match
 from .incremental_observability import record_cache, record_repository
 from .japanese_collation import japanese_collation_key
 from .models import (
+    DbAdminObjectPage,
     Nl2SqlProfile,
     ProfileSummary,
     ProfileSummaryPage,
@@ -740,6 +741,14 @@ def _etag(payload: Mapping[str, Any], version: int) -> str:
     return hashlib.sha256(_canonical_json(data).encode("utf-8")).hexdigest()
 
 
+def object_page_etag(page: SchemaObjectPage | DbAdminObjectPage) -> str:
+    """オブジェクトの一覧の ETag。返す中身から作る（#7803）。
+
+    カタログの版だけでは、業務プロファイルの対象や利用者の権限が変わっても同じ値になる。
+    """
+    return f'"{_etag(page.model_dump(mode="json"), page.catalog_version)}"'
+
+
 def encode_keyset_cursor(*parts: str) -> str:
     """keyset（並び順のキーの組）のカーソル。共通の codec（`encode_cursor`。#1266）で作る。"""
     return encode_cursor({"after": list(parts)})
@@ -925,6 +934,31 @@ def _profile_summary(profile: Nl2SqlProfile) -> ProfileSummary:
     )
 
 
+class SchemaOwnerCounts(NamedTuple):
+    """保存済みの DB 構造の、owner ごとの件数。"""
+
+    owner: str
+    table_count: int
+    view_count: int
+    column_count: int
+
+
+def _allowed_objects_condition(pairs: Sequence[tuple[str, str]], binds: dict[str, Any]) -> str:
+    """`_allowed_schema_object_pairs` の object だけに絞る条件（`o` の別名）。値は binds に足す。"""
+
+    binds["allowed_names_json"] = json.dumps(
+        [{"owner": owner_name, "name": name} for owner_name, name in pairs],
+        ensure_ascii=False,
+    )
+    return (
+        "EXISTS (SELECT 1 FROM JSON_TABLE(:allowed_names_json, '$[*]' "
+        "COLUMNS (ALLOWED_OWNER VARCHAR2(128) PATH '$.owner', "
+        "ALLOWED_NAME VARCHAR2(128) PATH '$.name')) allowed "
+        "WHERE allowed.ALLOWED_NAME = o.OBJECT_NAME AND "
+        "(allowed.ALLOWED_OWNER IS NULL OR allowed.ALLOWED_OWNER = o.OWNER_NAME))"
+    )
+
+
 class IncrementalNl2SqlRepository(Protocol):
     """Service が依存する増分 store contract。"""
 
@@ -985,6 +1019,8 @@ class IncrementalNl2SqlRepository(Protocol):
         row_state: str = "",
         include_counts: bool = True,
     ) -> SchemaObjectPage: ...
+
+    def schema_owner_counts(self, allowed_names: set[str]) -> list[SchemaOwnerCounts]: ...
 
     def get_schema_object(self, owner: str, object_name: str) -> SchemaObjectDetail | None: ...
 
@@ -1450,6 +1486,20 @@ class MemoryIncrementalNl2SqlRepository:
                 refreshed_at=self._catalog.refreshed_at,
                 catalog_version=self._catalog_version,
             )
+
+    def schema_owner_counts(self, allowed_names: set[str]) -> list[SchemaOwnerCounts]:
+        counts: dict[str, list[int]] = {}
+        with self._lock:
+            for table in self._catalog.tables:
+                if not is_user_visible_schema_object(table.owner, table.table_name) or not (
+                    catalog_match_key(table.table_name) in allowed_names
+                    or catalog_match_key(table.owner, table.table_name) in allowed_names
+                ):
+                    continue
+                values = counts.setdefault(table.owner, [0, 0, 0])
+                values[table.table_type.upper() in {"VIEW", "MATERIALIZED VIEW"}] += 1
+                values[2] += len(table.columns)
+        return [SchemaOwnerCounts(owner, *values) for owner, values in sorted(counts.items())]
 
     def get_schema_object(self, owner: str, object_name: str) -> SchemaObjectDetail | None:
         if not is_user_visible_schema_object(owner, object_name):
@@ -2507,17 +2557,7 @@ class OracleIncrementalNl2SqlRepository:
                 if include_counts:
                     return SchemaObjectPage(catalog_version=self.get_catalog_head().catalog_version)
                 return SchemaObjectPage(total=None, counts_included=False)
-            where.append(
-                "EXISTS (SELECT 1 FROM JSON_TABLE(:allowed_names_json, '$[*]' "
-                "COLUMNS (ALLOWED_OWNER VARCHAR2(128) PATH '$.owner', "
-                "ALLOWED_NAME VARCHAR2(128) PATH '$.name')) allowed "
-                "WHERE allowed.ALLOWED_NAME = o.OBJECT_NAME AND "
-                "(allowed.ALLOWED_OWNER IS NULL OR allowed.ALLOWED_OWNER = o.OWNER_NAME))"
-            )
-            binds["allowed_names_json"] = json.dumps(
-                [{"owner": owner_name, "name": name} for owner_name, name in pairs],
-                ensure_ascii=False,
-            )
+            where.append(_allowed_objects_condition(pairs, binds))
         base_where = " AND ".join(where)
         sql = (
             "SELECT o.OWNER_NAME, o.OBJECT_NAME, o.OBJECT_TYPE, o.LOGICAL_NAME, "  # nosec B608
@@ -2590,6 +2630,39 @@ class OracleIncrementalNl2SqlRepository:
             refreshed_at=str(count_row[4] or "") if count_row else "",
             catalog_version=int(count_row[3] or 0) if count_row else 0,
         )
+
+    def schema_owner_counts(self, allowed_names: set[str]) -> list[SchemaOwnerCounts]:
+        """`allowed_names` の object だけを数えた、owner ごとの件数（0 件の owner は無い）。"""
+
+        pairs = _allowed_schema_object_pairs(allowed_names)
+        if not pairs:
+            return []
+        binds: dict[str, Any] = {}
+        where = [
+            *user_visible_object_sql_filters(
+                object_column="o.OBJECT_NAME", owner_column="o.OWNER_NAME"
+            ),
+            _allowed_objects_condition(pairs, binds),
+        ]
+        with self._connection_factory() as connection, connection.cursor() as cursor:
+            execute_with_clob(
+                cursor,
+                "SELECT o.OWNER_NAME, "  # nosec B608
+                "SUM(CASE WHEN o.OBJECT_TYPE IN ('VIEW', 'MATERIALIZED VIEW') "
+                "THEN 0 ELSE 1 END) TABLE_COUNT, "
+                "SUM(CASE WHEN o.OBJECT_TYPE IN ('VIEW', 'MATERIALIZED VIEW') "
+                "THEN 1 ELSE 0 END) VIEW_COUNT, "
+                "SUM(NVL(o.COLUMN_COUNT, 0)) COLUMN_COUNT "
+                "FROM NL2SQL_SCHEMA_OBJECTS o WHERE "
+                + " AND ".join(where)
+                + " GROUP BY o.OWNER_NAME ORDER BY o.OWNER_NAME",
+                binds,
+            )
+            rows = cursor.fetchall()
+        record_repository("schema_owner_counts", rows=len(rows))
+        return [
+            SchemaOwnerCounts(str(row[0]), int(row[1]), int(row[2]), int(row[3])) for row in rows
+        ]
 
     def get_schema_object(self, owner: str, object_name: str) -> SchemaObjectDetail | None:
         if not is_user_visible_schema_object(owner, object_name):

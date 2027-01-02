@@ -13,7 +13,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
-from fastapi import HTTPException, Response
+from fastapi import HTTPException, Request, Response
 from pr_backend_core.api import CursorParams
 
 from app import settings as app_settings_module
@@ -2383,7 +2383,10 @@ def test_select_ai_job_tracks_timing() -> None:
 def test_schema_objects_invalid_profile_returns_400() -> None:
     with pytest.raises(HTTPException) as exc:
         schema_router.search_objects(
-            Response(), CursorParams(cursor=None, limit=50), profile_id="missing-profile"
+            Request({"type": "http"}),
+            Response(),
+            CursorParams(cursor=None, limit=50),
+            profile_id="missing-profile",
         )
     assert exc.value.status_code == 400
     assert "業務プロファイル" in str(exc.value.detail)

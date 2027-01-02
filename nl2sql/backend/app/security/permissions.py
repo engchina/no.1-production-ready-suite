@@ -386,6 +386,14 @@ BUSINESS_MODEL_MENUS = frozenset(
         "menu.global_rules",
     }
 )
+# DB 構造の全体を扱う人（データ準備・業務プロファイルの管理・DB の設定）。DB 構造の参照 API
+# （`/schema/*`）で全体を読める。ほかの利用者は、使える業務プロファイルの対象だけを読める。
+SCHEMA_MANAGE_PERMISSIONS = DATA_PREP_MENUS | {
+    "menu.db_admin_chat",
+    PROFILE_MANAGE_PERMISSION,
+    "menu.settings_database",
+    "menu.settings_system_tables",
+}
 SCHEMA_READ_MENUS = frozenset(
     {
         "menu.query",

@@ -1,10 +1,10 @@
 ---
 title: "アプリケーション認証・RBAC・Deep Data Security 運用ガイド"
-version: 2.3.0
+version: 2.4.0
 status: approved
 owner: nl2sql
 created: 2026-07-21
-updated: 2026-12-30
+updated: 2027-01-03
 ---
 
 # アプリケーション認証・RBAC・Deep Data Security 運用ガイド
@@ -26,6 +26,8 @@ RBAC は画面表示用の `menu.*` と、API/データ利用用の capability p
 一方で full profile detail、作成、更新、削除、import/export、Oracle sync は
 `nl2sql.profiles.manage` を要求する。`nl2sql.profiles.manage` は `nl2sql.profiles.read` を継承する。
 schema refresh は `nl2sql.schema.refresh`、schema 参照は `nl2sql.schema.read` とし、refresh は read を継承する。
+schema 参照で読めるのは、使える業務プロファイルの対象の和（「SQL を直接実行」で実行できる範囲と同じ）。
+DB 構造を扱う管理の権限を持つ人は全体を読む（[security-contracts.md](./agents/security-contracts.md)「DB 構造（表・ビュー・列）の読み取りの範囲」）。
 
 同じ方針で、SQL 生成と SELECT SQL 実行も capability を分ける。`menu.query` は
 `nl2sql.query.generate` / `nl2sql.sql.execute` / `nl2sql.feedback.write` を継承し、SQL 生成 API、
