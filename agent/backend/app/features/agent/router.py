@@ -2211,7 +2211,7 @@ async def _check_file_scope(
         rag_scope = version.data_scopes.get(RAG_CONNECTION_ID)
         if rag_scope is not None and scope.search_answer_profile_id not in rag_scope.profile_ids:
             raise HTTPException(status_code=422, detail=SELECTED_PROFILE_FORBIDDEN_MESSAGE)
-    source = _readable_run(request, scope.source_run_id) if scope.source_run_id else None
+    source = _operable_run(request, scope.source_run_id) if scope.source_run_id else None
     viewer = _run_creator_user_uuid(request) or ""
     limit = await run_in_threadpool(selection_limit, source, viewer)
     if limit is None:
@@ -2349,7 +2349,7 @@ async def get_thread(
         )
     except ThreadNotFoundError as exc:
         raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
-    _require_agent_access(request, thread.agent_id)
+    _require_agent_readable(request, thread.agent_id, thread.owner_user_uuid)
     return ApiResponse(data=await _thread_view(request, thread))
 
 
@@ -2397,7 +2397,7 @@ async def _own_thread(thread_id: str, request: Request, run_id: str | None) -> T
         raise HTTPException(status_code=404, detail="会話が見つかりません。") from exc
     if run_id and run_id not in {run.id for run in thread.runs}:
         raise HTTPException(status_code=404, detail="会話が見つかりません。")
-    _require_agent_access(request, thread.agent_id)
+    _require_agent_readable(request, thread.agent_id, thread.owner_user_uuid)
     return thread
 
 
@@ -2554,7 +2554,7 @@ async def delete_thread(thread_id: str, request: Request) -> ApiResponse[None]:
         thread = await run_in_threadpool(
             runtime_repository.get_thread, thread_id, user_uuid=user_uuid, all_users=all_users
         )
-        _require_agent_access(request, thread.agent_id)
+        _require_agent_readable(request, thread.agent_id, thread.owner_user_uuid)
         await run_in_threadpool(
             runtime_repository.delete_thread,
             thread_id,
@@ -2665,7 +2665,7 @@ async def put_run_feedback(
     付けられない（403。#3244）。ほかの利用者の Run は 404。RAG を使った回答は、評価だけを先に
     保存し、理由は後から足せる（資料を選んで送り直す面と同じ場所で評価する。#6057）。
     """
-    run = _readable_run(request, run_id)
+    run = _operable_run(request, run_id)
     if not _run_content_addable_by(request, run):
         _raise_others_content_forbidden()
     user_uuid = _run_creator_user_uuid(request)
@@ -3919,10 +3919,11 @@ async def _operation_run(request: Request, run: RunState) -> RunState:
 
 
 def _readable_run(request: Request, run_id: str) -> RunState:
-    """「AI 活用」の画面が読む・操作する Run（#1889）。
+    """「AI 活用」の画面が読む Run（#1889）。
 
     無い・ほかの利用者の Run（system_admin でない利用者）は 404（存在を漏らさない）、業務 Agent の
-    対象外は 403。実行履歴・承認・チャットの Run の詳細・成果物・イベント・操作が同じ判定を使う。
+    対象外は 403（削除した業務 Agent の自分の Run は読める。D-7699）。実行履歴・承認・チャットの
+    Run の詳細・成果物・イベントが同じ判定を使う。操作は `_operable_run`。
     """
     try:
         run = runtime_repository.get_run(run_id)
@@ -3930,6 +3931,13 @@ def _readable_run(request: Request, run_id: str) -> RunState:
         raise HTTPException(status_code=404, detail=RUN_NOT_FOUND_MESSAGE) from exc
     if not _run_visible_to(request, run):
         raise HTTPException(status_code=OWNER_NOT_FOUND_STATUS, detail=RUN_NOT_FOUND_MESSAGE)
+    _require_agent_readable(request, run.agent_id, run_thread_owner(run))
+    return run
+
+
+def _operable_run(request: Request, run_id: str) -> RunState:
+    """「AI 活用」の画面が操作する Run（読める Run のうち、今使える業務 Agent のもの。D-7699）。"""
+    run = _readable_run(request, run_id)
     _require_agent_access(request, run.agent_id)
     return run
 
@@ -4037,7 +4045,7 @@ async def cancel_run(
     request: Request,
     _: None = Depends(require_operator),
 ) -> ApiResponse[RunState]:
-    run = _readable_run(request, run_id)
+    run = _operable_run(request, run_id)
     try:
         # 終了した Run は取り消さない（完了の結果を取消済みで上書きしない。#911）。
         if run.status in _TERMINAL_RUN_STATUSES:
@@ -4078,7 +4086,7 @@ async def decide_confirmation(
     404）。やめる（取り消し）は運用の操作で、Run を読める利用者ができる（質問は画面が入力欄に
     戻す）。
     """
-    run = _readable_run(request, run_id)
+    run = _operable_run(request, run_id)
     confirmation = next((item for item in run.confirmations if item.id == confirmation_id), None)
     if (
         confirmation is not None
@@ -4162,7 +4170,7 @@ async def resume_run(
     request: Request,
     _: None = Depends(require_operator),
 ) -> ApiResponse[RunState]:
-    run = _readable_run(request, run_id)
+    run = _operable_run(request, run_id)
     # Run の利用者の権限で実行し直すので、承認と同じく実行した利用者と system_admin だけ
     # （会話の持ち主でも、ほかの人が実行した Run は 404。#1928）。
     if not _run_approvable_by(request, run):
@@ -4197,7 +4205,7 @@ async def replay_run(
     confirm_outcome_unknown: bool = False,
     _: None = Depends(require_operator),
 ) -> ApiResponse[RunState]:
-    run = _readable_run(request, run_id)
+    run = _operable_run(request, run_id)
     # 再実行は新しい論理操作（新しい操作の ID）なので、元の Run の結果不明の書き込みは重複を
     # 防げない（#2601）。相手で照合したと明示した（`confirm_outcome_unknown=true`）ときだけ始める。
     # 実行中の書き込み（まだ結果が届いていない）も、再実行から見れば結果不明として扱う。
@@ -5716,6 +5724,24 @@ def _require_agent_access(request: Request, agent_id: str) -> None:
     if _agent_allowed(request, agent_id):
         return
     raise HTTPException(status_code=403, detail=AGENT_FORBIDDEN_MESSAGE)
+
+
+def _require_agent_readable(request: Request, agent_id: str, owner_user_uuid: str | None) -> None:
+    """会話・Run を読む・書き出す・消すときの、業務 Agent の対象範囲の判定（D-7699）。
+
+    削除した業務 Agent は誰の範囲にも入らないので、持ち主本人の会話・Run だけは通す。残っている
+    業務 Agent の範囲から外れた利用者は、自分の会話でも今までどおり 403。
+    """
+    if _agent_allowed(request, agent_id):
+        return
+    viewer = _run_creator_user_uuid(request)
+    if viewer and owner_user_uuid == viewer and _agent_deleted(agent_id):
+        return
+    raise HTTPException(status_code=403, detail=AGENT_FORBIDDEN_MESSAGE)
+
+
+def _agent_deleted(agent_id: str) -> bool:
+    return all(agent.id != agent_id for agent in runtime_repository.list_agents())
 
 
 def _agent_allowed(request: Request, agent_id: str) -> bool:

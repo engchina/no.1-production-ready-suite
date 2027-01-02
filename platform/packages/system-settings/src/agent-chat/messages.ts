@@ -45,6 +45,9 @@ export const AGENT_CHAT_MESSAGES = {
   "chat.agentUnavailable.title": "この会話の業務 Agent は削除されたか、使えません",
   "chat.agentUnavailable.message":
     "会話は閲覧だけできます。続けて質問するときは、新しい会話を始めてください。",
+  // 自分の会話（ダウンロードと削除もできる。D-7699）。
+  "chat.agentUnavailable.ownMessage":
+    "会話の閲覧・ダウンロード・削除だけできます。続けて質問するときは、新しい会話を始めてください。",
   // 選んだ業務 Agent が削除されたスキルを選んでいる（#5342）。送信は止めず、失敗しうることを送信の前に示す。
   "chat.agentSkillUnavailable.title": "この業務 Agent は削除されたスキルを選んでいます",
   "chat.agentSkillUnavailable.message":

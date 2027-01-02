@@ -276,7 +276,8 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 | `conversationTitle` / `conversationTitleLoading` | `string \| null` / `boolean` | — / `false` | 上端の行の会話の名前。名前が無く読み込み中なら `Skeleton`、どちらでもなければ何も出さない |
 | `newConversation` | `{ label, onClick, disabled?, result? }` | — | 上端の行の右端の「新しい会話」（`MessageSquarePlus`）。`result` は操作の結果（会話を作れなかったときの `ApiErrorBanner` など）で、上端の行の直下に全幅で出す（messaging.md §10.1。#6207） |
 | `share` | `ReactNode` | — | 「ダウンロード」の左に置く `ChatShareButton`（#7303）。「チャットの共有」の権限が無い人・閲覧だけの会話・業務 Agent の「試す」では渡さない。渡すと、上端の行が狭いとき（`@md` 未満）は操作のボタンが 2 行目になる |
-| `download` | `ReactNode` | — | 「新しい会話」の左に置く、会話全体の `ChatDownloadMenu`（#7302）。閲覧だけの会話では渡さない |
+| `download` | `ReactNode` | — | 「新しい会話」の左に置く、会話全体の `ChatDownloadMenu`（#7302）。閲覧だけの会話では渡さない。業務 Agent が削除された・使えない自分の会話には渡す（D-7699） |
+| `remove` | `ReactNode` | — | 「ダウンロード」の右に置く会話の「削除」（D-7699）。業務 Agent が削除された・使えない自分の会話だけで渡す（会話の履歴に並ばないため）。中身は履歴の行と同じ `useChatHistoryActions` の `renderActions`。渡すと、`share` と同じく狭い行では操作のボタンを 2 行目に分ける |
 | `historyToggleDisabled` | `boolean` | `false` | 履歴の開閉を押せない間（対象の一覧の読み込み中など。#1153） |
 | `logLabel` / `logRef` | `string` / `Ref<HTMLDivElement>` | — | 会話の欄（`role="log"`）の名前と要素 |
 | `children` | `ReactNode` | — | 会話の欄の中身 |
@@ -657,7 +658,7 @@ onError: (error) => {
 | `ActionMenuButton`（secondary・sm・`Download`）を使い、項目は Word・Excel の 2 つ | 質問テンプレートなどの書き出しと同じ形にする |
 | メニューは画面全体の空きで置く（`boundary="viewport"`） | スマートフォンでは会話の欄が低く、欄の内側に収めると項目が切れる |
 | 会話全体は `ChatLayout` の `download`、1 つの回答は `ChatAnswerBody` の `actions` に置く。完了した回答にだけ出す | 保存する範囲を置き場所で示す。失敗・停止・作成中の回答は、単独で保存する中身が無い（会話全体には理由が入る） |
-| 閲覧だけの会話・業務 Agent の「試す」には出さない | 他の利用者の会話は API も 404（D-3244） |
+| 閲覧だけの会話・業務 Agent の「試す」には出さない。業務 Agent が削除された・使えない自分の会話には出す（D-7699） | 他の利用者の会話は API も 404（D-3244） |
 
 - 単体テストは `packages/ui/tests/chat-download-menu.test.tsx`。e2e は Agent `e2e/chat-branches.spec.ts`・NL2SQL `tests/e2e/db-admin-chat.spec.ts` の「#7302」（desktop と 375px）。
 

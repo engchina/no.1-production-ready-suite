@@ -994,7 +994,9 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       void queryClient.invalidateQueries({ queryKey: ["threads"] });
     },
      // 他の利用者の会話（system_admin が見る）の名前は持ち主だけが変えられる。削除は出す（#3244）。
+    // 業務 Agent が使えない会話（履歴には並ばない）も、削除だけを出す（D-7699）。
     canRename: (item) =>
+      !conversationAgentUnavailable &&
       historyThreads.data?.items.find((thread) => thread.thread_id === item.id)?.owned !== false,
   });
 
@@ -1096,6 +1098,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const readOnlyThread =
     conversationAgentUnavailable ||
     (Boolean(currentThreadId) && (thread.data?.owned ?? listedOwned) === false);
+  // 業務 Agent が削除された・使えない自分の会話は、質問はできないが、ダウンロードと削除はできる（D-7699）。
+  const ownUnavailableThread = conversationAgentUnavailable && thread.data !== undefined && viewingOwnThread;
   // 分岐の切り替えの間は送らない（切り替える前の分岐に付けない。#7236）。
   const composerBlocked = running || waitingApproval || tryBlocked || branchSwitch.isPending;
   // 編集中は入力欄のモデルが編集する質問のものなので、再送信・確認の取り消し・質問し直しで送らない（#7236）。
@@ -1171,13 +1175,19 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         conversationTitleLoading={Boolean(currentThreadId)}
         download={
           // 他の利用者の会話と「試す」では出さない（持ち主だけ。#7302）。空の会話・回答の作成中は押せない。
-          readOnlyThread || tryTarget ? null : (
+          (readOnlyThread && !ownUnavailableThread) || tryTarget ? null : (
             <ChatDownloadMenu
               scope="conversation"
               disabled={!currentThreadId || !lastRunId || stoppable || branchSwitch.isPending}
               onDownload={(format) => agentApi.exportThread(currentThreadId ?? "", lastRunId ?? "", format)}
             />
           )
+        }
+        remove={
+          // 会話の履歴に並ばないので、履歴の行と同じ「削除」を上端の行に出す（D-7699）。
+          ownUnavailableThread && currentThreadId
+            ? historyActions.renderActions({ id: currentThreadId, title: currentThreadTitle ?? "" })
+            : undefined
         }
         share={
           // 自分の会話だけ。押せない間は「ダウンロード」と同じ。
@@ -1220,7 +1230,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 // 業務 Agent が削除された・使えない会話（#3356）は、その理由と続け方を出す。
                 labels={
                   conversationAgentUnavailable
-                    ? { title: t("chat.agentUnavailable.title"), message: t("chat.agentUnavailable.message") }
+                    ? { title: t("chat.agentUnavailable.title"), message: t(ownUnavailableThread ? "chat.agentUnavailable.ownMessage" : "chat.agentUnavailable.message") }
                     : undefined
                 }
                 testIdPrefix={conversationAgentUnavailable ? "chat-agent-unavailable" : undefined}
@@ -1404,7 +1414,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               latest={index === runs.length - 1 && !pending}
               // 閲覧だけの会話（#3244）では、確認への回答・確認の取り消しの操作・評価を出さない。
               readOnly={readOnlyThread}
-              downloadable={!readOnlyThread && !tryTarget}
+              downloadable={(!readOnlyThread || ownUnavailableThread) && !tryTarget}
               cancelDisabled={resendBlocked || threadLoading || threadFailed}
               onCancelClarification={cancelClarification}
               confirmationDisabled={
