@@ -9,7 +9,7 @@ updated: 2027-01-02
 
 # 回答前の確認（Confirm before answer。#1839）
 
-利用者の質問が曖昧なとき、回答（NL2SQL は SQL の生成）の前にシステムから確かめる仕組みの、3 製品共通の振る舞いの正本。部品は `@production-ready/ui` の `ClarificationCard`（確認のカード）と `ClarificationRecord`（会話に残す表示）で、見た目と props は [design-system README §4「`ClarificationCard` / `ClarificationRecord`」](../design-system/README.md) と [components-chat.md](../design-system/components-chat.md#clarificationcard--clarificationrecord--新規1839) にある。
+利用者の質問が曖昧なとき、回答（NL2SQL は SQL の生成）の前にシステムから確かめる仕組みの、3 製品共通の振る舞いの正本。部品は `@production-ready/ui` の `ClarificationCard`（確認のカード）と `ClarificationRecord`（会話に残す表示）で、見た目と props は [design-system README §4「`ClarificationCard` / `ClarificationRecord`」](../design-system/README.md) と [components-chat-answer.md](../design-system/components-chat-answer.md#clarificationcard--clarificationrecord--新規1839) にある。
 
 > 確認のカードは共通の `ClarificationCard` に載せ替え済み（#1839 の段 2〜4）。カードを出すのはチャットだけで、NL2SQL の「SQL 生成」の画面には置かない（[D-7445](../../../nl2sql/docs/decisions/D-7445-no-requirement-check-in-query-page.md)。NL2SQL の確認事項は Agent のチャットが出す）。製品の側でカードを包む部品は RAG `components/chat/ClarificationChoice.tsx`、Agent `components/chat/RunConfirmation.tsx`。
 

@@ -29,11 +29,13 @@ updated: 2026-12-31
 | 文書 | 群 |
 |---|---|
 | [components-layout.md](./components-layout.md) | ページの骨格 |
-| [components-fields.md](./components-fields.md) | 入力欄・選択欄 |
+| [components-fields.md](./components-fields.md) | 入力欄 |
+| [components-fields-select.md](./components-fields-select.md) | 選択欄 |
 | [components-controls.md](./components-controls.md) | ボタンと操作の部品 |
 | [components-feedback.md](./components-feedback.md) | 通知・エラー・読み込み中 |
 | [components-lists.md](./components-lists.md) | 一覧 |
 | [components-chat.md](./components-chat.md) | チャット |
+| [components-chat-answer.md](./components-chat-answer.md) | チャットの回答 |
 | [components-runs.md](./components-runs.md) | 実行履歴・処理の経過 |
 | [components-evidence.md](./components-evidence.md) | 根拠・原文のプレビュー |
 
@@ -49,7 +51,7 @@ updated: 2026-12-31
 | Toaster / toast / Banner — 変更（#351 / #411 / #1728） | [components-feedback.md](./components-feedback.md) |
 | CombinedBanner — **新規**（#5183） | [components-feedback.md](./components-feedback.md) |
 | BlockedPageNotice — **新規**（#325） | [components-feedback.md](./components-feedback.md) |
-| SelectField — 変更（#352） | [components-fields.md](./components-fields.md) |
+| SelectField — 変更（#352） | [components-fields-select.md](./components-fields-select.md) |
 | PageHeader の「その他の操作」メニュー — 変更（#363） | [components-layout.md](./components-layout.md) |
 | ToggleChip / Switch — 変更（#364） | [components-controls.md](./components-controls.md) |
 | Tabs — 変更（#364） | [components-layout.md](./components-layout.md) |
@@ -69,8 +71,8 @@ updated: 2026-12-31
 | 必須の表示: RequiredBadge — 変更 / FieldLabel・FieldLegend・Fieldset — **新規**（#531） | [components-fields.md](./components-fields.md) |
 | IdentifierText / IdentifierList — **新規**（#6299） | [components-lists.md](./components-lists.md) |
 | SearchField — **新規**（#535） | [components-lists.md](./components-lists.md) |
-| SearchableSelectField / SearchableMultiSelect — **新規**（#578） | [components-fields.md](./components-fields.md) |
-| TargetSelectField / targetOptions — **新規**（#7501） | [components-fields.md](./components-fields.md) |
+| SearchableSelectField / SearchableMultiSelect — **新規**（#578） | [components-fields-select.md](./components-fields-select.md) |
+| TargetSelectField / targetOptions — **新規**（#7501） | [components-fields-select.md](./components-fields-select.md) |
 | DataLoadFailureState / StaleDataNotice / dataLoadView（#4217） | [components-feedback.md](./components-feedback.md) |
 | ApiErrorBanner / ApiErrorState / presentApiError — **新規**（#900 / #906） | [components-feedback.md](./components-feedback.md) |
 | OpenConversationAction — **新規**（#2343） | [components-runs.md](./components-runs.md) |
@@ -90,11 +92,11 @@ updated: 2026-12-31
 | 間隔を持つ部品と Stack / Row — **新規**（#7515） | [components-layout.md](./components-layout.md) |
 | CodeBlock — **新規**（#7509） | [components-layout.md](./components-layout.md) |
 | RunStopButton — **新規**（#805。#413 で RAG に作った部品を移した） | [components-controls.md](./components-controls.md) |
-| FeedbackControls — **新規**（#805） | [components-chat.md](./components-chat.md) |
+| FeedbackControls — **新規**（#805） | [components-chat-answer.md](./components-chat-answer.md) |
 | useActionPending — **新規**（#819） | [components-controls.md](./components-controls.md) |
 | ChatUserMessage / createOptimisticChatMessage — **新規**（#907） | [components-chat.md](./components-chat.md) |
 | ChatProgress — **新規**（#1145） | [components-runs.md](./components-runs.md) |
-| ResultTable — **新規**（#1154 / #1178。旧名 ChatResultTable） | [components-chat.md](./components-chat.md) |
+| ResultTable — **新規**（#1154 / #1178。旧名 ChatResultTable） | [components-chat-answer.md](./components-chat-answer.md) |
 | ChatLayout / useChatHistoryPanel — **新規**（#1161） | [components-chat.md](./components-chat.md) |
 | ChatComposer / ChatComposerOption — **新規**（#1161） | [components-chat.md](./components-chat.md) |
 | useChatComposerAttachments / ChatAttachmentProvider / chatAttachmentNoticeItem — **新規**（#2517・#7123） | [components-chat.md](./components-chat.md) |
@@ -105,13 +107,13 @@ updated: 2026-12-31
 | ChatTurn / ChatAnswer / ChatPendingTurn — **新規**（#1161） | [components-chat.md](./components-chat.md) |
 | ChatQuestionActions / useChatQuestionRetry — **新規**（#7236） | [components-chat.md](./components-chat.md) |
 | ChatGuardrailNotice / isGuardrailBlockedError — **新規**（#5191） | [components-chat.md](./components-chat.md) |
-| MarkdownText — **新規**（#1808） | [components-chat.md](./components-chat.md) |
-| ClarificationCard / ClarificationRecord — **新規**（#1839） | [components-chat.md](./components-chat.md) |
-| RadioOptionGroup — **新規**（#5340） | [components-fields.md](./components-fields.md) |
+| MarkdownText — **新規**（#1808） | [components-chat-answer.md](./components-chat-answer.md) |
+| ClarificationCard / ClarificationRecord — **新規**（#1839） | [components-chat-answer.md](./components-chat-answer.md) |
+| RadioOptionGroup — **新規**（#5340） | [components-fields-select.md](./components-fields-select.md) |
 | RunHistoryTable / RunHistoryToolbar / RunStatusBadge / RunSummary / RunTimeline / RunDetailLayout — **新規**（#1955） | [components-runs.md](./components-runs.md) |
 | RunEventLog — **新規**（#2386） | [components-runs.md](./components-runs.md) |
 | 回答の根拠と本文の節: AnswerEvidence / EvidenceList / EvidenceCard / AnswerSections — **新規**（#2328。RAG の `AnswerCitations` / `CitationCard` / `AnswerText` から移した） | [components-evidence.md](./components-evidence.md) |
 | 原文のプレビュー: DocumentPreview / PreviewViewer / evidencePreviewFocus — **新規**（#2389。RAG の `DocumentPreview` / `PreviewViewer` / `lib/bbox.ts` / `lib/preview-viewer.ts` から移した） | [components-evidence.md](./components-evidence.md) |
-| 回答の中の SQL: ChatSqlBlock / SqlSafetyBadge — **新規**（#2346。NL2SQL の `ChatScaffold` の `ChatSqlBlock` から移した） | [components-chat.md](./components-chat.md) |
+| 回答の中の SQL: ChatSqlBlock / SqlSafetyBadge — **新規**（#2346。NL2SQL の `ChatScaffold` の `ChatSqlBlock` から移した） | [components-chat-answer.md](./components-chat-answer.md) |
 | 内容の言語: resolveContentLang / detectContentLang / normalizeContentLang — **新規**（#3335） | [components-evidence.md](./components-evidence.md) |
 | 構造化した原文の共通表示（#4888） | [components-evidence.md](./components-evidence.md) |

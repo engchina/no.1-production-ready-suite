@@ -44,11 +44,13 @@ updated: 2026-12-07
 | [design-system/visual-changes.md](./design-system/visual-changes.md) | README §7 の本文: 意図的な見た目の変更の一覧（番号つき）と `packages/ui` の API の非互換の一覧 | 見た目を変える PR を書くとき（行を足す）、QA・レビューで回帰と区別するとき |
 | [design-system/components-reference.md](./design-system/components-reference.md) | 共有 UI の部品の参照の入口（節の名前 → 群ごとの文書の表）。正は `platform/packages/ui/src` | 「components-reference「…」」の参照をたどるとき、部品の props を確かめるとき |
 | [design-system/components-layout.md](./design-system/components-layout.md) | 部品の参照（ページの骨格）: `AppShell` のナビのドロワー・`PageHeader` の「その他の操作」・`Tabs` の変更・`FormActionBar`・`SideSheet`・`ListDetailLayout` | ページの骨格の部品を使う・変える前 |
-| [design-system/components-fields.md](./design-system/components-fields.md) | 部品の参照（入力欄・選択欄）: `SecretField`・`SelectField`・`TextField`・`TextareaField`・必須の表示・`SearchableSelectField`・操作部品の高さと幅・`RadioOptionGroup` など | 入力欄・選択欄を使う・変える前 |
+| [design-system/components-fields.md](./design-system/components-fields.md) | 部品の参照（入力欄）: `SecretField`・`TextField`・`TextareaField`・必須の表示・操作部品の高さと幅・`FileDropzone` など | 入力欄を使う・変える前 |
+| [design-system/components-fields-select.md](./design-system/components-fields-select.md) | 部品の参照（選択欄）: `SelectField`・`SearchableSelectField`・`TargetSelectField`・`RadioOptionGroup` | 選択欄を使う・変える前 |
 | [design-system/components-controls.md](./design-system/components-controls.md) | 部品の参照（ボタンと操作の部品）: `Button` / `ButtonLink`・`ToggleChip` / `Switch`・`Tooltip`・`InfoTip`・`Disclosure`・`CopyButton`・`RunStopButton`・`useActionPending` | ボタン・切り替え・補足の説明・開閉の部品を使う・変える前 |
 | [design-system/components-feedback.md](./design-system/components-feedback.md) | 部品の参照（通知・エラー・読み込み中）: `Toaster` / `Banner`・`CombinedBanner`・`BlockedPageNotice`・読み込み中と一覧の表示密度・読み取りと処理の失敗の部品・`PreconditionBanner`・`SaveErrorBanner` | 通知・失敗・読み込み中の表示を使う・変える前 |
 | [design-system/components-lists.md](./design-system/components-lists.md) | 部品の参照（一覧）: `Pagination`・`DataTable` の一覧用の props・`RowTitleButton`・`SearchField`・`ListToolbar` / `ListPicker`・`ColumnBrowser`・一覧の絞り込み | 一覧・ページ送り・絞り込みを使う・変える前 |
-| [design-system/components-chat.md](./design-system/components-chat.md) | 部品の参照（チャット）: `ChatLayout`・`ChatComposer`・履歴・1 往復の入れ物・`FeedbackControls`・`ResultTable`・`MarkdownText`・`ClarificationCard`・回答の中の SQL | チャットの画面と回答の表示を使う・変える前 |
+| [design-system/components-chat.md](./design-system/components-chat.md) | 部品の参照（チャット）: `ChatLayout`・`ChatComposer`・履歴・1 往復の入れ物・ダウンロード・共有 | チャットの画面を使う・変える前 |
+| [design-system/components-chat-answer.md](./design-system/components-chat-answer.md) | 部品の参照（チャットの回答）: `FeedbackControls`・`ResultTable`・`MarkdownText`・`ClarificationCard`・回答の中の SQL | 回答の表示を使う・変える前 |
 | [design-system/components-runs.md](./design-system/components-runs.md) | 部品の参照（実行履歴・処理の経過）: `ChatProgress`・`RunHistoryTable` などの実行履歴の部品・`RunEventLog`・「会話を開く」「入力を開く」の操作 | 実行履歴・処理の経過の表示を使う・変える前 |
 | [design-system/components-evidence.md](./design-system/components-evidence.md) | 部品の参照（根拠・原文のプレビュー）: 回答の根拠と本文の節・`DocumentPreview` / `PreviewViewer`・内容の言語・構造化した原文の共通表示 | 根拠の一覧・原文のプレビュー・内容の言語の扱いを使う・変える前 |
 | [logging-standard.md](./logging-standard.md) | 診断ログの共通の契約（項目・時刻・相関 ID・event と level・脱機密化・閲覧の手順） | ログの出力・項目・閲覧の script を変える前 |
