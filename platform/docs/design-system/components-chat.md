@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: チャット"
-version: 3.2.0
+version: 3.3.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # 共有 UI の部品の参照: チャット
@@ -292,7 +292,7 @@ const history = useChatHistoryPanel({ inlineOpen: historyOpen, onInlineOpenChang
 |---|---|
 | 履歴は既定で閉じ、lg 以上は開くと 20rem の列で会話の左に並べる。閉じている間も `<aside hidden>` を描く | 多くの利用者は履歴を使わないので会話に面積を渡す（#664）。開閉ボタンの `aria-controls` の先を常に保つ |
 | lg 未満はモーダルの `SideSheet`。開閉は作業状態に残さず、幅が lg を越えたら閉じる | 戻ったとき・再読込でモーダルが画面を塞がない（workspace-state.md）。広げたときにモーダルが残らない |
-| 会話の領域は lg 未満で高さ 70dvh（最小 28rem。入力欄が案内・添付で高くなり、会話の欄が 10rem を切るときだけ伸びる。#7236）、lg 以上で残りの高さ。会話の欄だけがスクロールする | 長い会話でページを伸ばさず、入力欄を常に会話の領域の下に置く（README §4「AppShell」） |
+| 会話の領域は lg 未満で高さ 70dvh（最小 28rem。入力欄が案内・添付で高くなり、会話の欄が 10rem を切るときだけ伸びる。#7236）、lg 以上で残りの高さ（最小 30rem。対象の選択欄の補足の 1 行の分を含む。#7715）。会話の欄だけがスクロールする | 長い会話でページを伸ばさず、入力欄を常に会話の領域の下に置く（README §4「AppShell」） |
 | 上端の行は履歴の開閉（左端）・会話の名前と、右端に対象の選択欄・「共有」・「ダウンロード」・「新しい会話」を置く | 会話名が無くても対象の選択欄を「新しい会話」の側に右寄せする。「共有」と「ダウンロード」は行が 48rem、「新しい会話」は「共有」と並ぶとき 48rem・「ダウンロード」だけと並ぶとき 28rem より狭いとアイコンだけにし（名前は Tooltip）、選択欄の幅を残す（#7302・#7303）。狭い幅では選択欄を縮め、横にはみ出さない。「新しい会話」は 1 か所（#889・#3964） |
 | 文言は翻訳済みを受け、往復の表示・入力欄・履歴の中身は持たない | 業務の語彙と API（SSE・ジョブ・Run）は製品ごとに違う（page-archetypes.md §6.2） |
 
@@ -858,8 +858,8 @@ const labels = clarificationLabels({ stage: "SQL の生成", action: "SQL を生
 | 部品 | 主な props | 説明 |
 |---|---|---|
 | `ChatSqlBlock` | `sql`・`badges`（左の状態）・`actions?`（コピーの右。吹き出しの中なので secondary の sm）・`labels?`・`onCopied?` / `onCopyError?`・`testId?`（`pre` に付く） | 上の行に状態のバッジ・「SQL をコピー」・操作、下に SQL の本文（枠の中で横スクロール） |
-| `SqlSafetyBadge` | `safe`・`executed`・`labels?` | 「安全検査済み・未実行」「安全検査済み・実行済み」（success）・「安全検査でブロック」（danger）。アイコンつき |
+| `SqlSafetyBadge` | `safe`・`executed`・`checked?`・`labels?` | 「安全検査済み・未実行」「安全検査済み・実行済み」（success）・「安全検査でブロック」（danger）。`checked={false}`（Select AI の SQL。#1523）は「安全確認を省略・…」（neutral。#7686）。アイコンつき |
 | `sqlBlockLabels(overrides?)` | — | 3 製品で同じ文言（NL2SQL は辞書の値を渡す） |
 
-- Agent: `system-settings/src/agent-chat/run-tables.ts` の `toolResultSql`（`executable_sql` を優先し、無ければ `generated_sql`。`is_safe`・`status`）。
+- Agent: `system-settings/src/agent-chat/run-tables.ts` の `toolResultSql`（`executable_sql` を優先し、無ければ `generated_sql`。`is_safe`・`safety_check`・`status`）。
 - 単体テストは `packages/ui/tests/chat-sql-block.test.tsx`。

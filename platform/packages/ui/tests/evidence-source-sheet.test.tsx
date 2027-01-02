@@ -166,7 +166,7 @@ describe("EvidenceSourceSheet", () => {
     expect(sheet()!.querySelector('[data-testid="evidence-source-notice"]')).toBeNull();
   });
 
-  it("プレビューを渡すと抜粋と頁・章節のチップを既定で閉じた開閉に入れ、要約の下にプレビューの領域を置く（#2502）", () => {
+  it("プレビューを渡すと抜粋とページ・章節のチップを既定で閉じた開閉に入れ、要約の下にプレビューの領域を置く（#2502）", () => {
     act(() => root.render(<Harness preview />));
     click($('[data-testid="open-0"]')!);
     const panel = sheet()!;
@@ -177,7 +177,7 @@ describe("EvidenceSourceSheet", () => {
     expect(summary.querySelector('[data-testid="citation-score-panel"]')?.textContent).toContain("0.810");
     const details = summary.querySelector<HTMLDetailsElement>('[data-testid="evidence-excerpt-details"]')!;
     expect(details.open).toBe(false);
-    expect(details.querySelector('[data-testid="evidence-excerpt-toggle"]')?.textContent).toBe("抜粋と頁・章節");
+    expect(details.querySelector('[data-testid="evidence-excerpt-toggle"]')?.textContent).toBe("抜粋とページ・章節");
     expect(details.querySelector('[data-testid="citation-text"]')?.textContent).toBe("合成の抜粋 1");
     expect(details.querySelector('[data-testid="evidence-chips"]')?.textContent).toContain("p.3");
     click(details.querySelector('[data-testid="evidence-excerpt-toggle"]')!);
@@ -195,7 +195,7 @@ describe("EvidenceSourceSheet", () => {
     click(details.querySelector('[data-testid="evidence-excerpt-toggle"]')!);
     const scroll = details.querySelector<HTMLElement>('[data-testid="evidence-excerpt-scroll"]')!;
     expect(scroll.getAttribute("role")).toBe("region");
-    expect(scroll.getAttribute("aria-label")).toBe("抜粋と頁・章節");
+    expect(scroll.getAttribute("aria-label")).toBe("抜粋とページ・章節");
     expect(scroll.className).toContain("max-h-[18dvh]");
     expect(scroll.className).toContain("sm:max-h-[min(20rem,28dvh)]");
     expect(scroll.className).toContain("overflow-y-auto");

@@ -40,6 +40,8 @@ _MAX_PARALLEL_CONNECTIONS = 8
 
 class ToolPolicyTool(BaseModel):
     name: str
+    # 人が読む表示名（モデルには渡さない。無ければ None）。
+    title: str | None = None
     description: str = ""
     # `control-plane`（組み込みのツール）か、MCP 接続の ID。
     server_id: str
@@ -79,6 +81,7 @@ def _row(
     decision, reason = default_policy.explain(definition)
     return ToolPolicyTool(
         name=definition.name,
+        title=definition.title,
         description=definition.description,
         server_id=server_id,
         server_label=server_label,

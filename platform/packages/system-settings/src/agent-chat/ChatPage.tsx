@@ -328,7 +328,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const agentUndecided = !tryTarget && !agentId && lastThreads.isPending;
   const lastAgentId = lastThreads.data?.items.find((item) => item.owned !== false)?.agent_id;
   // 開いている会話の業務 Agent が削除された・使えない（実行の詳細の「会話を開く」など。#3356）。既定の業務 Agent へ
-  // 黙って切り替えず、会話は閲覧だけで出し、業務 Agent を選び直すか新しい会話を始めてもらう。
+  // 黙って切り替えず、会話は閲覧だけで出し、新しい会話を始めてもらう。
   const conversationAgentUnavailable =
     !tryTarget &&
     agents.isSuccess &&
@@ -343,9 +343,11 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       : (usableAgents.find((agent) => agent.id === (agentId || lastAgentId)) ?? oldestCreated(usableAgents));
   const selectedAgentId = selectedAgent?.id ?? "";
   // 決まった業務 Agent は残す。残さないと、最後の会話が変わる（会話の削除・ほかのタブの質問）と、開いている会話が閉じる。
+  // 会話が無いのに使えない業務 Agent が残っているときも置き換える。残すと、次の質問で作った会話が
+  // 「使えない会話」になり、選択欄も固定なので抜けられない（#7715）。
   useEffect(() => {
-    if (!agentId && selectedAgentId) setAgentId(selectedAgentId);
-  }, [agentId, selectedAgentId, setAgentId]);
+    if (selectedAgentId && (!agentId || (!threadId && agentId !== selectedAgentId))) setAgentId(selectedAgentId);
+  }, [agentId, selectedAgentId, setAgentId, threadId]);
   // 「試す」で別の業務 Agent を開いたら、前の業務 Agent の会話と書きかけの質問を持ち越さない。
   if (tryTarget && agentId !== tryTarget.agent.id) {
     setAgentId(tryTarget.agent.id);
@@ -1106,6 +1108,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   };
   // 送信と停止は同じボタン。送信の要求中・回答の作成中・承認待ちは同じ位置で「停止」になる（buttons.md §3.1、#805）。
   const stoppable = send.isPending || Boolean(stoppableRun);
+  // 会話の業務 Agent は、最初の質問を送った時から変えない（D-7715）。会話を作れなければ、また選べる。
+  const targetLocked = Boolean(threadId) || send.isPending;
 
   const targetSelector = (<>
 
@@ -1137,10 +1141,11 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 // 開いている会話の業務 Agent が使えず、選んでいないとき（#3356）に出す。
                 placeholder={t("chat.agent.placeholder")}
                 targets={usableAgents.map(agentTarget)}
+                disabled={targetLocked}
+                helper={targetLocked ? t("chat.agent.lockedHint") : undefined}
                 onValueChange={(value) => {
                   leaveThread();
                   setAgentId(value);
-                  setThreadId(null);
                 }}
               />
             )}

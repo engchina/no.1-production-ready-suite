@@ -73,7 +73,7 @@ const nl2sqlJa = {
   "dbAdminChat.blocked.unknownColumnHint":
     "「AI でエラーを分析」で、参照するオブジェクトの実際の列を使った SQL に直せます。",
   "dbAdminChat.warning.mutation":
-    "この文はデータベースを変更します。内容を確かめ、実行確認語を入力してから実行してください。",
+    "この文はデータベースを変更します。実行すると確定し、元に戻せません。内容を確かめ、実行確認語を入力してから実行してください。",
   "dbAdminChat.warning.implicitCommit": "DDL（CREATE・ALTER・DROP・TRUNCATE など）は自動で commit され、実行すると元に戻せません。",
   "dbAdminChat.confirmation.helper": "確認語 {target} を入力すると実行できます（SQL を変えたら入力し直し）。",
   // 「すべて実行」（#2333）。上から順に実行し、最初のエラーで止める。
@@ -1579,6 +1579,7 @@ const nl2sqlJa = {
   "qualityEvaluation.details.suggestion": "修正提案",
   "qualityEvaluation.details.error": "エラー",
   "qualityEvaluation.details.safe": "安全",
+  "qualityEvaluation.details.safetySkipped": "安全確認を省略",
   "qualityEvaluation.details.unsafe": "安全性エラー",
   "qualityEvaluation.recent.title": "過去の評価",
   "qualityEvaluation.recent.description": "行を選ぶと、保存済みの結果を下に表示します（モデルは呼び直しません）。",

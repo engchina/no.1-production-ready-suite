@@ -84,7 +84,7 @@ interface RunRow {
   search_conditions?: { top_k: number | null; filters: Record<string, string> } | null;
   graph_proof_available?: boolean;
   graph_diagnostics?: { seeds: number; duplicate_refs: number; generation_calls: number | null; embedding_calls: number; stops: string[] };
-  graph_search?: { mode: string; strategy: string; files?: number; requested_strategy?: string; fallback_reason?: string | null; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean };
+  graph_search?: { mode: string; strategy: string; files?: number; requested_strategy?: string; fallback_reason?: string | null; nodes: number; edges: number; evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean; unbuilt?: boolean };
   /** 詳細だけの項目（Wiki 検索の範囲と件数。#6128）。 */
   wiki_search?: { knowledge_bases: { id: string; name: string }[]; total: number | null } | null;
   /** 詳細だけの項目（回答の本文。既定は 1 文）。 */
@@ -895,7 +895,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       run_id: "run-graph", surface: "graph", question: "合成の質問",
       answer_generated: false, citations: [], citation_count: 0,
       graph_search: { mode: "question", strategy: "graph", nodes: 5, edges: 6, evidence: 2, files: 3,
-        paths: 0, max_hops: 0, partial: false, truncated: false, requested_strategy: "graph", fallback_reason: null },
+        paths: 0, max_hops: 0, partial: false, unbuilt: true, truncated: false, requested_strategy: "graph", fallback_reason: null },
       graph_diagnostics: { seeds: 7, duplicate_refs: 0, generation_calls: 0, embedding_calls: 1, stops: [] },
     })]);
     await page.goto("/history?id=run-graph");
@@ -905,6 +905,10 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
     // 検索を絞ったファイルの数（D-7187）。
     await expect(summary.locator('[data-run-fact="fileScope"] dd')).toHaveText("3 件");
     await expect(summary.locator('[data-run-fact="graphCalls"] dd')).toHaveText("埋め込み 1 回");
+    // 未構築のナレッジベースは、取得の失敗と分けて示す（#7672）。
+    const graph = page.getByTestId("run-history-graph");
+    await expect(graph.getByText("Graph が未構築のナレッジベースは含みません。")).toBeVisible();
+    await expect(graph.getByText("一部のナレッジベースの結果を取得できませんでした。")).toHaveCount(0);
   });
 
   test("Graph 検索の種類と集計を確認し、原文を再表示しない", { tag: "@responsive" }, async ({ page }) => {

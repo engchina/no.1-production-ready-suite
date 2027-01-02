@@ -214,17 +214,19 @@ async def test_retired_fields_migration_restores_saved_snapshots(
 
 
 @pytest.mark.usefixtures("oracle_db")
-async def test_saved_pack_missing_new_fields_reads_with_builtin_values(
+async def test_saved_pack_missing_new_fields_is_repaired_by_the_migration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """項目を足す前に保存した公開版・下書きは、組み込みの値で補って読み、保存物は変えない(#5476)。"""
-    from rag_parser_core.language import build_pack
+    """項目を足す前に保存した公開版・下書きは読めず、migration で今の全項目に直る(#7674)。"""
+    from app.rag import language_pack_retired_fields as retired
+    from app.rag.language_pack_contract import LanguagePackSnapshotError
 
     suffix = uuid4().hex[:10]
     release_table = f"rag_test_lang_releases_{suffix}"
     state_table = f"rag_test_lang_state_{suffix}"
     monkeypatch.setattr(module, "RELEASE_TABLE", release_table)
     monkeypatch.setattr(module, "STATE_TABLE", state_table)
+    monkeypatch.setattr(retired, "PROFILE_TABLE", f"rag_test_lang_profiles_{suffix}")
     sql = module.language_pack_release_statements().replace("rag_lang_", f"rag_test_{suffix}_")
     client = OracleClient()
 
@@ -241,13 +243,12 @@ async def test_saved_pack_missing_new_fields_reads_with_builtin_values(
         # 取込に使わない項目を欠いた形(項目を足す前の保存物)にする。
         old = deepcopy(initial)
         del old["answer_labels"]["applications_section"]
-        old_hash = build_pack(old, fill_missing=True).hash
 
         def seed(connection: OracleConnectionProtocol) -> None:
             _execute(
                 connection,
-                f"UPDATE {release_table} SET effective_json=:effective, content_hash=:hash",
-                {"effective": _json_bind(old), "hash": old_hash},
+                f"UPDATE {release_table} SET effective_json=:effective, content_hash='stale'",
+                {"effective": _json_bind(old)},
                 input_sizes=_json_input_sizes("effective"),
             )
             _execute(
@@ -259,22 +260,17 @@ async def test_saved_pack_missing_new_fields_reads_with_builtin_values(
 
         await client._run_transaction(seed)
 
-        def stored(connection: OracleConnectionProtocol) -> tuple[object, object]:
-            row = _fetch_one(
-                connection,
-                f"SELECT effective_json, draft_effective_json FROM {release_table} "
-                f"CROSS JOIN {state_table}",
-                {},
-            )
-            assert row is not None
-            return _json_loads(row["effective_json"]), _json_loads(row["draft_effective_json"])
+        with pytest.raises(LanguagePackSnapshotError, match="applications_section"):
+            await store.state()
 
-        state = await store.state()
-        assert state.current.effective == initial
-        assert state.current.hash == old_hash
-        assert state.current.ingest_hash == before.current.ingest_hash
-        assert state.draft_effective == initial
-        assert await client._run_transaction(stored) == (old, old)
+        for _ in range(2):
+            await client._run_transaction(retired.remove_retired_language_pack_fields)
+            state = await store.state()
+            assert state.current.effective == initial
+            assert state.current.hash == before.current.hash
+            assert state.current.ingest_hash == before.current.ingest_hash
+            assert state.draft_effective == initial
+            assert state.draft_revision == before.draft_revision
 
         published = await store.publish(
             expected_revision=state.draft_revision, expected_current_id=state.current.id

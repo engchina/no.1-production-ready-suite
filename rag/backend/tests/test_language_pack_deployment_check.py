@@ -1,4 +1,4 @@
-"""配備の確認（`system_schema_cli check`）の言語資源の検査を合成の行で確かめる（#4695・#5476）。"""
+"""配備の確認（`system_schema_cli check`）の言語資源の検査を合成の行で確かめる（#4695・#7674）。"""
 
 from __future__ import annotations
 
@@ -110,22 +110,26 @@ def test_environment_without_release_passes(
     _assert_read_only(pool)
 
 
-def test_missing_fields_pass(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("current", "draft", "missing"),
+    [
+        (_without(_MISSING), _complete(), _MISSING),
+        (_complete(), _without(_DRAFT_MISSING), _DRAFT_MISSING),
+    ],
+    ids=["current", "draft"],
+)
+def test_missing_field_reports_only_the_name(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    current: dict[str, Any],
+    draft: dict[str, Any],
+    missing: str,
 ) -> None:
-    """項目を足す前に保存した公開版・下書きは、読み取りで組み込みの値を補うので合格（#5476）。"""
-    effective = _without(_MISSING)
-    saved = build_pack(effective, fill_missing=True)
-    code, output, pool = _run_check(
-        monkeypatch,
-        capsys,
-        effective,
-        _without(_DRAFT_MISSING),
-        content_hash=saved.hash,
-        ingest_hash=saved.ingest_hash,
-    )
-    assert code == 0
-    assert output.strip() == "status=ready"
+    """項目が欠けた公開版・下書きは NG にする。読み取りでは補わない（#7674）。"""
+    code, output, pool = _run_check(monkeypatch, capsys, current, draft)
+    assert code == 1
+    assert missing in output
+    _assert_reports(output)
     _assert_read_only(pool)
 
 

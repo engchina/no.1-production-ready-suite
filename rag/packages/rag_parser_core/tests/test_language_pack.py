@@ -428,7 +428,11 @@ def test_citation_unit_words_explicit_null_is_not_defaulted() -> None:
 
 
 def test_field_changes_match_the_current_storage_contract() -> None:
-    """現行の保存契約変更を明示し、公開前のデータ準備を別の門禁にする。"""
+    """項目を足す・消すときは、fixture と一緒に保存済みのデータを直す migration を足す(#7674)。
+
+    migration は `remove_retired_language_pack_fields` を data_step に持つ節
+    (`rag/backend/app/rag/oracle_schema.py`)。無いと保存済みの公開版を読めず、API が 409 になる。
+    """
     path = Path(__file__).parent / "fixtures" / "language_pack_published_fields.json"
     snapshot = {tuple(item.split(".", 1)) for item in json.loads(path.read_text("utf-8"))}
     assert snapshot == {(spec.section, spec.key) for spec in FIELD_SPECS}

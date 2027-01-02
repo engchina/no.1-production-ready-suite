@@ -1,10 +1,10 @@
 ---
 title: "言語資源（書き方パック）の設計"
-version: 1.4.1
+version: 2.0.0
 status: approved
 owner: rag
 created: 2026-10-16
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # 言語資源（書き方パック）の設計
@@ -96,7 +96,7 @@ LLM への指示の文・プロンプトの注入の検出・機微情報のマ�
 | 検索・回答プロファイル | プロファイルの設定の `language_pack`（検索と回答の要求の間に読む節 `search_terms`・`question_cues`・`evidence_cues`・`answer_labels`・`answer_check_cues`・`grounding_cues` の、検索・回答の項目 = `ingest=False` だけ。#4784。取込の項目は文書の分割と食い違うので持てない） | 検索・回答プロファイルの「言語資源の上書き」。全体の公開中の値へ重ね、会話の準備・確認・検索・回答の要求範囲で `bind_pack`。上書きできる項目と継承する値だけを、プロファイルの画面の権限 `menu.search_answer_profiles` で `GET /api/search-answer-profiles/inherited-language-pack` から読む（公開の版・草稿・取込の項目は返さない。#7637） |
 
 - 公開・草稿・履歴の正本は Oracle だけ。公開版が 1 つも無い環境は、初めて読むときに組み込みのパックの完全な snapshot で初期化する（ファイルで持つ旧い方式は #4784 で消した）。
-- 組み込みに項目を足しても、保存済みの公開版・草稿は止めない。欠けた項目は読み取りで組み込みの値を補い、hash は保存していた項目だけで照合する（#5476。[保存契約](./language-pack-current-contract.md)）。
+- 組み込みに項目を足すときは、保存済みの公開版・草稿に組み込みの値を入れて hash を計算し直す migration を同じ PR に入れる。読むときには補わず、hash は公開版も草稿も全項目から同じ計算で出す（#7674。[保存契約](./language-pack-current-contract.md)）。
 - 参照の書き方（手がかりの語・単位など。#2157〜#2179 で環境変数 `RAG_REFERENCE_*` として足したもの）は言語資源の `references` に持ち、環境変数には持たない。環境変数に残る `RAG_REFERENCE_EXPANSION_*`・`RAG_REFERENCE_OUTLINE_SELECTION_*` は、参照の検索拡張の有効・上限（言語の書き方ではない。[rag-engine.md の設定一覧](./rag-engine.md#設定一覧)）。
 
 ### 項目の編集欄
