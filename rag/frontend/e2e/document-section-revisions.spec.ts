@@ -195,7 +195,7 @@ async function mockSections(page: Page, state: MockState) {
           against_revision_no: url.searchParams.get("against")
             ? Number(url.searchParams.get("against"))
             : 2,
-          total: 3,
+          total: 4,
           offset: 0,
           limit: 25,
           changes: [
@@ -216,6 +216,12 @@ async function mockSections(page: Page, state: MockState) {
               change: "removed",
               before: { title: "消した章", level: 1, page_start: null, page_end: null },
               after: null,
+            },
+            {
+              section_id: "nav-2",
+              change: "moved",
+              before: { title: "動かした章", level: 1, page_start: 2, page_end: 2 },
+              after: { title: "動かした章", level: 1, page_start: 2, page_end: 2 },
             },
           ],
         }),
@@ -287,8 +293,9 @@ test.describe("章節の修正の履歴", { tag: "@responsive" }, () => {
     await expect(diff).toContainText("修正の前の章");
     await expect(diff).toContainText("修正の後の章");
     await expect(diff).toContainText("階層 2 ・ p.1–2");
-    await expect(diff).toContainText("足した章");
-    await expect(diff).toContainText("消した章");
+    await expect(diff.getByRole("listitem").filter({ hasText: "足した章" })).toContainText("（なし）");
+    await expect(diff.getByRole("listitem").filter({ hasText: "消した章" })).toContainText("削除");
+    await expect(diff.getByRole("listitem").filter({ hasText: "動かした章" })).toContainText("並びの変更");
     expect(state.diffUrls[0]?.searchParams.get("against")).toBeNull();
 
     await diff.getByRole("button", { name: /^比べる版/ }).click();
@@ -371,6 +378,31 @@ test.describe("章節の修正の履歴", { tag: "@responsive" }, () => {
     await expect(rows.filter({ hasText: "版 3" })).toContainText("今とは別の抽出の章節を基にしています");
     await expect(rows.filter({ hasText: "版 2" })).toContainText("今とは別の抽出を基にしています");
     await expect(rows.filter({ hasText: "版 1" })).toContainText("基にした抽出の記録がありません");
+
+    // 別の抽出を基にした版も戻せて、確認で前提の違いを示す。
+    await page.getByTestId("section-revision-actions-2").getByRole("button").click();
+    await page.getByRole("menuitem", { name: "この版に戻す" }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("この版は今とは別の抽出を基にしています");
+  });
+
+  test("抽出結果に戻した版を、修正の版と区別して一覧できる", async ({ page }) => {
+    await mockSections(
+      page,
+      newState({
+        history: history({
+          revisions: [
+            revision({ revision_no: 2, parent_revision_no: 1, kind: "reset", is_current: true, base_changed: true }),
+            revision({ revision_no: 1, kind: "extracted", changed_section_count: 0 }),
+          ],
+        }),
+      }),
+    );
+
+    const sheet = await openHistory(page);
+
+    const reset = sheet.getByRole("row").filter({ hasText: "版 2" });
+    await expect(reset).toContainText("抽出結果に戻した");
+    await expect(reset).not.toContainText("基にしています");
   });
 
   test("抽出の文だけが変わったときは章節が同じことを示す", async ({ page }) => {

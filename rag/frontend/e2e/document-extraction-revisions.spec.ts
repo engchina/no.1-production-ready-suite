@@ -154,7 +154,7 @@ async function mockWorkspace(page: Page, state: MockState) {
         ok({
           revision_no: 3,
           against_revision_no: url.searchParams.get("against") ? Number(url.searchParams.get("against")) : 2,
-          total: 1,
+          total: 2,
           offset: 0,
           limit: 25,
           changes: [
@@ -165,6 +165,14 @@ async function mockWorkspace(page: Page, state: MockState) {
               before: "修正の前の本文",
               after: "修正の後の本文",
               truncated: false,
+            },
+            {
+              element_id: "el-1",
+              change: "added",
+              page_number: null,
+              before: null,
+              after: "足した長い本文",
+              truncated: true,
             },
           ],
         }),
@@ -231,6 +239,11 @@ test.describe("抽出の修正の履歴", { tag: "@responsive" }, () => {
     const diff = sheet.getByTestId("extraction-revision-diff");
     await expect(diff).toContainText("修正の前の本文");
     await expect(diff).toContainText("修正の後の本文");
+    await expect(diff.getByRole("listitem").filter({ hasText: "el-0" })).toContainText("1 ページ");
+    const added = diff.getByRole("listitem").filter({ hasText: "el-1" });
+    await expect(added).toContainText("追加");
+    await expect(added).toContainText("（なし）");
+    await expect(added).toContainText("文が長いので先頭だけを表示しています");
     expect(state.diffUrls[0]?.searchParams.get("against")).toBeNull();
 
     await diff.getByRole("button", { name: /^比べる版/ }).click();
@@ -292,12 +305,38 @@ test.describe("抽出の修正の履歴", { tag: "@responsive" }, () => {
 
     await page.getByRole("button", { name: /^修正の履歴/ }).click();
     const sheet = page.getByRole("dialog", { name: "抽出の修正の履歴" });
+    await expect(sheet).toContainText("解析をやり直したため、修正の前提が変わりました");
+    await expect(sheet).toContainText("過去の版は履歴に残っています");
     const rows = sheet.getByRole("row");
     await expect(rows.filter({ hasText: "版 2" })).toContainText("今とは別の解析の結果を基にしています");
     await expect(rows.filter({ hasText: "版 1" })).toContainText("原本か解析の設定が今と違うため、戻せません");
     await sheet.getByTestId("extraction-revision-actions-1").getByRole("button").click();
     await expect(page.getByRole("menuitem", { name: "差分を見る" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "この版に戻す" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // 別の解析の結果を基にした版は戻せるが、確認で前提の違いを示す。
+    await sheet.getByTestId("extraction-revision-actions-2").getByRole("button").click();
+    await page.getByRole("menuitem", { name: "この版に戻す" }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("この版は今とは別の解析の結果を基にしています");
+  });
+
+  test("保存していない修正がある間は、理由を示して旧版に戻せない", async ({ page }) => {
+    const state = newState();
+    await mockWorkspace(page, state);
+
+    await page.goto(`/documents/${DOC_ID}`);
+    await page.getByRole("tab", { name: "要素" }).click();
+    await page.getByRole("button", { name: "構造化要素を修正" }).click();
+    await page.locator("#review-edit-el-0").fill("保存していない本文");
+    await page.getByRole("button", { name: /^修正の履歴/ }).click();
+
+    const sheet = page.getByRole("dialog", { name: "抽出の修正の履歴" });
+    await expect(sheet).toContainText("保存していない修正があります。旧版に戻すには、先に保存するか破棄してください。");
+    await sheet.getByTestId("extraction-revision-actions-1").getByRole("button").click();
+    await expect(page.getByRole("menuitem", { name: "差分を見る" })).toBeEnabled();
+    await expect(page.getByRole("menuitem", { name: "この版に戻す" })).toBeDisabled();
+    expect(state.restoreBodies).toEqual([]);
   });
 
   test("確認待ちでないレシピは履歴を読めるが戻せない", async ({ page }) => {
