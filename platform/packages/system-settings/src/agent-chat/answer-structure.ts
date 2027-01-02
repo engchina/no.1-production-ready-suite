@@ -1,3 +1,4 @@
+import { isSectionTitle, parseCitationLine, resolveCitationLineTargets, type CitationTarget } from "../rag-screens/lib/answer-text";
 import type { AnswerEvidenceData } from "./answer-evidence";
 import { t } from "./messages";
 
@@ -6,13 +7,23 @@ import { t } from "./messages";
  * 除いて段落・節に並べる。ツールが返した根拠に結び付いた分は、RAG と同じ「参考情報」の節（根拠の原文と
  * 「根拠：文書 p.N」）に出す。結び付いた出典の行（「文書 A.pdf p.3」）は「参考情報」の根拠の行で示すので本文から
  * 除く。根拠を 1 つも結び付けられないときは null（呼び出し側は今までの Markdown の描き方にする）。
+ *
+ * RAG の回答をそのまま出した回答（#5342）は「参考情報」の節を足さず、本文の「根拠：」の行を、同じ位置の押せる行に
+ * 置き換える（#7758）。
  */
+
+/** 本文の根拠の行 1 つと、その行が開く根拠（`AnswerEvidenceData.entries` の位置）。 */
+export interface StructuredCitation {
+  line: string;
+  targets: CitationTarget[];
+}
 
 export interface StructuredEntry {
   key: string;
   text: string;
   raw?: string;
   chunkIds: string[];
+  citations?: StructuredCitation[];
   /** 箇条書きの印を付けない補足の行。 */
   muted?: boolean;
   /** Markdown として読まない文（根拠の原文・決まった説明の文）。 */
@@ -22,9 +33,9 @@ export interface StructuredEntry {
 }
 
 export type StructuredBlock =
-  | { kind: "paragraph"; key: string; text: string; raw?: string; chunkIds: string[] }
+  | { kind: "paragraph"; key: string; text: string; raw?: string; chunkIds: string[]; citations?: StructuredCitation[] }
   /** 表・コード・見出しの続きなど、段落にできない Markdown の塊。 */
-  | { kind: "markdown"; key: string; text: string; raw?: string; chunkIds: string[] }
+  | { kind: "markdown"; key: string; text: string; raw?: string; chunkIds: string[]; citations?: StructuredCitation[] }
   | {
       kind: "section";
       key: string;
@@ -36,6 +47,7 @@ export type StructuredBlock =
 
 const BULLET = /^\s*(?:[-*+・•]|(\d{1,3})[.)．）])\s+/;
 const HEADING = /^\s*(?:#{1,6}\s+(.+?)\s*#*|\*\*([^*\n]{1,60})\*\*\s*[:：]?|【([^】\n]{1,30})】\s*[:：]?)\s*$/;
+const FENCE = /^\s*(?:```|~~~)/;
 const MARKDOWN_BLOCK = /^\s*(?:\||```|~~~|>|\s{2,}[-*+]\s)/;
 // 区切り線（`---` / `***` / `___`）。段落の文としては描けないので、塊を Markdown のまま描く（#4061）。
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
@@ -69,12 +81,14 @@ function displayText(raw: string, markers: readonly string[]): string {
     .trim();
 }
 
-/** 空行で区切った本文の塊。 */
+/** 空行で区切った本文の塊（コードの囲みの中の空行では区切らない）。 */
 function chunks(text: string): string[][] {
   const result: string[][] = [];
   let current: string[] = [];
+  let fenced = false;
   for (const line of text.split("\n")) {
-    if (line.trim()) {
+    if (FENCE.test(line)) fenced = !fenced;
+    if (fenced || line.trim()) {
       current.push(line);
     } else if (current.length) {
       result.push(current);
@@ -112,10 +126,91 @@ export function structureAnswer(
   evidence: AnswerEvidenceData | null,
   titles: AnswerStructureTitles
 ): StructuredBlock[] | null {
-  if (!evidence?.references.length) return null;
+  if (!evidence) return null;
+  if (!evidence.references.length) return citedBlocks(answer, evidence);
   const blocks = bodyBlocks(withoutCitationLines(answer, evidence.citationLines), evidence);
   blocks.push(referenceSection(evidence, titles));
   return blocks;
+}
+
+/**
+ * 本文の根拠の行を、直前の段落・項目の下の押せる行にした本文（#7758）。押せる行も、除く行も無ければ null。
+ *
+ * 行が指す根拠は RAG が決めて保存した組（同じ文字の行は出る順に対応する）。組の無い行（以前の回答など）は、RAG 検索と
+ * 同じくファイル名と頁で探し、当たる根拠が無ければ文字のまま残す。今の権限で見られない根拠だけを指す行は、資料の名前を
+ * 含むので出さない（ダウンロードと同じ）。
+ */
+function citedBlocks(answer: string, evidence: AnswerEvidenceData): StructuredBlock[] | null {
+  const sources = evidence.entries.map((entry) => entry.source);
+  const seen = new Map<string, number>();
+  const resolve = (line: string): StructuredCitation | null => {
+    const recorded = evidence.citationTargets.filter((item) => item.text === line);
+    if (recorded.length) {
+      const position = seen.get(line) ?? 0;
+      seen.set(line, position + 1);
+      const { chunkIds, unresolvedChunkIds } = recorded[Math.min(position, recorded.length - 1)];
+      const candidates = sources.flatMap((source, index) => (unresolvedChunkIds.includes(source.chunk_id) ? [index] : []));
+      const targets = chunkIds.flatMap((chunkId): CitationTarget[] => {
+        const index = sources.findIndex((source) => source.chunk_id === chunkId);
+        if (index < 0) return [];
+        return [{ index, position: candidates.includes(index) ? { kind: "unresolved", reason: "candidates", candidates } : { kind: "exact" } }];
+      });
+      return { line, targets };
+    }
+    const ref = parseCitationLine(line);
+    const targets = ref ? resolveCitationLineTargets(undefined, ref, sources) : [];
+    return targets.length ? { line, targets } : null;
+  };
+
+  // 根拠の行で本文を区切り、行の前の部分の最後の段落・項目に付ける。
+  const parts: { lines: string[]; citations: StructuredCitation[] }[] = [{ lines: [], citations: [] }];
+  let found = false;
+  let fenced = false;
+  for (const raw of answer.split("\n")) {
+    if (FENCE.test(raw)) fenced = !fenced;
+    // 表の行とコードの囲みの中は、根拠の行として扱わない。
+    const citation = fenced || raw.trim().startsWith("|") ? null : resolve(raw.trim());
+    let part = parts[parts.length - 1];
+    if (citation) {
+      found = true;
+      if (citation.targets.length) part.citations.push(citation);
+      continue;
+    }
+    if (part.citations.length) parts.push((part = { lines: [], citations: [] }));
+    part.lines.push(fenced ? raw : ragLine(raw));
+  }
+  if (!found) return null;
+
+  const blocks: StructuredBlock[] = [];
+  parts.forEach((part, index) => {
+    const added = bodyBlocks(part.lines.join("\n"), evidence).map((block) => ({ ...block, key: `p${index}${block.key}` }));
+    const last = blocks[blocks.length - 1];
+    const first = added[0];
+    // 項目の下の根拠の行で区切った箇条書きの続きは、前の箇条書きにつなぐ（番号を 1 から振り直さない）。
+    if (part.lines[0]?.trim() && last?.kind === "section" && first?.kind === "section" && !first.title && last.ordered === first.ordered) {
+      last.entries.push(...first.entries.map((entry) => ({ ...entry, key: `p${index}${entry.key}` })));
+      added.shift();
+    }
+    blocks.push(...added);
+    if (!part.citations.length) return;
+    const target = blocks[blocks.length - 1];
+    if (!target) {
+      blocks.push({ kind: "paragraph", key: `p${index}`, text: "", chunkIds: [], citations: part.citations });
+    } else if (target.kind !== "section") {
+      target.citations = [...(target.citations ?? []), ...part.citations];
+    } else if (target.entries.length) {
+      const entry = target.entries[target.entries.length - 1];
+      entry.citations = [...(entry.citations ?? []), ...part.citations];
+    } else {
+      target.entries.push({ key: `p${index}`, text: "", chunkIds: [], muted: true, citations: part.citations });
+    }
+  });
+  return blocks;
+}
+
+/** RAG の回答の書式の行（空白の無い「・」の項目・節の見出しだけの行）を、この本文の箇条書き・見出しの書き方にする。 */
+function ragLine(raw: string): string {
+  return isSectionTitle(raw.trim()) ? `**${raw.trim()}**` : raw.replace(/^\s*・\s*/, "・ ");
 }
 
 /** 「参考情報」の節（説明の文 → 根拠の原文「…」と「根拠：文書 p.N」）。 */

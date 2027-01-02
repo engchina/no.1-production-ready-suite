@@ -204,7 +204,14 @@ def withhold_evidence_items(
         entries = pruned.get(key)
         if isinstance(entries, list):
             pruned[key] = [
-                {**entry, "chunk_ids": visible_chunks(entry.get("chunk_ids"))}
+                {
+                    **entry,
+                    **{
+                        ids: visible_chunks(entry[ids])
+                        for ids in ("chunk_ids", "unresolved_chunk_ids")
+                        if ids in entry
+                    },
+                }
                 if isinstance(entry, Mapping)
                 else entry
                 for entry in entries

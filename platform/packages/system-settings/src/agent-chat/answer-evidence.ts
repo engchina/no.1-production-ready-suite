@@ -1,6 +1,7 @@
 import { evidenceLabels, type EvidenceChip, type EvidenceListItem } from "@production-ready/ui";
 import { MessageSquareText, Paperclip } from "lucide-react";
 
+import type { RetrievedChunk } from "../rag-screens/lib/api";
 import type { Artifact } from "./api";
 import { evidenceLocation } from "./rag-evidence";
 import { t } from "./messages";
@@ -26,6 +27,17 @@ export interface AnswerEvidenceEntry {
   attachment: boolean;
   /** 利用者が選んだ登録済みQ&Aの根拠か（#5136）。RAG の文書ではないので、原文のプレビューを開かない。 */
   approvedFaq: boolean;
+  /** 根拠の行からこの根拠を探すための形（RAG 検索の `resolveCitationLineTargets` に渡す。#7758）。 */
+  source: RetrievedChunk;
+}
+
+/** RAG の回答の根拠の行と、その行が指す根拠（本文に出る順。#7758）。 */
+export interface AnswerEvidenceCitationLine {
+  text: string;
+  /** 指す根拠。空は、今の権限で見られない根拠だけを指す行。 */
+  chunkIds: string[];
+  /** `chunkIds` のうち、位置が確定していない候補。 */
+  unresolvedChunkIds: string[];
 }
 
 export interface AnswerEvidenceMarker {
@@ -45,6 +57,8 @@ export interface AnswerEvidenceData {
   references: AnswerEvidenceReference[];
   /** 根拠に結び付いた出典の行（本文には出さず「参考情報」の根拠の行で示す）。 */
   citationLines: string[];
+  /** 根拠の行ごとの根拠（同じ文字の行は本文に出る回数だけ並ぶ）。 */
+  citationTargets: AnswerEvidenceCitationLine[];
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -121,6 +135,14 @@ export function answerEvidenceData(content: Record<string, unknown> | null | und
           (attachment ? (evidenceLocation(locator) ?? "") : ""),
         attachment,
         approvedFaq,
+        source: {
+          document_id: documentId,
+          chunk_id: chunkId,
+          file_name: fileName,
+          text: text(item.excerpt),
+          score: finite(item.score) ?? 0,
+          metadata: locator ?? {},
+        } as RetrievedChunk,
         item: {
           key: chunkId,
           fileName,
@@ -154,11 +176,19 @@ export function answerEvidenceData(content: Record<string, unknown> | null | und
     const chunkIds = strings(item.chunk_ids);
     return quote && chunkIds.length ? [{ quote, chunkIds }] : [];
   });
+  const citationLines = strings(content?.citation_lines);
   return {
     entries,
     markers: pairs(content?.markers),
     references,
-    citationLines: strings(content?.citation_lines),
+    citationLines,
+    citationTargets: records(content?.passages)
+      .filter((item) => citationLines.includes(text(item.text)))
+      .map((item) => ({
+        text: text(item.text),
+        chunkIds: strings(item.chunk_ids),
+        unresolvedChunkIds: strings(item.unresolved_chunk_ids),
+      })),
   };
 }
 

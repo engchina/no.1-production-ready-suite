@@ -9,6 +9,8 @@ import {
   type EvidenceSourceState,
 } from "@production-ready/ui";
 
+import { citationLocation, parseCitationLine, type CitationTarget } from "../rag-screens/lib/answer-text";
+import { citationTargetLabel } from "../rag-screens/search/citation-label";
 import { AnswerBody } from "./ResultTables";
 import { RagSourcePreview } from "./RagSourcePreview";
 import {
@@ -16,7 +18,7 @@ import {
   citationLabel,
   type AnswerEvidenceData,
 } from "./answer-evidence";
-import type { StructuredBlock } from "./answer-structure";
+import type { StructuredBlock, StructuredCitation } from "./answer-structure";
 
 /**
  * 回答の根拠の塊（#2328）。RAG 検索と同じ共有の `AnswerEvidence`（「AI に渡した N 件 ／ 回答で引用 M 件」の
@@ -42,7 +44,7 @@ export function AnswerEvidenceBlock({
   idPrefix: string;
   className?: string;
 }) {
-  const source = useEvidenceSource<number>();
+  const source = useEvidenceSource<CitationTarget>();
   return (
     <>
       <AnswerEvidence
@@ -51,7 +53,7 @@ export function AnswerEvidenceBlock({
         labels={EVIDENCE_LABELS}
         idPrefix={idPrefix}
         className={className}
-        onOpenSource={source.open}
+        onOpenSource={(index) => source.open({ index, position: { kind: "exact" } })}
       />
       {evidence ? (
         <EvidenceSource
@@ -78,18 +80,19 @@ function EvidenceSource({
 }: {
   runId: string;
   evidence: AnswerEvidenceData;
-  source: EvidenceSourceState<number>;
+  source: EvidenceSourceState<CitationTarget>;
   testId: string;
 }) {
   if (!source.mounted || source.shown == null) return null;
-  const entry = evidence.entries[source.shown];
+  const { index, position } = source.shown;
+  const entry = evidence.entries[index];
   const open = source.selected !== null;
   return (
     <EvidenceSourceSheet
       open={open}
       onClose={source.close}
       item={entry?.item ?? null}
-      index={source.shown}
+      index={index}
       labels={EVIDENCE_LABELS}
       data-testid={testId}
     >
@@ -102,6 +105,8 @@ function EvidenceSource({
           chunkId={entry.chunkId}
           fileName={entry.item.fileName}
           quote={entry.item.text}
+          // 位置が確定していない候補は、頁へ移るだけで箇所を強調しない（RAG 検索と同じ。#2710）。
+          highlight={position.kind === "exact"}
           open={open}
         />
       ) : null}
@@ -127,7 +132,7 @@ export function StructuredAnswer({
   markdownHeadingLevel?: 2 | 3 | 4;
   testId: string;
 }) {
-  const source = useEvidenceSource<number>();
+  const source = useEvidenceSource<CitationTarget>();
   const byChunk = new Map((evidence?.entries ?? []).map((entry, index) => [entry.chunkId, { entry, index }]));
   const citations = (chunkIds: readonly string[]): AnswerCitationRef[] => {
     const refs: AnswerCitationRef[] = [];
@@ -142,18 +147,32 @@ export function StructuredAnswer({
         label,
         location: found.entry.citationLocation || undefined,
         ariaLabel: EVIDENCE_LABELS.citationOpen(label),
-        onOpen: () => source.open(found.index),
+        onOpen: () => source.open({ index: found.index, position: { kind: "exact" } }),
       });
     }
     return refs;
   };
+  // 本文の根拠の行（RAG の回答。#7758）。表示は本文の行の文字のまま。
+  const lineCitations = (lines: readonly StructuredCitation[] = []): AnswerCitationRef[] =>
+    lines.flatMap(({ line, targets }, position) =>
+      targets.map((target, part) => {
+        const label = citationTargetLabel(line, targets, part);
+        return {
+          key: `${position}:${part}`,
+          label,
+          location: citationLocation(line, parseCitationLine(line)?.fileName),
+          ariaLabel: EVIDENCE_LABELS.citationOpen(label),
+          onOpen: () => source.open(target),
+        };
+      })
+    );
   const sections: AnswerSectionsBlock[] = blocks.map((block) => {
     if (block.kind === "paragraph") {
       return {
         kind: "paragraph",
         key: block.key,
         content: <MarkdownInlineText text={block.text} />,
-        citations: citations(block.chunkIds),
+        citations: [...citations(block.chunkIds), ...lineCitations(block.citations)],
         passageText: block.raw ?? block.text,
       };
     }
@@ -162,7 +181,7 @@ export function StructuredAnswer({
         kind: "content",
         key: block.key,
         content: <AnswerBody text={block.text} headingLevel={markdownHeadingLevel} />,
-        citations: citations(block.chunkIds),
+        citations: [...citations(block.chunkIds), ...lineCitations(block.citations)],
         passageText: block.raw ?? block.text,
       };
     }
@@ -179,7 +198,7 @@ export function StructuredAnswer({
         muted: entry.muted,
         // 画面の決まった説明の文は回答の言語の lang を付けない（#3349）。
         lang: entry.uiText ? null : undefined,
-        citations: citations(entry.chunkIds),
+        citations: [...citations(entry.chunkIds), ...lineCitations(entry.citations)],
         passageText: entry.raw ?? entry.text,
       })),
     };

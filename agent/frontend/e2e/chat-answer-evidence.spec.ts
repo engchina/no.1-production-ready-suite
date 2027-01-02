@@ -1,5 +1,6 @@
 import type { Page, Route } from "@playwright/test";
 
+import { mockChatSharing, openReceivedChat } from "../../../platform/packages/ui/e2e/chat-sharing-scenario";
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
 
 // #2328: Agent のチャットの回答を RAG 検索と同じ共有の部品で出す。
@@ -1066,3 +1067,156 @@ for (const relative of [false, true]) {
     await expectNoHorizontalOverflow(page);
   });
 }
+
+// #7758: RAG の回答をそのまま出した回答は、本文の「根拠：」の行を同じ位置の押せる行にし、行が指す原文を開く。
+const RAG_LINE_A = "根拠：合成の利用規程.pdf p.3";
+const RAG_LINE_B = "根拠：合成の申請手引き.pdf p.5";
+const RAG_LINE_HIDDEN = "根拠：見られない資料.pdf p.1";
+const RAG_ANSWER = [
+  "機器の貸し出しは、利用日の 30 日前までに申請します。",
+  "",
+  "資料により確認できた事項",
+  "",
+  "・申請は利用日の 30 日前までに行います。",
+  RAG_LINE_A,
+  "・貸し出しの期間は最長 14 日です。",
+  RAG_LINE_A,
+  "・延長は 1 回だけ申し込めます。",
+  RAG_LINE_B,
+  "・この項目の根拠は見られません。",
+  RAG_LINE_HIDDEN,
+  "",
+  "操作手順（貸し出しの申請）",
+  "",
+  "1. 申請の画面を開きます。",
+  RAG_LINE_B,
+  "2. 機器と利用日を入力して申請します。",
+  RAG_LINE_B,
+  "",
+  "資料から確認できなかった事項",
+  "",
+  "・休日の受け取りの可否。",
+].join("\n");
+
+function ragAnswerArtifacts() {
+  const rules = { file_name: "合成の利用規程.pdf", cited: true, answer_use: "confirmed" };
+  const guide = { file_name: "合成の申請手引き.pdf", locator: { page_start: 5, page_end: 5, section_path: [] } };
+  return [
+    {
+      id: "artifact-evidence",
+      kind: "answer_evidence",
+      name: "回答の根拠",
+      created_at: MOCK_NOW,
+      content: {
+        items: [
+          evidenceItem(CHUNK_A, { ...rules, excerpt: "申請は利用日の 30 日前までに行う。" }),
+          evidenceItem(CHUNK_B, { ...rules, excerpt: "貸し出しの期間は 14 日を上限とする。" }),
+          evidenceItem(CHUNK_C, { ...guide, cited: true, answer_use: "confirmed", excerpt: "延長は 1 回に限り申し込める。" }),
+        ],
+        passed: 3,
+        cited: 3,
+        markers: [],
+        passages: [
+          { text: RAG_LINE_A, chunk_ids: [CHUNK_A], unresolved_chunk_ids: [] },
+          { text: RAG_LINE_A, chunk_ids: [CHUNK_B], unresolved_chunk_ids: [] },
+          { text: RAG_LINE_B, chunk_ids: [CHUNK_C], unresolved_chunk_ids: [] },
+          { text: RAG_LINE_HIDDEN, chunk_ids: [], unresolved_chunk_ids: [] },
+          { text: RAG_LINE_B, chunk_ids: [CHUNK_C], unresolved_chunk_ids: [] },
+          { text: RAG_LINE_B, chunk_ids: [CHUNK_C], unresolved_chunk_ids: [CHUNK_C] },
+        ],
+        references: [],
+        citation_lines: [RAG_LINE_A, RAG_LINE_B, RAG_LINE_HIDDEN],
+      },
+    },
+    { id: "artifact-answer", kind: "answer", name: "回答", created_at: MOCK_NOW, content: { text: RAG_ANSWER } },
+  ];
+}
+
+for (const { place, open } of [
+  {
+    place: "チャット",
+    open: async (page: Page) => {
+      await page.goto("/chat");
+      await openThread(page);
+      return page.getByTestId(`chat-answer-${RUN_ID}`);
+    },
+  },
+  {
+    place: "実行の詳細",
+    open: async (page: Page) => {
+      await page.goto(`/runs?id=${RUN_ID}`);
+      return page.getByTestId("run-answer-artifact-answer");
+    },
+  },
+]) {
+  test(`RAG の回答の根拠の行から、その行の原文を開く（${place}）`, { tag: "@responsive" }, async ({ page, mockApi }) => {
+    seedRun(mockApi);
+    const run = mockApi.state.runs.find((item) => item.id === RUN_ID) as { artifacts: unknown[] };
+    run.artifacts = ragAnswerArtifacts();
+    await serveSourcePreviews(page);
+    const body = await open(page);
+
+    // 行は同じ位置に並び、「参考情報」の節は足さない。見られない根拠の行は出さない。
+    const links = body.getByTestId("answer-citation-link");
+    await expect(links).toHaveText([RAG_LINE_A, RAG_LINE_A, RAG_LINE_B, RAG_LINE_B, RAG_LINE_B]);
+    await expect(body).not.toContainText("参考情報");
+    await expect(body).not.toContainText("見られない資料");
+    await expect(body.getByTestId("answer-section").getByRole("heading")).toHaveText([
+      "資料により確認できた事項",
+      "操作手順（貸し出しの申請）",
+      "資料から確認できなかった事項",
+    ]);
+    const second = body.getByRole("listitem").filter({ hasText: "貸し出しの期間は最長 14 日です。" });
+    await expect(second.getByTestId("answer-citation-link")).toHaveCount(1);
+
+    // 文字が同じ 2 行が、それぞれの箇所を開く（2 つ目はキーボードで開く）。
+    const sheet = page.getByRole("dialog", { name: "回答の根拠" });
+    const excerpt = sheet.getByTestId("evidence-source-summary").getByTestId("citation-text");
+    await links.nth(0).click();
+    await expect(excerpt).toHaveText("申請は利用日の 30 日前までに行う。");
+    await expect(sheet.getByTestId("preview-viewer")).toBeVisible();
+    await expect.poll(() => mockApi.lastRequest("GET", `/api/runs/${RUN_ID}/source-preview`)?.searchParams.get("chunk_id")).toBe(CHUNK_A);
+    await expect(sheet.getByTestId("preview-highlight-status")).toContainText("1 か所を強調しています");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(links.nth(0)).toBeFocused();
+    await links.nth(1).press("Enter");
+    await expect(excerpt).toHaveText("貸し出しの期間は 14 日を上限とする。");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+
+    // 位置が確定していない候補は、頁を開くだけで箇所を強調しない（RAG 検索と同じ。#2710）。
+    await links.nth(4).click();
+    await expect(sheet.getByTestId("preview-viewer")).toBeVisible();
+    await expect(sheet.getByTestId("preview-highlight-status")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expectNoHorizontalOverflow(page);
+  });
+}
+
+test("共有された会話でも、RAG の回答の根拠の行から原文を開く（#7758）", { tag: "@responsive" }, async ({ page, mockApi }) => {
+  seedRun(mockApi);
+  const run = mockApi.state.runs.find((item) => item.id === RUN_ID) as Record<string, unknown>;
+  const sharing = await mockChatSharing(page, {
+    thread_id: "shared-2",
+    agent_id: "default",
+    owned: false,
+    excluded_documents: [],
+    branches: {},
+    runs: [
+      { ...run, thread_id: "shared-2", artifacts: ragAnswerArtifacts() },
+      { ...run, id: "run-evidence-2", thread_id: "shared-2", artifacts: [] },
+    ],
+  });
+  await page.goto("/chat");
+  await openReceivedChat(page, expect);
+  const links = page.getByTestId("shared-chat-turn").first().getByTestId("answer-citation-link");
+  await expect(links).toHaveText([RAG_LINE_A, RAG_LINE_A, RAG_LINE_B, RAG_LINE_B, RAG_LINE_B]);
+  await links.nth(1).click();
+  const sheet = page.getByRole("dialog", { name: "回答の根拠" });
+  await expect(sheet.getByTestId("evidence-source-summary").getByTestId("citation-text")).toHaveText("貸し出しの期間は 14 日を上限とする。");
+  // 原文は、共有した会話の範囲の API から読む。
+  await expect
+    .poll(() => sharing.requests.map(({ call }) => call))
+    .toContain(`GET /api/shared-chats/shared-2/runs/${RUN_ID}/source-preview`);
+});

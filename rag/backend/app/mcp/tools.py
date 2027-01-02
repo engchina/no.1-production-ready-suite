@@ -133,6 +133,13 @@ from app.mcp.profile_scope import (
     within_profile_scope,
 )
 from app.mcp.wiki_tools import wiki_search_tool
+from app.rag.answer_engine import (
+    ANSWER_CITATION_CANDIDATE_LINES_KEY,
+    ANSWER_CITATION_CANDIDATE_OPEN_LINES_KEY,
+    ANSWER_CITATION_LINES_KEY,
+    ANSWER_CITATION_PROVENANCE_CHILD,
+    ANSWER_CITATION_PROVENANCE_KEY,
+)
 from app.rag.answer_failure import ANSWER_API_FAILED_ERROR_CODE, describe_answer_api_failure
 from app.rag.answer_style import current_answer_style
 from app.rag.answer_threads import answer_deadline
@@ -346,6 +353,7 @@ MCP_SERVER_NAME = "production-ready-rag"
 # 51: 業務ガイドの条件（guide.known_conditions・unknown_conditions）の state・handling・candidates、
 #     guide.applicability、guide.decision の handoff を削除した。条件の id は
 #     guide:<業務ガイドの id>:<確認の id> になる（#7229）。
+# 52: 回答のツールの出力に citation_lines（本文の根拠の行と、その行が指す根拠）を追加（#7758）。
 # （版を変えない追加）根拠の場所の source_line_start・source_line_end を、頁の無いテキストの原本
 #     （テキスト・Markdown など）の根拠にも入れた。出力の形は変えない（#5536）。
 # Graph の読み取り専用ツールの追加は既存の応答を変えない。
@@ -1890,6 +1898,17 @@ OUTCOME_DESCRIPTION = (
 )
 
 
+class AnswerCitationLine(BaseModel):
+    """回答の根拠の行（「根拠：文書 p.N」）1 つと、その行が指す根拠。"""
+
+    text: str = Field(description="answer の中の根拠の行（前後の空白を除く）。")
+    evidence_ids: list[str] = Field(description="行が指す根拠の evidence_id（evidence の中）。")
+    unresolved_evidence_ids: list[str] = Field(
+        default_factory=list,
+        description="evidence_ids のうち、行の内容を支える箇所と確定していない候補。",
+    )
+
+
 class AnswerToolOutput(VersionedOutput):
     """回答のツール（rag_search・rag_chat）の共通の項目（回答と根拠）。"""
 
@@ -1926,6 +1945,12 @@ class AnswerToolOutput(VersionedOutput):
             " role=entity_expansion）と前後の文脈（neighbor_context など）を、同じ文書の続く箇所"
             "ごとにまとめて関連度の順に並べる。検索の拡張で加えた根拠は evidence_limit に数えない。"
         )
+    )
+    citation_lines: list[AnswerCitationLine] = Field(
+        default_factory=list,
+        description=(
+            "answer の根拠の行と、その行が指す根拠（answer に出る順。根拠の無い行は入れない）。"
+        ),
     )
     evidence_omitted: int = Field(description="evidence_limit を超えて返さなかった根拠の数。")
     evidence_text_omitted: int = Field(
@@ -2677,6 +2702,53 @@ def mcp_evidence(
     )
     keep = {id(chunk) for chunk in (*head, *added)}
     return [chunk for chunk in citations if id(chunk) in keep], len(rest)
+
+
+def _citation_lines(
+    result: SearchResponse, returned: Sequence[RetrievedChunk]
+) -> list[AnswerCitationLine]:
+    """本文の根拠の行ごとに、返す根拠のうちその行が指すもの（#7758）。
+
+    行の番号（本文の n 番目の根拠の行）は回答の記録が持つ（#1330・#2710）。呼び出し側が本文の行を
+    数え直さずに済むよう、行の文字と組にして返す。選び方は RAG 検索の画面
+    （`resolveCitationLineTargets`）と同じで、確定した箇所の後に、位置が決まらない候補を根拠ごとに
+    1 つ（印が無ければ先頭だけ）足す。
+    """
+    labels = _answer_diagnostics(result).get("answer_format")
+    prefix = labels.get("citation_prefix") if isinstance(labels, Mapping) else None
+    if not isinstance(prefix, str) or not prefix:
+        return []
+    texts = [line.strip() for line in result.answer.split("\n") if line.strip().startswith(prefix)]
+
+    def pointing(key: str, ordinal: int) -> list[str]:
+        return [
+            chunk.chunk_id
+            for chunk in returned
+            if isinstance(numbers := chunk.metadata.get(key), list) and ordinal in numbers
+        ]
+
+    confirmed = {
+        chunk.chunk_id
+        for chunk in returned
+        if chunk.metadata.get(ANSWER_CITATION_PROVENANCE_KEY) == ANSWER_CITATION_PROVENANCE_CHILD
+    }
+    lines: list[AnswerCitationLine] = []
+    for ordinal, text in enumerate(texts, 1):
+        exact = [item for item in pointing(ANSWER_CITATION_LINES_KEY, ordinal) if item in confirmed]
+        candidates = (
+            pointing(ANSWER_CITATION_CANDIDATE_OPEN_LINES_KEY, ordinal)
+            or pointing(ANSWER_CITATION_CANDIDATE_LINES_KEY, ordinal)[:1]
+        )
+        unresolved = [item for item in candidates if item not in exact]
+        if exact or unresolved:
+            lines.append(
+                AnswerCitationLine(
+                    text=text,
+                    evidence_ids=[*exact, *unresolved],
+                    unresolved_evidence_ids=unresolved,
+                )
+            )
+    return lines
 
 
 def _answer_fields(result: SearchResponse, evidence_limit: int) -> dict[str, Any]:
@@ -4432,6 +4504,7 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
         output = output_type(
             **fields,
             **extra,
+            citation_lines=_citation_lines(result, returned),
             older_versions=await _older_versions(arguments, request, citations),
             notice=result.notice if called_with_api_key(http_request) else None,
         )

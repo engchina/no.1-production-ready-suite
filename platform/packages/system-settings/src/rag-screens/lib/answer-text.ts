@@ -81,7 +81,8 @@ function templatePattern(template: string, values: Record<string, string>): stri
   ).join("");
 }
 
-function sectionTitle(line: string, format?: AnswerFormat): boolean {
+/** 回答エンジンの節の見出しの行か。 */
+export function isSectionTitle(line: string, format?: AnswerFormat): boolean {
   if (SECTION_TITLE.test(line)) return true;
   if (!format) return false;
   if (Object.entries(format).some(([key, value]) => key.endsWith("_section") && value === line)) return true;
@@ -106,7 +107,7 @@ export function parseAnswerText(text: string, format?: AnswerFormat): AnswerText
   const lines = text.split("\n");
   const citation = format?.citation_prefix ? new RegExp("^" + escapePattern(format.citation_prefix)) : CITATION;
   const bullet = format?.item_bullet ? new RegExp("^" + escapePattern(format.item_bullet)) : BULLET;
-  if (!lines.some((line) => sectionTitle(line.trim(), format) || citation.test(line.trim()))) return null;
+  if (!lines.some((line) => isSectionTitle(line.trim(), format) || citation.test(line.trim()))) return null;
   const blocks: AnswerTextBlock[] = [];
   let section: Extract<AnswerTextBlock, { kind: "section" }> | null = null;
   let paragraph: string[] = [];
@@ -153,7 +154,7 @@ export function parseAnswerText(text: string, format?: AnswerFormat): AnswerText
       continue;
     }
     if (reasoning) {
-      if (!citation.test(line) && !sectionTitle(line, format)) {
+      if (!citation.test(line) && !isSectionTitle(line, format)) {
         reasoning.lines.push(raw.trimEnd());
         continue;
       }
@@ -170,7 +171,7 @@ export function parseAnswerText(text: string, format?: AnswerFormat): AnswerText
       continue;
     }
     if (citation.test(line)) citationOrdinal += 1;
-    if (sectionTitle(line, format)) {
+    if (isSectionTitle(line, format)) {
       flushParagraph();
       section = { kind: "section", title: line, ordered: true, entries: [] };
       blocks.push(section);
