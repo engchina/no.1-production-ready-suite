@@ -226,7 +226,7 @@ async def test_actual_enqueue_persists_only_typed_options(
     monkeypatch.setattr(
         documents,
         "_merge_document_processing_config",
-        lambda config, **_kwargs: (settings, None),
+        lambda config, **_kwargs: (settings, config),
     )
     monkeypatch.setattr(
         documents,

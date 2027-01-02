@@ -405,6 +405,9 @@ class DocumentPreprocessArtifact(BaseModel):
     file_name: str
     page_map: dict[str, int] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
+    excel_options: dict[str, object] | None = Field(
+        default=None, description="このファイルを作った Excel の読み方(excel_to_jsonl だけ。#7700)"
+    )
 
 
 class DocumentPreviewSource(BaseModel):
@@ -788,6 +791,13 @@ class DocumentRecipeView(BaseModel):
     review_warnings: list[str] = Field(
         default_factory=list,
         description="抽出の品質の warning のうち、抽出の確認で止める理由になるもの。",
+    )
+    latest_start_phase: IngestionJobPhase = Field(
+        default=IngestionJobPhase.INDEX,
+        description="再処理を始められる最も遅い工程。これより後の工程からの投入は 409 になる。",
+    )
+    start_phase_reason: str | None = Field(
+        default=None, description="それより後の工程から始められない理由と、始める工程。"
     )
     steps: list[DocumentRecipeStep] = Field(default_factory=list)
     created_at: UtcDatetime

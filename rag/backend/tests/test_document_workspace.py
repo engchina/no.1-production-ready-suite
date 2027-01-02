@@ -2358,7 +2358,7 @@ def test_extract_reprocess_keeps_existing_prepared_artifact(
     detail = fake_document_dependencies.documents[document_id]
     artifact = DocumentPreprocessArtifact(
         derivation_id="prepared",
-        profile="text_normalize",
+        profile="passthrough",
         converted=True,
         object_storage_path=prepared_path,
         content_type="text/plain",
@@ -4479,7 +4479,7 @@ def test_document_extract_accepts_default_recipe_prepared_file_without_document_
         status=FileStatus.PREPROCESSED,
         preprocess_artifact=DocumentPreprocessArtifact(
             derivation_id="synthetic-derived",
-            profile="text_normalize",
+            profile="passthrough",
             converted=True,
             object_storage_path="synthetic/prepared.txt",
             content_type="text/plain",

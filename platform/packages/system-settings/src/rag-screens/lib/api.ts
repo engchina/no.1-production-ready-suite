@@ -792,6 +792,9 @@ export interface DocumentRecipeView {
   error_message: string | null;
   /** 抽出の確認で止める理由になる品質の warning（表頭を推定できない Excel など。#7679）。 */
   review_warnings?: string[];
+  /** 再処理を始められる最も遅い工程と、それより後から始められない理由（#7700）。 */
+  latest_start_phase?: IngestionJobPhase;
+  start_phase_reason?: string | null;
   steps: DocumentRecipeStep[];
   created_at: string;
   updated_at: string;
