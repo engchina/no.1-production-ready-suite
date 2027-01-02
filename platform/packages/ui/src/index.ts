@@ -593,7 +593,7 @@ export {
   FloatingActionMenu,
   type FloatingMenuPlacement,
 } from "./components/ui/floating-menu";
-export { restoreMenuTriggerFocus } from "./lib/menu-focus";
+export { restoreMenuTriggerFocus, restoreMovedRowFocus } from "./lib/menu-focus";
 export {
   BulkSelectionActions,
   type BulkSelectionActionsProps,

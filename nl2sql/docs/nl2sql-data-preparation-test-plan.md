@@ -128,6 +128,7 @@ DB 管理チャットを対象外にする理由: 会話・生成・文ごとの
 | DP-DATA-007 | `import/td_nl2sql_orders_bad_type.csv` | 同じ手順でアップロード | 数値/日付不正の行が「行エラー(先頭5件)」に表示される |
 | DP-DATA-008 | 合成データ | 「合成データ生成」で「Profile」を選び「テーブル一覧を取得」、table を 1 つ選ぶ。確認語に table 名を入れて「生成開始」 | `POST /synthetic-data/runs` が 202 で生成の記録（run）を返し、「生成状況」が「受付済み・開始を待っています」→「生成中」→「合成データの生成が完了しました」に進む。完了の後、確認用データ（今回生成した行だけ）が表示され、確認語と確認ダイアログで「確認したデータを適用」、または「確認用データを破棄」できる。対象の表へは適用するまで書き込まない（[synthetic-data-generation.md](./synthetic-data-generation.md)）。Select AI の Credential が無いと受付の前に 409（e2e: `nl2sql-workflows.spec.ts`。確認と適用） |
 | DP-DATA-009 | 合成データ複数 table | 2 tables 選択。confirmation=`ADMIN_EXECUTE` | 受付・適用とも、複数 table では `ADMIN_EXECUTE` が期待確認語になる（e2e: `nl2sql-workflows.spec.ts`。適用） |
+| DP-DATA-010 | `DATE` の列に `01/05/2027` だけの CSV / `01/05/2027` と `01/31/2027` の CSV | 同じ手順でアップロード | 前者は日/月と月/日を決められないので行エラーになり、`YYYY-MM-DD` の形を案内する。後者は 2 行とも月/日として入る（`test_tabular_import_values.py`） |
 
 ## コメント管理
 

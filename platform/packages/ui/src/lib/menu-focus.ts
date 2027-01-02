@@ -17,6 +17,26 @@ export function restoreMenuTriggerFocus(
   triggerRef: RefObject<HTMLElement | null>,
   ...scopeRefs: readonly RefObject<HTMLElement | null>[]
 ) {
+  restoreFocus(triggerRef, scopeRefs, false);
+}
+
+/**
+ * 行のメニューの操作の後に、その行のメニューのボタンへフォーカスを戻し、見える位置まで送る。並べ替えで動いた行が
+ * 画面の外に残らないようにする（#7838）。見えていれば動かさない。フォーカスを奪わない条件は
+ * `restoreMenuTriggerFocus` と同じ。
+ */
+export function restoreMovedRowFocus(
+  triggerRef: RefObject<HTMLElement | null>,
+  ...scopeRefs: readonly RefObject<HTMLElement | null>[]
+) {
+  restoreFocus(triggerRef, scopeRefs, true);
+}
+
+function restoreFocus(
+  triggerRef: RefObject<HTMLElement | null>,
+  scopeRefs: readonly RefObject<HTMLElement | null>[],
+  reveal: boolean
+) {
   window.requestAnimationFrame(() => {
     const active = document.activeElement;
     const focusMovedAway =
@@ -27,5 +47,6 @@ export function restoreMenuTriggerFocus(
       !scopeRefs.some((ref) => ref.current?.contains(active));
     if (focusMovedAway) return;
     triggerRef.current?.focus({ preventScroll: true });
+    if (reveal) triggerRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   });
 }

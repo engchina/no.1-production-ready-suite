@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from "./_helpers/test";
 import { pickerOption } from "./_helpers/list-picker";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
+import { dbAdminObjectPage, sortDbAdminObjects } from "./_helpers/db-admin-objects";
 import { expectSingleSpinner } from "./_helpers/single-spinner";
 import { expectCompactSortHeaders } from "./_helpers/sort-header";
 import { chooseSelectFieldOption } from "./_helpers/select-field";
@@ -509,23 +510,9 @@ async function mockSortableDataManagementApi(page: Page) {
   await page.route("**/api/nl2sql/db-admin/views", (route) =>
     fulfillJson(route, { runtime: "deterministic", items: viewItems, warnings: [] })
   );
-  await page.route("**/api/nl2sql/db-admin/objects?*", (route) => {
-    const url = new URL(route.request().url());
-    const type = url.searchParams.get("type") ?? "all";
-    const sourceItems = type === "table" ? tableItems : type === "view" ? viewItems : items;
-    return fulfillJson(route, {
-      runtime: "deterministic",
-      owner: "APP",
-      items: sourceItems,
-      total: sourceItems.length,
-      table_count: type === "view" ? 0 : tableItems.length,
-      view_count: type === "table" ? 0 : viewItems.length,
-      next_cursor: null,
-      refreshed_at: managementCatalog.refreshed_at,
-      catalog_version: 1,
-      warnings: [],
-    });
-  });
+  await page.route("**/api/nl2sql/db-admin/objects?*", (route) =>
+    fulfillJson(route, dbAdminObjectPage(route.request().url(), items))
+  );
 }
 
 async function mockPagedDbAdminObjectsApi(page: Page) {
@@ -572,7 +559,8 @@ async function mockPagedDbAdminObjectsApi(page: Page) {
     const matchedViews = viewItems.filter(matches);
     const sourceItems =
       type === "table" ? matchedTables : type === "view" ? matchedViews : [...matchedTables, ...matchedViews];
-    const items = cursor ? sourceItems.slice(100) : sourceItems.slice(0, 100);
+    const sortedItems = sortDbAdminObjects(route.request().url(), sourceItems);
+    const items = cursor ? sortedItems.slice(100) : sortedItems.slice(0, 100);
     return fulfillJson(route, {
       runtime: "deterministic",
       owner: "APP",
@@ -1631,12 +1619,13 @@ test("データ管理の対象ピッカーはヘッダーで並び替えでき�
   // md 未満は行数の列を畳むので、行数の並べ替えは md 以上で確かめる。
   if (narrow) return;
 
+  // 行数が未取得の行（ビュー）は末尾（#7816）。
   await previewList.getByRole("button", { name: /行数/ }).click();
   await expect.poll(() => pickerRowNames(previewList)).toEqual([
-    "APP.A_VIEW",
     "APP.M_EMPTY",
     "APP.B_AUDIT",
     "BILLING.Z_PAYMENTS",
+    "APP.A_VIEW",
   ]);
 
   await page.getByRole("tab", { name: "Excel/CSV アップロード(既存テーブル)" }).click();
@@ -1665,10 +1654,11 @@ test("データ管理の対象ピッカーはヘッダーで並び替えでき�
     "BILLING.Z_PAYMENTS",
   ]);
 
+  // 同じ所有者の行は名前の順（#7816）。
   await csvList.getByRole("button", { name: /所有者/ }).click();
   await expect.poll(() => pickerRowNames(csvList)).toEqual([
-    "APP.M_EMPTY",
     "APP.B_AUDIT",
+    "APP.M_EMPTY",
     "BILLING.Z_PAYMENTS",
   ]);
 });
@@ -2549,18 +2539,7 @@ test("テーブル詳細は経過時間、切替リセット、取消、成功�
   let slowAttempts = 0;
 
   await page.route("**/api/nl2sql/db-admin/objects?*", (route) =>
-    fulfillJson(route, {
-      runtime: "deterministic",
-      owner: "APP",
-      items: tableItems,
-      total: tableItems.length,
-      table_count: tableItems.length,
-      view_count: 0,
-      next_cursor: null,
-      refreshed_at: "2026-07-29T00:00:00.000Z",
-      catalog_version: 1,
-      warnings: [],
-    }),
+    fulfillJson(route, dbAdminObjectPage(route.request().url(), tableItems)),
   );
   await page.route("**/api/nl2sql/db-admin/tables/*", async (route) => {
     const url = new URL(route.request().url());

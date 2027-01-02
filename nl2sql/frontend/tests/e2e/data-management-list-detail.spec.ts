@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "./_helpers/test";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
+import { dbAdminObjectPage } from "./_helpers/db-admin-objects";
 import { measureHorizontalOverflow } from "../../../../platform/packages/ui/e2e/layout-checks";
 
 // データの管理の「テーブル・ビューデータの表示」の全幅の一覧 → 全幅の詳細（共有 ListDetailLayout の layout="single" /
@@ -25,23 +26,9 @@ async function mockDataManagement(page: Page) {
   const previewRequests: Array<{ name: string; limit: number }> = [];
   await mockDatabaseGateReady(page);
   await page.route("**/api/nl2sql/synthetic-data/runs", (route) => fulfillJson(route, []));
-  await page.route("**/api/nl2sql/db-admin/objects?*", (route) => {
-    const url = new URL(route.request().url());
-    const type = url.searchParams.get("type") ?? "all";
-    const items = OBJECTS.filter((item) => type === "all" || item.object_type === type);
-    return fulfillJson(route, {
-      runtime: "oracle",
-      owner: "APP",
-      items,
-      total: items.length,
-      table_count: items.filter((item) => item.object_type === "table").length,
-      view_count: items.filter((item) => item.object_type === "view").length,
-      next_cursor: null,
-      refreshed_at: "2026-10-18T09:00:00.000Z",
-      catalog_version: 1,
-      warnings: [],
-    });
-  });
+  await page.route("**/api/nl2sql/db-admin/objects?*", (route) =>
+    fulfillJson(route, dbAdminObjectPage(route.request().url(), OBJECTS))
+  );
   await page.route("**/api/nl2sql/db-admin/preview-data", (route) => {
     const body = route.request().postDataJSON() as { object_name: string; owner: string; limit: number };
     previewRequests.push({ name: `${body.owner}.${body.object_name}`, limit: body.limit });
@@ -145,6 +132,37 @@ test.describe("データの管理のデータの表示の全幅の一覧 → 全
     }
     expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath(`data-management-list-${testInfo.project.name}.png`), fullPage: true });
+  });
+
+  test("101 件以上でも行数を全件で並べ替え、続きを読んでも行が割り込まない。アップロード先の一覧も同じ (#7816)", async ({ page }) => {
+    test.skip(isNarrow(page), "md 未満は行数の列見出しを出さない");
+    const objects = Array.from({ length: 120 }, (_, index) => ({
+      name: `TABLE_${String(index + 1).padStart(3, "0")}`,
+      owner: "APP",
+      object_type: "table",
+      row_count: index + 1,
+      comment: "",
+    }));
+    await mockDataManagement(page);
+    await page.route("**/api/nl2sql/db-admin/objects?*", (route) =>
+      fulfillJson(route, dbAdminObjectPage(route.request().url(), objects))
+    );
+    await page.goto("/data-management");
+    const grid = page.getByTestId("data-management-preview-grid");
+    const rows = (target: typeof grid) => async () =>
+      (await target.locator("tbody tr").allTextContents()).map((text) => Number(/TABLE_(\d+)/u.exec(text)?.[1]));
+    const descending = (count: number) => Array.from({ length: count }, (_, index) => 120 - index);
+    const header = grid.getByRole("columnheader", { name: "行数" }).getByRole("button");
+    await header.click();
+    await header.click();
+    await expect.poll(rows(grid)).toEqual(descending(100));
+    await page.getByRole("button", { name: "さらに読み込む" }).click();
+    await expect.poll(rows(grid)).toEqual(descending(120));
+
+    await page.getByRole("tab", { name: "Excel/CSV アップロード(既存テーブル)" }).click();
+    const csvList = page.getByTestId("data-csv-table-list");
+    await csvList.getByRole("columnheader", { name: "対象名" }).getByRole("button").click();
+    await expect.poll(rows(csvList)).toEqual(descending(100));
   });
 
   test("名前で詳細を開くとデータを表示し、見出しは対象名・バッジ・コメント、タブと操作を隠し、「一覧へ戻る」でフォーカスを戻す", { tag: "@responsive" }, async ({ page }, testInfo) => {

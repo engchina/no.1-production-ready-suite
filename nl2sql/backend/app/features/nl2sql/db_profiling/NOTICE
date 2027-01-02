@@ -10,7 +10,7 @@ URL: https://opensource.nvidia.com/oss/teams/nvidia
 
 | このディレクトリのファイル | 写した元（auto-ontology の path） | 主な変更 |
 |---|---|---|
-| date_format.py | auto_ontology/semantic/date_format.py | 変更なし（注記だけ） |
+| date_format.py | auto_ontology/semantic/date_format.py | 日と月の順を決める判定を、取り込みからも使えるように分けた（#7949。推定の結果は同じ） |
 | pii_rules.py | auto_ontology/pii_detection/models.py・rules.py | 2 つを 1 つにまとめた |
 | pii_detector.py | auto_ontology/pii_detection/detector.py | 指示を日本語に訳した。LLM の呼び出しをこの repo の Enterprise AI の構造化出力に差し替えた。並行の実行を外した |
 | profiling.py | auto_ontology/semantic/visit_enter.py の値の採取、auto_ontology/utils/sample_values.py、auto_ontology/connectors/oracle.py の unsampled_column_types | SQL を Oracle の形にし、oracledb の cursor で読む。結果を DB に書かず返す。JSON の入れ子の鍵の採取を外した。日付の形式は文字列の列だけ。表の全部の行を読んだときは異なる値が少ない列の全部の値とする |

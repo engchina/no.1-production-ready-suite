@@ -1510,6 +1510,8 @@ test("検索・回答プロファイルの知識の読み込みに失敗する�
   await expect(panel.getByText("登録済み Q&A はまだありません")).toHaveCount(0);
 
   await page.getByRole("tab", { name: "用語・同義語" }).click();
+  // 前のタブの同じ失敗の文を見ないよう、切り替わるのを待つ（タブは URL が持つ。Issue 7839）。
+  await expect(page.getByRole("tab", { name: "用語・同義語" })).toHaveAttribute("aria-selected", "true");
   await expect(panel.getByText("知識を読み込めませんでした。")).toBeVisible({ timeout: 15_000 });
 
   // 再試行で読み直せる。

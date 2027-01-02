@@ -4467,12 +4467,17 @@ def _segment_with_progress_defaults(
 @router.get("/{document_id}", response_model=ApiResponse[DocumentDetail])
 async def get_document(document_id: str) -> ApiResponse[DocumentDetail]:
     """ドキュメント詳細（抽出本文含む）を返す。"""
-    oracle = OracleClient()
+    return await _document_detail_response(document_id, OracleClient())
+
+
+async def _document_detail_response(
+    document_id: str, oracle: OracleClient
+) -> ApiResponse[DocumentDetail]:
+    """詳細の応答。画面は保存の応答で詳細を置き換えるので、取得と保存で同じ内容を返す（#7862）。"""
     detail = await oracle.get_document(document_id)
     if detail is None:
         raise HTTPException(status_code=404, detail="ドキュメントが見つかりません。")
-    detail = await _attach_duplicate_source(detail, oracle)
-    return ApiResponse(data=detail)
+    return ApiResponse(data=await _attach_duplicate_source(detail, oracle))
 
 
 async def _content_summary_state(
@@ -4712,13 +4717,12 @@ async def save_document_classification(
     ほかの人が先に変えていたら 409（#7588）。
     """
     expected_etag = require_if_match(if_match)
+    oracle = OracleClient()
     try:
-        detail = await OracleClient().save_document_classification(
-            document_id, body, expected_etag=expected_etag
-        )
+        await oracle.save_document_classification(document_id, body, expected_etag=expected_etag)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="ドキュメントが見つかりません。") from exc
-    return ApiResponse(data=detail)
+    return await _document_detail_response(document_id, oracle)
 
 
 @router.post("/classifications/bulk", response_model=ApiResponse[BulkClassificationResult])
@@ -4774,15 +4778,14 @@ async def save_document_superseded_by(
     (filters の ``include_superseded=true`` で含める)。null で解除する。
     自分自身・循環・見えない新しい版は 422。
     """
+    oracle = OracleClient()
     try:
-        detail = await OracleClient().set_document_superseded_by(
-            document_id, body.superseded_by_document_id
-        )
+        await oracle.set_document_superseded_by(document_id, body.superseded_by_document_id)
     except DocumentSupersessionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="ドキュメントが見つかりません。") from exc
-    return ApiResponse(data=detail)
+    return await _document_detail_response(document_id, oracle)
 
 
 def _recipe_subset_of(artifact: Mapping[str, object]) -> dict[str, object] | None:

@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # NVIDIA/auto-ontology（コミット 7070611）の auto_ontology/semantic/date_format.py を写し、
-# 変更した（Production Ready NL2SQL #6355）。変更点: このヘッダの注記だけ（処理は同じ）。
+# 変更した（Production Ready NL2SQL #6355）。変更点: このヘッダの注記と、日と月の順を決める
+# 判定を `infer_day_month_pattern` から使えるように分けたこと（#7949。列の推定の結果は同じ）。
 # 出典と license は同じディレクトリの NOTICE と LICENSE。
 
 """Infer how a date column stores its values.
@@ -101,14 +102,14 @@ def _plausible_year(parsed: datetime) -> bool:
     return _YEAR_MIN <= parsed.year <= _YEAR_MAX
 
 
-def _parses_all(pattern: str, values: list[str]) -> bool:
+def _parses_all(pattern: str, values: list[str], *, any_year: bool = False) -> bool:
     """Whether every value reads as *pattern*, landing in a believable year.
     The year check is what separates the two readings of a six-digit date.
     ``%y`` is exempt: two digits carry no century, so Python's 1969–2068 window
     is the only year available and rejecting it would rule the format out
     entirely.
     """
-    century_known = "%Y" in pattern
+    century_known = "%Y" in pattern and not any_year
     compact_width = {"%Y%m%d": 8, "%Y%m": 6, "%y%m%d": 6}.get(pattern)
     for value in values:
         if compact_width and len(value) != compact_width:
@@ -156,6 +157,40 @@ def _narrow_padding(label: str, values: list[str]) -> str:
     return label
 
 
+def _unique_match(
+    values: list[str], candidates: Iterable[tuple[str, str]], *, any_year: bool = False
+) -> tuple[str, str] | None:
+    """全部の値に合う最初の候補。日と月の順だけが違う読み方も合うときは None。"""
+    matches = [
+        (pattern, _narrow_padding(label, values))
+        for pattern, label in candidates
+        if _parses_all(pattern, values, any_year=any_year)
+    ]
+    if not matches:
+        return None
+    winner = matches[0][1]
+    labels = {label for _, label in matches}
+    for group in _INDISTINGUISHABLE:
+        if winner in group and len(group & labels) > 1:
+            return None
+    return matches[0]
+
+
+# 取り込みで、日と月の順を列の全部の値から決める形式（#7949）。
+DAY_MONTH_PATTERNS = ("%d/%m/%Y", "%m/%d/%Y")
+
+
+def infer_day_month_pattern(values: list[str]) -> str | None:
+    """日/月/年と月/日/年のうち、全部の値に合う 1 つの strptime の形式（#7949）。
+
+    両方に合う・どちらにも合わないときは None。値を変換するための判定なので、列の推定と違い、
+    値を間引かず、年の範囲も限らない（期限なしを表す 9999 年などがあるため）。
+    """
+    candidates = [item for item in _CANDIDATES if item[0] in DAY_MONTH_PATTERNS]
+    match = _unique_match(values, candidates, any_year=True)
+    return match[0] if match else None
+
+
 def infer_date_format(values: Iterable[object]) -> str | None:
     """The notation every sampled value follows, or None if that is not one thing.
     Returns a human notation (``YYYY-MM-DD``) rather than a strptime pattern,
@@ -177,16 +212,8 @@ def infer_date_format(values: Iterable[object]) -> str | None:
     if not seen:
         return None
 
-    matches = [
-        (pattern, _narrow_padding(label, seen))
-        for pattern, label in _CANDIDATES
-        if _parses_all(pattern, seen)
-    ]
-    if not matches:
+    match = _unique_match(seen, _CANDIDATES)
+    if match is None:
         return None
-    pattern, winner = matches[0]
-    labels = {label for _, label in matches}
-    for group in _INDISTINGUISHABLE:
-        if winner in group and len(group & labels) > 1:
-            return None
+    pattern, winner = match
     return _widen_fraction(winner, seen) if "%f" in pattern else winner

@@ -72,6 +72,8 @@ async def test_search_fuses_both_channels_with_scoped_memberships(
             "label": p.unit.title,
             "document_id": p.unit.document_id,
             "document_name": p.unit.document_id,
+            "chunk_set_id": p.unit.chunk_set_id,
+            "source_hash": p.unit.source_hash,
         }
         for p in reversed(pages)
     ]
@@ -147,7 +149,7 @@ async def test_search_fuses_both_channels_with_scoped_memberships(
     # ファイルで絞ると、そのファイルだけを探し直す。候補には選んでいないファイルも残す（D-7187）。
     # 絞ると、選ぶ前の当たりに無かった doc-a の単位も見つかる。件数は選ぶ前の 1 件のまま。
     more = "f" * 64
-    in_a = {"items": [items[1], {**items[1], "id": more}], "total": 2}
+    in_a = {"items": [items[1], {**items[1], "id": more, "source_hash": more}], "total": 2}
     keyword.side_effect = [in_a, {"items": items, "total": 2}]
     vector.side_effect = [pages[:1], pages]
     embed.reset_mock()
@@ -158,6 +160,22 @@ async def test_search_fuses_both_channels_with_scoped_memberships(
         -2:
     ] == ['["doc-a"]', None]
     embed.assert_awaited_once()
+    # レシピだけが違う同じ原文は 1 件にまとめ、両方の順位を 1 件に付ける（#7857）。
+    twin = pages[0].model_copy(
+        update={
+            "unit": pages[0].unit.model_copy(
+                update={"unit_id": "e" * 64, "chunk_set_id": "set-another-recipe"}
+            )
+        }
+    )
+    keyword.side_effect, vector.side_effect = None, None
+    keyword.return_value = {"items": items, "total": 2}
+    vector.return_value = [twin, *pages]
+    merged = await explorer.search("質問", 0, 5)
+    assert merged.hit_ids == [U["a1"], U["b1"]] and merged.total == 2
+    assert {u.id: u.vector_rank for u in merged.items} == {U["a1"]: 1, U["b1"]: 2}
+    keyword.return_value = {"items": [], "total": 0}
+    assert (await explorer.search("質問", 0, 5)).total == 2
 
 
 async def test_reading_originals_checks_hash_bytes_and_access(

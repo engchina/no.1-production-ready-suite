@@ -18,9 +18,10 @@ from app.clients.wiki_store import WikiSnapshot, WikiStore
 from app.config import get_settings
 from app.rag.wiki_explorer import WikiExplorer
 from app.rag.wiki_models import WikiContext, WikiDependency, WikiPage, fingerprint
+from app.schemas.extraction import StructuredExtraction
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.wiki_graph import WikiSourceRef
-from tests.test_document_summary_oracle import _EMBEDDING, _indexed_document
+from tests.test_document_summary_oracle import _EMBEDDING, _body_chunks, _indexed_document
 from tests.test_wiki_store_oracle import annotate_references
 
 pytestmark = pytest.mark.usefixtures("oracle_db")
@@ -225,3 +226,55 @@ async def test_wiki_graph_reads_published_guidance_in_kb_scope_with_links(
     )
     for did in (a, b, c):
         await oracle.delete_document(did)
+
+
+async def test_original_shared_by_two_recipes_is_listed_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """レシピを 2 つ持つ文書の同じ原文は、検索の結果と図に 1 回だけ出る（#7857）。"""
+    oracle, token = OracleClient(), uuid4().hex[:12]
+    store, graph = WikiStore(oracle), WikiGraphStore(oracle)
+    kb = await oracle.create_knowledge_base(name=f"synthetic-recipes-{token}")
+    did, _, _ = await _indexed_document(oracle, knowledge_base_id=kb.id, token=token)
+    recipe = await oracle.create_document_recipe(did)
+    recipe_id, second_set = str(recipe["recipe_id"]), f"cs_recipes_{uuid4().hex[:16]}"
+    await oracle.upsert_chunk_set(
+        chunk_set_id=second_set,
+        document_id=did,
+        recipe_id=recipe_id,
+        extraction_recipe_id=f"ex_{token}_2",
+    )
+    chunks = _body_chunks()
+    await oracle.save_index(
+        did,
+        StructuredExtraction(raw_text="本文", confidence=0.9, document_type="手順書"),
+        chunks,
+        [_EMBEDDING] * len(chunks),
+        chunk_set_id=second_set,
+    )
+    await oracle.mark_chunk_set_indexed(
+        chunk_set_id=second_set, chunk_count=len(chunks), vector_count=len(chunks)
+    )
+    await oracle.activate_recipe_chunk_set(
+        recipe_id=recipe_id,
+        chunk_set_id=second_set,
+        expected_base_chunk_set_id=None,
+        materialized_revision=int(str(recipe.get("config_revision") or 1)),
+    )
+    _, pages = await _publish(store, did, "合成の案内 syntheticrecipes。", chain=True)
+    assert len(pages) == 2 * len(chunks)
+    found = await graph.search(kb.id, "syntheticrecipes", offset=0, limit=2)
+    assert found["total"] == len(chunks) and len(found["items"]) == 2
+    rest = await graph.search(kb.id, "syntheticrecipes", offset=2, limit=2)
+    hashes = [item["source_hash"] for item in [*found["items"], *rest["items"]]]
+    assert len(set(hashes)) == len(hashes) == len(chunks)
+    monkeypatch.setattr(OciGenAiClient, "embed", AsyncMock(return_value=[_EMBEDDING]))
+    explorer = WikiExplorer(oracle, [KnowledgeBaseRef(id=kb.id, name=kb.name)], get_settings())
+    for question in ("syntheticrecipes", "合成の別の質問"):
+        hits = await explorer.search(question, 0, 50)
+        assert hits.total == len(hits.items) == len(chunks)
+        around = await graph.neighborhood(kb.id, hits.hit_ids)
+        assert [node["id"] for node in around["nodes"]] == hits.hit_ids
+    # すべての版の単位を渡しても、図は 1 つずつ。
+    every = await graph.neighborhood(kb.id, [page.unit.unit_id for page in pages])
+    assert len(every["nodes"]) == len(chunks)

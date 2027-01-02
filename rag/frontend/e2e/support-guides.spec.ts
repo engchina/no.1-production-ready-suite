@@ -331,7 +331,7 @@ async function openPanel(editor: Locator, name: "公開の履歴" | "試す") {
 }
 
 async function openGuide(page: Page, title = "パスワードの再設定（改訂）") {
-  await page.getByRole("button", { name: `${title} を編集` }).click();
+  await page.getByRole("link", { name: `${title} を編集` }).click();
   const editor = page.getByTestId("support-guide-editor");
   await expect(editor.getByRole("heading", { name: title })).toBeFocused();
   // 一覧は編集と入れ替わる（一覧の下に編集を開かない。#7229）。
@@ -472,10 +472,11 @@ test("新しい業務ガイドを入力して、保存・公開できる", { tag
   await editor.getByRole("button", { name: "公開", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "公開", exact: true }).click();
   await expect(editor.getByText("公開中", { exact: true }).first()).toBeVisible();
+  expect(api.guides).toHaveLength(1);
   expect(api.guides[0].revisions.at(-1)?.title).toBe("パスワードの再設定（社内）");
 
   await editor.getByRole("button", { name: "業務ガイドの一覧へ戻る" }).click();
-  await expect(page.getByRole("button", { name: "パスワードの再設定（社内） を編集" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "パスワードの再設定（社内） を編集" })).toBeVisible();
 });
 
 test("資料を選び、ページかシートと行を入れて保存できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
@@ -590,6 +591,77 @@ test("手順を並べ替えても、動かした手順の操作にフォーカ�
   await page.getByRole("menuitem", { name: "削除" }).click();
   await expect(steps[0]).toHaveValue("本人を確かめる");
   await expect(editor.getByRole("button", { name: "手順 1 の操作" })).toHaveCount(0);
+});
+
+test("並べ替えた手順が画面の外へ出ず、続けて動かせる（#7838）", { tag: "@responsive" }, async ({ page }) => {
+  const guide = publishedGuide();
+  guide.draft = content("パスワードの再設定（改訂）", {
+    steps: [1, 2, 3, 4, 5, 6].map((n) => ({ id: `s${n}`, instruction: `操作 ${n}`, references: [], cases: [] })),
+  });
+  await openSupportGuides(page, [guide]);
+  const editor = await openGuide(page);
+  for (const [from, item, to] of [
+    [2, "下へ", 3],
+    [3, "下へ", 4],
+    [4, "上へ", 3],
+  ] as const) {
+    await editor.getByRole("button", { name: `手順 ${from} の操作` }).click();
+    await page.getByRole("menuitem", { name: item }).click();
+    await expect(editor.getByRole("listitem", { name: `手順 ${to}` }).getByLabel("内容")).toHaveValue("操作 2");
+    const menu = editor.getByRole("button", { name: `手順 ${to} の操作` });
+    await expect(menu).toBeFocused();
+    await expect(menu).toBeInViewport({ ratio: 0.9 });
+  }
+});
+
+test("編集中の業務ガイドは URL が持ち、再読込・戻る・一覧へ戻るで同じ場所に戻る（#7839）", { tag: "@responsive" }, async ({ page }) => {
+  await openSupportGuides(page, [publishedGuide()]);
+  const title = "パスワードの再設定（改訂）";
+  const row = page.getByRole("link", { name: `${title} を編集` });
+  const editor = await openGuide(page);
+  await expect(page).toHaveURL(/\?id=bv-1&tab=guides&guide=guide-1$/);
+  await page.reload();
+  await expect(editor.getByRole("heading", { name: title })).toBeFocused();
+
+  // 未保存の変更があれば、ブラウザーの「戻る」でも確かめる。
+  await editor.getByLabel("人へ引き継ぐ場合").fill("担当へ連絡する");
+  await page.goBack();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(page).toHaveURL(/guide=guide-1$/);
+  await expect(editor.getByLabel("人へ引き継ぐ場合")).toHaveValue("担当へ連絡する");
+  await page.goBack();
+  await dialog.getByRole("button", { name: "破棄して移動" }).click();
+  await expect(page).toHaveURL(/\?id=bv-1&tab=guides$/);
+  await expect(row).toBeFocused();
+
+  // 「一覧へ戻る」も同じ。未保存なら確認は 1 回だけ出す。
+  await openGuide(page);
+  await editor.getByLabel("人へ引き継ぐ場合").fill("担当へ連絡する");
+  await editor.getByRole("button", { name: "業務ガイドの一覧へ戻る" }).click();
+  await dialog.getByRole("button", { name: "破棄して移動" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toBeFocused();
+
+  // プロファイルの一覧から開き直すと、前のガイドは開かない。
+  await openGuide(page);
+  await page.getByRole("button", { name: /^検索・回答プロファイル.*一覧へ戻る$|^一覧へ戻る$/ }).first().click();
+  await expect(page).toHaveURL(/\/search-answer-profiles$/);
+});
+
+test("作成した業務ガイドは、保存した後もそのまま編集を続け、URL が ID に変わる（#7839）", async ({ page }) => {
+  const api = await openSupportGuides(page);
+  await page.getByRole("button", { name: "業務ガイドを追加" }).click();
+  await expect(page).toHaveURL(/guide=new$/);
+  const editor = page.getByTestId("support-guide-editor");
+  await editor.getByLabel("タイトル").fill("新しいガイド");
+  await editor.getByLabel("どんなときに使うか").fill("困ったとき");
+  await editor.getByRole("listitem", { name: "手順 1" }).getByLabel("内容").fill("確かめる");
+  await editor.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("下書きを保存しました。")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`guide=${api.guides[0].guide_id}$`));
+  await editor.getByRole("button", { name: "業務ガイドの一覧へ戻る" }).click();
+  await expect(page.getByRole("link", { name: "新しいガイド を編集" })).toBeFocused();
 });
 
 test("一覧から業務ガイドを削除でき、失敗は一覧の直下に出す（#7253）", { tag: "@responsive" }, async ({ page }, testInfo) => {

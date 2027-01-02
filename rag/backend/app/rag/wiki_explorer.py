@@ -20,7 +20,7 @@ from app.rag.request_context import current_audit_request_context
 from app.rag.search_answer_profile_config import resolve_search_answer_profile_settings
 from app.rag.span_display import ANSWER_STEP_KIND
 from app.rag.stored_answer import stored_citation
-from app.rag.wiki_models import WikiPage
+from app.rag.wiki_models import SameOriginals, WikiPage
 from app.schemas.file_scope import FileCount
 from app.schemas.knowledge_base import KnowledgeBaseRef
 from app.schemas.search import RetrievedChunk
@@ -103,7 +103,15 @@ class WikiExplorer:
             keywords = await self.graph.search(
                 ids, question, offset=0, limit=depth, filters=dict(filters)
             )
+        # レシピだけが違う同じ原文は 1 件にまとめる（#7857）。
+        same = SameOriginals()
         for rank, item in enumerate(keywords["items"], 1):
+            same.retained(
+                unit_id=item["id"],
+                document_id=item["document_id"],
+                chunk_set_id=item["chunk_set_id"],
+                source_hash=item["source_hash"],
+            )
             hits[item["id"]] = WikiSearchHit(**item, keyword_rank=rank)
         cut = keywords["total"] > depth
         store = WikiStore(self.oracle)
@@ -121,10 +129,16 @@ class WikiExplorer:
             # 意味の検索は総数を数えないので、上限まで返ったら切れたとみなす。
             cut = cut or len(pages) >= depth
             names = {row["document_id"]: row["title"] for row in scope.catalog}
-            for rank, page in enumerate(pages, 1):
-                unit = page.unit
+            # 残す版を順位で変えない（キーワードの検索と同じ版の順。図の隣の単位と版がそろう）。
+            for page in sorted(pages, key=lambda page: page.unit.chunk_set_id):
+                same.of(page.unit)
+            units = {page.unit.unit_id: page.unit for page in pages}
+            rank = 0
+            for page in pages:
+                retained = same.of(page.unit)
+                unit = units.get(retained, page.unit)
                 hit = hits.setdefault(
-                    unit.unit_id,
+                    retained,
                     WikiSearchHit(
                         id=unit.unit_id,
                         label=unit.title,
@@ -132,7 +146,9 @@ class WikiExplorer:
                         document_name=names[unit.document_id],
                     ),
                 )
-                hit.vector_rank = rank
+                if hit.vector_rank is None:
+                    rank += 1
+                    hit.vector_rank = rank
         return hits, cut
 
     async def search(

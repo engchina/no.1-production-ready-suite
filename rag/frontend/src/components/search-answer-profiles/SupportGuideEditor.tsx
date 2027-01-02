@@ -221,12 +221,15 @@ function focusOnMount(element: HTMLElement | null) {
 export function SupportGuideEditor({
   searchAnswerProfileId,
   guideId: openedId,
+  onCreated,
   onClose,
 }: {
   searchAnswerProfileId: string;
   guideId: string | null;
+  onCreated: (guideId: string) => void;
   onClose: () => void;
 }) {
+  // 作成した ID はここでも持つ。URL の反映は描画が遅れるので、それを待つと次の保存がもう 1 件作る。
   const [guideId, setGuideId] = useState(openedId);
   const query = useSupportGuide(searchAnswerProfileId, guideId);
   // 409 のあと「最新の内容を読み込む」で、読み直した内容からフォームを作り直す。
@@ -259,7 +262,10 @@ export function SupportGuideEditor({
       key={reloadToken}
       searchAnswerProfileId={searchAnswerProfileId}
       detail={guideId ? (query.data ?? null) : null}
-      onCreated={setGuideId}
+      onCreated={(id) => {
+        setGuideId(id);
+        onCreated(id);
+      }}
       onClose={onClose}
       onReload={async () => {
         await query.refetch();
@@ -351,7 +357,7 @@ function SupportGuideForm({
       });
       setBaseline(guideFormSnapshot(form));
       setDraftRevision(saved.draft_revision);
-      onCreated(saved.guide_id);
+      if (!detail) onCreated(saved.guide_id);
       return saved;
     } catch (error) {
       fail("form", error, t("supportGuides.saveError"));

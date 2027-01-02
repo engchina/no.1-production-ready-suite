@@ -32,6 +32,7 @@ export type WorkspaceField =
   | "search.modelId"
   | "search.includePersonalDocuments"
   | "fileList.view"
+  | "personalDocuments.view"
   | "knowledgeBases.view"
   | "knowledgeBases.documentsPage"
   | "knowledgeBases.draft"

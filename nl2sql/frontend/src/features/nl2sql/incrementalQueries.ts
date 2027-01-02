@@ -37,6 +37,7 @@ import {
   formatDbObjectName,
   formatDbObjectPart,
 } from "./dbObjectIdentity";
+import type { DbObjectSortState } from "./components/DbObjectManagementShared";
 import {
   type ProfileOntologyViewData,
 } from "@production-ready/system-settings/sql-screens/ontology/types";
@@ -119,18 +120,18 @@ export function useDbAdminObjects(
   objectType: string,
   rowState: string,
   ownerPrefix = "",
-  queryScope: DbAdminObjectQueryScope = "all"
+  queryScope: DbAdminObjectQueryScope = "all",
+  /** 並べ替え。サーバーが全件を並べてからページに分ける（#7816）。 */
+  sort: DbObjectSortState = { key: "name", direction: "asc" }
 ) {
   const workspaceActive = useWorkspaceActive();
   return useInfiniteQuery({
     enabled: workspaceActive,
-    queryKey: nl2sqlIncrementalKeys.dbAdminObjects(
-      query.trim(),
-      objectType,
-      rowState,
-      ownerPrefix.trim(),
-      queryScope
-    ),
+    queryKey: [
+      ...nl2sqlIncrementalKeys.dbAdminObjects(query.trim(), objectType, rowState, ownerPrefix.trim(), queryScope),
+      sort.key,
+      sort.direction,
+    ],
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams({
@@ -139,6 +140,10 @@ export function useDbAdminObjects(
         type: objectType || "all",
         row_state: rowState || "all",
       });
+      if (sort.key !== "name" || sort.direction !== "asc") {
+        params.set("sort", sort.key);
+        params.set("direction", sort.direction);
+      }
       if (pageParam) params.set("cursor", pageParam);
       if (pageParam) params.set("include_counts", "false");
       if (ownerPrefix.trim()) params.set("owner_prefix", ownerPrefix.trim());
