@@ -1,26 +1,9 @@
-import {
-  MessageText,
-  Banner,
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  ErrorState,
-  FormActionBar,
-  FormSkeleton,
-  PageBody,
-  Switch,
-  TimedLoadingState,
-  toast,
-} from "@production-ready/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Waypoints, RefreshCw, Save } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { MessageText } from "@production-ready/ui";
+import { Waypoints } from "lucide-react";
 
-import { useSettingsDraftGuard, type DraftGuardMessages } from "../guards/useSettingsDraftGuard";
-import { discardChangesAction, settingsFormStatus } from "../settings-form/formActions";
+import type { DraftGuardMessages } from "../guards/useSettingsDraftGuard";
+import { SettingFacts, SettingFormPage, SettingSwitchField } from "../settings-form/SettingFormPage";
+import { useSettingForm } from "../settings-form/useSettingForm";
 import { TRACE_RECORDING_SETTINGS_MESSAGES, type TraceRecordingSettingsMessages } from "./messages";
 import { TRACE_RECORDING_SETTINGS_QUERY_KEY, type TraceRecordingSettingsApi } from "./types";
 
@@ -43,167 +26,35 @@ export function TraceRecordingSettingsPage({
   draftGuardMessages,
 }: TraceRecordingSettingsPageProps) {
   const m = { ...TRACE_RECORDING_SETTINGS_MESSAGES, ...messages };
-  const enabledLabelId = useId();
-  const enabledHintId = useId();
-  const queryClient = useQueryClient();
-  const query = useQuery({
+  const setting = useSettingForm({
     queryKey: TRACE_RECORDING_SETTINGS_QUERY_KEY,
-    queryFn: ({ signal }) => api.get({ signal }),
+    get: api.get,
+    update: (enabled) => api.update({ enabled }),
+    toForm: (data) => data.enabled,
+    empty: false,
+    draftGuardMessages,
   });
-  const baseline = useRef(false);
-  const save = useMutation({
-    mutationFn: (enabled: boolean) => api.update({ enabled }),
-    onSuccess: (data) => {
-      // 基準は描き直しを起こす更新（setQueryData）より先に変える。値が同じ setEnabled は描き直さないので、
-      // 後で変えると保存の後も「変更あり」のまま残る（#6313）。
-      baseline.current = data.enabled;
-      queryClient.setQueryData(TRACE_RECORDING_SETTINGS_QUERY_KEY, data);
-    },
-  });
-  const [enabled, setEnabled] = useState(false);
-  const dirty = enabled !== baseline.current;
-  useSettingsDraftGuard(dirty, save.isPending, draftGuardMessages);
-
-  useEffect(() => {
-    if (!query.data) return;
-    const previous = baseline.current;
-    baseline.current = query.data.enabled;
-    // 背景の再取得では、利用者が切り替えていないときだけ更新する。
-    setEnabled((current) => (current === previous ? query.data.enabled : current));
-  }, [query.data]);
-
-  if (query.isPending) {
-    return (
-      <PageBody>
-        <TimedLoadingState
-          label={m.loading}
-          operationKey="trace-recording-settings"
-          testId="settings-trace-recording-loading"
-        >
-          <FormSkeleton fields={2} />
-        </TimedLoadingState>
-      </PageBody>
-    );
-  }
-
-  if (query.isError && !query.data) {
-    return (
-      <PageBody>
-        <ErrorState
-          message={errorMessage?.(query.error) ?? m.loadError}
-          onRetry={() => void query.refetch()}
-          retryLabel={m.retry}
-        />
-      </PageBody>
-    );
-  }
-
-  const saveError = (save.error && errorMessage?.(save.error)) || m.saveError;
-  const limits = [{label: m.bodyLabel, value: m.bodyValue}, {label: m.metadataLabel, value: m.metadataValue}];
 
   return (
-    <PageBody>
-      {query.isError ? (
-        <Banner
-          severity="warning"
-          action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              icon={RefreshCw}
-              loading={query.isFetching}
-              onClick={() => void query.refetch()}
-            >
-              {m.retry}
-            </Button>
-          }
-        >
-          {m.refetchError}
-        </Banner>
-      ) : null}
-      <form
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (save.isPending) return;
-          save.mutate(enabled, {
-            onSuccess: (saved) => {
-              setEnabled(saved.enabled);
-              toast.success(m.saved);
-            },
-          });
-        }}
-      >
-        <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-action">
-                <Waypoints size={16} className="text-accent-fg" aria-hidden />
-                {m.settingsTitle}
-              </CardTitle>
-              <CardDescription>{m.settingsDescription}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
-                  フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
-              <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
-                <div data-fieldset-body className="space-y-block">
-              <div className="flex items-start justify-between gap-block">
-                <div className="min-w-0 space-y-text">
-                  <p id={enabledLabelId} className="text-sm font-medium text-fg">
-                    {m.enabledLabel}
-                  </p>
-                  <p id={enabledHintId} className="text-xs leading-relaxed text-fg-muted">
-                    <MessageText text={m.enabledHint} />
-                  </p>
-                </div>
-                <Switch
-                  checked={enabled}
-                  aria-labelledby={enabledLabelId}
-                  aria-describedby={enabledHintId}
-                  onCheckedChange={(value) => {
-                    if (save.isPending) return;
-                    setEnabled(value);
-                    save.reset();
-                  }}
-                  data-testid="trace-recording-enabled"
-                />
-              </div>
-              <section className="space-y-action" aria-labelledby="trace-recording-scope-title">
-                <h3 id="trace-recording-scope-title" className="text-sm font-semibold text-fg">
-                  {m.scopeTitle}
-                </h3>
-                <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-section gap-y-action text-sm sm:grid-cols-[auto_minmax(0,1fr)] [&_dd]:min-w-0 [&_dd]:[overflow-wrap:anywhere]" data-testid="trace-recording-scope">
-                  {limits.map((item) => (
-                    <div key={item.label} className="contents">
-                      <dt className="text-fg-muted">{item.label}</dt>
-                      <dd className="text-fg">{item.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
-              <p className="text-xs leading-relaxed text-fg-muted"><MessageText text={m.historyHint} /></p>
-                </div>
-              </fieldset>
-              <FormActionBar
-                ariaLabel={m.actionsLabel}
-                // 設定のカードのフォームは、変更が無いと保存と変更を破棄を押せない（#6312・#6313）。
-                primaryActions={[{ id: "save", type: "submit", label: m.save, icon: Save, loading: save.isPending, disabled: !dirty }]}
-                secondaryActions={[
-                  discardChangesAction({
-                    dirty,
-                    busy: save.isPending,
-                    onDiscard: () => {
-                      save.reset();
-                      setEnabled(baseline.current);
-                    },
-                  }),
-                ]}
-                status={settingsFormStatus({ dirty, error: save.isError ? saveError : null })}
-              />
-            </CardContent>
-        </Card>
-      </form>
-    </PageBody>
+    <SettingFormPage setting={setting} name="trace-recording" icon={Waypoints} messages={m} errorMessage={errorMessage}>
+      <SettingSwitchField
+        label={m.enabledLabel}
+        hint={m.enabledHint}
+        checked={setting.form}
+        onCheckedChange={(enabled) => setting.change(() => enabled)}
+        testId="trace-recording-enabled"
+      />
+      <SettingFacts
+        title={m.scopeTitle}
+        items={[
+          { label: m.bodyLabel, value: m.bodyValue },
+          { label: m.metadataLabel, value: m.metadataValue },
+        ]}
+        testId="trace-recording-scope"
+      />
+      <p className="text-xs leading-relaxed text-fg-muted">
+        <MessageText text={m.historyHint} />
+      </p>
+    </SettingFormPage>
   );
 }
