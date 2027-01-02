@@ -9744,10 +9744,13 @@ class Nl2SqlService:
         row_limit: int | None,
         *,
         use_llm: bool = False,
+        use_default_profile: bool = True,
         catalog: SchemaCatalog | None = None,
         skip_safety_check: bool = False,
     ) -> AnalyzeData:
         """SQL の安全性・参照した表と列・構造を解析する。
+
+        `use_default_profile` は、LLM の解析に既定の業務プロファイルの用語・ルールを添えるか。
 
         Select AI が生成した SQL（`skip_safety_check`）は既定で SELECT 文なので、安全確認を
         一切しない（#1523。SELECT だけか・危険な関数・bind の placeholder・未承認の関数・他製品の
@@ -9928,7 +9931,9 @@ class Nl2SqlService:
             aggregations=structure["aggregations"],
         )
         if use_llm and not skip_safety_check:
-            return self._enhance_sql_analysis_with_llm(data, sql, allowed, catalog=catalog)
+            return self._enhance_sql_analysis_with_llm(
+                data, sql, allowed, use_default_profile=use_default_profile, catalog=catalog
+            )
         return data
 
     @staticmethod
@@ -11795,6 +11800,7 @@ class Nl2SqlService:
         sql: str,
         allowed: AllowedObjects,
         *,
+        use_default_profile: bool = True,
         catalog: SchemaCatalog | None = None,
     ) -> AnalyzeData:
         if not self._enterprise_ai_client.is_configured():
@@ -11806,7 +11812,9 @@ class Nl2SqlService:
                 }
             )
         try:
-            profile = self.get_profile(None)
+            profile = (
+                self.get_profile(None) if use_default_profile else Nl2SqlProfile(id="", name="")
+            )
             raw = call_with_model_purpose(
                 "sql.describe",
                 self._enterprise_ai_client.generate,

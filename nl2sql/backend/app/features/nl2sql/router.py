@@ -2010,16 +2010,18 @@ def rewrite(req: RewriteRequest, request: Request) -> ApiResponse[RewriteData]:
 @router.post("/analyze", response_model=ApiResponse[AnalyzeData])
 def analyze(req: AnalyzeRequest, request: Request) -> ApiResponse[AnalyzeData]:
     """SQL の安全性・参照表・推奨修正を返す。"""
+    profile_ids = _allowed_profile_ids_for_request(request)
     try:
         allowed = nl2sql_service.resolve_direct_sql_allowed_objects(
             req.allowed_objects,
-            profile_ids=_allowed_profile_ids_for_request(request),
+            profile_ids=profile_ids,
         )
         data = nl2sql_service.analyze_sql(
             req.sql,
             allowed,
             req.row_limit,
             use_llm=req.use_llm,
+            use_default_profile=profile_ids is None or "default" in profile_ids,
         )
     except SchemaCatalogEmptyError:
         raise

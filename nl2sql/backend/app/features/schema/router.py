@@ -203,7 +203,14 @@ def start_refresh_job(
 ) -> ApiResponse[SchemaRefreshJob]:
     """既存の権限で永続jobを投入し、明示対象は別jobへの合流を拒否する。"""
     refresh = payload or SchemaRefreshRequest()
+    scope = _scope(request)
     try:
+        # 読める範囲の外の対象は、無い対象と同じく受け付けない。
+        if scope is not None and any(
+            catalog_match_key(target.owner, target.object_name) not in scope
+            for target in refresh.target_objects
+        ):
+            raise SchemaRefreshFullRequired("schema_refresh_target_unresolved")
         job = nl2sql_service.start_schema_refresh_job(
             mode=refresh.mode,
             target_objects=refresh.target_objects,
@@ -228,7 +235,7 @@ def start_refresh_job(
                 "message_ja": "指定対象を解決できませんでした。対象を確認してください。",
             },
         ) from exc
-    return ApiResponse(data=_scoped_job(job, _scope(request)))
+    return ApiResponse(data=_scoped_job(job, scope))
 
 
 @router.get(

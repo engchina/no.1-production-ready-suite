@@ -413,7 +413,9 @@ def test_sql_analysis_suggests_only_the_objects_in_the_scope(
     repository = api.service._incremental_repository
     assert repository is not None
     repository.save_profile(
-        Nl2SqlProfile(id="default", name="DEFAULT", allowed_tables=["HR.STAFF"]),
+        Nl2SqlProfile(
+            id="default", name="DEFAULT", allowed_tables=["HR.STAFF"], sql_rules=["既定のルール"]
+        ),
         expected_etag=None,
     )
 
@@ -433,7 +435,11 @@ def test_sql_analysis_suggests_only_the_objects_in_the_scope(
     api.sign_in(_principal("menu.direct_sql"))
     assert mentioned(analyze()) == set()
     api.sign_in(_principal("menu.direct_sql", profiles=("customers",)))
-    assert mentioned(analyze()) == {"CUSTOMERS"}
+    analyzed = analyze()
+    assert mentioned(analyzed) == {"CUSTOMERS"}
+    assert "既定のルール" not in analyzed
+    api.sign_in(_principal("menu.direct_sql", profiles=("default",)))
+    assert "既定のルール" in analyze()
 
 
 # ---- ETag ----
@@ -494,6 +500,19 @@ def test_refresh_job_lists_only_the_objects_in_the_scope(
     assert read() == [(["ORDERS"], [])] * 2
     api.sign_in(_principal(PROFILE_MANAGE_PERMISSION))
     assert read() == [(["ORDERS", "STAFF"], ["STAFF"])] * 2
+
+
+def test_targeted_refresh_outside_the_scope_is_the_same_as_an_unresolved_target(api: _Api) -> None:
+    api.sign_in(_principal("menu.query", SCHEMA_REFRESH_PERMISSION, profiles=("sales",)))
+    responses = [
+        api.client.post(
+            "/schema/refresh-jobs",
+            json={"mode": "targeted", "target_objects": [{"owner": "HR", "object_name": name}]},
+        )
+        for name in ("STAFF", "NO_SUCH_OBJECT")
+    ]
+    assert [response.status_code for response in responses] == [409, 409]
+    assert responses[0].json() == responses[1].json()
 
 
 # ---- 保存先なし・Oracle の SQL ----
