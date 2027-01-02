@@ -55,8 +55,10 @@ export function profileTarget(
   return {
     id: profile.id,
     name: profileDisplayLabel(profile),
-    description: profile.description,
-    meta: ontologyStatus ? t("profiles.ontologyStatus.meta", { status: ontologyStatus }) : undefined,
+    // 右側（meta）に置くと狭い画面で名前が折れるので、説明の先頭に置く。
+    description: ontologyStatus
+      ? [t("profiles.ontologyStatus.meta", { status: ontologyStatus }), cleaned(profile.description)].filter(Boolean).join(" · ")
+      : profile.description,
     isDefault: profile.id === DEFAULT_PROFILE_ID,
   };
 }
