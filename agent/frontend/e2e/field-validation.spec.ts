@@ -42,6 +42,12 @@ for (const viewport of [
       const goal = page.locator("#run-goal");
       await expect(goal).toHaveAttribute("aria-required", "true");
       await expect(page.locator('label[for="run-goal"]')).toContainText("必須");
+      // 例文は値ではなく案内として出し、何も書かずに押しても実行しない（#7683）。
+      await expect(goal).toHaveValue("");
+      await expect(goal).toHaveAttribute("placeholder", "例: 外部データを確認して要点を整理する");
+      await page.getByRole("button", { name: "実行を作成" }).click();
+      await expectFieldError(page, "run-goal", "目標を入力してください。");
+      expect(patchCount(mockApi, "/api/runs", "POST")).toBe(0);
       await goal.fill("   ");
       await page.getByRole("button", { name: "実行を作成" }).click();
 

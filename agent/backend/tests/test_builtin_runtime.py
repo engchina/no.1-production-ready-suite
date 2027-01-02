@@ -30,6 +30,7 @@ from app.features.agent import builtin_runtime
 from app.features.agent.builtin_runtime import ModelTarget
 from app.features.agent.config import runtime_config_store
 from app.features.agent.run_facts import fact_from_run
+from app.features.agent.run_signals import SignalKind, fact_signals
 from app.features.agent.runtime import (
     AUTOMATION_APPROVAL_SKIPPED_CODE,
     BUILTIN_RUNTIME_ID,
@@ -39,6 +40,7 @@ from app.features.agent.runtime import (
     AgentProfilePatch,
     ApprovalDecisionRequest,
     RunCreateRequest,
+    RunState,
     RunStatus,
     ThreadBusyError,
     ThreadNotFoundError,
@@ -2027,6 +2029,13 @@ def test_required_mcp_discovery_failure_stops_before_the_model(
     assert not any(item.kind == "answer" for item in run.artifacts)
 
 
+def _assert_only_rejection_signal(run: RunState) -> None:
+    """利用者の却下を「資料から答えられない」と記録・集計しない（#7713）。"""
+    [answer] = [item for item in run.artifacts if item.kind == "answer"]
+    assert "outcome" not in answer.content
+    assert fact_signals(fact_from_run(run)) == [SignalKind.APPROVAL_REJECTED]
+
+
 def test_rejected_approval_does_not_ask_for_execution_again(
     monkeypatch: MonkeyPatch, calls: _Calls
 ) -> None:
@@ -2047,6 +2056,7 @@ def test_rejected_approval_does_not_ask_for_execution_again(
     answer = next(item.content["text"] for item in run.artifacts if item.kind == "answer")
     assert "却下" in answer and "実行していません" in answer
     assert "よろしい" not in answer
+    _assert_only_rejection_signal(run)
 
 
 def test_mixed_approval_executes_only_approved_calls_without_another_model_turn(
@@ -2075,6 +2085,7 @@ def test_mixed_approval_executes_only_approved_calls_without_another_model_turn(
     assert [args["query"] for _, args, _ in calls.items] == ["処理 A"]
     assert len(model.calls) == 1
     assert not run.confirmations
+    _assert_only_rejection_signal(run)
 
 
 @pytest.mark.parametrize("status", ["completed", "failed", "cancelled"])

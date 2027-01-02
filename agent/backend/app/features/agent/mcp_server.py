@@ -496,7 +496,7 @@ class RunOutput(BaseModel):
             "needs_clarification=利用者への確認 / "
             "needs_environment_data=現場の値・記録の確認が要る / "
             "needs_human=人への引き継ぎ / insufficient_evidence=資料から答えられない。"
-            "completed でなければ null。"
+            "completed でないときと、利用者が承認を却下して終わったときは null。"
         ),
     )
     # 待ちをやめた理由に関わらず、Run がまだ進むか（agent_get_run で読み直す）。
@@ -708,7 +708,7 @@ class RunObservation(BaseModel):
     )
     status: str
     outcome: AnswerOutcomeValue | None = Field(
-        default=None, description="agent_get_run の outcome と同じ。completed でなければ null。"
+        default=None, description="agent_get_run の outcome と同じ。"
     )
     created_at: datetime
     finished_at: datetime | None = Field(default=None, description="終わっていなければ null。")

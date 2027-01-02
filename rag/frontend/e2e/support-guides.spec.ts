@@ -491,6 +491,16 @@ test("資料を選び、ページかシートと行を入れて保存できる",
   await editor.getByRole("button", { name: "保存", exact: true }).click();
   await expect(step.getByText("「3-5, 8」の形で入れてください。")).toBeVisible();
   await expect(step.getByLabel("ページ")).toBeFocused();
+  // エラーが出ても、削除はページの入力欄の行に置く（#7704）。
+  const pagesBox = (await step.getByLabel("ページ").boundingBox())!;
+  const removeBox = (await step
+    .getByTestId("support-guide-reference")
+    .filter({ has: page.getByLabel("ページ") })
+    .getByRole("button")
+    .boundingBox())!;
+  expect(Math.abs(removeBox.y + removeBox.height / 2 - (pagesBox.y + pagesBox.height / 2))).toBeLessThanOrEqual(2);
+  const referenceBox = (await step.getByTestId("support-guide-reference").first().boundingBox())!;
+  expect(removeBox.x + removeBox.width).toBeLessThan(referenceBox.x + referenceBox.width);
 
   await step.getByLabel("ページ").fill("３〜５、8");
   // 直した欄のエラーは、保存し直さなくても消える。

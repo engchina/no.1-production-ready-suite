@@ -435,7 +435,7 @@
               }
             ],
             "default": null,
-            "description": "回答の対応。answered=資料で答えた / conditional=条件・不足を示して答えた / needs_clarification=利用者への確認 / needs_environment_data=現場の値・記録の確認が要る / needs_human=人への引き継ぎ / insufficient_evidence=資料から答えられない。completed でなければ null。",
+            "description": "回答の対応。answered=資料で答えた / conditional=条件・不足を示して答えた / needs_clarification=利用者への確認 / needs_environment_data=現場の値・記録の確認が要る / needs_human=人への引き継ぎ / insufficient_evidence=資料から答えられない。completed でないときと、利用者が承認を却下して終わったときは null。",
             "title": "Outcome"
           },
           "in_progress": {
@@ -1005,7 +1005,7 @@
               }
             ],
             "default": null,
-            "description": "回答の対応。answered=資料で答えた / conditional=条件・不足を示して答えた / needs_clarification=利用者への確認 / needs_environment_data=現場の値・記録の確認が要る / needs_human=人への引き継ぎ / insufficient_evidence=資料から答えられない。completed でなければ null。",
+            "description": "回答の対応。answered=資料で答えた / conditional=条件・不足を示して答えた / needs_clarification=利用者への確認 / needs_environment_data=現場の値・記録の確認が要る / needs_human=人への引き継ぎ / insufficient_evidence=資料から答えられない。completed でないときと、利用者が承認を却下して終わったときは null。",
             "title": "Outcome"
           },
           "in_progress": {
@@ -1485,7 +1485,7 @@
               }
             ],
             "default": null,
-            "description": "回答の対応。answered=資料で答えた / conditional=条件・不足を示して答えた / needs_clarification=利用者への確認 / needs_environment_data=現場の値・記録の確認が要る / needs_human=人への引き継ぎ / insufficient_evidence=資料から答えられない。completed でなければ null。",
+            "description": "回答の対応。answered=資料で答えた / conditional=条件・不足を示して答えた / needs_clarification=利用者への確認 / needs_environment_data=現場の値・記録の確認が要る / needs_human=人への引き継ぎ / insufficient_evidence=資料から答えられない。completed でないときと、利用者が承認を却下して終わったときは null。",
             "title": "Outcome"
           },
           "in_progress": {
@@ -2349,7 +2349,7 @@
               }
             ],
             "default": null,
-            "description": "agent_get_run の outcome と同じ。completed でなければ null。",
+            "description": "agent_get_run の outcome と同じ。",
             "title": "Outcome"
           },
           "created_at": {

@@ -180,6 +180,7 @@ test("実行の作成の応答を読めなかったときは、作成の行に�
       : route.fallback(),
   );
   await page.goto("/runs?id=new");
+  await page.locator("#run-goal").fill("合成の目標");
   const submit = page.getByTestId("run-create-submit");
   await submit.click();
   const failure = page.getByLabel("実行の作成の操作").getByRole("alert");
@@ -540,7 +541,6 @@ test("作成は独立画面で入力を確認し、成功した実行の詳細�
   await expect(page).toHaveURL(/\/runs\?id=new$/);
   await expect(page.getByRole("table", { name: "実行履歴" })).toHaveCount(0);
   const goal = page.locator("#run-goal");
-  await goal.fill("");
   await page.getByTestId("run-create-submit").click();
   await expect(goal).toHaveAttribute("aria-invalid", "true");
   await expect(goal).toBeFocused();
@@ -554,6 +554,25 @@ test("作成は独立画面で入力を確認し、成功した実行の詳細�
     agent_id: "default",
     goal: "売上の推移を調べて",
   });
+  // 送った目標は次の作成に残さない（#7683）。
+  await page.goto("/runs?id=new");
+  await expect(goal).toHaveValue("");
+});
+
+test("実行を作成できなかったときは、書いた目標を残す（#7683）", async ({ page }) => {
+  await page.route("**/api/runs", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 500, json: { data: null, error_messages: ["合成の失敗です。"], warning_messages: [] } })
+      : route.fallback()
+  );
+  await page.goto("/runs?id=new");
+  const goal = page.locator("#run-goal");
+  await goal.fill("売上の推移を調べて");
+  await page.getByTestId("run-create-submit").click();
+  await expect(page.getByText("合成の失敗です。").first()).toBeVisible();
+  await expect(goal).toHaveValue("売上の推移を調べて");
+  await page.reload();
+  await expect(goal).toHaveValue("売上の推移を調べて");
 });
 
 test("存在しない実行の URL は他の結果へ置換せず、一覧に戻れる", { tag: "@responsive" }, async ({ page, mockApi }) => {

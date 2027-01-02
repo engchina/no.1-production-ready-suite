@@ -163,6 +163,38 @@ test("一覧から今すぐ実行し、実行履歴に出す。未保存の離�
   await expect(page).toHaveURL(/\/automations$/);
 });
 
+test("詳細を開いたまま、実行の終わりが実行履歴と「前回」に出る。終わった後は取り直さない（#7680）", async ({ page, mockApi }) => {
+  await page.clock.install();
+  seedAutomation(mockApi);
+  await page.goto("/automations?id=auto-seeded");
+  await expect(page.getByLabel("名前")).toHaveValue("毎朝の売上の要約");
+  const reads = () =>
+    mockApi.requests.filter((request) => request.method === "GET" && request.path === "/api/automations/auto-seeded").length;
+  // 実行が無いあいだは取り直さない。
+  const idle = reads();
+  await page.clock.runFor(20_000);
+  expect(reads()).toBe(idle);
+
+  await page.getByRole("button", { name: "今すぐ実行" }).click();
+  const history = page.getByRole("table", { name: "実行履歴" });
+  await expect(history).toContainText("待機中");
+  await page.getByLabel("名前").fill("書きかけの名前");
+  const [automation] = mockApi.state.automations;
+  const [run] = mockApi.state.automationRuns["auto-seeded"];
+  for (const [status, label] of [["waiting_approval", "承認待ち"], ["running", "実行中"], ["completed", "完了"]]) {
+    run.status = status;
+    automation.last_run_status = status;
+    await page.clock.runFor(5_000);
+    await expect(history).toContainText(label);
+    await expect(page.getByTestId("automation-last")).toContainText(label);
+  }
+  // 取り直しで書きかけの入力を消さない。
+  await expect(page.getByLabel("名前")).toHaveValue("書きかけの名前");
+  const done = reads();
+  await page.clock.runFor(20_000);
+  expect(reads()).toBe(done);
+});
+
 test("削除の応答を待つ間に別の画面へ移っても、一覧へ引き戻さない（#7531）", async ({ page, mockApi }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "選択の持ち方は幅で変わらない");
   seedAutomation(mockApi);
