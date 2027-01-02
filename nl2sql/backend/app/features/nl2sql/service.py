@@ -21,6 +21,7 @@ import threading
 import time
 import unicodedata
 import uuid
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
@@ -443,7 +444,9 @@ from .oracle_adapter import (
     SelectAiFeedbackNotFoundError,
     SelectAiNoSqlError,
     TabularImportValidationError,
+    match_tabular_columns,
     select_ai_object_list_entry,
+    tabular_table_ddl,
 )
 from .oracle_dialect import OracleConversion
 from .reverse_generation import ReverseStageError, generate_stage
@@ -16420,8 +16423,8 @@ class Nl2SqlService:
         )
         warnings.extend(parse_warnings)
         known_columns = {column.column_name for column in columns}
-        if set(request.column_types) - known_columns:
-            raise ValueError("取込ファイルに存在しない列の型は指定できません。")
+        if (set(request.column_types) | set(request.column_names)) - known_columns:
+            raise ValueError("取込ファイルに存在しない列の名前・型は指定できません。")
         if request.column_types and mode not in {"create", "replace"}:
             raise ValueError("既存テーブルへの取込では列の型を変更できません。")
         columns = [
@@ -16430,8 +16433,9 @@ class Nl2SqlService:
             )
             for column in columns
         ]
+        columns, rows = self._rename_tabular_columns(columns, rows, request.column_names)
         table_name = self._sanitize_import_table_name(request.table_name)
-        ddl = self._csv_import_ddl(table_name, columns)
+        ddl = ";\n".join(tabular_table_ddl(table_name, columns))
         insert_sql = self._csv_import_insert_sql(table_name, columns)
         executed = False
         schema_refresh_job_id = ""
@@ -17065,24 +17069,22 @@ class Nl2SqlService:
     def _match_csv_columns_to_catalog(
         self, table_name: str, columns: list[CsvImportColumn]
     ) -> tuple[list[str], list[str]]:
-        """catalog 上のテーブル列と CSV 列を大文字比較でマッチングする。"""
+        """catalog 上のテーブル列と CSV 列を突き合わせる（規則は実行と同じ）。"""
         table = self._find_catalog_table(table_name)
         if table is None:
             return [], [column.source_name for column in columns]
-        table_column_names = {column.column_name.upper() for column in table.columns}
-        matched: list[str] = []
-        unmatched: list[str] = []
-        for column in columns:
-            candidates = {column.source_name.strip().upper(), column.column_name.upper()}
-            hit = next(
-                (name for name in table_column_names if name in candidates),
-                None,
-            )
-            if hit:
-                matched.append(hit)
-            else:
-                unmatched.append(column.source_name)
-        return matched, unmatched
+        hits = match_tabular_columns(
+            columns, [(column.column_name, column.comment) for column in table.columns]
+        )
+        matched_names = {column.column_name: name for name, column in hits.items()}
+        return (
+            [
+                matched_names[column.column_name]
+                for column in columns
+                if column.column_name in matched_names
+            ],
+            [column.source_name for column in columns if column.column_name not in matched_names],
+        )
 
     def analyze_db_admin_failure(self, request: DbAdminAiAnalysisRequest) -> DbAdminAiAnalysisData:
         """SQL 実行エラーの AI 分析(SQL Assist の AI 分析タブ再マップ)。"""
@@ -17655,6 +17657,7 @@ class Nl2SqlService:
             CsvImportColumn(
                 source_name=raw_header[index].strip() or f"column_{index + 1}",
                 column_name=column_name,
+                default_column_name=column_name,
                 data_type=self._infer_csv_data_type(
                     [row[index] if index < len(row) else "" for _file_row, row in raw_rows],
                     enforce_varchar2_limit=infer_data_types,
@@ -17682,6 +17685,44 @@ class Nl2SqlService:
         if not rows:
             warnings.append("データ行がありません。取込対象を確認してください。")
         return columns, rows, warnings
+
+    @staticmethod
+    def _rename_tabular_columns(
+        columns: list[CsvImportColumn],
+        rows: list[dict[str, str | None]],
+        column_names: Mapping[str, str],
+    ) -> tuple[list[CsvImportColumn], list[dict[str, str | None]]]:
+        """利用者が直した列名を、列と行の key に当てる（#7689）。"""
+        if not column_names:
+            return columns, rows
+        names = {
+            column.column_name: column_names.get(column.column_name, column.column_name)
+            .strip()
+            .upper()
+            for column in columns
+        }
+        for name in names.values():
+            if not _STRICT_IDENTIFIER.fullmatch(name):
+                raise ValueError(
+                    f"{name or '空の列名'}: 列名は英字で始まる英数字と _ の "
+                    "128 文字以内で指定してください。"
+                )
+        duplicates = [name for name, count in Counter(names.values()).items() if count > 1]
+        if duplicates:
+            raise ValueError(f"{', '.join(duplicates)}: 列名が重複しています。")
+        return (
+            [
+                column.model_copy(update={"column_name": names[column.column_name]})
+                for column in columns
+            ],
+            [
+                _CsvRow(
+                    {names[name]: value for name, value in row.items()},
+                    file_row_number=getattr(row, "file_row_number", index),
+                )
+                for index, row in enumerate(rows, start=2)
+            ],
+        )
 
     def _sanitize_import_table_name(self, table_name: str) -> str:
         normalized = _csv_identifier(table_name, "CSV_IMPORT")
@@ -17776,10 +17817,6 @@ class Nl2SqlService:
     def _normalize_csv_cell(self, value: str) -> str | None:
         stripped = value.strip()
         return stripped or None
-
-    def _csv_import_ddl(self, table_name: str, columns: list[CsvImportColumn]) -> str:
-        column_defs = ", ".join(f'"{column.column_name}" {column.data_type}' for column in columns)
-        return f'CREATE TABLE "{table_name}" ({column_defs})'
 
     def _csv_import_insert_sql(self, table_name: str, columns: list[CsvImportColumn]) -> str:
         column_names = ", ".join(f'"{column.column_name}"' for column in columns)
