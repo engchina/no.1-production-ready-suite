@@ -330,6 +330,7 @@ from .models import (
     Nl2SqlShowPromptArtifact,
     Nl2SqlSqlInterpretation,
     OntologyGroundingSkipReason,
+    OntologyPublicationStatus,
     PersistenceStatusData,
     PreviewData,
     PreviewRequest,
@@ -8047,6 +8048,17 @@ class Nl2SqlService:
                 exc=exc,
                 operation_error_code="profile_search_query_failed",
             )
+
+    def profile_ontology_statuses(
+        self, profile_ids: Sequence[str]
+    ) -> dict[str, OntologyPublicationStatus]:
+        """業務プロファイルの公開版のオントロジーが使えるか（公開版のあるものだけ。#7701）。"""
+        from .ontology_markdown_workspace import MarkdownOntologyWorkspace
+        from .ontology_router import ontology_runtime
+
+        if not profile_ids or ontology_runtime.legacy_service is not self:
+            return {}
+        return MarkdownOntologyWorkspace(ontology_runtime).publication_statuses(profile_ids)
 
     def _profile_summary_page_from_profiles(
         self,
@@ -20711,10 +20723,8 @@ class Nl2SqlService:
 
         if ontology_runtime.legacy_service is not self:
             return ""
-        # 成果物と版の header だけを読み、runtime の lock を取らない。
-        # `ontology_markdown_state` は版のグラフ（nodes / edges / embedding）を
-        # 版ごとに読み、lock を持ったまま待つため、共有の DB では準備の段階だけで
-        # 数分かかった（#1155）。
+        # 成果物と版の header だけを読み、runtime の lock を取らない（#1155）。
+        # `ontology_markdown_state` は公開版の本文（大きい）も読む。
         return str(ontology_runtime.published_release_id(profile_id or "default"))
 
     def published_ontology_display_version(self, profile_id: str, release_id: str) -> int | None:

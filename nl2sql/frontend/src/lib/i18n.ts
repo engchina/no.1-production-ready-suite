@@ -864,6 +864,10 @@ const nl2sqlJa = {
   "ontologyBuild.profile.loading": "対象プロファイルを読み込んでいます",
   "ontologyBuild.workspace.fetchAction": "情報を取得",
   "ontologyBuild.workspace.ontologyLoading": "オントロジー情報を読み込んでいます",
+  "ontologyBuild.publication.changed":
+    "公開の後に業務プロファイルか DB の構造が変わったため、公開版のオントロジーは SQL の生成で使えません。下書きを確認し、「オントロジーを公開」を押してください。",
+  "ontologyBuild.publication.unresolved":
+    "対象の表・ビューを 1 つに特定できないため、公開版のオントロジーを使えるか確定できません。業務プロファイルの対象を、所有者の付いた名前で選び直してください。",
   "ontologyBuild.workspace.notLoadedTitle": "オントロジー情報は未取得です",
   "ontologyBuild.workspace.notLoadedHint": "対象プロファイルを確認してから取得できます。",
   "ontologyBuild.workspace.loading": "オントロジー作業領域を読み込んでいます",
@@ -1087,6 +1091,7 @@ const nl2sqlJa = {
   "profiles.ontologyBuild.markdownUnsaved": "未保存",
   "profiles.ontologyBuild.markdownDraftRevision": "下書き v{version}",
   "profiles.ontologyBuild.markdownTabVersion": "v{version}",
+  "profiles.ontologyBuild.markdownTabVersionStatus": "v{version}（{status}）",
   "profiles.ontologyBuild.markdownDraftMissing": "未生成",
   "profiles.ontologyBuild.markdownPublishedMissing": "未公開",
   "profiles.ontologyBuild.markdownPublishedAt": "公開日時: {date}",

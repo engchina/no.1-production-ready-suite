@@ -53,10 +53,12 @@ export function OntologyBuildPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [pageError, setPageError] = useState("");
   const [markdownRefreshVersion, setMarkdownRefreshVersion] = useState(0);
-  const [publishedMarkdownState, setPublishedMarkdownState] = useState<{
+  // state が null の間は「公開版が無い」ではなく「まだ分からない」（読み込み中か失敗。#7702）。
+  const [markdownResult, setMarkdownResult] = useState<{
     profileId: string;
-    revisionId: string;
-  }>({ profileId: "", revisionId: "" });
+    state: OntologyMarkdownState | null;
+    failed: boolean;
+  }>({ profileId: "", state: null, failed: false });
   const [ontologyViewRequestedProfileId, setOntologyViewRequestedProfileId] = useState("");
   const sharedSchemaRefresh = useSchemaRefreshCoordinator();
   // 処理済みの schema refresh の終端（`<job_id>:<status>`）。
@@ -114,8 +116,12 @@ export function OntologyBuildPage() {
   const ontologyWarnings = workspaceRequested
     ? ontologyViewQuery.data?.warnings_ja ?? []
     : [];
-  const publishedRevisionId = publishedMarkdownState.profileId === selectedProfileId
-    ? publishedMarkdownState.revisionId : "";
+  const currentMarkdown = markdownResult.profileId === selectedProfileId ? markdownResult : null;
+  const publishedRevisionId = currentMarkdown?.state?.published_revision?.id ?? "";
+  // 「情報を取得」を押す前は一覧の値、取得した後は取得した状態の値を使う（#7701）。
+  const ontologyStatus = currentMarkdown?.state
+    ? currentMarkdown.state.ontology_status
+    : selectedProfileSummary?.ontology_status;
   const hasPublishedOntology = Boolean(publishedRevisionId);
   // ontology-view は構築用の物理 Schema にも fallback する。公開版の存在と同一性を別に確認する。
   const publishedGraphMatches = hasPublishedOntology &&
@@ -153,6 +159,8 @@ export function OntologyBuildPage() {
   const refreshOntologyView = useCallback(async () => {
     if (!selectedProfileId) return;
     if (!workspaceRequested) return;
+    // 公開版が今の範囲で使えるかも、DB 構造の再取得で変わる。
+    setMarkdownRefreshVersion(version => version + 1);
     await refetchOntologyView();
   }, [refetchOntologyView, selectedProfileId, workspaceRequested]);
 
@@ -203,17 +211,14 @@ export function OntologyBuildPage() {
   };
 
   const handleMarkdownStateChange = useCallback(
-    (state: OntologyMarkdownState | null) => {
-      setPublishedMarkdownState({
-        profileId: selectedProfileId,
-        revisionId: state?.published_revision?.id ?? "",
-      });
+    (state: OntologyMarkdownState | null, failed = false) => {
+      setMarkdownResult({ profileId: selectedProfileId, state, failed });
     },
     [selectedProfileId]
   );
   const handleOntologyPublished = useCallback(async () => {
-    await refreshOntologyView();
-  }, [refreshOntologyView]);
+    await Promise.all([refetchOntologyView(), refetchProfiles()]);
+  }, [refetchOntologyView, refetchProfiles]);
 
   // 作業領域を ErrorState に置き換えるのは、業務プロファイルをまだ取得できていないときだけ。
   // 取得済みの後の取り直し（「オントロジーを取得」・タブへ戻ったときの再取得）の失敗で置き換えると、
@@ -262,6 +267,8 @@ export function OntologyBuildPage() {
     ? t("ontologyPlayground.publishedGraphMismatch")
     : ontologyErrorPresentation
     ? t(ontologyErrorPresentation.key, ontologyErrorPresentation.params)
+    : currentMarkdown?.failed
+    ? t("profiles.ontologyBuild.markdownLoadError")
     : "";
   const handleWorkspaceRetry = useCallback(() => {
     void Promise.all([refetchProfileDetail(), refetchOntologyView()]);
@@ -270,9 +277,11 @@ export function OntologyBuildPage() {
     ? "not_loaded"
     : ontologyViewQuery.isFetching && (!ontologyViewQuery.data || publishedGraphMismatch)
       ? "loading"
-      : ontologyFailure || publishedGraphMismatch
+      : ontologyFailure || publishedGraphMismatch || currentMarkdown?.failed
         ? "error"
-        : "ready";
+        : currentMarkdown?.state
+          ? "ready"
+          : "loading";
   return (
     <>
       <PageHeader
@@ -356,6 +365,11 @@ export function OntologyBuildPage() {
                   Boolean(profileParam) &&
                     !selectedProfileId &&
                     !profilesQuery.hasNextPage && { id: "missing", severity: "danger", children: t("profiles.error.notFound") },
+                  (ontologyStatus === "changed" || ontologyStatus === "unresolved") && {
+                    id: "ontology-status",
+                    severity: "warning",
+                    children: t(`ontologyBuild.publication.${ontologyStatus}`),
+                  },
                   {
                     id: "refresh",
                     severity: "danger",

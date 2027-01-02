@@ -83,6 +83,8 @@ class _FakeNl2SqlService:
             Nl2SqlProfile(id="sales", name="売上", category="営業", description="売上の分析"),
             Nl2SqlProfile(id="hr", name="人事", category="人事", description="社員の情報"),
         ]
+        # 業務プロファイルの公開版のオントロジーの状態（公開版のあるものだけ。#7701）。
+        self.ontology_statuses: dict[str, str] = {}
         self.started: list[tuple[JobCreateRequest, str, bool]] = []
         # ジョブのきっかけ（MCP の入口が渡す。#1986）。`started` と同じ順。
         self.origins: list[JobOrigin | None] = []
@@ -117,6 +119,9 @@ class _FakeNl2SqlService:
             if profile.id == profile_id:
                 return profile
         raise KeyError(profile_id)
+
+    def profile_ontology_statuses(self, profile_ids: list[str]) -> dict[str, str]:
+        return {key: value for key, value in self.ontology_statuses.items() if key in profile_ids}
 
     def search_profiles(
         self,
@@ -584,9 +589,26 @@ def test_list_profiles_returns_only_allowed_profiles(
     assert content == {
         "schema_version": mcp_tools.MCP_OUTPUT_SCHEMA_VERSION,
         "profiles": [
-            {"id": "sales", "name": "売上", "category": "営業", "description": "売上の分析"}
+            {
+                "id": "sales",
+                "name": "売上",
+                "category": "営業",
+                "description": "売上の分析",
+                "unavailable_reason": None,
+            }
         ],
     }
+    # 公開版のオントロジーが使えない業務プロファイルは、呼ぶ前に理由が分かる（#7701）。
+    for status, expected in (
+        ("current", None),
+        ("changed", "公開し直す"),
+        ("unresolved", "特定できません"),
+    ):
+        fake_service.ontology_statuses = {"sales": status, "hr": "changed"}
+        _, content = _structured(_run(_call("nl2sql_list_profiles", {}), token=token))
+        [item] = content["profiles"]
+        reason = item["unavailable_reason"]
+        assert reason is None if expected is None else expected in reason
     is_error, content = _structured(
         _run(_call("nl2sql_list_profiles", {"limit": 101}), token=token)
     )
