@@ -28,6 +28,7 @@ from app.rag.personal_documents import PersonalDocumentLimits
 from app.rag.request_context import current_audit_request_context
 from app.rag.source_profile import (
     AUDIO_VIDEO_UPLOAD_REJECTED_MESSAGE,
+    CONTENT_MISMATCH_UPLOAD_MESSAGE,
     EPUB_UPLOAD_REJECTED_MESSAGE,
     HEIC_UPLOAD_REJECTED_MESSAGE,
     UNSUPPORTED_UPLOAD_FORMAT_MESSAGE,
@@ -749,6 +750,10 @@ def _install_default_recipe_reader(
     monkeypatch.setattr(fake, "ensure_default_document_recipe", default_recipe, raising=False)
 
 
+# 旧形式の Office の先頭の印（中身は読まない）。
+LEGACY_OFFICE_BYTES = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1legacy office"
+
+
 def _upload(file_name: str, body: bytes, content_type: str) -> str:
     resp = client.post(
         "/api/documents/upload",
@@ -1215,25 +1220,62 @@ def test_upload_policy_preflight_and_batch_honor_explicit_mime_restrictions(
 
 
 @pytest.mark.parametrize(
-    ("file_name", "content_type"),
+    ("file_name", "data", "content_type"),
     [
-        ("sample.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        (
+            "sample.docx",
+            b"PK\x03\x04",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ),
         (
             "sample.pptx",
+            b"PK\x03\x04",
             "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         ),
-        ("sample.json", "application/json"),
-        ("sample.md", "text/markdown"),
+        ("sample.json", b"{}", "application/json"),
+        ("sample.md", b"{}", "text/markdown"),
     ],
 )
 def test_distributed_upload_defaults_accept_standard_mime(
-    file_name: str, content_type: str
+    file_name: str, data: bytes, content_type: str
 ) -> None:
     policy = client.get("/api/documents/upload-policy")
     assert content_type in policy.json()["data"]["allowed_content_types"]
-    result = client.post("/api/documents/upload", files={"file": (file_name, b"{}", content_type)})
+    result = client.post("/api/documents/upload", files={"file": (file_name, data, content_type)})
     assert result.status_code == 200
     assert result.json()["data"]["file_name"] == file_name
+
+
+def test_batch_upload_rejects_only_files_whose_content_differs_from_extension() -> None:
+    """拡張子と中身が違うファイルだけを、保存する前に理由つきで断る(#7956)。"""
+    png = b"\x89PNG\r\n\x1a\nIHDR"
+    text = "合成の本文".encode()
+    octet = "application/octet-stream"
+    mismatched = [
+        ("image.txt", png),
+        ("text.pdf", text),
+        ("text.docx", text),
+        ("text.png", text),
+        ("photo.png", b"\xff\xd8\xff\xe0"),
+    ]
+    response = client.post(
+        "/api/documents/batch-upload",
+        files=[
+            ("files", (name, data, octet))
+            for name, data in [
+                *mismatched,
+                ("valid.txt", text),
+                ("utf16.csv", "列,値".encode("utf-16")),
+            ]
+        ],
+    )
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert [item["file_name"] for item in data["items"]] == ["valid.txt", "utf16.csv"]
+    assert [
+        (item["file_name"], item["status_code"], item["message"]) for item in data["failed_items"]
+    ] == [(name, 415, CONTENT_MISMATCH_UPLOAD_MESSAGE) for name, _ in mismatched]
 
 
 def test_document_upload_keeps_json_for_xml_tree_parser() -> None:
@@ -1315,7 +1357,7 @@ def test_document_upload_reports_unsupported_legacy_office_without_enqueue() -> 
     """旧バイナリ Office は upload 時に VLM へ送らず source profile を返す。"""
     resp = client.post(
         "/api/documents/upload",
-        files={"file": ("legacy.doc", b"legacy office", "application/msword")},
+        files={"file": ("legacy.doc", LEGACY_OFFICE_BYTES, "application/msword")},
     )
 
     assert resp.status_code == 200
@@ -1884,7 +1926,7 @@ def test_document_ingestion_job_endpoint_skips_unsupported_tiff_image() -> None:
 
 def test_document_ingestion_job_endpoint_skips_unsupported_legacy_office() -> None:
     """旧バイナリ Office の手動 job 投入も skipped 履歴だけ残す。"""
-    document_id = _upload("legacy.doc", b"legacy office", "application/msword")
+    document_id = _upload("legacy.doc", LEGACY_OFFICE_BYTES, "application/msword")
 
     resp = client.post(f"/api/documents/{document_id}/ingestion-jobs")
 
@@ -1909,7 +1951,7 @@ def test_document_ingestion_job_endpoint_runs_legacy_office_with_office_to_pdf(
     settings = get_settings()
     monkeypatch.setattr(settings, "rag_preprocess_enabled", True)
     monkeypatch.setattr(settings, "rag_preprocess_profile", "office_to_pdf")
-    document_id = _upload("legacy.doc", b"legacy office", "application/msword")
+    document_id = _upload("legacy.doc", LEGACY_OFFICE_BYTES, "application/msword")
 
     resp = client.post(f"/api/documents/{document_id}/ingestion-jobs")
 
@@ -1930,7 +1972,7 @@ def test_upload_notice_follows_file_type_default_without_copying_it_to_the_recip
     settings.rag_parser_adapter_backend = "docling"
     docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     without_default = client.post(
-        "/api/documents/upload", files={"file": ("before.docx", b"before", docx)}
+        "/api/documents/upload", files={"file": ("before.docx", b"PK\x03\x04before", docx)}
     )
     assert without_default.status_code == 200
     assert without_default.json()["data"]["parser_notice"]["code"] == "parser_source_unsupported"
@@ -1938,7 +1980,9 @@ def test_upload_notice_follows_file_type_default_without_copying_it_to_the_recip
     settings._file_type_defaults = {
         "word": FileTypeDefaultEntry(parser_adapter_backend="unstructured")
     }
-    uploaded = client.post("/api/documents/upload", files={"file": ("after.docx", b"after", docx)})
+    uploaded = client.post(
+        "/api/documents/upload", files={"file": ("after.docx", b"PK\x03\x04after", docx)}
+    )
     assert uploaded.status_code == 200
     body = uploaded.json()["data"]
     assert body["parser_notice"] is None
@@ -3016,7 +3060,7 @@ def test_document_recipe_content_returns_prepared_artifact(
     fake_document_dependencies: FakeWorkspaceOracle,
 ) -> None:
     """処理後ファイル配信は preprocess_artifact の path / filename / content-type を使う。"""
-    document_id = _upload("私の上司.docx", b"office-body", "application/octet-stream")
+    document_id = _upload("私の上司.docx", b"PK\x03\x04office-body", "application/octet-stream")
     prepared_body = b"%PDF-1.7\nprepared"
     prepared_path = anyio.run(
         ObjectStorageClient().put,
@@ -3169,12 +3213,12 @@ def test_ingestion_segments_progress_unit_for_persisted_office_segments(
     """既存 checkpoint row でも segment_id から slide/sheet 進捗単位を補う。"""
     pptx_id = _upload(
         "deck.pptx",
-        b"pptx",
+        b"PK\x03\x04pptx",
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     )
     xlsx_id = _upload(
         "book.xlsx",
-        b"xlsx",
+        b"PK\x03\x04xlsx",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     fake_document_dependencies.ingestion_segments[pptx_id] = [

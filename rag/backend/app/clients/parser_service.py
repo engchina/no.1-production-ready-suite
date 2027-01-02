@@ -611,6 +611,13 @@ def _service_unavailable_message(
             "このファイルはパスワードで保護されているため、取込を止めました。"
             f"保護を外したファイルを登録し直してください。{warning_suffix}"
         )
+    if reason == "adapter_empty_result" and (warning_code or "").endswith("_adapter_empty"):
+        # 解析は終わり、文字が 1 つも無かった。直すのはサービスではなくファイル(#7956)。
+        return (
+            "文書に読み取れる文字がありません。元のファイルに文字があるか確認し、"
+            "文字がある場合は別の解析エンジンを試すか、ファイルを作り直してから"
+            f"再アップロードしてください。{warning_suffix}"
+        )
     if reason == "unconfigured":
         return (
             f"選択した文書解析エンジン（{label}）の接続先 URL が未設定です。"

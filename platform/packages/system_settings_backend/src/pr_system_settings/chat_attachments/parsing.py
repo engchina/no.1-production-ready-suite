@@ -50,6 +50,7 @@ from charset_normalizer import from_bytes
 from defusedxml import ElementTree as SafeElementTree  # type: ignore[import-untyped]
 from PIL import Image, UnidentifiedImageError
 
+from ..file_signatures import file_signature
 from .errors import ChatAttachmentError
 from .limits import (
     MAX_CELL_CHARACTERS,
@@ -148,8 +149,6 @@ class _FormatSpec:
     media_type: str
 
 
-_ZIP_MAGIC = b"PK\x03\x04"
-_OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _XLS_MEDIA_TYPE = "application/vnd.ms-excel"
 _FORMATS: Final[dict[str, _FormatSpec]] = {
     ".pdf": _FormatSpec("pdf", "application/pdf"),
@@ -264,28 +263,19 @@ def detect_format(file_name: str, data: bytes) -> _FormatSpec:
         raise _unsupported(file_name)
     if not data:
         raise _unreadable(file_name, "ファイルが空です。")
-    if spec.kind == "pdf" and not data.startswith(b"%PDF-"):
-        raise _mismatch(file_name)
-    magic = _OLE_MAGIC if spec.media_type == _XLS_MEDIA_TYPE else _ZIP_MAGIC
-    if spec.kind in _OFFICE_MAIN_PART and not data.startswith(magic):
-        raise _mismatch(file_name)
-    if spec.kind == "image" and not _image_magic_matches(spec.media_type, data):
-        raise _mismatch(file_name)
-    if spec.kind in {"csv", "text"} and (b"\x00" in data[:8192] or data.startswith(_ZIP_MAGIC)):
+    signature = file_signature(data)
+    if spec.kind in {"csv", "text"}:
+        if b"\x00" in data[:8192] or signature == "zip":
+            raise _mismatch(file_name)
+    elif signature != _expected_signature(spec):
         raise _mismatch(file_name)
     return spec
 
 
-def _image_magic_matches(media_type: str, data: bytes) -> bool:
-    if media_type == "image/png":
-        return data.startswith(b"\x89PNG\r\n\x1a\n")
-    if media_type == "image/jpeg":
-        return data.startswith(b"\xff\xd8\xff")
-    if media_type == "image/gif":
-        return data.startswith((b"GIF87a", b"GIF89a"))
-    if media_type == "image/webp":
-        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
-    return False
+def _expected_signature(spec: _FormatSpec) -> str:
+    if spec.kind in _OFFICE_MAIN_PART:
+        return "ole" if spec.media_type == _XLS_MEDIA_TYPE else "zip"
+    return spec.media_type.rpartition("/")[2]  # application/pdf・image/png など
 
 
 def inspect_attachment(file_name: str, data: bytes) -> tuple[_FormatSpec, list[str]]:

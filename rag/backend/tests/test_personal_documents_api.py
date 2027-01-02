@@ -153,6 +153,18 @@ def test_upload_starts_ingestion_and_keeps_the_name_out_of_logs(
     assert all("内緒" not in repr(record.__dict__) for record in caplog.records)
 
 
+def test_content_that_differs_from_the_extension_is_refused(
+    oracle: PersonalOracle, me: dict[str, str], started: list[str]
+) -> None:
+    """拡張子と中身が違う資料は、共通の文書と同じ検査で、保存も取り込みもしない（#7956）。"""
+    data = _upload(me, "image.txt", content=b"\x89PNG\r\n\x1a\n").json()["data"]
+    assert data["items"] == []
+    [failed] = data["failed_items"]
+    assert (failed["file_name"], failed["status_code"]) == ("image.txt", 415)
+    assert "中身が拡張子の形式と一致しません" in failed["message"]
+    assert started == [] and _objects() == []
+
+
 def test_same_content_is_reported_as_a_duplicate(
     oracle: PersonalOracle, me: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

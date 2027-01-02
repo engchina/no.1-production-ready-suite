@@ -407,6 +407,12 @@ def test_runner_fail_fast_classifies_invalid_input(
             "structured_records_invalid",
             ("構造化レコードの JSONL だけ", "「処理レシピ」"),
         ),
+        (
+            "unstructured",
+            "unstructured_adapter_empty",
+            "adapter_empty_result",
+            ("文書に読み取れる文字がありません", "ファイルを作り直してから"),
+        ),
     ],
 )
 def test_runner_fail_fast_explains_input_the_user_can_fix(

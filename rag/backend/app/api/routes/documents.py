@@ -186,10 +186,12 @@ from app.rag.section_rules import (
 )
 from app.rag.source_profile import (
     ACCEPTED_UPLOAD_EXTENSIONS,
+    CONTENT_MISMATCH_UPLOAD_MESSAGE,
     SETTINGS_UPLOAD_FORMAT_MESSAGE,
     UNSUPPORTED_UPLOAD_FORMAT_MESSAGE,
     build_source_profile,
     rejected_upload_format_message,
+    upload_content_matches_extension,
 )
 from app.rag.staging_recipes import StagingRuntimeOptions, apply_staging_runtime
 from app.rag.variant_keys import (
@@ -661,6 +663,8 @@ async def _store_uploaded_document(
     data = await _read_upload_file(file, settings.max_upload_bytes)
     if not data:
         raise HTTPException(status_code=400, detail="空のファイルはアップロードできません。")
+    if not upload_content_matches_extension(file_name, data):
+        raise HTTPException(status_code=415, detail=CONTENT_MISMATCH_UPLOAD_MESSAGE)
     # Office テンプレートは拡張子・MIME type と原本の package を照らし、保存する前に止める(#4054)。
     template_problem = await asyncio.to_thread(
         office_template_upload_problem,

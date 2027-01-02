@@ -30,6 +30,7 @@ from app.rag.source_profile import (
     UNSUPPORTED_UPLOAD_FORMAT_MESSAGE,
     build_source_profile,
     rejected_upload_format_message,
+    upload_content_matches_extension,
 )
 from tests.frontend_i18n_support import frontend_i18n_text
 
@@ -145,6 +146,42 @@ def test_rejected_upload_format_message(
     file_name: str, content_type: str | None, expected: str | None
 ) -> None:
     assert rejected_upload_format_message(file_name, content_type) == expected
+
+
+def test_every_accepted_extension_has_a_content_check() -> None:
+    """受け付ける拡張子は、どれも中身と照らす(足し忘れると、違う中身を受け取る。#7956)。"""
+    gif = b"GIF89a"
+    assert not [
+        ext
+        for ext in ACCEPTED_UPLOAD_EXTENSIONS
+        if upload_content_matches_extension(f"a{ext}", gif)
+    ]
+
+
+@pytest.mark.parametrize(
+    "encoding",
+    ["utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be", "utf-32", "cp932", "euc_jp"],
+)
+@pytest.mark.parametrize("extension", [".txt", ".csv", ".md", ".html", ".json"])
+def test_text_content_is_accepted_in_any_encoding(encoding: str, extension: str) -> None:
+    assert upload_content_matches_extension(f"a{extension}", "列名,値\r\n合成,1".encode(encoding))
+
+
+@pytest.mark.parametrize(
+    ("file_name", "data"),
+    [
+        ("a.PDF", b"%PDF-1.7"),
+        ("a.pdf", b"\r\n%PDF-1.4"),
+        ("a.docx", b"PK\x03\x04"),
+        # パスワード付きの .docx・旧形式を新しい拡張子にしたものは、後の段が中身で読み分ける。
+        ("a.docx", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"),
+        ("a.xls", b"PK\x03\x04"),
+        ("a.jpg", b"\xff\xd8\xff\xe0"),
+    ],
+    ids=["pdf-upper", "pdf-leading-bytes", "docx", "docx-encrypted", "xls-zip", "jpg"],
+)
+def test_matching_content_is_accepted(file_name: str, data: bytes) -> None:
+    assert upload_content_matches_extension(file_name, data)
 
 
 def test_audio_is_not_a_source_modality() -> None:

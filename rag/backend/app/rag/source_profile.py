@@ -3,6 +3,7 @@
 import mimetypes
 from pathlib import PurePath
 
+from pr_system_settings.file_signatures import file_signature
 from rag_parser_core.source import PLAIN_TEXT_MARKUP_EXTENSIONS, is_plain_text_markup
 from rag_parser_core.text_encoding import detect_text_match
 
@@ -39,6 +40,23 @@ ACCEPTED_UPLOAD_EXTENSIONS = frozenset(
         ".jpeg",
         ".png",
     }
+)
+# 中身の先頭の印が拡張子と合わない文書は、保存する前に断る(#7956)。Office は新旧の形式の取り違えと
+# パスワード付き(中身は OLE)を断らない(ファイル準備と解析が中身で読み分け、理由を返す)。
+_OFFICE_SIGNATURES = frozenset({"zip", "ole"})
+_EXPECTED_SIGNATURES: dict[str, frozenset[str]] = {
+    ".pdf": frozenset({"pdf"}),
+    **dict.fromkeys((".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx"), _OFFICE_SIGNATURES),
+    ".jpg": frozenset({"jpeg"}),
+    ".jpeg": frozenset({"jpeg"}),
+    ".png": frozenset({"png"}),
+    # テキストは印が無い。
+    **dict.fromkeys((".csv", ".txt", ".md", ".markdown", ".json", ".html", ".htm"), frozenset()),
+}
+# PDF は先頭の 1,024 bytes の中に印があればよい(前に余分な bytes が付いた PDF も開ける)。
+_PDF_HEADER_RANGE = 1024
+CONTENT_MISMATCH_UPLOAD_MESSAGE = (
+    "中身が拡張子の形式と一致しません。元の形式で保存し直してからアップロードしてください。"
 )
 SETTINGS_UPLOAD_FORMAT_MESSAGE = (
     "このファイル形式はアップロードできません。この環境で受け付ける形式を確認してください。"
@@ -255,6 +273,17 @@ WHATWG_LABELS = {
     "cp950": "big5",
     "big5hkscs": "big5",
 }
+
+
+def upload_content_matches_extension(file_name: str, data: bytes) -> bool:
+    """中身の先頭の印が、拡張子の形式と合うか。"""
+    expected = _EXPECTED_SIGNATURES.get(PurePath(file_name).suffix.lower())
+    if expected is None:
+        return True
+    signature = file_signature(data)
+    if not expected:
+        return signature is None
+    return signature in expected or ("pdf" in expected and b"%PDF-" in data[:_PDF_HEADER_RANGE])
 
 
 def build_source_profile(
