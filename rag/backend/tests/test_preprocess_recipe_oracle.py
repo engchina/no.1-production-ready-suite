@@ -6,6 +6,7 @@ import pytest
 from rag_parser_core.preprocess import SourceDerivation
 
 from app.clients.oracle import OracleClient
+from app.config import Settings
 from app.rag.ingestion import IngestionPipeline
 from app.schemas.document import DocumentPreprocessArtifact
 from tests.support import test_audit_request_context as audit_request_context
@@ -27,6 +28,7 @@ async def test_formal_preprocess_artifact_roundtrip_keeps_document_legacy_empty(
         )
         pipeline = IngestionPipeline.__new__(IngestionPipeline)
         pipeline._oracle = client
+        pipeline._settings = Settings()
         pipeline._recipe_id = str(recipe["recipe_id"])
         pipeline._recipe_revision = int(str(recipe["config_revision"]))
         pipeline._fence_kwargs = {}

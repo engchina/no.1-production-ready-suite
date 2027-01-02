@@ -1,4 +1,5 @@
 import { ApiError, type IngestionJobPhase } from "@/lib/api";
+import { canStartFrom } from "./DocumentWorkspace.logic";
 
 /** 言語資源の版の内容（公開時の設定・差分）を、現在の契約で読めないか。backend は 409 で返す。 */
 export function isUnreadableReleaseError(error: unknown): boolean {
@@ -16,8 +17,12 @@ export function startPhaseForUnreadable(phase: IngestionJobPhase): IngestionJobP
 }
 
 /** 選べない工程が選ばれていたら未選択として扱う（読めないと分かった後に CHUNK / INDEX を残さない）。 */
-export function selectablePhase(phase: IngestionJobPhase | "", unreadable: boolean): IngestionJobPhase | "" {
-  if (!phase) return "";
+export function selectablePhase(
+  phase: IngestionJobPhase | "",
+  unreadable: boolean,
+  latestStartPhase?: IngestionJobPhase,
+): IngestionJobPhase | "" {
+  if (!phase || !canStartFrom(phase, latestStartPhase)) return "";
   const allowed: readonly IngestionJobPhase[] = unreadable ? UNREADABLE_START_PHASES : ALL_START_PHASES;
   return allowed.includes(phase) ? phase : "";
 }
