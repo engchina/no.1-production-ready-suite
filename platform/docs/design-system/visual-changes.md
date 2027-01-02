@@ -1,10 +1,10 @@
 ---
 title: "意図的な見た目の変更と API の非互換（README §7）"
-version: 3.12.1
+version: 3.13.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # 意図的な見た目の変更と API の非互換（README §7）
@@ -549,3 +549,5 @@ QA に事前共有してください。
 | 文書解析・文書分割・形式別の既定・工程の自動進行・回答の検索と生成・回答プロンプト・用語と同義語（#7588。RAG）、NL2SQL の管理者レビュー、Agent の管理者の評価 | 編集中にほかの人が保存していたときだけ、操作の行の直上（評価は評価の欄の下）に `SaveErrorBanner`（「最新の内容を読み込む」つき）を出す。保存中は欄を変えられない |
 | `FeedbackControls`（#7588） | **省略可の prop** `value.version`・`onReloadLatest` を足し、`onSubmit` の 2 つ目の引数で評価を始めたときの版を渡す。渡さない評価の見た目と動きは変わらない |
 | ツール権限・Sandbox（#7588） | 保存の失敗を、操作の行の中の文（ツール権限）と通知（Sandbox）から、操作の行の直上の `SaveErrorBanner` に変更 |
+| `SelectField`・`SearchableSelectField`（#7706） | 見た目は変わらない。選択中の値を選び直しても `onValueChange` を**呼ばない**（一覧を閉じるだけ。ネイティブの select と同じ）。**省略可の prop** `onReselect` を足し、選び直しに意味がある欄だけが渡す |
+| サンプルデータ管理（#7706。NL2SQL） | 情報を取得できないときは、ページ上部の案内と「再試行」・種類の選択だけを出す（語の欠けた確認語の欄と「全 0 件」・空の SQL を出さない） |
