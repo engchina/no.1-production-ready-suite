@@ -79,7 +79,7 @@ describe("章節の一覧の操作", () => {
       6
     );
     expect(errors.get("a")).toEqual({ page_end: "終了ページは開始ページ以降にしてください。" });
-    expect(errors.get("b")).toEqual({ page_end: "1〜6 のページを入力してください。" });
+    expect(errors.get("b")).toEqual({ page_end: "終了ページは 1〜6 で入力してください。" });
     expect(errors.get("c")).toEqual({ title: "章節の名前を入力してください。" });
   });
 

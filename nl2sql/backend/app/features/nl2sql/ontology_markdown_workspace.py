@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -14,6 +15,7 @@ from app.security.permissions import SQL_EXECUTE_PERMISSION
 from app.security.request_actor import actor_scope
 from app.settings import get_settings
 
+from .models import OntologyPublicationStatus
 from .ontology_definition_service import definition_fingerprint, profile_ontology_session_id
 from .ontology_definition_workspace import (
     ProfileOntologyWorkspaceService,
@@ -32,10 +34,17 @@ from .ontology_store import OntologyVersionConflict, stable_ontology_id
 
 # 公開版を無効にするのは、定義の検証結果が変わりうる変更(対象 object・列・型・制約・関係)だけ。
 # 統計(row_count)・コメント・業務名や Profile の用語集・etag の更新では SQL 生成を止めない。
-_SCHEMA_SCOPE_VOLATILE_KEYS = frozenset({"row_count", "comment", "logical_name"})
+# 名前だけの変更でも止めない(#7703)。表を同じ形で作り直すと、Oracle が付ける制約名(`SYS_C…`)は
+# 変わる。制約名は constraint_name と、関係の id・description_ja に入る。name は Profile の名前、
+# ほかの id は Profile の ID とビューの依存(両端の object は別に残る)。
+_SCHEMA_SCOPE_VOLATILE_KEYS = frozenset(
+    {"row_count", "comment", "logical_name", "constraint_name", "id", "description_ja", "name"}
+)
 
 
 def _schema_scope_value(value: Any) -> Any:
+    """公開版と比べる schema context の中身。制約と関係は名前でなく中身で並べる。"""
+
     if isinstance(value, dict):
         return {
             key: _schema_scope_value(item)
@@ -43,7 +52,11 @@ def _schema_scope_value(value: Any) -> Any:
             if key not in _SCHEMA_SCOPE_VOLATILE_KEYS
         }
     if isinstance(value, list):
-        return [_schema_scope_value(item) for item in value]
+        items = [_schema_scope_value(item) for item in value]
+        # 制約の列(文字列の並び)は順序に意味がある。表の列と結合の条件は ordinal が順序を持つ。
+        if items and isinstance(items[0], dict):
+            items.sort(key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True))
+        return items
     return value
 
 
@@ -111,7 +124,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         record = self.store.get_artifact(stable_ontology_id(HEAD, profile_id))
         if not record:
             return {"snapshot_id": "", "etag": ""}
-        value = json.loads(self.document(profile_id, record["artifact_id"], HEAD)["content"])
+        value = json.loads(self.checked_document(profile_id, record, HEAD)["content"])
         return {**value, "etag": record["etag"]}
 
     def published_snapshot_id(self, profile_id: str) -> str:
@@ -302,19 +315,40 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         )
 
     def scope_is_current(self, profile_id: str, profile_hash: str, schema_hash: str) -> str:
-        """保存時の指紋が現在の scope と一致すれば schema context を返す(不一致は空文字)。
-
-        指紋の対象を絞る前(Profile 全体・schema context 全体)に作った準備・公開版も照合する。
-        """
+        """保存時の指紋が現在の scope と一致すれば schema context を返す(不一致は空文字)。"""
         current_profile, current_schema, schema = self._scope(profile_id)
-        if (profile_hash, schema_hash) == (current_profile, current_schema):
-            return schema
-        profile = self.runtime._strict_profile(profile_id)
-        legacy = (
-            definition_fingerprint(profile.model_dump(mode="json")),
-            definition_fingerprint(schema),
-        )
-        return schema if (profile_hash, schema_hash) == legacy else ""
+        return schema if (profile_hash, schema_hash) == (current_profile, current_schema) else ""
+
+    def publication_status(
+        self, profile_id: str, head: Mapping[str, Any]
+    ) -> OntologyPublicationStatus:
+        """公開版が今の範囲で使えるかを、SQL 生成と同じ照合で求める（#7701）。
+
+        指紋は公開中の版の目印から読む。一覧で公開版の本文（大きい）を読まないため。
+        """
+        if not head.get("snapshot_id"):
+            return "none"
+        try:
+            current = self.scope_is_current(
+                profile_id, str(head.get("profile_hash", "")), str(head.get("schema_hash", ""))
+            )
+        except OntologyGateBlockedError:
+            return "unresolved"
+        return "current" if current else "changed"
+
+    def publication_statuses(
+        self, profile_ids: Iterable[str]
+    ) -> dict[str, OntologyPublicationStatus]:
+        """業務プロファイルの一覧の分をまとめて求める（公開中の版の目印は 1 回で読む）。"""
+        heads = {
+            str(record["profile_id"]): json.loads(record["content"])
+            for record in self.store.list_documents("artifacts", {"artifact_type": HEAD})
+        }
+        return {
+            profile_id: self.publication_status(profile_id, heads[profile_id])
+            for profile_id in profile_ids
+            if profile_id in heads
+        }
 
     def _write(
         self, profile_id: str, identity: str, kind: str, value: dict[str, Any]
@@ -857,7 +891,11 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                         profile_id,
                         stable_ontology_id(HEAD, profile_id),
                         HEAD,
-                        {"snapshot_id": identity},
+                        {
+                            "snapshot_id": identity,
+                            "profile_hash": value["profile_hash"],
+                            "schema_hash": value["schema_hash"],
+                        },
                     ),
                     head["etag"] or None,
                 ),

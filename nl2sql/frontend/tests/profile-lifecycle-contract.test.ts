@@ -73,7 +73,7 @@ test("Ontology page uses AI build as the only user-facing build action", () => {
 });
 
 test("Ontology publish refreshes the grounding graph without a Mermaid UI export", () => {
-  assert.match(ontologyPage, /await refreshOntologyView\(\);/u);
+  assert.match(ontologyPage, /await Promise\.all\(\[refetchOntologyView\(\), refetchProfiles\(\)\]\);/u);
   assert.match(ontologyPage, /onPublished=\{handleOntologyPublished\}/u);
   assert.match(ontologyPage, /<OntologyQueryPlayground/u);
   assert.doesNotMatch(ontologyPage, /OntologyMermaidPanel/u);

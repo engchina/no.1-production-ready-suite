@@ -864,6 +864,10 @@ const nl2sqlJa = {
   "ontologyBuild.profile.loading": "対象プロファイルを読み込んでいます",
   "ontologyBuild.workspace.fetchAction": "情報を取得",
   "ontologyBuild.workspace.ontologyLoading": "オントロジー情報を読み込んでいます",
+  "ontologyBuild.publication.changed":
+    "公開の後に業務プロファイルか DB の構造が変わったため、公開版のオントロジーは SQL の生成で使えません。下書きを確認し、「オントロジーを公開」を押してください。",
+  "ontologyBuild.publication.unresolved":
+    "対象の表・ビューを 1 つに特定できないため、公開版のオントロジーを使えるか確定できません。業務プロファイルの対象を、所有者の付いた名前で選び直してください。",
   "ontologyBuild.workspace.notLoadedTitle": "オントロジー情報は未取得です",
   "ontologyBuild.workspace.notLoadedHint": "対象プロファイルを確認してから取得できます。",
   "ontologyBuild.workspace.loading": "オントロジー作業領域を読み込んでいます",
@@ -1087,6 +1091,7 @@ const nl2sqlJa = {
   "profiles.ontologyBuild.markdownUnsaved": "未保存",
   "profiles.ontologyBuild.markdownDraftRevision": "下書き v{version}",
   "profiles.ontologyBuild.markdownTabVersion": "v{version}",
+  "profiles.ontologyBuild.markdownTabVersionStatus": "v{version}（{status}）",
   "profiles.ontologyBuild.markdownDraftMissing": "未生成",
   "profiles.ontologyBuild.markdownPublishedMissing": "未公開",
   "profiles.ontologyBuild.markdownPublishedAt": "公開日時: {date}",
@@ -1630,6 +1635,8 @@ const nl2sqlJa = {
   "settings.database.systemTables.previousFailureLockDetail": "オブジェクトのロックが時間内に解放されませんでした。実行中の DB 構造の再取得・オントロジー・品質評価の job を終えてから、状態を再取得して再試行してください。",
   "settings.database.systemTables.recreate.sectionDescription":
     "NL2SQL の中核データを削除して migration を最初から適用します。削除したデータは復元できません。",
+  "settings.database.systemTables.operation.recreated":
+    "システムテーブルをすべて再作成しました。「テーブルの管理」で DB 構造を再取得してください。",
   "settings.database.systemTables.confirm.title": "NL2SQL の DB データを削除しますか？",
   "settings.database.systemTables.confirm.description":
     "業務プロファイル・オントロジー・実行履歴・評価の結果などは復元できません。業務データの表は削除しません。",
@@ -1856,6 +1863,8 @@ const nl2sqlJa = {
   "dbAdmin.owner.label": "所有者",
   "dbAdmin.ownerPrefix.placeholder": "所有者の先頭（例：ADM）",
   "dbAdmin.list.rows": "{count} 行",
+  "dbAdmin.list.unfetchedTitle": "DB 構造をまだ取得していません",
+  "dbAdmin.list.unfetchedHint": "「DB 構造を再取得」を押すと、DB にある対象がここに表示されます。",
   "objectSelector.search": "検索",
   "objectSelector.selected": "選択中",
   "objectSelector.loadMore": "さらに読み込む",
@@ -1934,6 +1943,10 @@ const nl2sqlJa = {
   "dbAdmin.result.error.generic.cause": "SQL 実行または Oracle 側の処理でエラーが発生しました。",
   "dbAdmin.result.error.generic.action.sql": "SQL プレビューと実行対象を確認してください。",
   "dbAdmin.result.error.action.refresh": "「最新情報を取得」で対象オブジェクトの現在の状態を確認してください。",
+  "dbAdmin.result.error.original": "元のメッセージ",
+  "dbAdmin.result.error.ora02449.cause": "ほかのテーブルから外部キーで参照されています。",
+  "dbAdmin.result.error.ora02449.action": "参照しているテーブルを先に削除するか、外部キーを外してから、もう一度実行してください。",
+  "dbAdmin.result.error.ora02266.action": "参照しているテーブルの外部キーを無効にするか外してから、もう一度実行してください。",
   "dbAdmin.result.error.ora00922.cause": "SQL 構文が無効です。複数の文がつながっていないか、句・括弧・カンマの位置が正しいか確認してください。",
   "dbAdmin.result.error.ora00922.action.split": "複数 SQL はセミコロン区切りで文ごとに実行されているか確認してください。",
   "dbAdmin.result.error.ora00922.action.syntax": "SQL プレビューの先頭文から、括弧・カンマ・句の順序を確認してください。",
@@ -2065,7 +2078,7 @@ const nl2sqlJa = {
   "tableMgmt.error.load": "テーブル一覧の読込に失敗しました。",
   "tableMgmt.error.detail":
     "テーブル詳細の取得に失敗しました。接続状態を確認して再試行してください。",
-  "tableMgmt.error.drop": "テーブル削除に失敗しました。",
+  "tableMgmt.error.drop": "テーブルを削除できませんでした。",
   "tableMgmt.error.retryHint": "内容を確認して再試行してください。",
 
   "viewMgmt.action.backToList": "一覧へ戻る",
@@ -2155,7 +2168,7 @@ const nl2sqlJa = {
   "viewMgmt.error.load": "ビュー一覧の読込に失敗しました。",
   "viewMgmt.error.detail":
     "ビュー詳細の取得に失敗しました。接続状態を確認して再試行してください。",
-  "viewMgmt.error.drop": "ビュー削除に失敗しました。",
+  "viewMgmt.error.drop": "ビューを削除できませんでした。",
   "viewMgmt.error.export": "列情報 Excel をダウンロードできませんでした。",
   "viewMgmt.error.extract": "JOIN/WHERE 条件の抽出に失敗しました。",
   "viewMgmt.error.retryHint": "内容を確認して再試行してください。",
@@ -2222,6 +2235,8 @@ const nl2sqlJa = {
   "dataMgmt.csv.stepExecute": "実行確認",
   "dataMgmt.csv.table": "アップロード先テーブル",
   "dataMgmt.csv.tablesLoadError": "アップロード先テーブルの候補を読み込めませんでした。",
+  "dataMgmt.csv.tableUnselected": "アップロード先を選んでください。",
+  "dataMgmt.csv.confirmationUnselected": "アップロード先を選ぶと入力できます。",
   "dataMgmt.csv.tableSearchPlaceholder": "テーブル名・コメント・所有者で検索",
   "dataMgmt.csv.emptyTablesTitle": "アップロード先テーブルがありません",
   "dataMgmt.csv.emptyTablesHint": "DB 構造を再取得してから、CSV / XLSX / XLS の投入先を選択してください。",
@@ -2245,6 +2260,10 @@ const nl2sqlJa = {
   "dataMgmt.csv.successToast": "表形式データをアップロードしました。",
   "dataMgmt.csv.failed": "失敗",
   "dataMgmt.csv.failedSummary": "表形式データをアップロードできませんでした。",
+  "dataMgmt.csv.partialSummary": "一部の行をアップロードできませんでした。",
+  "dataMgmt.csv.partialDetail": "成功 {success} 行・失敗 {failed} 行。失敗した行だけを直して、もう一度アップロードしてください。",
+  "dataMgmt.csv.unchanged": "テーブルのデータは変わっていません。",
+  "dataMgmt.csv.unmatchedSummary": "テーブルに無い列は取り込んでいません。「不一致列」を確かめてください。",
   "dataMgmt.csv.rowErrors": "行エラー(先頭 5 件)",
   "dataMgmt.csv.preview": "プレビュー(先頭 5 行)",
   "dataMgmt.section.importHint": "Excel/CSV から新規テーブルを作成または追記します。",

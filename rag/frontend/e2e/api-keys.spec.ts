@@ -67,7 +67,7 @@ async function mockMyKeys(page: Page) {
     }
     return route.fulfill({ json: apiEnvelope({ keys, public_base_url: "https://203.0.113.10" }) });
   });
-  return { created, revoked };
+  return { keys, created, revoked };
 }
 
 test.describe("API キー", { tag: "@responsive" }, () => {
@@ -153,6 +153,23 @@ test.describe("API キー", { tag: "@responsive" }, () => {
     await expect(page.getByText("API キーを削除しました")).toBeVisible();
     await expect(page.getByText("API キーはまだありません。")).toBeVisible();
     expect(calls.revoked).toEqual(["0123456789abcdef"]);
+
+    // 発行直後の案内を出したまま、ほかのキーを削除しても案内は残り、そのキーを削除すると閉じる（#7675）。
+    calls.keys.push(key({ id: "fedcba9876543210", name: "ほかのキー" }));
+    await page.getByLabel("名前（用途）").fill("会社の PC の Claude Code");
+    await page.getByTestId("api-key-create").click();
+    await expect(page.getByTestId("api-key-token")).toHaveValue(TOKEN);
+    const remove = async (id: string) => {
+      await page.getByTestId(`api-key-row-actions-${id}-trigger`).click();
+      await page.getByRole("menuitem", { name: "削除" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "削除" }).click();
+    };
+    await remove("fedcba9876543210");
+    await expect(list.getByText("ほかのキー")).toHaveCount(0);
+    await expect(page.getByTestId("api-key-token")).toHaveValue(TOKEN);
+    await remove("0123456789abcdef");
+    await expect(page.getByText("API キーはまだありません。")).toBeVisible();
+    await expect(page.getByTestId("api-key-token")).toHaveCount(0);
   });
 
   test("管理の画面は全員のキーを利用者付きで出し、メニュー権限が無ければ開けない", async ({ page }) => {

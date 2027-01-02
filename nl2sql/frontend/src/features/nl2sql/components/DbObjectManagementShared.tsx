@@ -8,6 +8,7 @@ import {
 import {
   Code2,
   Download,
+  RefreshCw,
   Table2,
   Trash2,
   X,
@@ -18,7 +19,6 @@ import {
   MessageText,
   compareNames,
   Button,
-  Banner,
   DataTable,
   EmptyState,
   type DataTableColumn,
@@ -83,14 +83,18 @@ import {
   formatDbObjectName,
 } from "../dbObjectIdentity";
 import {
-  type DbAdminExecuteData,
   type DbAdminObjectDetail,
   type DbAdminObjectSummary,
 } from "../types";
 import {
+  DbAdminOperationFailureNotice,
   DbObjectColumnsTable,
   downloadText,
+  type DbAdminOperationFailure,
 } from "./DbAdminShared";
+import {
+  useSchemaRefreshCoordinator,
+} from "@production-ready/system-settings/sql-screens/SchemaRefreshCoordinator";
 import {
   DbObjectName,
 } from "@production-ready/system-settings/sql-screens/components/DbObjectName";
@@ -218,15 +222,6 @@ export function compareDbObjectSortValues(a: string | number, b: string | number
 
 export function rowCountLabel(rowCount?: number | null) {
   return rowCount == null ? "-" : t("dbAdmin.list.rows", { count: rowCount });
-}
-
-
-export function dbAdminExecuteFailureMessage(result: DbAdminExecuteData, fallback: string) {
-  const warning = result.warnings.find((item) => item.trim());
-  if (warning) return warning;
-  const statementError = result.statements.find((statement) => statement.error_message.trim());
-  if (statementError) return statementError.error_message;
-  return fallback;
 }
 
 
@@ -785,6 +780,7 @@ export function DbObjectListDetail({
   onLoadMore,
   onRetryLoadMore,
   onRetry,
+  onFetchSchema,
 }: {
   idPrefix: string;
   headingId: string;
@@ -857,7 +853,14 @@ export function DbObjectListDetail({
   onLoadMore?: () => void;
   onRetryLoadMore?: () => void;
   onRetry?: () => void;
+  /**
+   * DB 構造を一度も取得していないときだけ渡す（`origin` は `SchemaRefreshCoordinator` の起点）。空の一覧を
+   * 「対象が無い」と書かず、再取得へ案内する（#7709）。
+   */
+  onFetchSchema?: (origin: string) => void;
 }) {
+  const { isRefreshing, startingOrigin } = useSchemaRefreshCoordinator();
+  const fetchOrigin = `${idPrefix}-unfetched`;
   const hasActiveFilter = Boolean(search.trim()) || Boolean(ownerPrefix.trim()) || activeFilterCount > 0;
   const count = dbObjectListCount({
     matched: totalCount ?? items.length,
@@ -929,10 +932,30 @@ export function DbObjectListDetail({
           </div>
         ) : items.length === 0 ? (
           <div className="rounded-lg border border-border bg-surface">
-            <EmptyState
-              title={hasActiveFilter ? labels.noResultsTitle : labels.emptyTitle}
-              hint={hasActiveFilter ? labels.noResultsHint : labels.emptyHint}
-            />
+            {onFetchSchema ? (
+              <EmptyState
+                title={t("dbAdmin.list.unfetchedTitle")}
+                hint={t("dbAdmin.list.unfetchedHint")}
+                action={
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    icon={RefreshCw}
+                    loading={startingOrigin === fetchOrigin}
+                    disabled={isRefreshing && startingOrigin !== fetchOrigin}
+                    onClick={() => onFetchSchema(fetchOrigin)}
+                  >
+                    <span>{t("common.action.schemaRefresh")}</span>
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                title={hasActiveFilter ? labels.noResultsTitle : labels.emptyTitle}
+                hint={hasActiveFilter ? labels.noResultsHint : labels.emptyHint}
+              />
+            )}
           </div>
         ) : (
           // 全幅の表。表頭を固定し、md 未満 5 行・md 以上 10 行（画面の高さまで伸ばす）の中で縦にスクロールする（#4645）。
@@ -963,13 +986,14 @@ export function DbObjectListDetail({
                           narrowSummary.length > 0 ? (
                             <span
                               id={commentId}
-                              className="line-clamp-2 [overflow-wrap:anywhere] md:hidden"
+                              className="line-clamp-2 [overflow-wrap:anywhere]"
                               data-testid={`${idPrefix}-row-summary`}
                             >
                               {narrowSummary.join(" · ")}
                             </span>
                           ) : undefined
                         }
+                        wideFrom="md"
                         current={qualifiedName === selectedName}
                         aria-label={labels.showObject(qualifiedName)}
                         // 名前の下に畳んだ値（種類・コメント・行数）は、ボタンの読み上げ名の補足として読む。
@@ -1410,7 +1434,8 @@ export function DropDbObjectDialog({
   objectName,
   confirmation,
   loading,
-  error,
+  failure,
+  operation,
   labels,
   onConfirmationChange,
   onExecute,
@@ -1419,7 +1444,9 @@ export function DropDbObjectDialog({
   objectName: string;
   confirmation: string;
   loading: boolean;
-  error?: string;
+  failure: DbAdminOperationFailure | null;
+  /** 失敗した操作の文（「テーブルを削除できませんでした。」）。 */
+  operation: string;
   labels: DbObjectDropDialogLabels;
   onConfirmationChange: (value: string) => void;
   onExecute: () => void;
@@ -1456,11 +1483,7 @@ export function DropDbObjectDialog({
               <DbObjectName value={objectName} size="sm" />
             </p>
           </div>
-          {error && (
-            <Banner severity="danger">
-              {error}
-            </Banner>
-          )}
+          {failure && <DbAdminOperationFailureNotice failure={failure} operation={operation} testId="db-object-operation-failure" />}
           <fieldset className="grid gap-block">
             {/* legend は fieldset の grid の項目にならず gap が効かないので、下の余白を legend が持つ。 */}
             <legend className="pb-block text-sm font-semibold text-fg">{labels.executeTitle}</legend>

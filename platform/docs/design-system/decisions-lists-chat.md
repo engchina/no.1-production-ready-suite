@@ -1,10 +1,10 @@
 ---
 title: "部品ごとの決定: 一覧・実行履歴・チャット・通知（README §4）"
-version: 1.1.0
+version: 1.2.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # 部品ごとの決定: 一覧・実行履歴・チャット・通知（README §4）
@@ -69,7 +69,7 @@ import { SearchField } from "@production-ready/ui";
 | 畳んだ列の並べ替え | 狭い画面で並べ替えられるのは、見出しが見えている列だけ（#7461）。表の上に「並べ替え」の選択を置かない。広い画面で選んだ並びは幅を変えても残し、補足の基準の項目に向きの印を付ける | 表の上の選択（#6297 で置いた）: 見出しを押すのと別の操作が増え、一覧が下へ押される。利用者の決定で消した |
 | 検査 | 3 製品の e2e はテストの終わりに、狭い画面の列を畳む表（`data-narrow-layout="collapse"`）が横にあふれず、行の最後の列が画面の中にあることを確かめる（`findNarrowTableViolations`。`platform/packages/ui/e2e/narrow-table-fixture.ts`） | 画面ごとに test を書かずに、列の幅の指定の残り・畳み忘れを見つける |
 
-- 製品で `hidden md:table-cell` などの列の隠しと、補足の `md:hidden` の行を手書きしない（`narrow` で表す）。例外は、主な列が補足を自分で組み立てる一覧（Agent・NL2SQL・RAG のフィードバックの一覧、Agent のフィードバックの信号、RAG の評価の履歴・Wiki の検索の候補、NL2SQL の DB オブジェクトの選択と一覧の行の題名の補足）。畳む列を `narrow: "hidden"` にし、主な列の中の補足（`lg:hidden` など、列を出し始める幅に合わせる）は製品が描く。
+- 製品で `hidden md:table-cell` などの列の隠しと、補足の `md:hidden` の行を手書きしない（`narrow` で表す）。例外は、主な列が補足を自分で組み立てる一覧（Agent・NL2SQL・RAG のフィードバックの一覧、Agent のフィードバックの信号、RAG の評価の履歴・Wiki の検索の候補、NL2SQL の DB オブジェクトの選択と一覧の行の題名の補足）。畳む列を `narrow: "hidden"` にし、主な列の中の補足は製品が描く。`RowTitleButton` の `subtitle` の全体を隠すときは、列を出し始める幅に合わせた `wideFrom` を使う（#7673）。一部だけを隠すとき（RAG のフィードバック）と、ボタンの外に置く補足（DB オブジェクトの選択）は、`lg:hidden` などで隠す。
 - 補足は主な列の中（行の題名のボタンの外）に出す。行の題名のボタンの読み上げ名は変えない。
 - 列と補足は、今の画面の幅（`matchMedia`）で片方だけを描く。隠した側の複製を DOM に置かない（読み上げ・ページ内の検索・テストの locator が同じ値に 2 回当たる）。画面の幅が分からないサーバーの描画だけは両方を描き、CSS で片方を隠す。
 - 補足と行の題名（`RowTitleButton`）は語の途中でも折り返し（`[overflow-wrap:anywhere]`）、長い ID で列の最小の幅を広げない。`break-words` を併せて書くと、生成される CSS の順で `anywhere` が打ち消される。残っていた箇所（実行の履歴・詳細・軌跡、列で見る一覧、3 製品の 8 か所）は #6310 で 1 つにし、lint（`design-system/ui-tokens`）が同じ文字列の併記を止める。
@@ -83,7 +83,7 @@ import { SearchField } from "@production-ready/ui";
 | 項目 | 決定 | 理由 |
 |---|---|---|
 | 選択の状態 | `current` で **`aria-current="true"`**。見た目の選択（淡アクセント面 + 左バー）は行（`selectedRowKey`）やカードが持ち、ボタンの見た目は変えない | APG: 押しても解除しない「詳細に表示中の項目」なので `aria-pressed`（トグル）ではない。開閉する領域を持たないので `aria-expanded` でもない。`aria-selected` は grid / listbox の役割が要る。`aria-current` は行（`DataTable`）と同じ意味で、Tab で届いたボタンでも「現在の項目」と読まれる。選択の見た目を行に 1 つだけ持たせ、アクセントを「現在の項目」の印に限る |
-| 見た目 | 文字だけのボタン。題名は 14px / 500 / `--color-fg`、ホバーで下線（`underline-offset-2`）。補足（`subtitle`）は 12px / `--color-fg-muted` | 3 製品の多数（RAG・Agent）の見た目。題名を常にアクセント色にすると、選択行のアクセントと区別しにくい。押せることは行の hover の地・pointer・下線で示す |
+| 見た目 | 文字だけのボタン。題名は 14px / 500 / `--color-fg`、ホバーで下線（`underline-offset-2`）。補足（`subtitle`）は 12px / `--color-fg-muted` | 3 製品の多数（RAG・Agent）の見た目。例外は、名前ではない値（評価の実行日時）を題名にする「過去の評価」で、`titleSize="inherit"` で表の文字の大きさ（12px）にそろえる（#7673）。題名を常にアクセント色にすると、選択行のアクセントと区別しにくい。押せることは行の hover の地・pointer・下線で示す |
 | 長い題名 | 既定は切り詰めず、単語の途中でも折り返す（`overflow-wrap: anywhere`）。`maxLines`（1〜3）で切り詰めたときは、**実際に切り詰められているときだけ**ホバー（400ms）とキーボードのフォーカスで全文の `Tooltip` を出す。ただし先頭 120 文字まで（超えたら「…」） | 折り返しを優先し、省略するなら全文を見る手段を持たせる。Tooltip は短い文の部品なので、メモ・質問などの長い全文は詳細で見せる（吹き出しが一覧を覆わない）。読み上げ名には全文が入っているので、吹き出しは説明として結び付けない（`Tooltip` の `describe={false}`、`aria-hidden`） |
 | フォーカス | グローバルの `:focus-visible`（outline 2px、offset 2px）。部品は何も書かない | §4「フォーカスの表示」 |
 | タッチ端末 | `pr-touch-target` で、見た目の大きさを変えずに当たり判定を 44px 以上にする | §4「タッチ端末の当たり判定」。行全体も押せるが、カード一覧（375px）では題名が主な的になる |

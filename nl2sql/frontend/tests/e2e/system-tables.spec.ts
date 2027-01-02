@@ -605,7 +605,9 @@ test("全再作成は実行確認語の完全一致まで実行できない", { 
   expect(recreateRequests).toBe(0);
   await trigger.click();
   await dialog.getByRole("button", { name: "すべて再作成" }).click();
-  await expect(page.getByText("システムテーブルをすべて再作成しました。")).toBeVisible();
+  await expect(
+    page.getByText("システムテーブルをすべて再作成しました。「テーブルの管理」で DB 構造を再取得してください。")
+  ).toBeVisible();
   expect(recreateRequests).toBe(1);
   expect(requestBody).toEqual({
     recreate: true,

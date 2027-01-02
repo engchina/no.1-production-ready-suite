@@ -330,6 +330,7 @@ from .models import (
     Nl2SqlShowPromptArtifact,
     Nl2SqlSqlInterpretation,
     OntologyGroundingSkipReason,
+    OntologyPublicationStatus,
     PersistenceStatusData,
     PreviewData,
     PreviewRequest,
@@ -6608,6 +6609,10 @@ class Nl2SqlService:
                 job.model_copy(update={"phase": SchemaRefreshPhase.SCANNING}), expected_owner=job
             )
             initial_version = repository.get_catalog_head().catalog_version
+            if initial_version == 0 and job.mode == SchemaRefreshMode.TARGETED:
+                # 一度も取得していない一覧に対象だけを足すと、ほかの表が無いまま「取得済み」に
+                # なるので、全体を取得する（#7709）。
+                job = job.model_copy(update={"mode": SchemaRefreshMode.FULL, "target_objects": []})
             stored_manifest = repository.schema_manifest()
             target_keys = self._schema_refresh_target_keys(job)
             expected_state_by_key = self._schema_refresh_expected_state_by_key(job)
@@ -6680,7 +6685,8 @@ class Nl2SqlService:
                 }
                 publish_manifest.update(incoming_manifest)
             SCHEMA_CHANGED_OBJECTS.observe(len(changed_keys))
-            if not changed_keys and not deleted_keys:
+            # 初めての取得は 0 件でも版と時刻を保存する（未取得と区別する。#7709）。
+            if initial_version and not changed_keys and not deleted_keys:
                 SCHEMA_REFRESH_PHASE_SECONDS.labels(phase="fetching").observe(
                     time.monotonic() - phase_started
                 )
@@ -8047,6 +8053,17 @@ class Nl2SqlService:
                 exc=exc,
                 operation_error_code="profile_search_query_failed",
             )
+
+    def profile_ontology_statuses(
+        self, profile_ids: Sequence[str]
+    ) -> dict[str, OntologyPublicationStatus]:
+        """業務プロファイルの公開版のオントロジーが使えるか（公開版のあるものだけ。#7701）。"""
+        from .ontology_markdown_workspace import MarkdownOntologyWorkspace
+        from .ontology_router import ontology_runtime
+
+        if not profile_ids or ontology_runtime.legacy_service is not self:
+            return {}
+        return MarkdownOntologyWorkspace(ontology_runtime).publication_statuses(profile_ids)
 
     def _profile_summary_page_from_profiles(
         self,
@@ -20712,10 +20729,8 @@ class Nl2SqlService:
 
         if ontology_runtime.legacy_service is not self:
             return ""
-        # 成果物と版の header だけを読み、runtime の lock を取らない。
-        # `ontology_markdown_state` は版のグラフ（nodes / edges / embedding）を
-        # 版ごとに読み、lock を持ったまま待つため、共有の DB では準備の段階だけで
-        # 数分かかった（#1155）。
+        # 成果物と版の header だけを読み、runtime の lock を取らない（#1155）。
+        # `ontology_markdown_state` は公開版の本文（大きい）も読む。
         return str(ontology_runtime.published_release_id(profile_id or "default"))
 
     def published_ontology_display_version(self, profile_id: str, release_id: str) -> int | None:

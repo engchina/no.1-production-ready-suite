@@ -1,5 +1,6 @@
 """LayoutRecord → StructuredExtraction 変換と /parse の options 受け渡し。"""
 
+import base64
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -216,6 +217,37 @@ def test_parse_reports_broken_pdf_as_invalid_input() -> None:
 
     assert payload["extraction"] is None
     assert payload["warnings"] == ["docling_adapter_invalid_input"]
+
+
+# 開くのにパスワードが要る、白紙 1 ページの合成の PDF（RC4 128 bit）。
+_PASSWORD_PDF = base64.b64decode(
+    "JVBERi0xLjMKJeLjz9MKMSAwIG9iago8PAovUHJvZHVjZXIgPDI1OTk5MDFiNzE+Cj4+CmVuZG9iagoyIDAgb2Jq"
+    "Cjw8Ci9UeXBlIC9QYWdlcwovQ291bnQgMQovS2lkcyBbIDQgMCBSIF0KPj4KZW5kb2JqCjMgMCBvYmoKPDwKL1R5"
+    "cGUgL0NhdGFsb2cKL1BhZ2VzIDIgMCBSCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9UeXBlIC9QYWdlCi9SZXNvdXJj"
+    "ZXMgPDwKPj4KL01lZGlhQm94IFsgMC4wIDAuMCAyMDAgMjAwIF0KL1BhcmVudCAyIDAgUgo+PgplbmRvYmoKNSAw"
+    "IG9iago8PAovViAyCi9SIDMKL0xlbmd0aCAxMjgKL1AgNDI5NDk2NzI5MgovRmlsdGVyIC9TdGFuZGFyZAovTyA8"
+    "M2UyMWMzOWI0NTQ3MzM0OWY2MTVhYmM2Y2NhYWFiOGY3OTE3YzY5YzFlYmExZmFlYmRiMjQxYTQyZWMwZTE2Mj4K"
+    "L1UgPDJkMDQwOTM0MmU1NmZjY2M3YjExMmZmYmFjNGIwYjAxMjhiZjRlNWU0ZTc1OGE0MTY0MDA0ZTU2ZmZmYTAx"
+    "MDg+Cj4+CmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMTUgMDAwMDAgbiAKMDAw"
+    "MDAwMDA1OSAwMDAwMCBuIAowMDAwMDAwMTE4IDAwMDAwIG4gCjAwMDAwMDAxNjcgMDAwMDAgbiAKMDAwMDAwMDI2"
+    "MSAwMDAwMCBuIAp0cmFpbGVyCjw8Ci9TaXplIDYKL1Jvb3QgMyAwIFIKL0luZm8gMSAwIFIKL0lEIFsgPDUzOGVh"
+    "MWYzOThiZGI0Y2ZiY2MzYjRlYTBjMTA4MjlmPiA8NTM4ZWExZjM5OGJkYjRjZmJjYzNiNGVhMGMxMDgyOWY+IF0K"
+    "L0VuY3J5cHQgNSAwIFIKPj4Kc3RhcnR4cmVmCjQ3NgolJUVPRgo="
+)
+
+
+def test_parse_reports_password_protected_pdf_separately_from_broken_pdf() -> None:
+    """パスワードで保護された PDF は、破損と別の code にする（#7661）。"""
+    response = TestClient(app).post(
+        "/parse",
+        files={"file": ("locked.pdf", _PASSWORD_PDF, "application/pdf")},
+        data={"content_type": "application/pdf"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["extraction"] is None
+    assert payload["warnings"] == ["docling_adapter_password_protected"]
 
 
 def test_parse_keeps_service_side_errors_as_unavailable() -> None:

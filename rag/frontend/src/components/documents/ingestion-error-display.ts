@@ -135,7 +135,7 @@ export function normalizeIngestionErrorMessage(message?: string | null): string 
  * 本文は原因と対処だけにし、エラーコードは「詳細」に出す。
  */
 export function splitErrorCode(message: string): { message: string; code: string | null } {
-  const match = /\s*エラーコード:\s*([\w.-]+)\s*$/.exec(message);
+  const match = /\s*エラーコード:\s*([\w.:@-]+)\s*$/.exec(message);
   if (!match) return { message, code: null };
   return { message: message.slice(0, match.index), code: match[1] };
 }
