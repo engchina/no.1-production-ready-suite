@@ -1580,6 +1580,7 @@ const nl2sqlJa = {
   "qualityEvaluation.details.suggestion": "修正提案",
   "qualityEvaluation.details.error": "エラー",
   "qualityEvaluation.details.safe": "安全",
+  "qualityEvaluation.details.safetySkipped": "安全確認を省略",
   "qualityEvaluation.details.unsafe": "安全性エラー",
   "qualityEvaluation.recent.title": "過去の評価",
   "qualityEvaluation.recent.description": "行を選ぶと、保存済みの結果を下に表示します（モデルは呼び直しません）。",

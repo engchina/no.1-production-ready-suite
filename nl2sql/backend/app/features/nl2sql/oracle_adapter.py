@@ -80,6 +80,7 @@ from .object_visibility import (
 )
 from .oracle_lob import configure_clob_fetch_as_text, configure_connection_clob_fetch_as_text
 from .sql_lexing import _tokens as sql_tokens
+from .sql_semantics import parses_as_query, parses_as_write
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,19 @@ class OracleAdapterError(RuntimeError):
 
 class InvalidObjectNameError(OracleAdapterError):
     """対象の表・ビューの名前が使えない（入力の誤り。API は 400 にする。#7412）。"""
+
+
+class SelectAiNoSqlError(RuntimeError):
+    """Select AI の返答に照会の SQL が無い（列が無い・更新系の依頼など。#7686）。
+
+    SQL の生成は `OracleAdapterError` を `RuntimeError` に包み直すので、種類を保つため継承しない。
+    """
+
+    def __init__(self, response: str) -> None:
+        super().__init__(
+            "Select AI は照会（SELECT）の SQL を返しませんでした。\n"
+            f"Select AI の返答: {response.strip() or '（空）'}"
+        )
 
 
 class SelectAiFeedbackNotFoundError(OracleAdapterError):
@@ -474,6 +488,7 @@ def _extract_select_statement(text: str) -> str:
 
     前置き prose(「Sorry, ... SELECT statement could not be generated. SELECT ...」等)を
     飛ばしつつ、サブクエリ/CTE を含む statement を先頭から丸ごと保全する。
+    照会として構文解析できる文が無ければ空文字を返す（#7686）。
     """
     cleaned = text.strip()
     fence = re.match(r"^```(?:json)?[ \t]*\r?\n", cleaned, re.IGNORECASE)
@@ -494,21 +509,16 @@ def _extract_select_statement(text: str) -> str:
                     if extracted:
                         return extracted
         return ""
-    candidates: list[str] = []
-    for match in re.finditer(r"\b(with|select)\b", cleaned, flags=re.IGNORECASE):
-        candidate = cleaned[match.start() :].strip()
-        if match.group(1).lower() == "with" or re.search(
-            r"\bfrom\b", candidate, flags=re.IGNORECASE
-        ):
-            candidates.append(candidate)
-    if not candidates:
-        return ""
-    for candidate in candidates:
-        normalized = _normalize_statement_candidate(candidate)
-        if normalized and _plausible_select_statement(normalized):
-            return normalized
-    # 全候補が妥当性検査に落ちた場合は従来挙動(最後の候補)へフォールバックする。
-    return _normalize_statement_candidate(candidates[-1])
+    for match in re.finditer(r"\b(with|select|insert|create)\b", cleaned, flags=re.IGNORECASE):
+        candidate = _normalize_statement_candidate(cleaned[match.start() :])
+        if match.group(1).lower() in {"insert", "create"}:
+            # INSERT … SELECT / CREATE … AS SELECT の SELECT の部分を、照会として拾わない。
+            if parses_as_write(candidate):
+                return ""
+        elif _plausible_select_statement(candidate):
+            # 解析できない文の途中（UNION の後半など）を、別の SQL として拾わない。
+            return candidate if parses_as_query(candidate) else ""
+    return ""
 
 
 def _quote_identifier(identifier: str) -> str:
@@ -3517,7 +3527,7 @@ class OracleNl2SqlAdapter:
         attributes: dict[str, Any] | None = None,
         call_timeout_seconds: float | None = None,
     ) -> str:
-        """Oracle Select AI profile で SQL を生成する。"""
+        """Oracle Select AI profile で SQL を生成する。SQL が無い返答は `SelectAiNoSqlError`。"""
         text = self.generate_select_ai_text(
             profile_name=profile_name,
             question=question,
@@ -3525,7 +3535,10 @@ class OracleNl2SqlAdapter:
             attributes=attributes,
             call_timeout_seconds=call_timeout_seconds,
         )
-        return _extract_select_statement(text)
+        sql = _extract_select_statement(text)
+        if not sql:
+            raise SelectAiNoSqlError(text)
+        return sql
 
     def generate_select_ai_prompt(
         self,
