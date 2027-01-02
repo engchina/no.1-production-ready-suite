@@ -570,6 +570,8 @@ class SchemaRefreshJob(BaseModel):
     deleted_objects: int = 0
     catalog_version: int | None = None
     error_code: str = ""
+    # 保存できなかった対象（ほかの対象は保存した。#7794）。
+    failed_objects: list[SchemaRefreshTargetObject] = Field(default_factory=list)
 
 
 class SchemaRefreshActiveJobData(BaseModel):

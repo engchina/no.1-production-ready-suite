@@ -198,6 +198,7 @@ MIGRATIONS: tuple[MigrationArtifact, ...] = (
             "測った結果を削除します。Select AI の結果は残ります。"
         ),
     ),
+    MigrationArtifact(35, "035_schema_comment_bytes.sql", "keep full length Oracle comments"),
 )
 
 # DROP 対象は必ずこの manifest に明記する。NL2SQL_* の prefix scan は使用しない。
