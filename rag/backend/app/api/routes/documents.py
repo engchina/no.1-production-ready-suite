@@ -79,6 +79,7 @@ from app.clients.oracle import (
     document_recipe_etag,
     is_transient_oracle_error,
     oracle_error_log_fields,
+    truncate_utf8,
 )
 from app.clients.oracle_bulk_ingestion_store import OracleBulkIngestionStore
 from app.clients.recipe_version_log import RecipeVersionOperation
@@ -6900,7 +6901,7 @@ async def _mark_recipe_job_failed(
         recipe_id=job.recipe_id,
         status=FileStatus.ERROR,
         failed_phase=failed_phase,
-        error_message=error_message[:2000],
+        error_message=truncate_utf8(error_message, 2000),
         job_fence=_job_write_fence(job, lease_owner),
     )
     if written is not False:
@@ -6951,7 +6952,8 @@ def _safe_ingestion_job_error_message(error: Exception) -> str:
     if getattr(error, "safe_for_user", False):
         message = str(error).replace("\n", " ").strip()
         if message:
-            return message[:2000]
+            # 取込の job・レシピ・文書の ERROR_MESSAGE は 2,000 バイトの列。
+            return truncate_utf8(message, 2000)
     return "取込処理に失敗しました。" + oracle_error_codes_note(error)
 
 

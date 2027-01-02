@@ -732,8 +732,11 @@ def test_7674_missing_fields_are_saved_and_draft_and_release_share_one_hash(
 
 def test_7674_migration_is_applied_without_approval() -> None:
     """値を足すだけで消さないので、通常の更新で承認なしに当てる。"""
-    section = oracle_schema_migration_sections()[-1]
-    assert section.name == "20270102_7674_language_pack_all_fields"
+    section = next(
+        item
+        for item in oracle_schema_migration_sections()
+        if item.name == "20270102_7674_language_pack_all_fields"
+    )
     assert section.data_step is remove_retired_language_pack_fields
     assert not section.destructive
 
