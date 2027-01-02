@@ -44,6 +44,7 @@ import {
   DbAdminErrorNotice,
   downloadBlob,
   fileToBase64,
+  type DbAdminOperationFailure,
 } from "../components/DbAdminShared";
 import { QueryResultTable } from "@production-ready/system-settings/sql-screens/components/QueryResultTable";
 import {
@@ -54,7 +55,6 @@ import {
   DbObjectPanelHeader,
   DbObjectStepIndicator,
   DropDbObjectDialog,
-  dbAdminExecuteFailureMessage,
   formatDbObjectName,
   compareDbObjectSortValues,
   dbObjectSortValue,
@@ -367,7 +367,7 @@ export function TableManagementPage() {
   const [tableSort, setTableSort] = useWorkspaceState<DbObjectSortState>("tableSort", { key: "name", direction: "asc" });
   const [dropTargetName, setDropTargetName] = useState("");
   const [dropConfirmation, setDropConfirmation] = useState("");
-  const [dropError, setDropError] = useState("");
+  const [dropFailure, setDropFailure] = useState<DbAdminOperationFailure | null>(null);
   const [importTable, setImportTable] = useWorkspaceState("importTable", "");
   const [importFilename, setImportFilename] = useState("");
   const [importFileResetSignal, setImportFileResetSignal] = useState(0);
@@ -675,7 +675,7 @@ export function TableManagementPage() {
   const openDropDialog = (name: string) => {
     setDropTargetName(name);
     setDropConfirmation("");
-    setDropError("");
+    setDropFailure(null);
   };
 
   const dropTable = async () => {
@@ -683,7 +683,7 @@ export function TableManagementPage() {
     const target = parseDbAdminObjectTarget(dropTargetName);
     setLoading("drop");
     setMessage("");
-    setDropError("");
+    setDropFailure(null);
     try {
       const result = await apiPost<DbAdminExecuteData>("/api/nl2sql/db-admin/drop-table", {
         table_name: target.name,
@@ -695,16 +695,16 @@ export function TableManagementPage() {
         const dropped = dropTargetName;
         setDropTargetName("");
         setDropConfirmation("");
-        setDropError("");
+        setDropFailure(null);
         toast.success(t("tableMgmt.drop.success", { name: dropped }));
         // 削除した対象を選んでいたら選択を外す（詳細の空の状態・1 ペインは一覧へ）。
         selection.removed(dropped);
         await reloadAfterMutation(result);
         return;
       }
-      setDropError(dbAdminExecuteFailureMessage(result, t("tableMgmt.error.drop")));
+      setDropFailure({ result });
     } catch (err) {
-      setDropError(apiErrorMessage(err, t("tableMgmt.error.drop")));
+      setDropFailure({ error: err });
     } finally {
       setLoading("");
     }
@@ -996,6 +996,9 @@ export function TableManagementPage() {
               onLoadMore={() => void tableObjectsQuery.fetchNextPage()}
               onRetryLoadMore={() => void tableObjectsQuery.fetchNextPage()}
               onRetry={() => void refreshObjects()}
+              onFetchSchema={
+                firstTablePage?.catalog_version === 0 ? (origin) => void schemaSync.refreshFrom(origin) : undefined
+              }
               detailLabel={t("tableMgmt.detail.label")}
               detail={(pager) => (
                   <DbObjectDetailPanel
@@ -1059,7 +1062,8 @@ export function TableManagementPage() {
           objectName={dropTargetName}
           confirmation={dropConfirmation}
           loading={loading === "drop"}
-          error={dropError}
+          failure={dropFailure}
+          operation={t("tableMgmt.error.drop")}
           labels={{
             title: t("tableMgmt.dropDialog.title"),
             subtitle: t("tableMgmt.dropDialog.subtitle"),
@@ -1072,12 +1076,12 @@ export function TableManagementPage() {
           }}
           onConfirmationChange={(value) => {
             setDropConfirmation(value);
-            if (dropError) setDropError("");
+            if (dropFailure) setDropFailure(null);
           }}
           onExecute={() => void dropTable()}
           onClose={() => {
             setDropTargetName("");
-            setDropError("");
+            setDropFailure(null);
           }}
         />
       )}

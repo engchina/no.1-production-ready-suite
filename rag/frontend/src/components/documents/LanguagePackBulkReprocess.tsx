@@ -10,7 +10,7 @@ import { t } from "@/lib/i18n";
 import { listCountLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { useSelection } from "@/lib/useSelection";
 import { LanguagePackComparison } from "@/components/settings/LanguagePackHistoryCard";
-import { phaseLabelKey } from "./DocumentWorkspace.logic";
+import { canStartFrom, phaseLabelKey } from "./DocumentWorkspace.logic";
 import { ALL_START_PHASES, isUnreadableReleaseError, startPhaseForUnreadable } from "./LanguagePackUnreadable.logic";
 
 export function LanguagePackBulkReprocess({ disabled, expectedReleaseId, loadDocumentIds }: { disabled: boolean; expectedReleaseId?: string; loadDocumentIds: () => Promise<string[]> }) {
@@ -18,13 +18,22 @@ export function LanguagePackBulkReprocess({ disabled, expectedReleaseId, loadDoc
   const confirm = useConfirm();
   const selection = useSelection<string>();
   const [open, setOpen] = useState(false);
-  const [phase, setPhase] = useState<IngestionJobPhase | "">("");
+  const [chosenPhase, setPhase] = useState<IngestionJobPhase | "">("");
   const [reviewedKey, setReviewedKey] = useState<string | null>(null);
   const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const prepare = useMutation({ mutationFn: async () => api.prepareLanguagePackReprocessing(await loadDocumentIds(), expectedReleaseId!), onSuccess: () => selection.clear() });
   const rows = prepare.data?.targets ?? [];
   const paging = usePagination(rows, size);
   const selectedRows = rows.filter(row => selection.isSelected(`${row.document_id}:${row.recipe_id}`));
+  // 設定が変わった対象は、その設定の工程より後から始められない（backend の判定。#7700）。
+  const blockedRows = (start: IngestionJobPhase) => selectedRows.filter(row => !canStartFrom(start, row.latest_start_phase));
+  const blockedReason = (start: IngestionJobPhase) => {
+    const [first, ...others] = blockedRows(start);
+    if (!first) return undefined;
+    const name = `${first.file_name} / ${t("documents.recipes.name", { slot: first.slot_no })}`;
+    return others.length ? t("settings.language.release.startBlockedMany", { name, count: others.length }) : t("settings.language.release.startBlocked", { name });
+  };
+  const phase = chosenPhase && blockedRows(chosenPhase).length === 0 ? chosenPhase : "";
   const usedReleaseIds = [...new Set(selectedRows.flatMap(row => row.used_release_id ? [row.used_release_id] : []))].sort();
   const reviewKey = JSON.stringify([prepare.data?.current_release.id, selectedRows.map(row => [row.document_id, row.recipe_id, row.config_revision])]);
   const comparisons = useQuery({ queryKey: ["language-pack-bulk-comparisons", prepare.data?.current_release.id, usedReleaseIds], enabled: reviewedKey === reviewKey && selectedRows.length > 0, retry: false, queryFn: async () => {
@@ -92,7 +101,7 @@ export function LanguagePackBulkReprocess({ disabled, expectedReleaseId, loadDoc
           </div>
           <LanguagePackComparison comparison={comparison} />
         </section>)}</> : null}
-        <SelectField id="language-bulk-start-phase" label={t("settings.language.release.startPhase")} value={phase} required options={[{ value: "", label: t("settings.language.release.selectPhase") }, ...ALL_START_PHASES.map(value => ({ value, label: t(phaseLabelKey(value)) }))]} onValueChange={value => setPhase(value as IngestionJobPhase)} disabled={execute.isPending} />
+        <SelectField id="language-bulk-start-phase" label={t("settings.language.release.startPhase")} value={phase} required options={[{ value: "", label: t("settings.language.release.selectPhase") }, ...ALL_START_PHASES.map(value => { const reason = blockedReason(value); return { value, label: t(phaseLabelKey(value)), disabled: reason !== undefined, disabledReason: reason }; })]} onValueChange={value => setPhase(value as IngestionJobPhase)} disabled={execute.isPending} />
         <p className="text-xs text-fg-muted">{t("settings.language.release.processingHelp")}</p>
       </CardContent>
     </Card> : null}

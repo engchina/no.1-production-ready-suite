@@ -48,6 +48,11 @@ export interface SearchableSelectFieldProps {
   options: readonly SearchableSelectOption[];
   onValueChange: (value: string) => void;
   /**
+   * 選択中の値を選び直したとき（値は変わらない）。既定では何も起きず、`onValueChange` も呼ばない（#7706）。
+   * 選び直しに意味がある欄だけが渡す（例: 変わった対象の条件を今の内容で作り直す）。
+   */
+  onReselect?: (value: string) => void;
+  /**
    * 選択中の候補（任意）。サーバー側で検索していて `options` に選択中が無いときも、ボタンに名前を出すために渡す。
    */
   selectedOption?: SearchableSelectOption | null;
@@ -117,6 +122,7 @@ export function SearchableSelectField({
   value,
   options,
   onValueChange,
+  onReselect,
   selectedOption,
   onQueryChange,
   remote,
@@ -263,7 +269,9 @@ export function SearchableSelectField({
   }
 
   function choose(option: SearchableSelectOption) {
-    onValueChange(option.value);
+    // 選択中の値の選び直しは、値の変更として知らせない（SelectField と同じ。#7706）。
+    if (option.value === value) onReselect?.(value);
+    else onValueChange(option.value);
     close(true);
   }
 

@@ -1228,6 +1228,8 @@ export const GraphExplorer = forwardRef<GraphExplorerHandle, GraphExplorerProps>
   const layoutField = layoutLabelsResolved && <>
     <SelectField<ExplorerLayout> id={layoutId} size="sm" width="sm" labelPlacement="inline"
       label={layoutLabelsResolved.label} value={waiting ? "radial" : mode} onValueChange={changeLayout} disabled={!nodes.length}
+      // 「放射状」の選び直しは、今選んでいるノードを新しい中心にする（#7176）。
+      onReselect={changeLayout}
       options={modes.map((value) => ({ value, label: layoutLabelsResolved[value] }))}
       describedBy={layoutHint ? layoutHintId : undefined}
       data-testid={testId ? `${testId}-layout` : undefined} />

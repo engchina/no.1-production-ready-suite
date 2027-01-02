@@ -370,6 +370,16 @@ describe("resolveDocumentActionPlan", () => {
     });
   });
 
+  it("ERROR の再試行は、設定の変更を反映できる工程より後から始めない", () => {
+    const retry = (latestFailedPhase: IngestionJobPhase, latestStartPhase: IngestionJobPhase) =>
+      resolve("ERROR", { latestFailedPhase, latestStartPhase });
+    expect(retry("INDEX", "EXTRACT")).toEqual({
+      primary: { kind: "retry", phase: "EXTRACT" },
+      reprocessPhases: ["PREPROCESS"],
+    });
+    expect(retry("EXTRACT", "CHUNK").primary).toEqual({ kind: "retry", phase: "EXTRACT" });
+  });
+
   it("ERROR は不足成果物に応じて前段へ戻し、不明 phase はファイル準備へ戻す", () => {
     expect(
       resolve("ERROR", {
