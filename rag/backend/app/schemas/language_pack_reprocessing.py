@@ -21,6 +21,9 @@ class ReprocessingTarget(BaseModel):
     used_release_id: str | None = None
     used_ingest_hash: str | None = None
     relation: LanguagePackIndexRelation = LanguagePackIndexRelation.UNRECORDED
+    # 再処理を始められる最も遅い工程と、それより後から始められない理由（#7700）。
+    latest_start_phase: IngestionJobPhase = IngestionJobPhase.INDEX
+    start_phase_reason: str | None = None
 
 
 class ReprocessingTargets(BaseModel):

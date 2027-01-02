@@ -515,8 +515,8 @@ export function SelectField<T extends string>({
                     aria-hidden
                   />
                   {/* 一覧の幅を広げるのは選択肢の名前（と印）だけ。折り返す名前・補足・選べない理由は w-0 min-w-full で
-                      幅に数えず、決まった幅の中で省略・折り返す（#5264）。 */}
-                  <span className={cn("min-w-0", wrapOptions && "w-0 flex-1")}>
+                      幅に数えず、決まった幅の中で省略・折り返す（#5264）。名前が短くても、補足と理由は行の幅まで使う（#7700）。 */}
+                  <span className={cn("min-w-0 flex-1", wrapOptions && "w-0")}>
                     <span className="flex min-w-0 flex-wrap items-center gap-x-action gap-y-text">
                       <span className={cn("block", wrapOptions ? "whitespace-normal break-words" : "truncate")}>{option.label}</span>
                       {option.badge ? <StatusBadge variant="neutral" icon={false} label={option.badge} /> : null}

@@ -77,6 +77,9 @@ export const settingsLanguageJa = {
   "settings.language.release.reviewReprocess": "再処理を確認する",
   "settings.language.release.startPhase": "再処理を始める工程",
   "settings.language.release.selectPhase": "差分と影響から選択",
+  "settings.language.release.startBlocked": "{name} の処理の設定が変わっているため、この工程からは始められません。",
+  "settings.language.release.startBlockedMany":
+    "{name} ほか {count} 件の処理の設定が変わっているため、この工程からは始められません。",
   "settings.language.release.unreadableTitle": "使用中の版は現在の契約で読めないため比較できません",
   "settings.language.release.unreadableHelp": "この版で作った抽出結果と Chunk は再利用できません。ファイル準備か抽出から再処理してください。",
   "settings.language.release.unreadableSnapshot": "この版は現在の契約で読めないため、公開時の設定を表示できません。",

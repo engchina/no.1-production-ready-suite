@@ -208,6 +208,7 @@ export function resolveDocumentActionPlan({
   hasExtraction,
   hasChunkSet,
   hasSelectedRecipe = true,
+  latestStartPhase,
 }: {
   status: FileStatus;
   activeJob: boolean;
@@ -216,6 +217,8 @@ export function resolveDocumentActionPlan({
   hasExtraction: boolean;
   hasChunkSet: boolean;
   hasSelectedRecipe?: boolean;
+  /** 設定の変更を反映できる、最も遅い開始工程（backend の判定。#7700）。 */
+  latestStartPhase?: IngestionJobPhase;
 }): DocumentActionPlan {
   if (!hasSelectedRecipe || activeJob || PROCESSING_STATUSES.has(status)) {
     return NO_DOCUMENT_ACTIONS;
@@ -260,12 +263,14 @@ export function resolveDocumentActionPlan({
   }
 
   if (status === "ERROR") {
-    const retryPhase = resolveRetryPhase({
+    const failedStep = resolveRetryPhase({
       failedPhase: latestFailedPhase,
       hasPreparedArtifact,
       hasExtraction,
       hasChunkSet,
     });
+    const retryPhase =
+      latestStartPhase && !canStartFrom(failedStep, latestStartPhase) ? latestStartPhase : failedStep;
     return {
       primary: {
         kind: "retry",
@@ -312,6 +317,18 @@ export const INGESTION_PHASE_ORDER: readonly IngestionJobPhase[] = [
   "CHUNK",
   "INDEX",
 ];
+
+/** その工程から始めても、変わった設定を反映できるか（それより後の工程は backend が 409 で断る。#7700）。 */
+export function canStartFrom(phase: IngestionJobPhase, latest: IngestionJobPhase = "INDEX"): boolean {
+  return INGESTION_PHASE_ORDER.indexOf(phase) <= INGESTION_PHASE_ORDER.indexOf(latest);
+}
+
+/** 承認で始まる工程。確認待ちでなければ null。 */
+export function approvedPhase(status: FileStatus): IngestionJobPhase | null {
+  if (status === "PREPROCESSED") return "EXTRACT";
+  if (status === "REVIEW") return "CHUNK";
+  return status === "CHUNKED" ? "INDEX" : null;
+}
 
 /**
  * 工程順(ファイル準備→抽出→Chunk 作成→Embedding/索引)に、工程状態と最新ジョブを解決する。
