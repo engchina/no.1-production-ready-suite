@@ -20,7 +20,7 @@ from pr_backend_core.api import ListSort
 from pr_backend_core.observability.audit_target import AuditTarget, audit_target_var
 
 from pr_system_settings.audit_log.events import COMMON_AUDIT_EVENTS
-from pr_system_settings.auth.domain import Principal, UserIdentity
+from pr_system_settings.auth.domain import Principal
 from pr_system_settings.auth.errors import SecurityApiError
 from pr_system_settings.auth.migrations import PLATFORM_AUTH_DDL
 from pr_system_settings.auth.service import AuthService
@@ -65,9 +65,7 @@ class _Api:
         self.audit = AuditTarget()
         service = SimpleNamespace(
             question_templates=self.store,
-            display_identities=lambda uuids: {
-                uuid: UserIdentity(uuid, uuid, f"利用者 {uuid.upper()}") for uuid in uuids
-            },
+            display_names=lambda uuids: {uuid: f"利用者 {uuid.upper()}" for uuid in uuids},
         )
         app = FastAPI()
 

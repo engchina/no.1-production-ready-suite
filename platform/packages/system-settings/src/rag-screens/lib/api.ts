@@ -510,6 +510,7 @@ export interface BatchUploadResult {
 export interface PersonalDocument extends DocumentSummary {
   /** 自分の資料か。SYSTEM_ADMIN が見る他の利用者の資料は false（表示と削除だけ）。 */
   owned: boolean;
+  /** 削除済みの持ち主は「名前（削除済み）」。名前が残っていなければ空（D-7684）。 */
   owner_display_name: string;
   owner_deleted: boolean;
 }

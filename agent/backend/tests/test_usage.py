@@ -139,10 +139,10 @@ def test_users_are_not_shown_as_deleted_when_names_cannot_be_read(
     """名前の読み取りに失敗しても、今いる利用者を削除済みの 1 行に入れない（#7684）。"""
 
     class Broken:
-        def display_identities(self, _user_uuids: list[str]) -> dict[str, Any]:
+        def display_names(self, _wanted: list[Any]) -> dict[Any, str]:
             raise RuntimeError("合成の失敗")
 
-        display_identities_by_login = display_identities
+        display_names_by_login = display_names
 
     monkeypatch.setattr("app.features.agent.user_names.get_security_service", Broken)
     report = build_usage_report(
@@ -159,8 +159,8 @@ def test_users_are_not_shown_as_deleted_when_names_cannot_be_read(
         (BOB, USER_NAME_UNAVAILABLE_LABEL, False),
     ]
     # 自動の処理の記号は利用者ではないので、画面の「システム（自動）」に任せる。
-    assert login_display_names(["someone", "system", "system:repair"]) == {
-        "someone": USER_NAME_UNAVAILABLE_LABEL
+    assert login_display_names([("someone", NOW), ("system", NOW), ("system:repair", NOW)]) == {
+        ("someone", NOW): USER_NAME_UNAVAILABLE_LABEL
     }
 
 

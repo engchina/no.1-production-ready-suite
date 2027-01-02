@@ -961,7 +961,7 @@ export const agentApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  // `user_display_names` は版の公開者（ログイン ID）→ 表示名（#1696）。
+  // `publisher_display_names` は版（`<業務 Agent の ID>:<版>`）→ 公開者の表示名（#1696・#7684）。
   // `max_published_versions` は版の履歴に残す版の数（AGENT_MAX_PUBLISHED_VERSIONS。#2356）。
   // `owner_display_names` は個人の業務 Agent の持ち主（user_uuid）→ 表示名（#2523）。
   // `model_display_names` は一覧の業務 Agent のモデル（空は既定のテキストモデル）→ 表示名（#7432）。
@@ -969,7 +969,7 @@ export const agentApi = {
     request<{
       agents: AgentProfile[];
       share_approvals?: Array<{ agent_id: string; name: string; decided_at: string | null }>;
-      user_display_names?: Record<string, string>;
+      publisher_display_names?: Record<string, string>;
       max_published_versions?: number;
       owner_display_names?: Record<string, string>;
       model_display_names?: Record<string, string>;

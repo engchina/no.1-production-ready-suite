@@ -49,7 +49,7 @@ export function PersonalDocumentDetailPage({ documentId }: { documentId: string 
             <span>{formatBytes(doc.file_size_bytes)}</span>
             <span>{t("documents.detail.meta.uploaded", { date: formatDateTime(doc.uploaded_at) })}</span>
             {!doc.owned && (doc.owner_deleted || doc.owner_display_name) ? (
-              <span>{t("personalDocuments.col.owner")}: {doc.owner_deleted ? deletedUserLabel() : doc.owner_display_name}</span>
+              <span>{t("personalDocuments.col.owner")}: {doc.owner_display_name || deletedUserLabel()}</span>
             ) : null}
           </span>
         }

@@ -294,7 +294,7 @@ const nl2sqlJa = {
   "security.users.enableSuccess": "ユーザーを有効にしました。次回ログインから利用できます。",
   "security.users.delete": "削除",
   "security.users.deleteConfirm":
-    "「{name}」を完全に削除します。ユーザー本体、割り当てロール、既存セッションは削除され、元に戻せません。",
+    "「{name}」を完全に削除します。ユーザー本体、割り当てロール、既存セッションは削除され、元に戻せません。履歴の名前は、監査ログの保存期間まで残ります。",
   "security.users.deleteSuccess": "{name} を完全に削除しました。",
   "security.users.deleteError":
     "ユーザーを削除できませんでした。無効状態、保護対象、最新バージョンを確認して再試行してください。",

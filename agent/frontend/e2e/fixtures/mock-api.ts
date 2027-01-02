@@ -264,6 +264,19 @@ export const AGENT_TEMPLATES = [
 ];
 
 /** 応答に出す評価（mock の内部の数 `_polls` を除く）。 */
+/** 版（`<業務 Agent の ID>:<版>`）→ 公開者の表示名。版の key があれば、ログイン ID の名前より先に使う（#7684）。 */
+function publisherDisplayNames(agents: Json[], names: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    agents.flatMap((agent) =>
+      ((agent.versions as Json[] | undefined) ?? []).flatMap((version) => {
+        const key = `${String(agent.id)}:${String(version.version)}`;
+        const name = names[key] ?? names[String(version.published_by)];
+        return name ? [[key, name]] : [];
+      }),
+    ),
+  );
+}
+
 function publicJob(job: Json): Json {
   return clone(Object.fromEntries(Object.entries(job).filter(([key]) => key !== "_polls")));
 }
@@ -811,7 +824,7 @@ function createState() {
     chatHistoryDays: null as number | null,
     // 業務 Agent の model_id（空は既定のテキストモデル）→ 表示名（`GET /api/agents` の `model_display_names`。#7432）。
     modelDisplayNames: {} as Record<string, string>,
-    // 承認の判断者・版の公開者（ログイン ID）→ 表示名（`GET /api/approvals/{id}` / `GET /api/agents` の `user_display_names`。#1696）。
+    // 承認の判断者・版の公開者（ログイン ID）→ 表示名（`GET /api/approvals/{id}` / `GET /api/agents` の `publisher_display_names`。#1696）。
     // ここに無いログイン ID は削除済みの利用者として扱う。
     userDisplayNames: {
       local: "ローカル利用者",
@@ -2737,7 +2750,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
           const sharing = agent.share_request as Json;
           return { agent_id: agent.id, name: sharing.approved_name, decided_at: sharing.decided_at };
         }),
-        user_display_names: state.userDisplayNames,
+        publisher_display_names: publisherDisplayNames(state.agents, state.userDisplayNames),
         max_published_versions: MAX_PUBLISHED_VERSIONS,
         // 個人の業務 Agent の持ち主（user_uuid）→ 表示名（#2523）。
         owner_display_names: state.creatorDisplayNames,
@@ -2970,7 +2983,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       agent.unpublished_changes = Boolean(agent.draft_changed) || Boolean((agent.skill_updates as string[]).length);
       return agent;
     });
-    return { agents: changed, user_display_names: state.userDisplayNames };
+    return { agents: changed, publisher_display_names: publisherDisplayNames(changed, state.userDisplayNames) };
   }
 
   // --- Skill ---

@@ -395,7 +395,7 @@ export function AgentVersionsSection({ agent, readOnly }: { agent: AgentProfile;
     },
     renderPublishedAt: (version) => formatDate(version.published_at),
     // 公開者は表示名で出す（ログイン ID は出さない。#1696）。
-    renderPublishedBy: (version) => actorDisplayName(version.published_by, agents.data?.user_display_names) ?? "-",
+    renderPublishedBy: (version) => actorDisplayName(version.published_by, agents.data?.publisher_display_names?.[`${agent.id}:${version.version}`]) ?? "-",
     renderNote: (version) => version.note || "-",
     extraColumns: [
       {

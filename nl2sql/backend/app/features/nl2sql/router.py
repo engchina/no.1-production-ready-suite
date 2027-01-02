@@ -57,7 +57,7 @@ from pydantic import ValidationError
 
 from app.api.concurrency import run_sync_io
 from app.api.problems import invalid_cursor_exception as _invalid_cursor
-from app.security.domain import Principal
+from app.security.domain import Principal, UserIdentity
 from app.security.permissions import (
     FEEDBACK_MANAGE_PERMISSION,
     PROFILE_MANAGE_PERMISSION,
@@ -405,8 +405,7 @@ def _chat_all_users(request: Request) -> bool:
 
 
 def _chat_owner_names(owners: list[str]) -> dict[str, str]:
-    identities = get_security_service().display_identities(owners)
-    return {uuid: identity.display_name for uuid, identity in identities.items()}
+    return get_security_service().display_names(owners)
 
 
 def _with_chat_owners(page: DbAdminChatPage, *, actor: str, all_users: bool) -> DbAdminChatPage:
@@ -1704,15 +1703,20 @@ def _with_history_people(
             if uuid
         }
     )
-    identities = (
-        get_security_service().display_identities(people) if people and resolve_names else {}
-    )
+    identities: dict[str, UserIdentity] = {}
+    deleted_names: dict[str, str] = {}
+    if people and resolve_names:
+        security = get_security_service()
+        identities = security.display_identities(people)
+        deleted_names = security.deleted_user_names(
+            uuid for uuid in people if uuid not in identities
+        )
     key_names = _history_cancel_key_names(items, principal) if resolve_names else {}
 
     def name_of(user_uuid: str) -> str:
         identity = identities.get(user_uuid)
         if identity is None:
-            return ""
+            return deleted_names.get(user_uuid, "")
         return (identity.display_name or "").strip() or identity.login_user_id
 
     result: list[HistoryItem] = []
@@ -1728,7 +1732,7 @@ def _with_history_people(
                     # 種類はきっかけ（MCP・品質評価。#1986）、無ければ SQL 生成（#1955）。
                     "kind": item.run_source or "query",
                     "actor_login_user_id": identity.login_user_id if identity else "",
-                    "actor_display_name": identity.display_name if identity else "",
+                    "actor_display_name": name_of(executor) if is_system_admin else "",
                     # 工程の詳細は処理の経過（`GET /history/{history_id}/trace`）だけが返す。
                     "span_details": {},
                     # 一覧の「token」の列（合計の token と計測の状態。詳細の概要と同じ値。#3543）。

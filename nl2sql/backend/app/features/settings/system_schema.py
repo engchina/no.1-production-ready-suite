@@ -288,6 +288,8 @@ PRESERVED_TABLES = frozenset(
         "PLATFORM_CHAT_SHARES",
         "PLATFORM_CHAT_SHARE_USERS",
         "PLATFORM_ANSWER_STYLES",
+        # 削除した利用者の名前（D-7684）。
+        "PLATFORM_DELETED_USERS",
         "PLATFORM_USERS",
         "PLATFORM_ROLES",
         "PLATFORM_USER_ROLES",

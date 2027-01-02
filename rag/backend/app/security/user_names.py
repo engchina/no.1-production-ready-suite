@@ -1,10 +1,11 @@
 """一覧に出す利用者の表示名（実行履歴 #1890。Agent の `user_names` と同じ）。
 
 画面の利用者は表示名で出し、UUID・ログイン ID は出さない（#1696）。構成のシステム管理者
-（認証テーブルに無い固定の UUID）は、共通認証の `display_identities` が
+（認証テーブルに無い固定の UUID）は、共通認証の `display_names` が
 表示名「システム管理者」で補う。
-削除済みの利用者は省き、画面は「（削除済みのユーザー）」と出す。名前を読めなかった人は省かず、
-読めなかったことが分かる文を返す（#7684）。
+削除済みの利用者は「名前（削除済み）」で返し（D-7684）、名前の残っていない人は省いて、画面は
+「（削除済みのユーザー）」と出す。名前を読めなかった人は省かず、読めなかったことが分かる文を
+返す（#7684）。
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ def existing_user_names(user_uuids: list[str]) -> dict[str, str]:
 
 
 def user_display_names(user_uuids: list[str]) -> dict[str, str]:
-    """利用者の UUID → 表示名（ローカル利用者・構成のシステム管理者を含む）。削除済みの人は省く。"""
+    """利用者の UUID → 表示名（ローカル利用者・構成のシステム管理者を含む）。"""
     names: dict[str, str] = {}
     if LOCAL_DEBUG_USER_UUID in user_uuids:
         names[LOCAL_DEBUG_USER_UUID] = local_debug_principal().display_name
@@ -45,10 +46,7 @@ def user_display_names(user_uuids: list[str]) -> dict[str, str]:
     if not remaining:
         return names
     try:
-        identities = get_security_service().display_identities(remaining)
+        return names | get_security_service().display_names(remaining)
     except Exception:  # noqa: BLE001 - 名前は表示の補助。引けなくても一覧は返す
         logger.warning("rag_user_names_unavailable", exc_info=True)
         return names | dict.fromkeys(remaining, USER_NAME_UNAVAILABLE_LABEL)
-    for uuid, identity in identities.items():
-        names[uuid] = identity.display_name or identity.login_user_id
-    return names

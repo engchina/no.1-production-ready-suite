@@ -100,9 +100,7 @@ def build_run_history_router(
             offset=paging.offset,
             sort=sort,
         )
-        names = service.display_identities(
-            sorted({row.executor_user_uuid for row in result.items if row.executor_user_uuid})
-        )
+        names = service.display_names(row.executor_user_uuid or "" for row in result.items)
         return ApiResponse(
             data=RunHistoryPage(
                 items=[
@@ -117,11 +115,7 @@ def build_run_history_router(
                         total_tokens=row.total_tokens,
                         usage_measurement=row.usage_measurement,
                         executed_by_me=row.executor_user_uuid == principal.user_uuid,
-                        executor_display_name=(
-                            names[row.executor_user_uuid].display_name
-                            if row.executor_user_uuid in names
-                            else ""
-                        ),
+                        executor_display_name=names.get(row.executor_user_uuid or "", ""),
                         started_at=row.started_at,
                         elapsed_ms=row.elapsed_ms,
                     )

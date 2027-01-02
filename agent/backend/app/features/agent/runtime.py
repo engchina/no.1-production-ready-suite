@@ -1133,6 +1133,7 @@ class RunCancelRecord:
 
     # 取り消した人のログイン ID（記録の無い自動の取消は None）。
     cancelled_by: str | None
+    cancelled_at: datetime | None
     via: CancelVia
     api_key_id: str | None
 
@@ -1153,6 +1154,7 @@ def run_cancel_record(run: RunState) -> RunCancelRecord | None:
     )
     return RunCancelRecord(
         cancelled_by=actor,
+        cancelled_at=event.created_at if event is not None else None,
         via=via,
         api_key_id=key_id if via == "mcp" and isinstance(key_id, str) and key_id else None,
     )
@@ -1550,8 +1552,9 @@ class AgentShareApprovalNotice(BaseModel):
 class AgentsData(BaseModel):
     agents: list[AgentProfile]
     share_approvals: list[AgentShareApprovalNotice] = Field(default_factory=list)
-    # 版の公開者（ログイン ID）→ 表示名。画面は公開者を表示名で出す（保存しない。#1696）。
-    user_display_names: dict[str, str] = Field(default_factory=dict)
+    # 版（`<業務 Agent の ID>:<版>`）→ 公開者の表示名。画面は公開者を表示名で出す（保存しない。
+    # #1696）。同じログイン ID を後から別の人が使えるので、ログイン ID ごとではなく版ごと（#7684）。
+    publisher_display_names: dict[str, str] = Field(default_factory=dict)
     # 版の履歴に残す版の数（`AGENT_MAX_PUBLISHED_VERSIONS`。画面の版の履歴の案内に出す。#2356）。
     max_published_versions: int = DEFAULT_MAX_PUBLISHED_VERSIONS
     # 個人の業務 Agent の持ち主（user_uuid）→ 表示名（#2523。画面は持ち主を表示名で出す）。

@@ -968,7 +968,7 @@ def test_user_display_names_failure_does_not_break_the_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class Broken:
-        def display_identities(self, _user_uuids: list[str]) -> dict[str, Any]:
+        def display_names(self, _user_uuids: list[str]) -> dict[str, Any]:
             raise RuntimeError("合成の失敗")
 
     monkeypatch.setattr("app.security.user_names.get_security_service", Broken)

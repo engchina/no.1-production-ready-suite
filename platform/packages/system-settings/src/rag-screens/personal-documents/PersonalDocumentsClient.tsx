@@ -321,7 +321,7 @@ function documentColumns(isAdmin: boolean, actions: ReturnType<typeof usePersona
     narrow: "summary",
     summaryLabel: true,
     className: "text-fg-muted",
-    render: (doc) => (doc.owner_deleted ? deletedUserLabel() : doc.owner_display_name),
+    render: (doc) => doc.owner_display_name || (doc.owner_deleted ? deletedUserLabel() : ""),
   };
   return [
     {

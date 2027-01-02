@@ -707,10 +707,7 @@ def _add_api_key_routes(
     """
 
     def owner_names(service: AuthService, records: Sequence[ApiKeyRecord]) -> dict[str, str]:
-        identities = service.display_identities(
-            sorted({record.owner_user_uuid for record in records})
-        )
-        names = {uuid: identity.display_name for uuid, identity in identities.items()}
+        names = service.display_names(record.owner_user_uuid for record in records)
         names.setdefault(LOCAL_DEBUG_USER_UUID, "ローカル利用者")
         return names
 

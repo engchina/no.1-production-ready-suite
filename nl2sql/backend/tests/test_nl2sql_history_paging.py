@@ -750,7 +750,9 @@ def test_history_executor_identity_is_admin_only_and_does_not_mutate_history(
     after_delete = nl2sql_router.history(_request(_principal(admin=True)), _paging()).data  # type: ignore[arg-type]
     assert after_delete is not None
     deleted = next(item for item in after_delete.items if item.actor_user_uuid == "user-2")
-    assert deleted.actor_login_user_id == deleted.actor_display_name == ""
+    # 削除済みの利用者は、同じ名前の今いる利用者と見分けられる（#7684）。
+    assert deleted.actor_login_user_id == ""
+    assert deleted.actor_display_name == deleted.executor_display_name == "同じ表示名（削除済み）"
     assert service.list_history().model_dump() == before
 
     looked_up: list[list[str]] = []
