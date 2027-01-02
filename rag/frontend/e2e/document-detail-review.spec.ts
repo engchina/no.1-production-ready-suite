@@ -206,9 +206,9 @@ const unrecordedUse = { ...servingUse("release-1", 1, "different"), ingest_hash:
 const releaseSnapshot = (id: string, version: number) => ({ id, version, effective: { numbers: { article_units: ["A"] } }, hash: "old", ingest_hash: "old", published_at: "2026-10-17T00:00:00Z", published_by: null, previous_id: null, restored_from: null, change_note: "" });
 
 /** superseded: 新しい版に置き換えた文書（旧版。#4601）。 */
-type LanguagePackStateOptions = { building?: boolean; admin?: boolean; theme?: "light" | "dark"; superseded?: boolean };
+type LanguagePackStateOptions = { building?: boolean; admin?: boolean; theme?: "light" | "dark"; superseded?: boolean; startPhase?: { latest_start_phase: string; start_phase_reason: string } };
 
-async function openLanguagePackState(page: Page, recipes: Record<string, unknown>[], { building = false, admin = true, theme, superseded = false }: LanguagePackStateOptions = {}) {
+async function openLanguagePackState(page: Page, recipes: Record<string, unknown>[], { building = false, admin = true, theme, superseded = false, startPhase }: LanguagePackStateOptions = {}) {
   if (theme) {
     await page.addInitScript(value => {
       localStorage.setItem("production-ready-suite.ui", JSON.stringify({ state: { theme: value }, version: 0 }));
@@ -217,7 +217,7 @@ async function openLanguagePackState(page: Page, recipes: Record<string, unknown
   await mockWorkspace(page, "INDEXED", "unused");
   // 言語資源の設定の権限を持たない利用者（文書インデックスとアップロードだけ）。
   if (!admin) await mockAuthUser(page, { permissions: ["menu.file_list", "menu.upload"] });
-  const recipe = { ...recipeView("INDEXED"), active_chunk_set_id: recipes.some(item => item.chunk_set_id) ? "chunks-a" : null, searchable: recipes.some(item => item.chunk_set_id), steps: recipeView("INDEXED").steps.map(step => ({ ...step, status: building ? "QUEUED" : "SUCCEEDED" })) };
+  const recipe = { ...recipeView("INDEXED"), ...startPhase, active_chunk_set_id: recipes.some(item => item.chunk_set_id) ? "chunks-a" : null, searchable: recipes.some(item => item.chunk_set_id), steps: recipeView("INDEXED").steps.map(step => ({ ...step, status: building ? "QUEUED" : "SUCCEEDED" })) };
   await page.route(`**/api/documents/${DOC_ID}/recipes`, route => route.fulfill(ok([recipe])));
   const version = superseded ? { superseded_by_document_id: "doc-new", is_superseded: true } : {};
   await page.route(`**/api/documents/${DOC_ID}`, route => route.fulfill(ok({ ...documentDetail("INDEXED"), ...version, file_name: "sample.txt", language_pack: { current_release_id: "release-2", current_version: 2, superseded, recipes } })));
@@ -294,6 +294,23 @@ test("言語資源: 差分があれば「再処理を推奨」で詳細を自動
   await expect(failure.locator("details")).toContainText("409");
   await expect(page.getByText("言語資源を保存できませんでした。")).toHaveCount(0);
   await expectNoPageOverflow(page);
+});
+
+test("言語資源: 設定が変わった工程より後は、始める工程の選択肢で理由を出して選べなくする（#7700）", { tag: "@responsive" }, async ({ page }) => {
+  const reason = "文書解析の設定が変わっています。抽出から再処理してください。";
+  const { details } = await openLanguagePackState(page, [servingUse("release-1", 1, "different")], { startPhase: { latest_start_phase: "EXTRACT", start_phase_reason: reason } });
+  await details.getByRole("button", { name: "差分と影響を確認する" }).click();
+  await details.getByRole("combobox", { name: "再処理を始める工程" }).click();
+  for (const name of [/^Chunk 作成/, /^Embedding/]) {
+    await expect(page.getByRole("option", { name })).toBeDisabled();
+    await expect(page.getByRole("option", { name })).toContainText(reason);
+    // 理由は選択肢の名前の幅ではなく、行の幅で折り返す。
+    const row = (await page.getByRole("option", { name }).boundingBox())!;
+    const text = (await page.getByRole("option", { name }).locator("[data-option-disabled-reason]").boundingBox())!;
+    expect(text.width).toBeGreaterThan(row.width * 0.7);
+  }
+  await page.getByRole("option", { name: "抽出", exact: true }).click();
+  await expect(details.getByRole("button", { name: "再処理する", exact: true })).toBeEnabled();
 });
 
 test("言語資源: 権限の無い利用者には要約の行だけを出し、対応が要るときは管理者への依頼を示す", { tag: "@responsive" }, async ({ page }) => {

@@ -65,6 +65,8 @@ import {
   phaseRunningMessageKey,
   phaseStartedMessageKey,
   recipeIngestionActive,
+  approvedPhase,
+  canStartFrom,
   resolveDocumentActionPlan,
   resolveIngestionParserDisplay,
   resolveIngestionProgressSummary,
@@ -1369,7 +1371,15 @@ export function DocumentWorkspace({
     hasExtraction,
     hasChunkSet,
     hasSelectedRecipe: Boolean(selectedRecipeId),
+    latestStartPhase: selectedRecipe?.latest_start_phase,
   });
+  // 設定を変えた後に前の成果物で先へ進めない理由（backend の判定。始める工程を含む。#7700）。
+  const startPhaseReason = (phase: IngestionJobPhase | null) =>
+    phase && !canStartFrom(phase, selectedRecipe?.latest_start_phase)
+      ? (selectedRecipe?.start_phase_reason ?? undefined)
+      : undefined;
+  const approveBlockedReason =
+    actionPlan.primary?.kind === "approve" ? startPhaseReason(approvedPhase(status)) : undefined;
   const activeProcessingJob = [
     queuedJob.data,
     approvedJob.data,
@@ -1456,6 +1466,7 @@ export function DocumentWorkspace({
             (approveDocument.isPending && !approvePendingForRecipe) ||
             saveReviewEdits.isPending ||
             enqueueIngestion.isPending ||
+            approveBlockedReason !== undefined ||
             (status === "REVIEW" && hasReviewEdits)
           }
           icon={Check}
@@ -1521,6 +1532,7 @@ export function DocumentWorkspace({
         onSelect: () => void handlePhaseRestart(phase, "reprocess"),
         loading: enqueuePendingFor(phase),
         disabled: approveDocument.isPending || (enqueueIngestion.isPending && !enqueuePendingFor(phase)),
+        disabledReason: startPhaseReason(phase),
       }))
     : [];
   // 押した操作の結果。投入・承認の失敗は文書の失敗状態とは別の出来事なので、ERROR の文書で「再試行」が
@@ -1536,6 +1548,7 @@ export function DocumentWorkspace({
   const documentActionResult =
     selectedRecipeId &&
     (visibleApproveError != null ||
+      approveBlockedReason !== undefined ||
       reviewEditsPending ||
       statusEnqueueError != null ||
       showSubmittedResult ||
@@ -1543,6 +1556,8 @@ export function DocumentWorkspace({
       <div className="min-w-0 space-y-action" data-testid="document-action-result">
         {visibleApproveError != null ? (
           <FormStatus tone="danger" message={approveErrorText} />
+        ) : approveBlockedReason !== undefined ? (
+          <FormStatus tone="warning" message={approveBlockedReason} />
         ) : null}
         {reviewEditsPending ? (
           <FormStatus tone="warning" message={t("flow.review.edit.pending")} />

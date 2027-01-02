@@ -27,4 +27,10 @@ describe("現在の契約で読めない言語資源の版", () => {
     expect(selectablePhase("CHUNK", false)).toBe("CHUNK");
     expect(selectablePhase("", false)).toBe("");
   });
+
+  it("設定が変わった工程より後の選択は未選択に戻す", () => {
+    expect(selectablePhase("CHUNK", false, "EXTRACT")).toBe("");
+    expect(selectablePhase("EXTRACT", false, "EXTRACT")).toBe("EXTRACT");
+    expect(selectablePhase("EXTRACT", true, "PREPROCESS")).toBe("");
+  });
 });
