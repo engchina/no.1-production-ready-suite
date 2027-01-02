@@ -132,7 +132,20 @@ SERVER_NAME = "production-ready-nl2sql"
 #    ツールを足した（#7352）。
 # 7: SQL の生成を Select AI だけにしたので、generation_diagnostics と model_notice を消した
 #    （D-7429）。
-MCP_OUTPUT_SCHEMA_VERSION = 7
+# 8: nl2sql_list_profiles の業務プロファイルに、SQL を生成できない理由（unavailable_reason）を
+#    足した（#7701）。
+MCP_OUTPUT_SCHEMA_VERSION = 8
+# 公開版のオントロジーの状態（`OntologyPublicationStatus`）ごとの、SQL を生成できない理由。
+_ONTOLOGY_UNAVAILABLE_REASONS = {
+    "changed": (
+        "公開の後に業務プロファイルか DB の構造が変わったため、公開版のオントロジーを使えません。"
+        "管理者が「オントロジー構築」で公開し直すと使えます。"
+    ),
+    "unresolved": (
+        "対象の表・ビューを 1 つに特定できません。"
+        "管理者が業務プロファイルの対象に所有者付きの名前を設定すると使えます。"
+    ),
+}
 # 業務プロファイルを自動で 1 つに決められなかった nl2sql_query のエラー（#2355）。
 PROFILE_NOT_SELECTED_CODE = "NL2SQL_PROFILE_NOT_SELECTED"
 # そのエラーの message に示す推薦の候補の数。
@@ -375,6 +388,9 @@ class ProfileItem(BaseModel):
     name: str
     category: str
     description: str
+    unavailable_reason: str | None = Field(
+        default=None, description="この業務プロファイルで SQL を生成できない理由。使えるときは null"
+    )
 
 
 class ListProfilesOutput(VersionedOutput):
@@ -777,6 +793,7 @@ def build_mcp_server(request: Request) -> McpServer:
                 include_archived=False,
                 allowed_profile_ids=allowed_profile_ids(),
             )
+            statuses = nl2sql_service.profile_ontology_statuses([item.id for item in page.items])
             return ListProfilesOutput(
                 profiles=[
                     ProfileItem(
@@ -784,6 +801,9 @@ def build_mcp_server(request: Request) -> McpServer:
                         name=item.name,
                         category=item.category,
                         description=item.description,
+                        unavailable_reason=_ONTOLOGY_UNAVAILABLE_REASONS.get(
+                            statuses.get(item.id, "none")
+                        ),
                     )
                     for item in page.items
                 ]

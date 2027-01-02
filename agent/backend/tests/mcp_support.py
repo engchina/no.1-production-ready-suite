@@ -242,7 +242,7 @@ class Nl2SqlRecommendProfileIn(_ContractInput):
 
 
 # NL2SQL の MCP の出力の形の版（nl2sql-tools.json の schema_version。#3240）。
-NL2SQL_OUTPUT_SCHEMA_VERSION = 7
+NL2SQL_OUTPUT_SCHEMA_VERSION = 8
 
 
 def nl2sql_requirement(status: str = "applied", **extra: Any) -> dict[str, Any]:
@@ -379,6 +379,7 @@ DEFAULT_OUTPUTS: dict[str, Any] = {
                 "name": "売上",
                 "category": "営業",
                 "description": "売上の集計",
+                "unavailable_reason": None,
             }
         ],
     },

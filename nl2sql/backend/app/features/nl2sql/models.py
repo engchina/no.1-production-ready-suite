@@ -428,6 +428,12 @@ class Nl2SqlProfile(BaseModel):
     object_scope_version: int = Field(default=1, ge=1)
 
 
+# 公開版のオントロジーが今の範囲で使えるか（SQL 生成と同じ照合。#7701）。
+# none=公開版が無い / current=使える / changed=公開の後に範囲が変わって使えない /
+# unresolved=対象の表・ビューを 1 つに特定できず、使えるか確定できない。
+OntologyPublicationStatus = Literal["none", "current", "changed", "unresolved"]
+
+
 class ProfileSummary(BaseModel):
     """一覧で full profile payload を転送しないための summary。"""
 
@@ -443,6 +449,7 @@ class ProfileSummary(BaseModel):
     version: int = 1
     etag: str = ""
     updated_at: str = ""
+    ontology_status: OntologyPublicationStatus = "none"
 
 
 class ProfileUsageContext(BaseModel):

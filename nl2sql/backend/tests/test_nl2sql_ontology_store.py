@@ -279,6 +279,21 @@ def test_oracle_object_node_lookup_filters_indexes_without_selecting_embedding()
     assert "PHYSICAL_ID = :filter_physical_id" in sql
 
 
+def test_oracle_artifacts_are_filtered_by_profile_in_the_database() -> None:
+    """成果物の表は PROFILE_ID の列を持たないので、payload の値で絞る（#7702）。"""
+    database = _SchemaDatabase()
+    store = OracleOntologyStore(connection_factory=database.connection)
+
+    store.list_documents(
+        "artifacts", {"artifact_type": "ontology_markdown_draft", "profile_id": "profile-a"}
+    )
+
+    assert (
+        "WHERE ARTIFACT_TYPE = :filter_artifact_type AND "
+        "JSON_VALUE(PAYLOAD_JSON, '$.profile_id' RETURNING VARCHAR2(128)) = :filter_profile_id"
+    ) in database.executed[-1]
+
+
 def test_oracle_store_applies_round_trip_timeout_to_connections(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

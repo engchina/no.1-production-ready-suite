@@ -4157,3 +4157,107 @@ test("読めない表とビューを構築の実行ボタンの下に表示す�
   await error.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("missing-objects.png") });
 });
+
+/** 公開版のある状態（版は図の `revision-1`）。status は公開版が今の範囲で使えるか（#7701）。 */
+function publishedMarkdownPayload(status: "current" | "changed" | "unresolved") {
+  const revision = { id: "revision-1", version: 3, status: "published", schema_fingerprint: "fp", etag: "rev-etag" };
+  return {
+    ...markdownDraftPayload(generatedDraftMarkdown),
+    published_layer_json: generatedDraftMarkdown,
+    published_revision: revision,
+    published_version: 3,
+    ontology_status: status,
+  };
+}
+
+test("状態の読み込み中と失敗では「未生成」「未公開」「まだありません」と断定しない（#7702）", { tag: "@responsive" }, async ({ page }) => {
+  await mockApi(page);
+  const gates = [createRequestGate(), createRequestGate()];
+  // GET は一時的な失敗を自動で再試行するので、回数でなく段階で応答を分ける。
+  let failing = true;
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", async (route) => {
+    if (failing) {
+      await gates[0].promise;
+      await route.fulfill({ status: 503, json: { data: null, error_messages: ["一時的な接続エラー"] } });
+      return;
+    }
+    await gates[1].promise;
+    await fulfillJson(route, {
+      draft_layer_json: "", published_layer_json: "", draft_revision: null, published_revision: null,
+      draft_etag: "", published_at: null, ontology_status: "none",
+    });
+  });
+  const viewLoaded = page.waitForResponse("**/api/nl2sql/profiles/*/ontology-view");
+  await page.goto("/ontology-build?profile=default");
+  await loadOntologyBuildWorkspace(page);
+  await viewLoaded;
+  const markdown = page.getByTestId("ontology-build-markdown");
+  const expectNoClaim = async () => {
+    await expect(markdown.getByTestId("ontology-markdown-tab-draft-meta")).toHaveCount(0);
+    await expect(markdown.getByTestId("ontology-markdown-tab-published-meta")).toHaveCount(0);
+    await expect(page.getByText(/公開済み(オントロジーが|の JSON は)まだありません/)).toHaveCount(0);
+  };
+
+  await expect(page.getByTestId("ontology-markdown-loading")).toBeVisible();
+  await expect(page.getByTestId("ontology-view-loading")).toBeVisible();
+  await expectNoClaim();
+
+  gates[0].release();
+  await expect(markdown.getByText("オントロジーの JSON を読み込めませんでした。")).toBeVisible();
+  await expect(page.getByTestId("ontology-view-loading")).toHaveCount(0);
+  await expectNoClaim();
+
+  failing = false;
+  await markdown.getByRole("button", { name: "再試行" }).click();
+  await expect(page.getByTestId("ontology-markdown-loading")).toBeVisible();
+  await expectNoClaim();
+  gates[1].release();
+  await expect(markdown.getByTestId("ontology-markdown-tab-draft-meta")).toHaveText("未生成");
+  await expect(markdown.getByTestId("ontology-markdown-tab-published-meta")).toHaveText("未公開");
+  await expect(page.getByText("公開済みオントロジーがまだありません")).toBeVisible();
+});
+
+test("公開版が使えないことを取得の前から示し、公開し直すと消える（#7701）", { tag: "@responsive" }, async ({ page }) => {
+  const state = await mockApi(page);
+  state.jobPolls = 2;
+  const status = () => (state.published ? "current" : "changed");
+  await page.unroute("**/api/nl2sql/profiles/search?*");
+  await page.route("**/api/nl2sql/profiles/search?*", (route) =>
+    fulfillJson(route, {
+      items: [{ ...profiles[0], allowed_table_count: 1, allowed_view_count: 0, version: 1, ontology_status: status() }],
+      next_cursor: null, total: 1, change_token: 1,
+    })
+  );
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) => fulfillJson(route, publishedMarkdownPayload(status())));
+  await page.goto("/ontology-build?profile=default");
+  const warning = page.locator("#ontology-profile-panel").getByText(/公開版のオントロジーは SQL の生成で使えません/);
+  await expect(warning).toBeVisible();
+
+  await page.locator("#ontology-build-profile").click();
+  await expect(page.getByRole("option").first()).toContainText("オントロジー: 再公開が必要");
+  await page.keyboard.press("Escape");
+
+  await loadOntologyBuildWorkspace(page);
+  const publishedMeta = page.getByTestId("ontology-markdown-tab-published-meta");
+  await expect(publishedMeta).toHaveText("v3（再公開が必要）");
+  await expect(warning).toBeVisible();
+  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+
+  await page.getByTestId("ontology-publish-actions").getByRole("button", { name: "オントロジーを公開" }).click();
+  await confirmPreparedPublish(page);
+  await expect(page.getByText("オントロジーを公開しました。")).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await expect(publishedMeta).toHaveText("v3");
+});
+
+test("対象を 1 つに特定できない公開版は、使えるか確定できないと示す（#7701）", async ({ page }) => {
+  await mockApi(page);
+  await page.unroute("**/api/nl2sql/profiles/*/semantic-layer");
+  await page.route("**/api/nl2sql/profiles/*/semantic-layer", (route) => fulfillJson(route, publishedMarkdownPayload("unresolved")));
+  await page.goto("/ontology-build?profile=default");
+  await loadOntologyBuildWorkspace(page);
+  await expect(page.locator("#ontology-profile-panel")).toContainText("公開版のオントロジーを使えるか確定できません");
+  await expect(page.getByTestId("ontology-markdown-tab-published-meta")).toHaveText("v3（確定できません）");
+});
