@@ -21,7 +21,7 @@ export interface ClarificationOption {
   label: string;
   /** 翻訳済みの説明（任意）。 */
   description?: ReactNode;
-  /** 製品固有の中身（NL2SQL の物理名・根拠、RAG の章節など）。説明の下に出す。 */
+  /** 製品固有の中身（根拠、RAG の章節など）。説明の下に出す。 */
   detail?: ReactNode;
   disabled?: boolean;
 }

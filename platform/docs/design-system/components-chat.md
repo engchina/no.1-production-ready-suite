@@ -813,7 +813,7 @@ const labels = clarificationLabels({ stage: "SQL の生成", action: "SQL を生
 | prop | 型 | 既定 | 説明 |
 |---|---|---|---|
 | `items` | `ClarificationItem[]` | — | 確認事項（ふつうは 1 件）。`{ id, prompt, reason?, selection?: "single" \| "multiple", options: ClarificationOption[], meta?, optional? }`。`optional` は答えなくても確定できる確認事項（NL2SQL の確認のカードの表の選び直し・直しの自由入力） |
-| `items[].options[]` | `ClarificationOption` | — | `{ id, label, description?, detail?, disabled? }`。`detail` は製品固有の中身（物理名・根拠・章節）。1 回 8 個までを目安にする |
+| `items[].options[]` | `ClarificationOption` | — | `{ id, label, description?, detail?, disabled? }`。`detail` は製品固有の中身（根拠・章節）。NL2SQL の「使う表」の物理名は `description` に出す（#7696）。1 回 8 個までを目安にする |
 | `onConfirm` | `(answers: ClarificationAnswer[]) => void` | — | 「この内容で〈回答〉」。`{ itemId, optionIds, otherText }`（自由入力は前後の空白を除く）。すべての確認事項に答えるまで押せない |
 | `onSkip` | `() => void` | — | 「確認せずに〈回答〉」。確認を終える唯一の操作で、質問は取り消さない（質問を取り消すのは入力欄の「停止」。#2311）。渡さなければ出さない（3 製品とも渡す） |
 | `onSkipWhileConfirming` | `() => void` | — | 確定の後の経過の行に出す「確認せずに〈回答〉」（待たずに進める）。送った答えの処理を取りやめられる製品（NL2SQL の AI の再検査）だけが渡す |
