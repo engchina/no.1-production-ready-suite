@@ -312,7 +312,7 @@ function GateConnector({
   disabled: boolean;
   onChange: (checked: boolean) => void;
 }) {
-  // hash の移動先（レシピの「グローバル設定を開く」。#528）は、このゲートの行。
+  // hash の移動先（レシピの「全体の設定を開く」。#528）は、このゲートの行。
   const anchor = item.globalSettings?.anchor ?? `pipeline-gate-${item.field}`;
   const labelId = `${anchor}-label`;
   const hintId = `${anchor}-hint`;

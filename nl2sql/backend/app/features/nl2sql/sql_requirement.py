@@ -31,7 +31,7 @@ import logging
 import re
 import time
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, Literal
@@ -1163,12 +1163,14 @@ def call_requirement_llm(
     context: RequirementContext,
     mode: Literal["draft", "review"],
     draft: SqlRequirementDraft | None = None,
+    lost: Sequence[RequirementItem] = (),
     timeout_seconds: float | None = None,
     max_output_tokens: int | None = None,
     max_retries: int | None = None,
 ) -> tuple[LlmRequirementOutput, str]:
     """要件の下書き（draft）・検査（review）を LLM 1 回で作る。
 
+    `lost` は、使う表の答えで外した項目（`lost_guesses`）。選んだ表で作り直すように頼む。
     `timeout_seconds` / `max_output_tokens` / `max_retries` は回答前の確認の設定
     （`nl2sql_requirement_*`。#1715）。出力の上限は回答前の確認の自分の上限（既定 16384。
     #2310）で、client が受けるなら `strict_max_output_tokens` で上限を固定して呼ぶ。
@@ -1200,6 +1202,16 @@ def call_requirement_llm(
                 "\n## Step 2: 利用者の修正を反映する\n"
                 "この指示を反映して要件を作り直してください。指示と schema から 1 つに"
                 "決まるものは決め、まだ 1 つに決まらない情報だけを挙げてください。"
+            )
+        elif lost:
+            removed = "".join(f"- {item.label_ja}: {item.value_ja}\n" for item in lost)
+            prompt = (
+                f"## Step 1: 要件確認の入力を読む\n元の質問: {draft.question_original}\n"
+                f"利用者が選んだ表: {'、'.join(_chosen_tables(draft.items))}\n"
+                f"別の表を前提にしていたため外した項目:\n{removed}"
+                "\n## Step 2: 選んだ表で要件を作り直す\n"
+                "元の質問に必要な項目（表示する列・条件・集計・並び順など）を、選んだ表と、"
+                "それに relationships でつながる表の列ですべて出力してください。"
             )
         else:
             prompt = (
@@ -1305,8 +1317,11 @@ def build_draft(
     warnings: list[str] = []
     # 前の下書きの項目は保つ。答えた項目は変えず、LLM が同じ key で出し直した未回答の項目だけを
     # 置き換え、新しい key の項目を足す（LLM が出し忘れた項目を消さない）。
+    # `_ensure_select` が足した確認は引き継がない（出力に SELECT が無ければ、もう一度足す）。
     items: list[RequirementItem] = [
-        item.model_copy(deep=True) for item in (previous.items if previous else [])
+        item.model_copy(deep=True)
+        for item in (previous.items if previous else [])
+        if item.key != _SELECT_OUTPUT_KEY or item.status != RequirementStatus.MISSING
     ]
     answered_keys = {item.key for item in items if item.answered}
     position = {item.key: index for index, item in enumerate(items)}
@@ -1663,12 +1678,16 @@ def enforce_requirement_rules(
 
     updated = draft.model_copy(deep=True)
     items = updated.items
+    # 結合は質問の条件ではなく表の選び方から決まるので、選んだ表と関係の無い結合は常に外す。
+    _drop_guesses_outside_chosen_tables(items, context, sections={RequirementSection.JOIN})
+    # 下の規則が FROM に足す表と区別するため、先に取っておく。
+    chosen = _chosen_tables(items)
     _ensure_from(items, context, texts=(updated.clarified_question_ja,))
     _ensure_select(items)
     _ensure_grouping(items, updated.question_original, updated.clarified_question_ja, context)
     _include_referenced_tables(items, context)
     _offer_from_candidates(items, context)
-    _enforce_joins(updated, context)
+    _enforce_joins(updated, context, chosen)
     _ensure_question_period(
         items, updated.question_original, context, (updated.clarified_question_ja,)
     )
@@ -1942,6 +1961,9 @@ def _offer_from_candidates(items: list[RequirementItem], context: RequirementCon
         item.answer_kind = RequirementAnswerKind.SINGLE_SELECT
 
 
+_SELECT_OUTPUT_KEY = "select_output"
+
+
 def _ensure_select(items: list[RequirementItem]) -> None:
     select_items = [item for item in items if item.section == RequirementSection.SELECT]
     if any(item.status in _CLEAR for item in select_items):
@@ -1950,8 +1972,8 @@ def _ensure_select(items: list[RequirementItem]) -> None:
         return
     items.append(
         RequirementItem(
-            id=stable_ontology_id("requirement_item", "select_output"),
-            key="select_output",
+            id=stable_ontology_id("requirement_item", _SELECT_OUTPUT_KEY),
+            key=_SELECT_OUTPUT_KEY,
             section=RequirementSection.SELECT,
             label_ja="表示する項目",
             status=RequirementStatus.MISSING,
@@ -2129,6 +2151,51 @@ def _join_components(context: RequirementContext) -> dict[str, int]:
     return component
 
 
+def _chosen_tables(items: Sequence[RequirementItem]) -> list[str]:
+    """利用者が FROM の確認で選んだ表。"""
+
+    return _unique(
+        table
+        for item in items
+        if item.section == RequirementSection.FROM and item.answered
+        for table in item.tables
+    )
+
+
+def _drop_guesses_outside_chosen_tables(
+    items: list[RequirementItem],
+    context: RequirementContext,
+    *,
+    sections: Collection[RequirementSection] | None = None,
+) -> None:
+    """利用者が選んだ表とつながらない表を使う、未回答の推測の項目を外す（#7685）。
+
+    選ぶ前の別の解釈で推測した項目が残ると、その表が FROM に足し戻され、つなげずに答えられない。
+    """
+
+    chosen = _chosen_tables(items)
+    if not chosen:
+        return
+    component = _join_components(context)
+    reachable = {component.get(table) for table in chosen}
+
+    def outside(item: RequirementItem) -> bool:
+        if (
+            item.answered
+            or item.status not in _CLEAR
+            or item.section in {RequirementSection.FROM, RequirementSection.SUBQUERY}
+            or (sections is not None and item.section not in sections)
+        ):
+            return False
+        used = {*item.tables, *_tables_in_text(item.sql_hint, context)}
+        used.update(
+            table for column in item.columns if (table := context.column_lookup.get(column, ""))
+        )
+        return any(component.get(table) not in reachable for table in used)
+
+    items[:] = [item for item in items if not outside(item)]
+
+
 _OBJECT_REFERENCE = re.compile(
     r'"?[A-Za-z_][A-Za-z0-9_$#]*"?(?:\."?[A-Za-z_][A-Za-z0-9_$#]*"?){0,2}'
 )
@@ -2150,7 +2217,10 @@ def _tables_in_text(text: str, context: RequirementContext) -> set[str]:
 
 
 def _drop_unjoinable_unused_tables(
-    items: list[RequirementItem], context: RequirementContext, clarified_question: str = ""
+    items: list[RequirementItem],
+    context: RequirementContext,
+    clarified_question: str,
+    chosen: Sequence[str],
 ) -> None:
     """FROM の表のうち、ほかの表とつながらず、列も使わない表を外す（#1991）。
 
@@ -2196,6 +2266,9 @@ def _drop_unjoinable_unused_tables(
     if len(used_components) != 1:
         return
     (kept_component,) = used_components
+    if chosen and all(component.get(table, -1) != kept_component for table in chosen):
+        # 利用者が選んだ表（`chosen`）が 1 つも残らないなら、知らせずに外さない（#7685）。
+        return
     dropped = [table for table in tables if component.get(table, -1) != kept_component]
     if not dropped:
         return
@@ -2229,9 +2302,11 @@ def _drop_unjoinable_unused_tables(
             item.sql_hint = ""
 
 
-def _enforce_joins(draft: SqlRequirementDraft, context: RequirementContext) -> None:
+def _enforce_joins(
+    draft: SqlRequirementDraft, context: RequirementContext, chosen_tables: Sequence[str]
+) -> None:
     items = draft.items
-    _drop_unjoinable_unused_tables(items, context, draft.clarified_question_ja)
+    _drop_unjoinable_unused_tables(items, context, draft.clarified_question_ja, chosen_tables)
     tables = from_tables(items)
     join_items = [item for item in items if item.section == RequirementSection.JOIN]
     if len(tables) < 2:
@@ -3634,8 +3709,28 @@ def apply_answer(
     item.candidates = []
     if item.section == RequirementSection.FROM:
         updated.unanswerable_reason_ja = ""
+        _drop_guesses_outside_chosen_tables(updated.items, context)
     updated.version = draft.version + 1
     return enforce_requirement_rules(updated, context)
+
+
+def lost_guesses(before: SqlRequirementDraft, after: SqlRequirementDraft) -> list[RequirementItem]:
+    """使う表の答えで外れた、前の解釈の推測の項目（あれば、選んだ表で作り直す。#7685）。
+
+    結合は質問の条件ではないので数えない（外れても作り直さなくてよい）。
+    """
+
+    if _chosen_tables(before.items) == _chosen_tables(after.items):
+        return []
+    kept = {item.key for item in after.items}
+    return [
+        item
+        for item in before.items
+        if item.status in _CLEAR
+        and not item.answered
+        and item.section != RequirementSection.JOIN
+        and item.key not in kept
+    ]
 
 
 def added_item_section(item_id: str) -> RequirementSection | None:

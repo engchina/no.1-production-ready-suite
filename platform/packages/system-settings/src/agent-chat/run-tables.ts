@@ -24,8 +24,10 @@ export type RunToolResult = Omit<RunToolTable, "data"> & { data: TabularData | n
 export interface ToolResultSql {
   text: string;
   safe: boolean;
+  /** 安全検査をしたか（Select AI の SQL は省略する）。 */
+  checked: boolean;
   executed: boolean;
-  /** 安全検査を通ったが、処理が失敗で終わった（#7352）。 */
+  /** 安全検査で止まらなかったが、処理が失敗で終わった（#7352）。 */
   failed?: boolean;
 }
 
@@ -42,6 +44,7 @@ export function toolResultSql(output: Record<string, unknown> | null | undefined
   return {
     text: sql,
     safe: output.is_safe !== false,
+    checked: output.safety_check !== "skipped",
     executed: output.status === "done",
     ...(output.status === "error" ? { failed: true } : {}),
   };

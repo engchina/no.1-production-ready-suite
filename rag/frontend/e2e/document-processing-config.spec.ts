@@ -650,7 +650,7 @@ test("実体・別名索引は全体が有効なら継承し、列の上書き�
   await panel.getByRole("button", { name: "処理設定を編集" }).click();
   const editor = panel.getByTestId("document-processing-config-editor-items");
   const entityRow = editor.locator('[data-config-field="entity_index_enabled"]');
-  await expect(entityRow).toContainText("グローバル設定に従う: 有効");
+  await expect(entityRow).toContainText("全体の既定に従う: 有効");
   await expect(entityRow).toContainText("検索で使うかは「検索方法」で設定します。");
   // 有効（継承）のあいだは列の行を出し、列は全体の既定（列名で決める）に従う。
   const columns = panel.getByTestId("document-entity-columns");
@@ -689,7 +689,7 @@ test("実体・別名索引は全体が有効なら継承し、列の上書き�
   });
 
   // 列を継承に戻し、実体・別名索引を無効にして保存する。
-  await columns.getByText("グローバルを継承", { exact: true }).click();
+  await columns.getByText("全体の既定を継承", { exact: true }).click();
   await entityRow.getByText("無効", { exact: true }).click();
   await panel.getByRole("button", { name: "構築設定を保存" }).click();
   await expect.poll(() => state.saved()).toMatchObject({
@@ -791,14 +791,14 @@ test("要約と上書きの一覧は、同じ項目を取込の処理順に並�
   expect(await fieldsInReadingOrder(editor)).toEqual(EDITOR_ORDER);
   await editor.locator('[data-config-field="section_rules_mode"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("recipe-editor-order.png") });
-  await expect(panel).toContainText("すべてグローバル継承");
+  await expect(panel).toContainText("すべて全体の既定");
   // 文脈ヘッダは全体設定だけで決まり、レシピには出ない。
   await expect(editor.locator('[data-config-field="chunk_context_header_enabled"]')).toHaveCount(0);
   await expectNoPageOverflow(page);
 });
 
-// #528: 「グローバル設定に従う」の各行から、その全体の既定を変える画面へ移動できる。
-test("グローバル設定に従う行に、全体の既定を変える画面へのリンクを出す", async ({ page }) => {
+// #528: 「全体の既定に従う」の各行から、その全体の既定を変える画面へ移動できる。
+test("全体の既定に従う行に、全体の既定を変える画面へのリンクを出す", async ({ page }) => {
   await mockWorkspace(page);
   await page.route("**/api/settings/pipeline", (route) =>
     fulfillDocumentInspection(route, {
@@ -818,21 +818,21 @@ test("グローバル設定に従う行に、全体の既定を変える画面�
   const panel = page.getByRole("region", { name: "処理レシピ", exact: true });
   await panel.getByRole("button", { name: "処理設定を編集" }).click();
   const editor = panel.getByTestId("document-processing-config-editor-items");
-  const links = editor.getByRole("link", { name: / のグローバル設定を開く$/ });
+  const links = editor.getByRole("link", { name: / の全体の設定を開く$/ });
   // すべて継承のときは、全体の既定の画面がある 11 行すべてにリンクがある。
   await expect(links).toHaveCount(GLOBAL_LINK_COUNT);
   await expect(editor.locator('[data-config-field="entity_index_enabled"]')).toContainText(
-    "グローバル設定に従う: 有効"
+    "全体の既定に従う: 有効"
   );
   await expect(
-    editor.getByRole("link", { name: "図・画像を AI で読み取る のグローバル設定を開く" })
+    editor.getByRole("link", { name: "図・画像を AI で読み取る の全体の設定を開く" })
   ).toHaveAttribute("href", "/settings/parser-adapters#post-parse-vision");
   // 文書構造索引は取込で作らず、処理レシピの項目も持たない（#5484）。
   await expect(editor.getByText("文書構造索引の構築")).toHaveCount(0);
   const visionRow = editor.locator('[data-config-field="vision_enabled"]');
-  await expect(visionRow).toContainText("グローバル設定に従う: 無効");
-  await expect(visionRow.getByRole("link", { name: /グローバル設定を開く/ })).toHaveText(
-    "グローバル設定を開く"
+  await expect(visionRow).toContainText("全体の既定に従う: 無効");
+  await expect(visionRow.getByRole("link", { name: /全体の設定を開く/ })).toHaveText(
+    "全体の設定を開く"
   );
 
   if (process.env.RAG_E2E_SCREENSHOT_DIR) {
@@ -844,19 +844,19 @@ test("グローバル設定に従う行に、全体の既定を変える画面�
   // 上書きした行には出さない（全体の既定を使っていないため）。
   await visionRow.getByText("上書き", { exact: true }).click();
   await expect(links).toHaveCount(GLOBAL_LINK_COUNT - 1);
-  await visionRow.getByText("グローバルを継承", { exact: true }).click();
+  await visionRow.getByText("全体の既定を継承", { exact: true }).click();
   await expect(links).toHaveCount(GLOBAL_LINK_COUNT);
 
   // 自動進行のゲートは設定の概要の工程の流れへ移動する。
   await editor
-    .getByRole("link", { name: "抽出後に Chunk 作成へ進む のグローバル設定を開く" })
+    .getByRole("link", { name: "抽出後に Chunk 作成へ進む の全体の設定を開く" })
     .click();
   await expect(page).toHaveURL(/\/settings\/pipeline#pipeline-gate-auto-chunk$/);
   await expect(page.getByRole("switch", { name: "抽出後に Chunk 作成へ進む" })).toBeInViewport();
   await expectNoPageOverflow(page);
 });
 
-test("権限のない設定画面へのグローバル設定のリンクは出さない", async ({ page }) => {
+test("権限のない設定画面への全体の設定のリンクは出さない", async ({ page }) => {
   await mockAuthUser(page, {
     permissions: ["menu.file_list", "menu.settings_chunking"],
     allowed_knowledge_base_ids: null,
@@ -869,7 +869,7 @@ test("権限のない設定画面へのグローバル設定のリンクは出�
   const editor = panel.getByTestId("document-processing-config-editor-items");
   await expect(editor.locator("[data-config-field]")).toHaveCount(EDITOR_ORDER.length);
   // 文書分割の画面だけ。
-  await expect(editor.getByRole("link", { name: / のグローバル設定を開く$/ })).toHaveCount(1);
+  await expect(editor.getByRole("link", { name: / の全体の設定を開く$/ })).toHaveCount(1);
 });
 
 test("レシピ比較で空の引用を理由付きの状態として表示する", { tag: "@responsive" }, async ({ page }, testInfo) => {
@@ -1668,7 +1668,7 @@ test("画像の用途はレシピで上書きし全体の既定へ戻せる", {t
     await expectNoPageOverflow(page);
     await row.screenshot({path: testInfo.outputPath(`recipe-image-purpose-${testInfo.project.name}-${scheme}.png`)});
   }
-  await row.getByText("グローバルを継承", {exact: true}).click();
+  await row.getByText("全体の既定を継承", {exact: true}).click();
   await panel.getByRole("button", {name: "構築設定を保存", exact: true}).click();
   await expect.poll(() => state.saved()?.vision_image_purpose).toBeNull();
 });
