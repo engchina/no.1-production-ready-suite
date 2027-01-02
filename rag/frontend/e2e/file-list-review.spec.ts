@@ -1066,6 +1066,35 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+test("一括再処理は、選んだ対象のどれかで始められない工程を、対象を示して選べなくする（#7700）", { tag: "@responsive" }, async ({ page }) => {
+  await mockFileListApi(page, [{ ...documentSummary("synthetic-doc", "synthetic.txt", "INDEXED"), category_name: null, language_pack: { current_release_id: "release-current", current_version: 3, superseded: false, status: "not_built", recipes: [] } }]);
+  const target = { config_revision: 1, used_release_id: null, used_ingest_hash: null, relation: "unrecorded" };
+  await page.route("**/api/documents/language-pack/reprocessing-targets", route => route.fulfill({ json: { data: { current_release: { id: "release-current", version: 3, effective: {}, hash: "current", ingest_hash: "current", published_at: "2026-10-17T00:00:00Z", published_by: null, previous_id: null, restored_from: null, change_note: "" }, targets: [
+    { ...target, document_id: "doc-a", file_name: "sample-a.txt", recipe_id: "recipe-1", slot_no: 1, latest_start_phase: "INDEX", start_phase_reason: null },
+    { ...target, document_id: "doc-b", file_name: "sample-b.txt", recipe_id: "recipe-2", slot_no: 2, latest_start_phase: "EXTRACT", start_phase_reason: "文書解析の設定が変わっています。抽出から再処理してください。" },
+  ], unavailable_count: 0 }, error_messages: [], warning_messages: [] } }));
+  await page.goto("/file-list");
+  await page.getByRole("checkbox", { name: "すべて選択", exact: true }).check();
+  await page.getByRole("button", { name: "一括再処理", exact: true }).click();
+  const panel = page.getByTestId("language-pack-bulk-reprocess");
+  const phase = panel.getByRole("combobox", { name: "再処理を始める工程" });
+  const option = page.getByRole("option", { name: /^Chunk 作成/ });
+  await panel.getByRole("checkbox", { name: /sample-a\.txt/ }).check();
+  await phase.click();
+  await option.click();
+  await expect(phase).toContainText("Chunk 作成");
+
+  // 設定が変わった対象を足すと、選んであった工程は未選択に戻る（黙って別の工程に変えない）。
+  await panel.getByRole("checkbox", { name: /sample-b\.txt/ }).check();
+  await expect(phase).toContainText("差分と影響から選択");
+  await phase.click();
+  await expect(option).toBeDisabled();
+  await expect(option).toContainText("sample-b.txt / レシピ2 の処理の設定が変わっているため、この工程からは始められません。");
+  await page.getByRole("option", { name: "抽出", exact: true }).click();
+  await expect(phase).toContainText("抽出");
+  await expectNoPageOverflow(page);
+});
+
 test("一括再処理の対象を確認できなかったら、その操作の文と開いた詳細・再試行を出す（#6212）", { tag: "@responsive" }, async ({ page }) => {
   const documents = Array.from({ length: 2 }, (_, index) => ({ ...documentSummary(`batch-doc-${index}`, `sample-${index}.txt`, "INDEXED"), category_name: null, language_pack: { current_release_id: "release-current", current_version: 3, superseded: false, status: "not_built", recipes: [] } }));
   await mockFileListApi(page, documents);

@@ -518,3 +518,70 @@ test.describe("操作の失敗は起点の直下に出す（ページ先頭の�
     await expect(page.getByTestId("view-management-notice-retry")).toHaveCount(0);
   });
 });
+
+for (const screen of [
+  { path: "/table-management", empty: "テーブルがありません" },
+  { path: "/view-management", empty: "ビューがありません" },
+]) {
+  test(`${screen.path} は DB 構造が未取得なら対象が無いと書かず、再取得の後に今の空の表示へ戻る（#7709）`, { tag: "@responsive" }, async ({ page }) => {
+    let version = 0;
+    await mockDatabaseGateReady(page);
+    await page.route("**/api/nl2sql/synthetic-data/runs", (route) => fulfillJson(route, []));
+    await page.route("**/api/nl2sql/db-admin/objects?*", (route) =>
+      fulfillJson(route, { ...objectPage([], 0, 0), catalog_version: version, refreshed_at: version ? "2026-10-18T09:00:00.000Z" : "" })
+    );
+    await page.route("**/api/schema/refresh-jobs", (route) => {
+      version = 1;
+      return fulfillJson(route, { job_id: "refresh-1", status: "done", phase: "done", mode: "full", catalog_version: 1 });
+    });
+    await page.route("**/api/schema/refresh-jobs/active", (route) => fulfillJson(route, { job: null }));
+    await page.goto(screen.path);
+
+    const title = page.getByText("DB 構造をまだ取得していません", { exact: true });
+    await expect(title).toBeVisible();
+    await expect(page.getByText(screen.empty, { exact: true })).toHaveCount(0);
+    await page.locator("[data-empty-state]").getByRole("button", { name: "DB 構造を再取得" }).click();
+    await expect(page.getByText(screen.empty, { exact: true })).toBeVisible();
+    await expect(title).toHaveCount(0);
+  });
+}
+
+for (const target of [
+  { path: "/table-management", api: "drop-table", object: "APP.TABLE_01", mock: mockTableManagement, operation: "テーブルを削除できませんでした。" },
+  { path: "/view-management", api: "drop-view", object: "APP.VIEW_01", mock: mockViewManagement, operation: "ビューを削除できませんでした。" },
+]) {
+  test(`${target.path} の削除の失敗は、操作の文・日本語の原因と対処・元の文の順に窓の中へ出す（#7698）`, { tag: "@responsive" }, async ({ page }) => {
+    await target.mock(page);
+    const original = "ORA-00054: resource busy and acquire with NOWAIT specified";
+    await page.route(`**/api/nl2sql/db-admin/${target.api}`, (route) =>
+      fulfillJson(route, {
+        executed: false,
+        runtime: "oracle",
+        select_result: null,
+        statements: [{ index: 1, statement_type: "DROP", status: "error", sql: "DROP", row_count: null, message: "", elapsed_ms: 0, error_message: original }],
+        committed: false,
+        rolled_back: true,
+        warnings: [original],
+      })
+    );
+    await page.goto(target.path);
+    await page.getByTestId(`${target.path.slice(1)}-row-actions-${target.object}-trigger`).click();
+    await page.getByRole("menuitem", { name: "削除" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("実行確認語").fill(target.object);
+    await dialog.getByRole("button", { name: "Drop 実行" }).click();
+
+    const failure = dialog.getByRole("alert");
+    await expect(failure).toContainText(target.operation);
+    await expect(failure).toContainText("対象が他の処理で使用中です。");
+    await expect(failure.getByText("ORA-00054", { exact: true })).toBeVisible();
+    await expect(failure.getByText(original)).toHaveCount(1);
+    expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+
+    // 応答が届かない失敗も、同じ場所に操作の文で出す。
+    await page.route(`**/api/nl2sql/db-admin/${target.api}`, (route) => route.abort());
+    await dialog.getByRole("button", { name: "Drop 実行" }).click();
+    await expect(failure).toContainText(target.operation);
+    await expect(failure).not.toContainText("対象が他の処理で使用中です。");
+  });
+}

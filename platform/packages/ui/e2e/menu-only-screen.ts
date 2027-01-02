@@ -20,10 +20,12 @@ interface ApiRoute {
 interface ScreenPage {
   route(url: (url: URL) => boolean, handler: (route: ApiRoute) => Promise<void>): Promise<unknown>;
   goto(url: string): Promise<unknown>;
-  waitForLoadState(state: "networkidle"): Promise<void>;
   url(): string;
-  locator(selector: string): { count(): Promise<number> };
+  locator(selector: string): { count(): Promise<number>; first(): { waitFor(options: { timeout: number }): Promise<void> } };
 }
+
+/** 最後の API の要求からこの時間だけ次が来なければ、画面の最初の取得が終わったとみなす。 */
+const QUIET_MS = 500;
 
 const API_PATH = /^\/(?:(rag|nl2sql|agent)\/)?api(\/.*)$/;
 
@@ -36,6 +38,7 @@ export async function openWithOnePermission(
   { product, permission, path, responses }: { product: BackendProduct; permission: string; path: string; responses: ScreenResponses },
 ): Promise<string[]> {
   const problems = new Set<string>();
+  let lastRequestAt = Date.now();
   const candidates = Object.entries({ ...sharedResponses, ...responses }).map(([template, data]) => ({
     method: "GET",
     data,
@@ -45,6 +48,7 @@ export async function openWithOnePermission(
   await page.route(
     (url) => API_PATH.test(url.pathname),
     async (route) => {
+      lastRequestAt = Date.now();
       const method = route.request().method();
       const { pathname } = new URL(route.request().url());
       const [, other, apiPath] = API_PATH.exec(pathname)!;
@@ -78,7 +82,9 @@ export async function openWithOnePermission(
   );
 
   await page.goto(path);
-  await page.waitForLoadState("networkidle");
+  // `networkidle` は使わない。実行範囲を記録する nightly では描画より先に来て、その後の取得を待たない（#7720）。
+  await page.locator("main h1").first().waitFor({ timeout: 15_000 }).catch(() => undefined);
+  while (Date.now() - lastRequestAt < QUIET_MS) await new Promise((resolve) => setTimeout(resolve, 100));
   const opened = new URL(page.url()).pathname;
   if (opened !== path) problems.add(`別の画面へ移った: ${path} → ${opened}`);
   else if (!(await page.locator("main h1").count())) problems.add("画面の見出しが出ない");

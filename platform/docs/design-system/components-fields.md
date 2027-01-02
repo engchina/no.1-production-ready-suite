@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: 入力欄・選択欄"
-version: 1.6.0
+version: 1.7.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # 共有 UI の部品の参照: 入力欄・選択欄
@@ -115,6 +115,7 @@ export declare function SecretField(props: SecretFieldProps): JSX.Element;
 | 矢印キー・Home / End・PageUp / PageDown（10 件）・typeahead で強調を動かすと、強調中の選択肢を一覧の中で見せる（`scrollIntoView({ block: "nearest" })` と同じ動き）。マウスの移動ではスクロールしない | 7 件目以降が枠の外に出たままにならない。`scrollIntoView` は一覧の外（ページ本体）まで動かすので、一覧の `scrollTop` だけを動かす |
 | typeahead（W3C APG の select-only combobox）: 文字を打つと、その文字で始まる選択肢を強調する（閉じていれば開く）。続けて打つと前方一致で絞り込み、同じ文字の繰り返しは順に巡る。500ms 入力がなければ入力をリセットする。大文字小文字・全角半角は区別しない | キーボードで長い一覧（リージョン・評価指標など）を選べる。Space は従来どおり選択・開閉に使う |
 | 一覧が開いているときの Esc は一覧だけを閉じ、囲むモーダルには伝えない | Esc 1 回でモーダルごと閉じない（APG: Esc は一覧を閉じる） |
+| 選択中の値を選び直したときは一覧を閉じるだけにし、`onValueChange` を呼ばない（`SearchableSelectField` も同じ。#7706） | ネイティブの select と同じ。知らせると、値の変更で下の段の入力・取得した情報を消す画面が、何も変わっていないのに失う。選び直しに意味がある欄（図の「放射状」の中心の替え、変わった対象の条件の作り直し）だけが `onReselect` を渡す |
 
 - E2E で一覧を引くときは、フィールドを囲む要素ではなく `page.getByRole("listbox", { name: "<ラベル>" })` で引きます（一覧は body の直下、モーダルの中ならモーダルの直下にあります）。
 - 一覧は `position: fixed` です。`transform` / `filter` / `contain` を持つ要素（固定の containing block）をモーダルの外枠にすると位置がずれるため、モーダルの中央寄せは flex で行います（`ConfirmDialog` と同じ）。

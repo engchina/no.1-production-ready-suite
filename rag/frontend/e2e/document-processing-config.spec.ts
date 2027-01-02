@@ -103,6 +103,8 @@ async function mockWorkspace(
     previewFails?: boolean;
     recipeCount?: number;
     reprocessing?: Pick<DocumentRecipeView, "config_revision" | "materialized_revision" | "searchable" | "reprocessing_changed_fields">;
+    /** 始められる最も遅い工程の判定と、その判定に使う処理後ファイル（#7700）。 */
+    startPhase?: Partial<Pick<DocumentRecipeView, "preprocess_artifact" | "latest_start_phase" | "start_phase_reason">>;
     /** プレビュー結果の chunk に足す metadata(例: 親子階層の親の ID と本文)。 */
     previewChunkMetadata?: Record<string, string>;
     /** 保存済みの chunk を 1 件返し、その metadata に足す値(例: 以前の版の縮退の印)。 */
@@ -143,6 +145,7 @@ async function mockWorkspace(
       searchable: status === "INDEXED",
       needs_reprocessing: Boolean(options.reprocessing),
       ...options.reprocessing,
+      ...options.startPhase,
       error_message: null,
       steps: recipeSteps(status),
       created_at: "2026-06-15T00:00:00Z",
@@ -369,6 +372,56 @@ test("再処理が必要な理由をクリックとキーボードで確認で�
   const box = await tip.boundingBox();
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual((await page.viewportSize())!.width);
+});
+
+// #7700: 前の設定の成果物を使う工程は、始める工程を添えて押せなくする。判定と理由は backend の値。
+const changedParser = {
+  preprocess_artifact: {
+    derivation_id: "derivation-1",
+    converter_name: null,
+    converter_version: null,
+    page_map: {},
+    warnings: [],
+    profile: "office_to_pdf",
+    converted: true,
+    source_content_type: null,
+    source_sha256: null,
+    object_storage_path: "local://prepared/policy.pdf",
+    content_type: "application/pdf",
+    sha256: null,
+    file_name: "policy__prepared.pdf",
+  },
+  latest_start_phase: "EXTRACT",
+  start_phase_reason: "文書解析の設定が変わっています。抽出から再処理してください。",
+} satisfies Partial<DocumentRecipeView>;
+
+test("設定が変わった工程より後からの再処理は、理由を出して押せなくする（#7700）", { tag: "@responsive" }, async ({ page }) => {
+  const state = await mockWorkspace(page, { startPhase: changedParser });
+  await page.goto("/documents/doc-1");
+  const panel = page.getByRole("region", { name: "処理レシピ", exact: true });
+  await panel.getByRole("button", { name: /^その他の操作/ }).click();
+
+  const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+  for (const name of ["Chunk から再処理", "Embedding / 索引を再処理"]) {
+    await expect(item(name)).toHaveAttribute("aria-disabled", "true");
+    await expect(item(name)).toHaveAccessibleDescription(/^文書解析の設定が変わっています。\s*抽出から再処理してください。$/);
+  }
+  await item("Chunk から再処理").click({ force: true });
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(state.ingestionPosts()).toBe(0);
+  await expectNoPageOverflow(page);
+
+  await expect(item("ファイル準備から再処理")).not.toHaveAttribute("aria-disabled", "true");
+  await item("抽出から再処理").click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+});
+
+test("確認待ちの間に設定が変わったら、承認を押せなくして始める工程を示す（#7700）", { tag: "@responsive" }, async ({ page }) => {
+  await mockWorkspace(page, { documentStatus: "REVIEW", startPhase: changedParser });
+  await page.goto("/documents/doc-1");
+  await expect(page.getByTestId("document-action-result")).toContainText(changedParser.start_phase_reason);
+  await expect(page.getByRole("button", { name: /承認/ }).first()).toBeDisabled();
+  await expectNoPageOverflow(page);
 });
 
 test("旧形式の再処理情報では版の差と現在の検索状態を伝える", async ({ page }) => {
