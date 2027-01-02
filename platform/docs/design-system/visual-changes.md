@@ -459,6 +459,8 @@ QA に事前共有してください。
 | 431 | **Wiki 検索の一覧の抜粋の表を「セル / セル」の行で出す**（#7767。検索結果と、詳細の「構成」） | 表が `\| 係 \| 担当曜日 \| \| --- \|` の記号の並びで続いて出る → 根拠のカードと同じ「セル / セル」の行で出し、表のある抜粋だけ 3 行にする。表でない抜粋は変わらない（2 行） | 記号の並びでは読めず、表の前に見出しがあると 2 行では値が見えないため |
 | 432 | **実行の詳細の「承認」で、判断した人を表示名で出す**（#7753。共通の実行の詳細） | ログイン ID（自動の処理は「system」） → 承認の画面と同じ表示名、自動の処理は「システム（自動）」、削除した利用者は「名前（削除済み）」か「（削除済みのユーザー）」。判断の直後に名前を読み直すまでは、判断した人の行を出さない |
 | 433 | **会話で使っているプロファイルと違うファイルの質問を断り、「新しい会話」でそのまま送れる**（#7716。共通のチャット。3 製品） | 黙って別の検索・回答プロファイルで答える → 送信の失敗の表示に「選んだファイルは、この会話で使っている検索・回答プロファイルのものではありません。…」を出す。送れなかった質問は「新しい会話」を押すと消える → 空の入力欄に戻る | 1 つの会話の回答に、違うプロファイルのものが混ざらないようにするため（[D-7716](../../../agent/docs/decisions/D-7716-thread-profile-fixed.md)） |
+| 434 | **権限管理の検索欄・閉じたナビの区分・画面の読み込みの文を 3 製品でそろえる**（#7788） | NL2SQL の検索欄「ロール名・権限で検索」→「ロール・権限・対象で絞り込み」。RAG の閉じた区分の読み上げ「現在のページを含む」→「現在地を含む」。NL2SQL の「画面を読み込んでいます…」→ 末尾の「…」なし | 同じ部品の文を製品の辞書が上書きしていた。文は共通の部品の既定 1 か所に置く |
+| 435 | **「用語・同義語」の書き出し中も、フォーカスの枠を押したボタンに残す**（#7791。NL2SQL） | 押すとフォーカスが外れ、終わっても戻らない → 処理中も終わった後も、押したボタンにフォーカスの枠が残る。ボタンの色とスピナーは変わらない | ux-contracts/buttons.md §8。`loading` のボタンに `disabled` を重ねない |
 
 確認カードの質問見出しは、青い外枠を表示しない。読み上げのための自動フォーカスと操作部品のキーボードフォーカス表示は維持する（#3118）。
 
@@ -466,6 +468,7 @@ QA に事前共有してください。
 
 | 対象 | 変更 |
 |---|---|
+| `SidebarLabels` / `PageLoadingState`（#7788） | **非互換。** `SidebarLabels` の `sectionContainsActive` を**削除**（文は `Sidebar` が持つ。渡していた所は消す）。`PageLoadingState` の `label` は**省略可**になり、既定は「画面を読み込んでいます」 |
 | `ChatLayout` / `ChatComposer` / `ChatShareButton`（#7676） | **非互換。** `ChatLayout` の `download` は `ChatDownloadMenu` でなく `{ onDownload, disabled? }`、`share` / `remove` は `{ button, action, panel? }`（`ChatLayoutAction`）を受ける。`ChatShareButton` を**削除**し、`useChatShare` に置き換える。`ChatComposer` に `settings`・`narrowPlaceholder`、`FieldActionRow` に `inline`、`useChatHistoryActions` に `deleteAction` を追加。**新規 export** `ChatComposerSettings` / `chatModelSummary` |
 | `ClampedText`（#7681） | **省略可の prop** `onClampedChange` を足した。渡さなければ今までと同じ |
 | `createUiStore` / `Sidebar` / `productLinks`（#7351） | **非互換。** `createUiStore()` は引数を取らない（`CreateUiStoreOptions` を**削除**。保存の key は `UI_STORAGE_KEY` の 1 つ。製品ごとの前の保存は読まない）。`Sidebar` に `products?: ProductLink[]`、`SidebarLabels` に `switchProduct?` を追加。**新規 export** `productLinks` / `ProductId` / `ProductLink`。`@production-ready/system-settings` の `QUESTION_TEMPLATES_NAV_ITEM` を**削除**し、`aiUseNavItems` に置き換える |

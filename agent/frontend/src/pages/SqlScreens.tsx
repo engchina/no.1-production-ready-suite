@@ -11,7 +11,6 @@ import { SchemaRefreshCoordinator } from "@production-ready/system-settings/sql-
 
 import { MENU_PERMISSIONS } from "@/lib/permissions";
 import { APP_ROUTES } from "@/lib/routes";
-import { t } from "@/lib/i18n";
 
 const Nl2SqlWorkbench = lazy(() =>
   import("@production-ready/system-settings/sql-screens/Nl2SqlWorkbench").then((module) => ({ default: module.Nl2SqlWorkbench }))
@@ -52,7 +51,7 @@ function useSqlContextId() {
 export function SqlScreens() {
   const { hasPermission } = useAuth();
   const contextId = useSqlContextId();
-  const loading = <PageLoadingState label={t("app.route.loading")} operationKey="route-loading" testId="route-loading" />;
+  const loading = <PageLoadingState operationKey="route-loading" testId="route-loading" />;
   if (contextId === null) return loading;
   return (
     <TraceDetailsLabelsProvider labels={NL2SQL_TRACE_DETAILS_LABELS}>

@@ -24,7 +24,6 @@ export function GlossaryRulesPage() {
         idPrefix: "glossary-rules",
         panelId: "glossary-rules-panel-globalTerms",
         fileTestId: "glossary-rules-panel-heading-file",
-        disableExportWhileExporting: true,
         text: {
           title: t("nav.glossaryRules"),
           subtitle: t("glossary.subtitle"),

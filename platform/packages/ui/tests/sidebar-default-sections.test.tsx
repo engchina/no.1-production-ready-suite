@@ -33,7 +33,6 @@ const labels = {
   aria: "サイドナビゲーション",
   expand: "サイドバーを展開",
   collapse: "サイドバーを折りたたむ",
-  sectionContainsActive: "現在のページを含む",
   sectionToggleExpand: (section: string) => `${section} を展開`,
   sectionToggleCollapse: (section: string) => `${section} を折りたたむ`,
 };

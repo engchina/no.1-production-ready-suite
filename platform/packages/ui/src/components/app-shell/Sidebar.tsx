@@ -13,6 +13,9 @@ import { useNavDrawer, useSidebarCollapsed } from "./nav-drawer";
 import { nextMenuIndex } from "./PageHeader";
 import { revealInNav } from "./sidebar-reveal";
 
+/** 閉じた区分に今の画面があることの文（読み上げ名と印のツールチップ。3 製品で同じ。#7788）。 */
+const SECTION_CONTAINS_ACTIVE = "現在地を含む";
+
 export interface SidebarProps {
   /** ナビ構成（解決済みラベル）。 */
   sections: NavSection[];
@@ -224,7 +227,7 @@ export function Sidebar({
                   aria-controls={regionId}
                   aria-label={
                     collapsedWithActive
-                      ? `${labels.sectionToggleExpand(section.title)}（${labels.sectionContainsActive}）`
+                      ? `${labels.sectionToggleExpand(section.title)}（${SECTION_CONTAINS_ACTIVE}）`
                       : sectionExpanded
                         ? labels.sectionToggleCollapse(section.title)
                         : labels.sectionToggleExpand(section.title)
@@ -240,7 +243,7 @@ export function Sidebar({
                       <span
                         className="h-1.5 w-1.5 shrink-0 rounded-full bg-sidebar-indicator forced-colors:bg-[Highlight]"
                         aria-hidden
-                        title={labels.sectionContainsActive}
+                        title={SECTION_CONTAINS_ACTIVE}
                       />
                     ) : null}
                   </span>

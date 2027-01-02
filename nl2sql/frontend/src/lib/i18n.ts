@@ -156,12 +156,10 @@ const nl2sqlJa = {
   "app.title": "Production Ready NL2SQL",
   "app.sidebarTitle.line1": "Production Ready",
   "app.sidebarTitle.line2": "NL2SQL",
-  "app.route.loading": "画面を読み込んでいます…",
 
   "nav.sidebar.aria": "サイドナビゲーション",
   "nav.sidebar.expand": "サイドバーを展開",
   "nav.sidebar.collapse": "サイドバーを折りたたむ",
-  "nav.section.containsActive": "現在地を含む",
   "nav.section.toggle.collapse": "{section} を折りたたむ",
   "nav.section.toggle.expand": "{section} を展開",
 
@@ -308,9 +306,6 @@ const nl2sqlJa = {
   "security.roles.subtitle": "ロールごとにメニューの利用権限を設定します。",
   "security.permissions.subtitle": "ロールごとに画面と業務プロファイルの利用権限を設定します。",
   "security.permissions.listHint": "ロールを選ぶと、付与している機能権限の件数と業務プロファイルを確認できます。",
-  // placeholder は欄の幅に収める（375px・狭い列。#1891）。機能権限・業務プロファイルの名前でも絞り込める。
-  "security.permissions.searchPlaceholder": "ロール名・権限で検索",
-  "security.permissions.formHint": "保存すると、このロールのユーザーに次の操作から反映されます。",
   "security.roles.listHint": "検索・並び替え・行アクションから対象ロールを確認できます。",
   "security.roles.workspaceLabel": "ロール一覧と詳細作業領域",
   "security.roles.taskPanelLabel": "ロール管理タスク",

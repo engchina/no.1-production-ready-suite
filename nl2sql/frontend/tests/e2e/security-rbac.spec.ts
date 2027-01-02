@@ -496,8 +496,7 @@ test("ユーザー・ロール・権限管理の一覧の検索欄は見える�
   for (const [kind, placeholder] of [
     ["users", "名前・ID・所属・ロールで絞り込み"],
     ["roles", "ロール名・説明で絞り込み"],
-    // NL2SQL の権限管理は製品の画面で、絞り込む対象が共通の画面と違う。
-    ["permissions", "ロール名・権限で検索"],
+    ["permissions", "ロール・権限・対象で絞り込み"],
   ] as const) {
     await page.goto(`/settings/security/${kind}`);
     const toolbar = page.getByTestId(`security-${kind}-toolbar`);
@@ -3334,6 +3333,14 @@ test("SYSTEM_ADMIN は権限管理で業務プロファイル利用権限を設�
     .filter({ hasText: "SQL 利用者" });
   // 一覧の業務プロファイルの列は選択済みの件数（A 型。#4635）。
   await expect(queryRoleRow.getByTestId("security-permissions-target-summary")).toHaveText("1 件");
+  // 一覧は、ロール・機能権限・対象（業務プロファイル）のどの名前でも絞り込める（#7788）。
+  const roleSearch = page.getByTestId("security-permissions-toolbar").getByRole("searchbox", { name: "検索", exact: true });
+  for (const word of ["SQL 利用者", "業務プロファイル参照", "標準プロファイル"]) {
+    await roleSearch.fill(word);
+    await expect(page.getByTestId("security-permissions-grid").locator("tbody tr"), word).toHaveCount(1);
+    await expect(queryRoleRow, word).toBeVisible();
+  }
+  await roleSearch.fill("");
   // 行の名前のリンクから全幅のエディタを開く。
   await queryRoleRow.getByRole("link").click();
   await expect(page.getByTestId("security-permissions-editor")).toBeVisible();
