@@ -1,453 +1,90 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Download, RefreshCw } from "lucide-react";
+import { BookOpen } from "lucide-react";
 
-import {
-  apiErrorMessage,
-  Button,
-  DEFAULT_PAGE_SIZE,
-  EmptyState,
-  toast,
-  type DataTableColumn,
-  type DataTableSort,
-  ListToolbar,
-  PageHeader,
-  PageBody,
-  ProcessingIndicator,
-  PagedDataTable,
-  useConfirm,
-} from "@production-ready/ui";
+import type { DataTableSort } from "@production-ready/ui";
 
-import { OperationErrorBanner, PageNotice } from "@production-ready/system-settings/sql-screens/components/page-notice";
-import { FileDropzone } from "@production-ready/system-settings";
-import { apiFetch, apiGet, isAbortError } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { listCountLabels, listScrollLabel } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
-import { useWorkspacePaging } from "@/lib/use-workspace-paging";
-import { LEARNING_MATERIAL_MAX_BYTES, XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
-import { downloadBlob } from "../components/DbAdminShared";
-import { DbManagementLoadingSkeleton, DbObjectManagementPanelShell, DbObjectPanelHeader, ScrollablePreviewText } from "../components/DbObjectManagementShared";
+import { ScrollablePreviewText } from "../components/DbObjectManagementShared";
+import { LearningMaterialPage } from "../components/LearningMaterialPage";
 import type { LegacyLearningMaterialData } from "../types";
 
-const GLOSSARY_RULES_ID = "glossary-rules";
-
-type LegacyBusyAction = "import" | "export" | null;
-
-export function GlossaryRulesPage() {
-  const [legacyMaterial, setLegacyMaterial] = useState<LegacyLearningMaterialData>({
-    glossary: {},
-    rules: [],
-  });
-  const [loading, setLoading] = useState(false);
-  // 取込と書き出しで、スピナーを出すのは操作した側だけにする（同じ処理のスピナーは 1 つ。messaging §3.7、#416）。
-  const [legacyBusyAction, setLegacyBusyAction] = useState<LegacyBusyAction>(null);
-  const legacyBusy = legacyBusyAction !== null;
-  // danger（原因+対処）のみ Banner で常設表示。成功の「瞬間」は toast で 1 回通知する（messaging-spec §9 P1）。
-  // ページ先頭の案内は、登録内容の読み込みの失敗だけ。
-  const [errorText, setErrorText] = useState<string | null>(null);
-  // 取込・出力の失敗は操作ごとの文で、押した操作の行の直下に出す（messaging.md §3.3・§10.1。#6213）。
-  const [operationError, setOperationError] = useState<{ kind: "import" | "export"; error: unknown } | null>(null);
-  const [lastLoadedAt, setLastLoadedAt] = useState("");
-  // 読込に失敗したか。一度も取得できていないときは、件数 0・空の案内を出さない（取得の失敗を空と取り違えさせない。#953）。
-  const [loadFailed, setLoadFailed] = useState(false);
-  const confirm = useConfirm();
-  const [legacyTermsFilename, setLegacyTermsFilename] = useState("");
-  const loadSequence = useRef(0);
-  const loadControllerRef = useRef<AbortController | null>(null);
-  const initialLoadStartedRef = useRef(false);
-  const cleanupTimerRef = useRef<number | null>(null);
-
-  const legacyTerms = useMemo(
-    () =>
-      Object.entries(legacyMaterial.glossary).map(([term, definition]) => ({
-        term,
-        definition,
-      })),
-    [legacyMaterial.glossary]
-  );
-
-  const load = async (announce = false) => {
-    if (loading || legacyBusy) return;
-    loadControllerRef.current?.abort();
-    const sequence = loadSequence.current + 1;
-    loadSequence.current = sequence;
-    setLoading(true);
-    setErrorText(null);
-    const controller = new AbortController();
-    loadControllerRef.current = controller;
-    try {
-      const legacyData = await apiGet<LegacyLearningMaterialData>(
-        "/api/nl2sql/legacy-learning-material",
-        { signal: controller.signal }
-      );
-      if (controller.signal.aborted || sequence !== loadSequence.current) return;
-      setLegacyMaterial(legacyData);
-      setLastLoadedAt(new Date().toISOString());
-      setLoadFailed(false);
-      if (announce) {
-        toast.success(t("common.action.refreshed"));
-      }
-    } catch (err) {
-      if (isAbortError(err) || controller.signal.aborted || sequence !== loadSequence.current) {
-        return;
-      }
-      setLoadFailed(true);
-      setErrorText(apiErrorMessage(err, t("glossary.error.load")));
-    } finally {
-      if (loadControllerRef.current === controller) loadControllerRef.current = null;
-      if (sequence === loadSequence.current) setLoading(false);
-    }
-  };
-
-  // 初回ロードは mount 時だけ行う。最新の load を commit 時に ref へ入れて呼ぶ（load は毎レンダーで作り直される）。
-  const loadRef = useRef(load);
-  useLayoutEffect(() => {
-    loadRef.current = load;
-  });
-  useEffect(() => {
-    if (cleanupTimerRef.current !== null) {
-      window.clearTimeout(cleanupTimerRef.current);
-      cleanupTimerRef.current = null;
-    }
-    if (!initialLoadStartedRef.current) {
-      initialLoadStartedRef.current = true;
-      void loadRef.current();
-    }
-    return () => {
-      cleanupTimerRef.current = window.setTimeout(() => {
-        cleanupTimerRef.current = null;
-        loadSequence.current += 1;
-        loadControllerRef.current?.abort();
-      }, 0);
-    };
-  }, []);
-
-  const unavailable = loadFailed && !lastLoadedAt;
-
-  const importLegacyTerms = async (file: File) => {
-    if (loading || legacyBusy) return;
-    // 取込は登録済みの用語・同義語をすべて置き換える。0 件と分かっているとき以外は確認する
-    // （上書きは確認ダイアログ。messaging.md §3、#953）。
-    if (unavailable || legacyTerms.length > 0) {
-      const ok = await confirm({
-        title: t("glossary.importConfirm.title"),
-        description: unavailable
-          ? t("glossary.importConfirm.descriptionUnknown", { filename: file.name })
-          : t("glossary.importConfirm.description", { count: legacyTerms.length, filename: file.name }),
-        confirmLabel: t("glossary.importConfirm.confirm"),
-        tone: "danger",
-        dismissOnOverlay: false,
-      });
-      if (!ok) return;
-    }
-    loadSequence.current += 1;
-    loadControllerRef.current?.abort();
-    setLegacyTermsFilename(file.name);
-    setLegacyBusyAction("import");
-    setErrorText(null);
-    setOperationError(null);
-    try {
-      const data = await uploadLegacyLearningMaterialFile(file);
-      setLegacyMaterial(data);
-      setLastLoadedAt(new Date().toISOString());
-      setLoadFailed(false);
-      toast.success(t("glossary.message.legacyImported", { terms: Object.keys(data.glossary).length }));
-    } catch (err) {
-      setOperationError({ kind: "import", error: err });
-    } finally {
-      setLegacyBusyAction(null);
-    }
-  };
-
-  const exportLegacyTerms = async () => {
-    if (loading || legacyBusy) return;
-    setLegacyBusyAction("export");
-    setErrorText(null);
-    setOperationError(null);
-    try {
-      const filename = "terms.xlsx";
-      const response = await apiFetch("/api/nl2sql/legacy-learning-material/terms/export.xlsx", {
-        headers: { Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
-      });
-      if (!response.ok) throw new Error(t("glossary.error.exportMaterial"));
-      downloadBlob(filename, await response.blob());
-      toast.success(t("common.action.downloaded"));
-    } catch (err) {
-      setOperationError({ kind: "export", error: err });
-    } finally {
-      setLegacyBusyAction(null);
-    }
-  };
-
-  return (
-    <>
-      <PageHeader
-        title={t("nav.glossaryRules")}
-        subtitle={t("glossary.subtitle")}
-        actions={[
-          {
-            id: "refresh",
-            kind: "utility",
-            label: t("common.action.refresh"),
-            icon: RefreshCw,
-            onClick: () => load(true),
-            loading,
-            disabled: legacyBusy,
-          },
-        ]}
-      />
-      <PageBody className="grid">
-        <PageNotice notice={errorText ? { tone: "danger", message: errorText } : null} />
-
-        <DbObjectManagementPanelShell
-          id="glossary-rules-panel-globalTerms"
-          labelledBy="glossary-rules-panel-heading"
-          idPrefix={GLOSSARY_RULES_ID}
-          ariaLabel={t("glossary.globalTerms.workspace")}
-          processing={
-            loading && lastLoadedAt ? (
-              <ProcessingIndicator
-                active
-                label={t("common.processing.refreshing")}
-                operationKey="glossary-rules-refresh"
-                placement="workspace"
-                testId="glossary-rules-workspace-processing"
-                activityIcon="none"
-              />
-            ) : undefined
-          }
-        >
-          <GlobalMaterialPanel
-            headingId="glossary-rules-panel-heading"
-            title={t("glossary.globalTerms.title")}
-            description={t("glossary.globalTerms.hint")}
-            importLabel={t("glossary.globalTerms.import")}
-            exportLabel={t("glossary.globalTerms.export")}
-            filename={legacyTermsFilename}
-            busyAction={legacyBusyAction}
-            disabled={loading || legacyBusy}
-            loading={loading && !lastLoadedAt}
-            unavailable={unavailable}
-            rows={legacyTerms}
-            onImport={(file) => void importLegacyTerms(file)}
-            onExport={() => void exportLegacyTerms()}
-            actionResult={
-              <OperationErrorBanner
-                error={operationError?.error}
-                operation={t(
-                  operationError?.kind === "export" ? "glossary.error.exportMaterial" : "glossary.error.importMaterial"
-                )}
-                testId="glossary-rules-operation-error"
-              />
-            }
-          />
-        </DbObjectManagementPanelShell>
-      </PageBody>
-    </>
-  );
-}
-
-async function uploadLegacyLearningMaterialFile(
-  file: File
-): Promise<LegacyLearningMaterialData> {
-  const form = new FormData();
-  form.append("file", file);
-  const response = await apiFetch("/api/nl2sql/legacy-learning-material/terms/import", {
-    method: "POST",
-    body: form,
-    headers: { Accept: "application/json" },
-  });
-  const payload = (await response.json().catch(() => ({}))) as {
-    data?: LegacyLearningMaterialData;
-    error?: unknown;
-    detail?: unknown;
-    error_messages?: unknown;
-  };
-  if (!response.ok || !payload.data) {
-    throw new Error(importErrorMessage(payload, t("glossary.error.importMaterial")));
-  }
-  return payload.data;
-}
-
-function importErrorMessage(
-  payload: { error?: unknown; detail?: unknown; error_messages?: unknown },
-  fallback: string
-): string {
-  if (Array.isArray(payload.error_messages) && payload.error_messages.length > 0) {
-    return payload.error_messages.map(String).join(" ");
-  }
-  const message = payload.error ?? payload.detail;
-  return typeof message === "string" && message.trim() ? message : fallback;
-}
-
-function GlobalMaterialPanel({
-  headingId,
-  title,
-  description,
-  importLabel,
-  exportLabel,
-  filename,
-  busyAction,
-  disabled,
-  loading,
-  unavailable,
-  rows,
-  onImport,
-  onExport,
-  actionResult,
-}: {
-  headingId: string;
-  title: string;
-  description: string;
-  importLabel: string;
-  exportLabel: string;
-  filename: string;
-  busyAction: LegacyBusyAction;
-  disabled: boolean;
-  loading: boolean;
-  /** 一度も取得できないまま読込に失敗した（件数・空の案内を出さない）。 */
-  unavailable: boolean;
-  rows: Array<{ term: string; definition: string }>;
-  onImport: (file: File) => void;
-  onExport: () => void;
-  /** 取込・出力の結果（失敗）。押した操作の行の直下に出す（messaging.md §3.3・§10.1。#6213）。 */
-  actionResult?: ReactNode;
-}) {
-  return (
-    <section className="grid min-w-0 content-start gap-block">
-      <DbObjectPanelHeader
-        headingId={headingId}
-        title={title}
-        description={description}
-        icon={BookOpen}
-      />
-      <FileDropzone
-        label={importLabel}
-        labelAside={
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            icon={Download}
-            loading={busyAction === "export"}
-            disabled={disabled}
-            onClick={onExport}
-          >
-            {exportLabel}
-          </Button>
-        }
-        accept={XLSX_TEMPLATE_FILE_FORMATS.accept}
-        selectedText={filename}
-        formatLabel={XLSX_TEMPLATE_FILE_FORMATS.formatLabel}
-        maxBytes={LEARNING_MATERIAL_MAX_BYTES}
-        icon="spreadsheet"
-        required
-        disabled={disabled}
-        loading={busyAction === "import"}
-        dataTestId={`${headingId}-file`}
-        onFiles={([file]) => onImport(file)}
-      />
-      {actionResult}
-      {loading ? (
-        <DbManagementLoadingSkeleton
-          idPrefix="glossary-terms"
-          ariaLabel={t("glossary.globalTerms.loading")}
-          variant="list"
-          rows={6}
-          // 初回の読込は PageHeader の「再読み込み」の loading がスピナーを出す（同じ処理のスピナーは 1 つ。
-          // messaging §3.7、#416）。
-          activityIcon="none"
-        />
-      ) : unavailable ? (
-        // 取得の失敗を「データがありません」（空）と取り違えさせない。再試行はヘッダーの「最新情報を取得」（#953）。
-        <div className="rounded-md border border-border bg-surface p-frame" data-testid="glossary-terms-unavailable">
-          <EmptyState title={t("glossary.unavailable.title")} hint={t("glossary.unavailable.hint")} />
-        </div>
-      ) : (
-        <GlobalPreviewTable rows={rows} />
-      )}
-    </section>
-  );
-}
+const termsOf = (data: LegacyLearningMaterialData) =>
+  Object.entries(data.glossary).map(([term, definition]) => ({ term, definition }));
 
 /** 既定は取り込んだファイルの順（番号の昇順）。見出しで並べ替えても、番号はファイルの順の位置のまま（#7461）。 */
 const TERM_DEFAULT_SORT: DataTableSort = { key: "number", direction: "asc" };
 const TERM_SORT_KEYS = ["number", "term"];
 
-type NumberedTerm = { term: string; definition: string; number: number };
-
-function GlobalPreviewTable({
-  rows,
-}: {
-  rows: Array<{ term: string; definition: string }>;
-}) {
-  // ページ番号・表示件数・並べ替えは作業状態に残す（再読込・画面の移動のあとも同じページに戻る。#1891・#7461）。
-  const paging = useWorkspacePaging("glossaryTermsPaging", DEFAULT_PAGE_SIZE, TERM_SORT_KEYS);
-  const sort = paging.sort ?? TERM_DEFAULT_SORT;
-  const columns: Array<DataTableColumn<NumberedTerm>> = [
-    {
-      key: "number",
-      header: t("glossary.preview.rowNumber"),
-      sortable: true,
-      sortValue: (row) => row.number,
-      align: "right",
-      headerClassName: "w-20",
-      className: "tabular-nums text-fg-muted",
-      render: (row) => <span data-testid="glossary-terms-row-number">{row.number}</span>,
-    },
-    {
-      key: "term",
-      header: "TERM",
-      sortable: true,
-      sortValue: (row) => row.term,
-      headerClassName: "w-32 sm:w-56",
-      className: "align-middle font-sans [overflow-wrap:anywhere]",
-      render: (row) => <span data-testid="glossary-term-preview-cell">{row.term}</span>,
-    },
-    {
-      key: "definition",
-      header: "DEFINITION",
-      className: "min-w-0 align-top text-sm",
-      render: (row) => (
-        <ScrollablePreviewText testId="glossary-definition-preview-text">{row.definition}</ScrollablePreviewText>
-      ),
-    },
-  ];
-  // 番号は取り込んだファイルの順の通し番号。
-  const numberedRows = rows.map((row, index): NumberedTerm => ({ ...row, number: index + 1 }));
-
-  if (rows.length === 0) {
-    return (
-      <div className="rounded-md border border-border bg-surface p-frame">
-        <EmptyState title={t("glossary.legacy.empty")} hint={t("glossary.legacy.emptyHint")} />
-      </div>
-    );
-  }
-
+export function GlossaryRulesPage() {
   return (
-    <div className="grid gap-action" data-testid="glossary-terms-preview">
-      {/* 件数はツールバーの ListCount 1 か所（見出しのバッジに出さない。#1891）。 */}
-      <ListToolbar
-        count={{ total: rows.length, labels: listCountLabels() }}
-        testId="glossary-terms-toolbar"
-      />
-      <PagedDataTable
-        columns={columns}
-        rows={numberedRows}
-        sort={sort}
-        onSortChange={paging.setSort}
-        getRowKey={(row) => row.number}
-        tableClassName="w-full table-fixed"
-        // セルが最大 15rem まで高くなるので、実測の 10 行ではなく共通の高さの上限で止める（page-archetypes.md の例外
-        // 「長い文章を持つ一覧」。#4636）。
-        viewport="bounded"
-        scrollAriaLabel={listScrollLabel(t("glossary.preview.scrollLabel"))}
-        page={paging.page}
-        onPageChange={paging.setPage}
-        pageSize={paging.pageSize}
-        onPageSizeChange={paging.setPageSize}
-        paginationAriaLabel={t("glossary.pagination.label")}
-        paginationTestId="glossary-terms-pagination"
-      />
-    </div>
+    <LearningMaterialPage
+      material={{
+        resource: "terms",
+        rowsOf: termsOf,
+        icon: BookOpen,
+        idPrefix: "glossary-rules",
+        panelId: "glossary-rules-panel-globalTerms",
+        fileTestId: "glossary-rules-panel-heading-file",
+        disableExportWhileExporting: true,
+        text: {
+          title: t("nav.glossaryRules"),
+          subtitle: t("glossary.subtitle"),
+          panelTitle: t("glossary.globalTerms.title"),
+          hint: t("glossary.globalTerms.hint"),
+          workspace: t("glossary.globalTerms.workspace"),
+          loading: t("glossary.globalTerms.loading"),
+          import: t("glossary.globalTerms.import"),
+          export: t("glossary.globalTerms.export"),
+          unavailableTitle: t("glossary.unavailable.title"),
+          unavailableHint: t("glossary.unavailable.hint"),
+          loadError: t("glossary.error.load"),
+          importError: t("glossary.error.importMaterial"),
+          exportError: t("glossary.error.exportMaterial"),
+          confirmTitle: t("glossary.importConfirm.title"),
+          confirmDescription: (count, filename) => t("glossary.importConfirm.description", { count, filename }),
+          confirmDescriptionUnknown: (filename) => t("glossary.importConfirm.descriptionUnknown", { filename }),
+          confirmLabel: t("glossary.importConfirm.confirm"),
+          imported: (terms) => t("glossary.message.legacyImported", { terms }),
+        },
+        table: {
+          idPrefix: "glossary-terms",
+          pagingField: "glossaryTermsPaging",
+          sortKeys: TERM_SORT_KEYS,
+          defaultSort: TERM_DEFAULT_SORT,
+          empty: t("glossary.legacy.empty"),
+          emptyHint: t("glossary.legacy.emptyHint"),
+          scrollLabel: t("glossary.preview.scrollLabel"),
+          paginationLabel: t("glossary.pagination.label"),
+          columns: [
+            {
+              key: "number",
+              header: t("glossary.preview.rowNumber"),
+              sortable: true,
+              sortValue: (row) => row.number,
+              align: "right",
+              headerClassName: "w-20",
+              className: "tabular-nums text-fg-muted",
+              render: (row) => <span data-testid="glossary-terms-row-number">{row.number}</span>,
+            },
+            {
+              key: "term",
+              header: "TERM",
+              sortable: true,
+              sortValue: (row) => row.term,
+              headerClassName: "w-32 sm:w-56",
+              className: "align-middle font-sans [overflow-wrap:anywhere]",
+              render: (row) => <span data-testid="glossary-term-preview-cell">{row.term}</span>,
+            },
+            {
+              key: "definition",
+              header: "DEFINITION",
+              className: "min-w-0 align-top text-sm",
+              render: (row) => (
+                <ScrollablePreviewText testId="glossary-definition-preview-text">{row.definition}</ScrollablePreviewText>
+              ),
+            },
+          ],
+        },
+      }}
+    />
   );
 }
