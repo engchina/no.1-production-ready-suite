@@ -508,7 +508,7 @@ export function ApprovalsPage() {
                         <ApprovalFact
                           label={t("approval.decidedBy")}
                           value={
-                            actorDisplayName(selected.approval.decided_by, selected.user_display_names) ??
+                            actorDisplayName(selected.approval.decided_by, selected.user_display_names?.[selected.approval.decided_by ?? ""]) ??
                             t("approval.notRecorded")
                           }
                         />

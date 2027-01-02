@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from contextlib import suppress
 from typing import Any
 
 import pytest
@@ -114,7 +115,8 @@ def world(monkeypatch: pytest.MonkeyPatch, rag: FakeProductMcp) -> Iterator[_Wor
         runs = world.repository._runs
         for run_id in [key for key, run in runs.items() if run.agent_id == AGENT]:
             runs.pop(run_id)
-    runtime_repository.delete_agent(AGENT)
+    with suppress(KeyError):
+        runtime_repository.delete_agent(AGENT)
 
 
 def _texts(data: dict[str, Any]) -> list[tuple[str, str]]:
@@ -171,6 +173,16 @@ def test_shared_person_sees_only_the_branch_up_to_the_shared_time(world: _World)
     )
     data = world.data()
     assert data["title"] == "後で付けた名前" and _texts(data)[-1] == ("後の質問", "後の回答")
+
+
+def test_shared_chat_closes_when_its_agent_is_deleted(world: _World) -> None:
+    """業務 Agent を削除すると、本人は会話を読めるが、共有された人は開けない（D-7699）。"""
+    assert world.share().status_code == 200
+    assert world.shared().status_code == 200
+    assert world.call("admin", "DELETE", f"/agents/{AGENT}").status_code == 200
+    for name, status in (("owner", 200), ("viewer", 404), ("other", 404)):
+        assert world.call(name, "GET", f"/threads/{THREAD}").status_code == status, name
+    assert world.shared().status_code == 404
 
 
 def test_shared_title_follows_the_thread_title_without_the_withdrawn_question(
@@ -455,6 +467,70 @@ def test_evidence_of_the_shown_sentences_is_kept(world: _World) -> None:
         {"text": text, "chunk_ids": [f"{READABLE}:c1"]}
         for text in ("1 文目。", "（権限の無い根拠） も参照する文。")
     ]
+
+
+def test_lines_with_the_same_text_are_hidden_when_one_source_is_hidden(world: _World) -> None:
+    """同じ文字の根拠の行が別の根拠を指すとき、1 つでも見られなければどれも出さない（#7758）。
+
+    残る行の根拠は、本文に出る順のまま返す。
+    """
+    same, kept = "根拠：同じ名前.pdf p.1", "根拠：残る資料.pdf p.2"
+    passages = [
+        {"text": same, "chunk_ids": [f"{HIDDEN}:c1"], "unresolved_chunk_ids": []},
+        {"text": kept, "chunk_ids": [f"{READABLE}:c1"], "unresolved_chunk_ids": []},
+        {"text": same, "chunk_ids": [f"{READABLE}:c1"], "unresolved_chunk_ids": []},
+        {
+            "text": kept,
+            "chunk_ids": [f"{READABLE}:c1"],
+            "unresolved_chunk_ids": [f"{READABLE}:c1"],
+        },
+    ]
+    text = f"一。\n{same}\n二。\n{kept}\n三。\n{same}\n四。\n{kept}"
+    world.first.artifacts = [
+        Artifact(name="回答", kind="answer", content={"text": text}),
+        Artifact(
+            name="回答の根拠",
+            kind="answer_evidence",
+            content={
+                "items": [_evidence(READABLE), _evidence(HIDDEN)],
+                "passages": passages,
+                "citation_lines": [same, kept],
+            },
+        ),
+    ]
+    world.share()
+    world.rag.unreadable_documents = {HIDDEN}
+    [shared] = world.data()["runs"]
+    answer, evidence = (item["content"] for item in shared["artifacts"])
+    assert answer["text"] == f"一。\n二。\n{kept}\n三。\n四。\n{kept}"
+    assert evidence["passages"] == [passages[1], passages[3]]
+    assert evidence["citation_lines"] == [kept]
+
+
+@pytest.mark.parametrize("unreadable", [set(), {HIDDEN}])
+def test_line_without_saved_evidence_follows_the_unrecorded_source_rule(
+    world: _World, unreadable: set[str]
+) -> None:
+    """根拠を保存していない行（`chunk_ids` なし）は、資料を全部見られる人にだけ残す（#7758）。"""
+    line = f"根拠：{READABLE}.pdf p.9"
+    world.first.artifacts = [
+        Artifact(name="回答", kind="answer", content={"text": f"一。\n{line}"}),
+        Artifact(
+            name="回答の根拠",
+            kind="answer_evidence",
+            content={
+                "items": [_evidence(READABLE), _evidence(HIDDEN)],
+                "passages": [{"text": line}],
+                "citation_lines": [line],
+            },
+        ),
+    ]
+    world.share()
+    world.rag.unreadable_documents = unreadable
+    [shared] = world.data()["runs"]
+    answer, evidence = (item["content"] for item in shared["artifacts"])
+    assert answer["text"] == ("一。" if unreadable else f"一。\n{line}")
+    assert evidence["passages"] == ([] if unreadable else [{"text": line}])
 
 
 @pytest.mark.parametrize("heading", UNREAD_TITLES)

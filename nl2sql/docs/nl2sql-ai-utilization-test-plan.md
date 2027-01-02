@@ -89,7 +89,7 @@ updated: 2026-12-30
 | QRY-015 | reset | 入力、結果、生成条件がある状態で「新しい質問を開始」 | 「未保存の入力を破棄しますか？」の確認の後に、質問・結果・生成条件・実行オプションが初期値に戻り、追跡中の job も消える（e2e: `nl2sql-workflows.spec.ts`〔AI 活用の 4 画面のリセット・生成条件の消去〕） | - |
 | QRY-016 | sample data import | catalog empty の状態で job が失敗し、進行状況の「サンプルデータを投入」を押す（サンプルデータの管理の権限があるとき） | `POST /api/nl2sql/sample-data/import` が `step=all`・confirmation `ADMIN_EXECUTE` で呼ばれ、「サンプルデータを投入しました。」の後に参照スキーマを読み直す。権限が無いと「サンプルデータを投入」は出ない（e2e: `nl2sql-workflows.spec.ts`、`security-rbac.spec.ts`〔権限が無いとき〕） | `api/sample-data-import.request.json` |
 | QRY-017 | feedback good | 実行結果ありで「アプリ内フィードバック」の「良い」を押す | `POST /api/nl2sql/feedback`（`rating: good`）が呼ばれ、「フィードバックを保存しました。」の通知が出る（e2e: `nl2sql-workflows.spec.ts`） | `api/feedback-good.request.json`、`mock-responses/feedback-good.success.json` |
-| QRY-018 | feedback bad 必須 | 「アプリ内フィードバック」で「利用者コメント（feedback_content）」を空のまま「違う」を押す | API を呼ばず、利用者コメントの欄に必須の文（`nl2sql.selectAiFeedbackAdd.requiresContent`）が出る（e2e: `nl2sql-workflows.spec.ts`） | `api/feedback-bad.request.json` |
+| QRY-018 | feedback bad 必須 | 「アプリ内フィードバック」で「利用者コメント」を空のまま「違う」を押す | API を呼ばず、利用者コメントの欄に必須の文（`nl2sql.selectAiFeedbackAdd.requiresContent`）が出る（e2e: `nl2sql-workflows.spec.ts`） | `api/feedback-bad.request.json` |
 
 ## 5. SELECT SQL を実行
 

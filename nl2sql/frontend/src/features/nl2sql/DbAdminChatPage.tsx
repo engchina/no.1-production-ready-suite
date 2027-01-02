@@ -49,6 +49,7 @@ import {
 import { useAuth } from "@/features/security/AuthProvider";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from "@/lib/api";
 import { t } from "@/lib/i18n";
+import { deletedUserLabel } from "@production-ready/system-settings";
 import { randomUuid } from "@production-ready/system-settings/sql-screens/lib/randomUuid";
 import { API_TIMEOUT_MS } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 
@@ -805,7 +806,7 @@ function DbAdminChatTurn({
       questionSender={
         turn.sender_display_name == null
           ? undefined
-          : t("chat.sentBy", { name: turn.sender_display_name || t("chat.historyOwnerMissing") })
+          : t("chat.sentBy", { name: turn.sender_display_name || deletedUserLabel() })
       }
       testId={`${TEST_ID}-turn`}
     >

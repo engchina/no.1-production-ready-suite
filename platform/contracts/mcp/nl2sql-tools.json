@@ -46,7 +46,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -111,7 +111,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -324,7 +324,7 @@
             "type": "object"
           },
           "RequirementQuestionOutput": {
-            "description": "利用者に確かめる 1 つの項目（表・列は物理名）。",
+            "description": "利用者に確かめる 1 つの項目（表・列の物理名は refs）。",
             "properties": {
               "item_id": {
                 "title": "Item Id",
@@ -382,10 +382,15 @@
             "type": "object"
           },
           "ResultColumnMetadata": {
-            "description": "実行結果の列位置に結び付いた、確認済みの単位と物理参照元。",
+            "description": "実行結果の列位置に結び付いた、列の型と、確認済みの単位・物理参照元。",
             "properties": {
               "name": {
                 "title": "Name",
+                "type": "string"
+              },
+              "data_type": {
+                "default": "",
+                "title": "Data Type",
                 "type": "string"
               },
               "unit": {
@@ -434,7 +439,7 @@
         "description": "契約の `Nl2SqlJobResult`（Agent の `external_nl2sql_*` がそのまま通す）。",
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -928,7 +933,7 @@
             "type": "integer"
           },
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "title": "Schema Version",
             "type": "integer"
           }
@@ -1022,7 +1027,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1045,7 +1050,7 @@
     {
       "name": "nl2sql_query",
       "title": "業務データの照会",
-      "description": "質問から SELECT SQL を生成して実行し、結果の行を返します。SQL を作る前に、足りない情報・明確でない情報を確かめます（SQL の生成前の確認）。確かめる項目があれば SQL を作らずに status=needs_clarification と requirement.question（質問・候補・理由。表・列は物理名）を 1 つだけ返すので、利用者に聞いてから requirement_session_id と answer を付けて呼び直します。確認と SQL の生成・実行が wait_seconds 内に終わらなければ job_id を返すので、nl2sql_get_job で続きを取ります。",
+      "description": "質問から SELECT SQL を生成して実行し、結果の行を返します。SQL を作る前に、足りない情報・明確でない情報を確かめます（SQL の生成前の確認）。確かめる項目があれば SQL を作らずに status=needs_clarification と requirement.question（質問・候補・理由。表・列の物理名は refs）を 1 つだけ返すので、利用者に聞いてから requirement_session_id と answer を付けて呼び直します。確認と SQL の生成・実行が wait_seconds 内に終わらなければ job_id を返すので、nl2sql_get_job で続きを取ります。",
       "inputSchema": {
         "$defs": {
           "RequirementAnswerInput": {
@@ -1330,7 +1335,7 @@
             "type": "object"
           },
           "RequirementQuestionOutput": {
-            "description": "利用者に確かめる 1 つの項目（表・列は物理名）。",
+            "description": "利用者に確かめる 1 つの項目（表・列の物理名は refs）。",
             "properties": {
               "item_id": {
                 "title": "Item Id",
@@ -1388,10 +1393,15 @@
             "type": "object"
           },
           "ResultColumnMetadata": {
-            "description": "実行結果の列位置に結び付いた、確認済みの単位と物理参照元。",
+            "description": "実行結果の列位置に結び付いた、列の型と、確認済みの単位・物理参照元。",
             "properties": {
               "name": {
                 "title": "Name",
+                "type": "string"
+              },
+              "data_type": {
+                "default": "",
+                "title": "Data Type",
                 "type": "string"
               },
               "unit": {
@@ -1440,7 +1450,7 @@
         "description": "契約の `Nl2SqlJobResult`（Agent の `external_nl2sql_*` がそのまま通す）。",
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1756,7 +1766,7 @@
         },
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"
@@ -1863,7 +1873,7 @@
       "outputSchema": {
         "properties": {
           "schema_version": {
-            "default": 8,
+            "default": 9,
             "description": "出力の形の版（変わったら上がる）。",
             "title": "Schema Version",
             "type": "integer"

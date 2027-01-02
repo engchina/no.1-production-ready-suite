@@ -9,6 +9,7 @@ import {
   ResultCell,
   resultSummaryText,
   isNumericResultColumn,
+  readableResultDates,
   resultRowsToCsv,
   type ResultTableColumn,
 } from "../src/components/data/result-table";
@@ -338,5 +339,37 @@ describe("ResultCell の全文の開閉（#4826）", () => {
     act(() => root.render(<ResultCell value={"長い値".repeat(100)} variant="preview" />));
     expect(container.querySelector("button")).toBeNull();
     expect(container.querySelector("span")?.className).toContain("truncate");
+  });
+});
+
+describe("日付・日時の列（D-7694）", () => {
+  const types: ResultTableColumn[] = [
+    { name: "D", type: "DATE" },
+    { name: "TS", type: "TIMESTAMP" },
+    { name: "TZ", type: "TIMESTAMP WITH TIME ZONE" },
+    { name: "TEXT" },
+  ];
+  const source = [
+    ["2026-11-05T00:00:00", "2026-11-05T00:00:00", "2026-11-05T00:00:00+09:00", "2026-11-05T00:00:00"],
+    ["2026-11-06T00:00:00", "2026-11-05T13:45:00.120000", "2026-11-05T13:45:00-05:00", "2026-11-05T13:45:00"],
+    [null, null, null, null],
+  ];
+
+  it("全部の値が 0 時の列は日付だけ、ほかは日時にし、時差と秒未満は残す。型の無い列は変えない", () => {
+    expect(readableResultDates(types, source)).toEqual([
+      ["2026-11-05", "2026-11-05 00:00:00", "2026-11-05 00:00:00+09:00", "2026-11-05T00:00:00"],
+      ["2026-11-06", "2026-11-05 13:45:00.12", "2026-11-05 13:45:00-05:00", "2026-11-05T13:45:00"],
+      [null, null, null, null],
+    ]);
+    expect(types.map((column, index) => isNumericResultColumn(source, index, column.type))).toEqual([false, false, false, false]);
+  });
+
+  it("画面と CSV が同じ形になる", () => {
+    const onDownloadCsv = vi.fn();
+    act(() => root.render(<ResultTable columns={types} rows={source} onDownloadCsv={onDownloadCsv} testId="dates" />));
+    const cells = [...container.querySelectorAll("tbody tr")[1].querySelectorAll("td")].map((cell) => cell.textContent);
+    expect(cells).toEqual(["2026-11-06", "2026-11-05 13:45:00.12", "2026-11-05 13:45:00-05:00", "2026-11-05T13:45:00"]);
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="dates-csv"]')!.click());
+    expect(onDownloadCsv.mock.calls[0][0]).toContain("2026-11-06,2026-11-05 13:45:00.12,2026-11-05 13:45:00-05:00,2026-11-05T13:45:00");
   });
 });

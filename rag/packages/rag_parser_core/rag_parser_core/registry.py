@@ -26,6 +26,8 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from email import policy
+from email.encoders import encode_base64
+from email.message import EmailMessage
 from email.parser import BytesParser
 from html.parser import HTMLParser
 from io import BytesIO, StringIO
@@ -46,7 +48,7 @@ from rag_parser_core.extraction import (
     heading_level_from_prefix,
     numbered_heading,
 )
-from rag_parser_core.input_errors import input_error_code
+from rag_parser_core.input_errors import input_error_code, is_encrypted_office
 from rag_parser_core.language.text import text_patterns
 from rag_parser_core.parsed_table import (
     HEADER_CELL_KEY,
@@ -949,7 +951,9 @@ def _external_adapter_result(
         if backend == "xml_tree_json":
             return _xml_tree_json_adapter_result(source_bytes)
     except Exception as exc:
-        input_error = input_error_code(exc)
+        input_error = (
+            "password_protected" if is_encrypted_office(source_bytes) else input_error_code(exc)
+        )
         logger.exception(
             "external parser adapter failed",
             extra={
@@ -1260,6 +1264,62 @@ def _html_full_document_input(source_bytes: bytes) -> tuple[bytes, bool]:
     return text.encode("utf-8"), True
 
 
+def _email_with_attachment_charsets(source_bytes: bytes) -> bytes:
+    """文字コードの指定が無いテキストの添付に、原本から判定した文字コードを付ける(#7724)。
+
+    unstructured は ``text/*`` の添付を文字列で取り出す。Python の ``email`` は ``charset`` が無いと
+    ASCII で復号し、読めないバイトを置換文字にするので、渡す前に付ける。付ける添付が無ければ
+    原本をそのまま返す。
+    """
+    # ヘッダーは原本の折り返しのまま書き戻す。
+    message = BytesParser(policy=policy.default.clone(refold_source="none")).parsebytes(
+        source_bytes
+    )
+    if not _label_attachment_charsets(message):
+        return source_bytes
+    for part in message.walk():
+        # 書き戻すと本文の CR が LF になるので、CR を含む部分は Base64 にして中身を保つ。
+        if part.is_multipart() or str(part["Content-Transfer-Encoding"]).lower() == "base64":
+            continue
+        payload = part.get_payload(decode=True)
+        if isinstance(payload, bytes) and b"\r" in payload:
+            del part["Content-Transfer-Encoding"]
+            part.set_payload(payload)
+            encode_base64(part)
+    return message.as_bytes()
+
+
+def _label_attachment_charsets(message: EmailMessage) -> bool:
+    """添付(添付されたメールの中の添付も)に文字コードを付け、1 つでも付けたら True。"""
+    labeled = False
+    for part in message.iter_attachments():
+        if part.get_content_type() == "message/rfc822":
+            labeled = _label_attachment_charsets(part.get_content()) or labeled
+        elif part.get_content_maintype() == "text" and not part.get_param("charset"):
+            payload = part.get_payload(decode=True)
+            encoding = _non_ascii_text_encoding(payload) if isinstance(payload, bytes) else None
+            if encoding is not None:
+                part.set_param("charset", encoding)
+                labeled = True
+    return labeled
+
+
+def _non_ascii_text_encoding(data: bytes) -> str | None:
+    """``decode_source_text`` と同じ判定の文字コード。ASCII だけか、判定できなければ None。"""
+    if data.isascii():
+        return None
+    try:
+        data.decode("utf-8-sig")
+        return "utf-8-sig"
+    except UnicodeDecodeError:
+        match = detect_text_match(data)
+        return match.encoding if match is not None else None
+
+
+def _is_email_source(extension: str, normalized_content_type: str) -> bool:
+    return extension == ".eml" or normalized_content_type == "message/rfc822"
+
+
 def _unstructured_adapter_result(
     source_bytes: bytes,
     *,
@@ -1290,6 +1350,11 @@ def _unstructured_adapter_result(
     )
     if main_expanded:
         partition_kwargs.update(encoding="utf-8", skip_headers_and_footers=False)
+    if _is_email_source(
+        (source_profile.extension if source_profile is not None else "") or "",
+        _normalized_content_type_for_parser(content_type),
+    ):
+        partition_bytes = _email_with_attachment_charsets(partition_bytes)
     utf8_text = _utf8_partition_text(partition_bytes, source_profile, content_type)
     if utf8_text is not None:
         partition_bytes = utf8_text
@@ -2316,10 +2381,8 @@ def _unstructured_partition_kwargs(
     )
     extension = (source_profile.extension if source_profile is not None else "") or ""
     kwargs: dict[str, object] = {}
-    if (
-        source_format(extension, normalized_content_type) == "text"
-        or extension == ".eml"
-        or normalized_content_type == "message/rfc822"
+    if source_format(extension, normalized_content_type) == "text" or _is_email_source(
+        extension, normalized_content_type
     ):
         # テキストの本文(.eml のテキストの本文も同じ partition_text で読む)。#7662。
         kwargs["paragraph_grouper"] = group_text_paragraphs

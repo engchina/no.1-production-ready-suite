@@ -56,7 +56,7 @@ describe("DocumentPreview", () => {
     expect(ready.querySelector('[data-testid="preview-highlight-status"]')).not.toBeNull();
   });
 
-  it("理由のある失敗は理由と再試行、ページを描けないときは iframe、URL も無ければ取得できない案内", () => {
+  it("理由のある失敗は理由と再試行、ページを描けないときは内蔵の表示を開かず、案内とダウンロード（#7660）", () => {
     const failed = html(
       <DocumentPreview
         kind="pdf"
@@ -67,11 +67,12 @@ describe("DocumentPreview", () => {
     expect(failed.textContent).toContain("原文のファイルが保存先にありません。");
     expect(failed.textContent).toContain("再試行");
 
-    const iframe = html(<DocumentPreview kind="pdf" fileName="a.pdf" pages={{ status: "fallback" }} iframeUrl="/a.pdf" />);
-    expect(iframe.querySelector("iframe")?.getAttribute("src")).toBe("/a.pdf");
-
-    const none = html(<DocumentPreview kind="pdf" fileName="a.pdf" pages={{ status: "ready", pages: [] }} />);
-    expect(none.textContent).toContain("プレビューを取得できませんでした。");
+    for (const pages of [{ status: "fallback" as const }, { status: "ready" as const, pages: [] }]) {
+      const unrenderable = html(<DocumentPreview kind="pdf" fileName="a.pdf" pages={pages} downloadUrl="/a.pdf?download" />);
+      expect(unrenderable.querySelector("iframe")).toBeNull();
+      expect(unrenderable.textContent).toContain("このファイルはプレビューできません。ダウンロードして確認してください。");
+      expect(unrenderable.querySelector("a[download]")?.getAttribute("href")).toBe("/a.pdf?download");
+    }
   });
 
   it("画像は 1 枚のビューア、本文は読み込みの表示、表示できない形式は案内とダウンロード", () => {

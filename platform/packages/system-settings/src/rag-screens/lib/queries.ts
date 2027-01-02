@@ -232,7 +232,7 @@ export function useRegenerateDocumentContentSummary() {
 }
 
 /** 文書の1〜3件の独立処理レシピ。 */
-/** PDF のページ画像プレビュー用のページ一覧。描けないファイル（422）は再試行せず iframe に戻す。 */
+/** PDF のページ画像プレビュー用のページ一覧。描けないファイル（422）は案内を出すので、自動では再試行しない。 */
 export function useDocumentPreviewPages(
   id: string | null,
   options: {

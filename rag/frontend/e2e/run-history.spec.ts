@@ -366,7 +366,7 @@ test.describe("実行履歴", { tag: "@responsive" }, () => {
       await expect(page.getByTestId("run-row-run-1").locator("[data-run-history-compact-meta]")).toBeHidden();
       await expect(table.getByRole("columnheader", { name: "実行者" })).toBeVisible();
       await expect(table.getByRole("columnheader", { name: "開始日時" })).toBeVisible();
-      // 自分の行は「自分」、引けない利用者は UUID を出さずに「削除済みのユーザー」。
+      // 自分の行は「自分」、引けない利用者は UUID を出さずに「（削除済みのユーザー）」。
       await expect(page.getByTestId("run-row-run-1")).toContainText("自分");
       await expect(page.getByTestId("run-row-run-2")).toContainText("利用者 2");
       await expect(page.getByTestId("run-row-run-3")).toContainText("（削除済みのユーザー）");

@@ -19,6 +19,7 @@ import {
   matchesQuery,
 } from "@production-ready/ui";
 
+import { deletedUserLabel } from "../users-roles/userDisplayName";
 import { ApiKeysTable } from "./ApiKeysTable";
 import { apiKeyProductNames, apiKeysTranslator, type ApiKeysMessages } from "./messages";
 import { API_KEYS_ADMIN_QUERY_KEY, API_KEYS_QUERY_KEY, type ApiKey, type ApiKeysAdminApi } from "./types";
@@ -59,7 +60,7 @@ export function ApiKeysAdminPage({ api, messages }: ApiKeysAdminPageProps) {
     const ok = await confirm({
       title: t("apiKeys.revokeTitle", { name: key.name }),
       description: t("apiKeys.revokeOwnerDescription", {
-        owner: key.owner_display_name || t("apiKeys.deletedUser"),
+        owner: key.owner_display_name || deletedUserLabel(),
         products: apiKeyProductNames(key.products, t),
       }),
       confirmLabel: t("apiKeys.revoke"),

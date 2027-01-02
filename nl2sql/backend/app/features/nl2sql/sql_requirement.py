@@ -38,7 +38,7 @@ from typing import Any, Literal
 
 from pr_backend_core.observability.model_purpose import call_with_model_purpose
 from pr_backend_core.text_match import match_key
-from pydantic import BaseModel, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlglot import exp, parse_one
 from sqlglot.errors import ParseError
 
@@ -441,7 +441,12 @@ class _LlmItem(BaseModel):
     status: Literal["confirmed", "inferred", "missing", "ambiguous"]
     reason_ja: str
     question_ja: str
-    answer_kind: Literal["single_select", "multi_select", "free_text"]
+    answer_kind: Literal["single_select", "multi_select", "free_text"] = Field(
+        description=(
+            "question_ja への答え方。candidates から 1 つだけ選ぶ問いは single_select、"
+            "いくつでも選べる問いは multi_select、candidates の無い問いは free_text。"
+        )
+    )
     source: _SourceLiteral
     tables: list[str]
     columns: list[str]
@@ -579,6 +584,8 @@ class TableInfo:
     table_type: str
     columns: dict[str, ColumnInfo] = field(default_factory=dict)
     primary_key: list[str] = field(default_factory=list)
+    # 出典を確かめた概念の名前（コメントの無い表の選択肢の名前に使う。#7688・#7696）。
+    concept_name: str = ""
     # 外部キーで別の表を参照する（明細・取引の表になりやすい。件数は読まないため Schema
     # だけで判断する）。
     references_other_tables: bool = False
@@ -642,6 +649,14 @@ class RequirementContext:
         if table is None:
             return key
         return f"{table.key}（{table.logical_name}）" if _has_label(table) else table.key
+
+    def table_label(self, key: str) -> str:
+        """選択肢に先に出す業務の名前（論理名・コメント・概念の名前。無ければ物理名）。"""
+
+        table = self.tables.get(key)
+        if table is None:
+            return key
+        return (table.logical_name.strip() if _has_label(table) else table.concept_name) or key
 
     def column_display(self, key: str) -> str:
         table_key = self.column_lookup.get(key, "")
@@ -761,6 +776,7 @@ def build_requirement_context(
         if len(table_keys) == 1:
             column_lookup[column_name] = table_keys[0]
 
+    _set_concept_names(tables, ontology, view)
     relationships = _approved_relationships(catalog_tables, tables, ontology, view)
     profile_context = {
         "name": profile.name,
@@ -818,6 +834,27 @@ def build_requirement_context(
         table_lookup=table_lookup,
         column_lookup=column_lookup,
     )
+
+
+def _set_concept_names(
+    tables: Mapping[str, TableInfo],
+    ontology: SchemaOntology | None,
+    view: ProfileOntologyView | None,
+) -> None:
+    """公開版の概念のうち、出典を確かめた名前（`qa_synonyms`。#7688）を表に付ける。"""
+
+    if ontology is None or view is None:
+        return
+    visible = set(view.node_ids)
+    for node in ontology.nodes:
+        names = node.metadata.get("qa_synonyms")
+        if node.id not in visible or not names:
+            continue
+        for mapping in node.physical_mappings:
+            ref = mapping.object_ref
+            table = tables.get(catalog_match_key(ref.owner, ref.object_name))
+            if table is not None and not mapping.column_refs and not table.concept_name:
+                table.concept_name = str(names[0])
 
 
 def _column_policies(
@@ -1465,6 +1502,8 @@ def _validated_item(
             if status in _CLEAR:
                 status = RequirementStatus.AMBIGUOUS
         reasons.append("マスクされた列の値は AI が推測しません。値を入力してください。")
+    if section == RequirementSection.FROM:
+        _name_table_candidates(candidates, context)
     period: RequirementPeriod | None = None
     if raw.period is not None:
         raw_date_column = llm_text(raw.period.date_column)
@@ -1646,6 +1685,51 @@ def _validated_candidate(
     )
     candidate.refs_ja = refs_text(context, tables=tables, columns=columns)
     return candidate
+
+
+def _name_table_candidates(
+    candidates: Sequence[RequirementCandidate], context: RequirementContext
+) -> None:
+    """「使う表」の選択肢は、業務の名前を先に、物理名を補足にする（#7696）。
+
+    同じ名前の選択肢が並ぶときは、名前にも物理名を添えて区別する。表が決まらない選択肢と、同じ表を
+    指す選択肢は、モデルの名前のままにする。
+    """
+
+    targets = [tuple(candidate.tables) for candidate in candidates]
+    labels = ["、".join(context.table_label(key) for key in tables) for tables in targets]
+    for candidate, tables, label in zip(candidates, targets, labels, strict=True):
+        if not tables or targets.count(tables) > 1:
+            continue
+        physical = "、".join(tables)
+        notes = [] if label == physical else [physical]
+        if labels.count(label) > 1:
+            label, notes = f"{label}（{physical}）", []
+        if candidate.description_ja and candidate.description_ja not in label:
+            notes.append(candidate.description_ja)
+        candidate.label_ja = label
+        candidate.description_ja = "：".join(notes)
+
+
+def _table_candidates(
+    item_key: str, keys: Iterable[str], context: RequirementContext
+) -> list[RequirementCandidate]:
+    """業務プロファイルの表を「使う表」の選択肢にする。"""
+
+    candidates = [
+        RequirementCandidate(
+            id=stable_ontology_id("requirement_candidate", item_key, key),
+            label_ja=context.table_label(key),
+            description_ja=context.tables[key].comment,
+            evidence_ja="業務プロファイルの対象の表",
+            source=RequirementSource.SCHEMA,
+            tables=[key],
+            refs_ja=context.table_display(key),
+        )
+        for key in list(keys)[:_MAX_CANDIDATES]
+    ]
+    _name_table_candidates(candidates, context)
+    return candidates
 
 
 def _human_text(value: str, context: RequirementContext) -> str:
@@ -1853,21 +1937,12 @@ def _ensure_from(
         )
         items.append(target)
     if not target.candidates:
-        target.candidates = [
-            RequirementCandidate(
-                id=stable_ontology_id("requirement_candidate", target.key, info.key),
-                label_ja=context.table_display(info.key),
-                description_ja=info.comment,
-                evidence_ja="業務プロファイルの対象の表",
-                source=RequirementSource.SCHEMA,
-                tables=[info.key],
-                refs_ja=context.table_display(info.key),
-            )
-            for info in list(context.tables.values())[:_MAX_CANDIDATES]
-        ]
+        # 表の一覧から選ぶときは、つないで使う表をいくつでも選べるようにする。モデルが候補つきで
+        # 返した問いは、モデルの選択の数のままにする（#7696）。
+        target.candidates = _table_candidates(target.key, context.tables, context)
+        target.answer_kind = RequirementAnswerKind.MULTI_SELECT
     if target.candidates:
         target.status = RequirementStatus.AMBIGUOUS
-        target.answer_kind = RequirementAnswerKind.MULTI_SELECT
 
 
 def _include_referenced_tables(items: list[RequirementItem], context: RequirementContext) -> None:
@@ -1946,18 +2021,7 @@ def _offer_from_candidates(items: list[RequirementItem], context: RequirementCon
         if current is None or _names_table(context.question, current):
             continue
         keys = [current.key, *(key for key in context.tables if key != current.key)]
-        item.candidates = [
-            RequirementCandidate(
-                id=stable_ontology_id("requirement_candidate", item.key, key),
-                label_ja=context.table_display(key),
-                description_ja=context.tables[key].comment,
-                evidence_ja="業務プロファイルの対象の表",
-                source=RequirementSource.SCHEMA,
-                tables=[key],
-                refs_ja=context.table_display(key),
-            )
-            for key in keys[:_MAX_CANDIDATES]
-        ]
+        item.candidates = _table_candidates(item.key, keys, context)
         item.answer_kind = RequirementAnswerKind.SINGLE_SELECT
 
 
@@ -3610,6 +3674,22 @@ def _ensure_physical_names(draft: SqlRequirementDraft, context: RequirementConte
 # ---------------------------------------------------------------------------
 
 
+def _table_answer(candidate: RequirementCandidate, context: RequirementContext) -> str:
+    """選んだ「使う表」を、確かめた要件（SQL の生成と再検査が読む）に残す文にする。
+
+    選択肢は業務の名前で見せるが、要件には物理名を残す。モデルが付けた名前（同じ表を指す選択肢の
+    区別など）は、名前も残す。
+    """
+
+    physical = refs_text(context, tables=candidate.tables, columns=[])
+    name = "、".join(context.table_label(key) for key in candidate.tables)
+    if physical and candidate.label_ja in {name, f"{name}（{'、'.join(candidate.tables)}）"}:
+        return physical
+    if not physical or physical in candidate.label_ja:
+        return candidate.label_ja
+    return f"{candidate.label_ja}（{physical}）"
+
+
 def apply_answer(
     draft: SqlRequirementDraft,
     *,
@@ -3667,6 +3747,10 @@ def apply_answer(
         if period is not None:
             item.period = period.model_copy(deep=True)
         item.answer_ja = "、".join(candidate.label_ja for candidate in selected)
+        if item.section == RequirementSection.FROM:
+            item.value_ja = item.answer_ja = "、".join(
+                _table_answer(candidate, context) for candidate in selected
+            )
         if item.section == RequirementSection.JOIN and item.tables:
             _merge_join_tables(updated.items, item.tables)
     else:

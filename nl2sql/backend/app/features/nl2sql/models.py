@@ -755,9 +755,12 @@ class SafetyReport(BaseModel):
 
 
 class ResultColumnMetadata(BaseModel):
-    """実行結果の列位置に結び付いた、確認済みの単位と物理参照元。"""
+    """実行結果の列位置に結び付いた、列の型と、確認済みの単位・物理参照元。"""
 
     name: str
+    # DB が返した日付・日時の列の型（`DATE`・`TIMESTAMP`・`TIMESTAMP WITH (LOCAL) TIME ZONE`）。
+    # 値は ISO 8601 のまま渡し、見せ方は読み手が型で決める。ほかの型は空（D-7694）。
+    data_type: str = ""
     unit: str | None = None
     unit_status: Literal["known", "unknown"] = "unknown"
     provenance: list[str] = Field(default_factory=list)
@@ -1006,6 +1009,8 @@ class DbAdminImportTabularRequest(AdminExecutionConfirmation):
     mode: str = "create"
     preview: bool = False
     column_types: dict[str, str] = Field(default_factory=dict)
+    column_names: dict[str, str] = Field(default_factory=dict)
+    """自動で付けた列名 → 利用者が直した列名。"""
 
     @field_validator("column_types")
     @classmethod
@@ -3216,6 +3221,8 @@ class CsvImportColumn(BaseModel):
 
     source_name: str
     column_name: str
+    default_column_name: str = ""
+    """見出しから自動で付けた列名。`column_names`・`column_types` の key に使う（#7689）。"""
     data_type: str
     nullable: bool = True
 

@@ -43,7 +43,6 @@ export const CHAT_SHARING_MESSAGES = {
   receivedEmpty: "共有された会話はありません",
   receivedPager: "共有された会話のページ",
   receivedMeta: "{date}・{name}",
-  ownerMissing: "（削除済みのユーザー）",
   conversationLoading: "会話を読み込んでいます",
   conversationFailed: "会話を読み込めませんでした。",
   noticeTitle: "{name} さんの会話です（閲覧のみ）",

@@ -20,7 +20,7 @@ import pytest
 from fastapi import HTTPException, Request
 from pr_backend_core.api import OffsetParams
 from pr_system_settings.audit_log.records import AuditLogEntry
-from pr_system_settings.auth.domain import SYSTEM_ADMIN_ROLE_CODE, UserIdentity
+from pr_system_settings.auth.domain import SYSTEM_ADMIN_ROLE_CODE
 from pr_system_settings.auth.visibility import (
     OTHERS_CONTENT_FORBIDDEN_MESSAGE,
     OTHERS_CONTENT_FORBIDDEN_STATUS,
@@ -79,11 +79,8 @@ def _http(principal: Any, *, disconnected: bool = False) -> Request:
 
 
 class _Names:
-    def display_identities(self, user_uuids: list[str]) -> dict[str, UserIdentity]:
-        return {
-            uuid_: UserIdentity(user_uuid=uuid_, login_user_id=uuid_, display_name=f"{uuid_} さん")
-            for uuid_ in user_uuids
-        }
+    def display_names(self, user_uuids: list[str]) -> dict[str, str]:
+        return {uuid_: f"{uuid_} さん" for uuid_ in user_uuids}
 
 
 ADMIN = _principal("admin", admin=True)

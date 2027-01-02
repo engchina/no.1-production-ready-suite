@@ -48,6 +48,7 @@ _EVIDENCE_KEYS = (
     "binding",
     "references",
     "citation_lines",
+    "answer_format",
 )
 _FINISHED = frozenset({RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED})
 
@@ -204,11 +205,13 @@ def _without_hidden_sources(
     節ごと除く。
     """
     text = without_sections(text, {UNREAD_SECTIONS_HEADING, *vocabulary()["unread_section_titles"]})
-    bound = {
-        str(entry.get("text")): {str(chunk) for chunk in entry.get("chunk_ids") or []}
-        for entry in evidence.get("passages") or []
-        if isinstance(entry, Mapping)
-    }
+    bound: dict[str, set[str]] = {}
+    for entry in evidence.get("passages") or []:
+        if isinstance(entry, Mapping):
+            # 同じ文字の行が別の根拠を指すことがある。1 つでも見られなければ、その文字の行は除く。
+            bound.setdefault(str(entry.get("text")), set()).update(
+                str(chunk) for chunk in entry.get("chunk_ids") or []
+            )
     titles = cited_titles(text)
     sources = {
         *titles,

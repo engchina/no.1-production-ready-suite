@@ -14,6 +14,7 @@ import {
 import { usePersistedListPaging, type ListPagingKey } from "../lists/listPaging";
 import { orderedApiKeyProducts, type apiKeysTranslator } from "./messages";
 import type { ApiKey } from "./types";
+import { deletedUserLabel } from "../users-roles/userDisplayName";
 
 type Translate = ReturnType<typeof apiKeysTranslator>;
 
@@ -85,7 +86,7 @@ export function ApiKeysTable({
       sortValue: (key) => key.owner_display_name,
       narrow: "summary",
       className: "text-xs text-fg",
-      render: (key) => key.owner_display_name || t("apiKeys.deletedUser"),
+      render: (key) => key.owner_display_name || deletedUserLabel(),
     });
   }
   columns.push(

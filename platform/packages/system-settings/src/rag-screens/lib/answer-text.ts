@@ -57,6 +57,7 @@ const CITATION = /^根拠：/;
 export const REASONING_LABEL = "当てはめ：";
 const BULLET = /^・/;
 const NUMBERED = /^\d+\.\s/;
+const FENCE = /^(?:```|~~~)/;
 
 export type AnswerFormat = Readonly<Record<string, string>>;
 
@@ -81,6 +82,7 @@ function templatePattern(template: string, values: Record<string, string>): stri
   ).join("");
 }
 
+/** 回答エンジンの節の見出しの行か。 */
 function sectionTitle(line: string, format?: AnswerFormat): boolean {
   if (SECTION_TITLE.test(line)) return true;
   if (!format) return false;
@@ -92,6 +94,13 @@ function sectionTitle(line: string, format?: AnswerFormat): boolean {
   ) || Boolean(format.subquestion_heading_template && new RegExp("^" + templatePattern(
     format.subquestion_heading_template, { label: ".+?", text: ".+" }
   ) + "$").test(line));
+}
+
+/** 段落の行に共通する字下げと前後の空行を除く（入れ子の箇条書き・コードの字下げの差は残す）。 */
+function dedent(lines: readonly string[]): string {
+  const widths = lines.filter((line) => line.trim()).map((line) => line.length - line.trimStart().length);
+  const width = Math.min(...widths);
+  return lines.map((line) => line.slice(width)).join("\n").trim();
 }
 
 function nextNonEmptyLine(lines: readonly string[], start: number): string | undefined {
@@ -116,7 +125,7 @@ export function parseAnswerText(text: string, format?: AnswerFormat): AnswerText
   let citationOrdinal = 0;
   const isApplication = () => Boolean(section && [format?.applications_section, "資料をもとに導いた結論", "質問の条件への当てはめ"].includes(section.title));
   const flushParagraph = () => {
-    const joined = paragraph.join("\n").trim();
+    const joined = dedent(paragraph);
     const cited = paragraphCitations;
     paragraph = [];
     paragraphCitations = [];
@@ -143,8 +152,19 @@ export function parseAnswerText(text: string, format?: AnswerFormat): AnswerText
     if (value) reasoning.entry.reasoning = value;
     reasoning = null;
   };
+  // 節の前の本文のコードの囲みの中か。中の空行・箇条書き・根拠の行の形の行では区切らない（#7758）。
+  let fenced = false;
   for (const [lineIndex, raw] of lines.entries()) {
     const line = raw.trim();
+    const fence = !section && FENCE.test(line);
+    if (fenced || (fence && lines.slice(lineIndex + 1).some((next) => FENCE.test(next.trim())))) {
+      if (paragraphCitations.length) flushParagraph();
+      if (fence) fenced = !fenced;
+      // 番号は backend と同じく、本文のすべての根拠の行で数える。
+      if (citation.test(line)) citationOrdinal += 1;
+      paragraph.push(raw.trimEnd());
+      continue;
+    }
     const item: Extract<AnswerTextEntry, { kind: "item" }> | null = continued;
     continued = null;
     if (item && !line && nextNonEmptyLine(lines, lineIndex + 1)?.startsWith("|")) {
@@ -205,7 +225,8 @@ export function parseAnswerText(text: string, format?: AnswerFormat): AnswerText
       continue;
     }
     if (paragraphCitations.length) flushParagraph();
-    paragraph.push(line);
+    // 入れ子の箇条書きの字下げを残す（節の中の文は、行の中の Markdown だけを描くので要らない）。
+    paragraph.push(section ? line : raw.trimEnd());
   }
   closeReasoning();
   flushParagraph();

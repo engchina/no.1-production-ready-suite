@@ -1,6 +1,7 @@
 """実際の Unstructured の要素から section_path を作る回帰（#4741）。版を上げたら確かめる。"""
 
 import io
+from email import policy
 from email.message import EmailMessage
 from importlib import import_module
 from unittest.mock import create_autospec
@@ -219,3 +220,82 @@ def test_password_protected_pdf_is_not_reported_as_broken(monkeypatch: pytest.Mo
     result = run_external_adapter("unstructured", data.getvalue(), None, "application/pdf")
     assert result.extraction is None
     assert result.warnings == ("unstructured_adapter_password_protected",)
+
+
+ATTACHED_TEXT = "合成の添付の本文です。\r\n備品の貸出の手順をまとめました。"
+
+
+def _eml_with_attachment(data: bytes, content_type: str, *, nested: bool = False) -> bytes:
+    """添付の ``Content-Type`` を指定どおりに書いたメール（文字コードの指定のある添付つき）。"""
+    message = EmailMessage()
+    message["From"] = "sender@example.test"
+    message["Subject"] = "合成の件名"
+    message.set_content("合成のメールの本文です。")
+    message.add_attachment("別の資料の1行目\n別の資料の2行目\n", cte="8bit", filename="b.txt")
+    message.add_attachment(data, "application", "octet-stream", filename="添付の資料.txt")
+    list(message.iter_attachments())[-1].replace_header("Content-Type", content_type)
+    if nested:
+        outer = EmailMessage()
+        outer["From"] = "sender@example.test"
+        outer.set_content("転送します。")
+        outer.add_attachment(message)
+        message = outer
+    return message.as_bytes(policy=policy.SMTP)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp932"])
+@pytest.mark.parametrize("name", ["a.txt", "a.csv"])
+def test_attachment_without_charset_keeps_japanese(name: str, encoding: str, nested: bool) -> None:
+    """文字コードの指定が無いテキストの添付も、指定があるときと同じ本文になる（#7724）。"""
+    subtype = "csv" if name.endswith(".csv") else "plain"
+    data = ATTACHED_TEXT.encode(encoding)
+    content_type = f'text/{subtype}; name="{name}"'
+    texts = [
+        [element.text for element in _elements(eml, "message/rfc822", ".eml", "email")]
+        for eml in (
+            _eml_with_attachment(data, content_type, nested=nested),
+            _eml_with_attachment(data, f'{content_type}; charset="{encoding}"', nested=nested),
+        )
+    ]
+    assert texts[0] == texts[1]
+    assert "合成の添付の本文です。" in "".join(texts[0])
+    assert "\ufffd" not in "".join(texts[0])
+
+
+# 保護した OOXML の形: OLE の複合文書で、目録に EncryptedPackage がある（合成。中身は無い）。
+ENCRYPTED_OFFICE = (
+    bytes.fromhex("d0cf11e0a1b11ae1").ljust(512, b"\0")
+    + "EncryptedPackage\0".encode("utf-16-le").ljust(64, b"\0")
+    + (34).to_bytes(2, "little")
+)
+
+
+@pytest.mark.parametrize(
+    ("extension", "kind"),
+    [
+        (".docx", "wordprocessingml.document"),
+        (".xlsx", "spreadsheetml.sheet"),
+        (".pptx", "presentationml.presentation"),
+    ],
+)
+def test_password_protected_office_is_reported(extension: str, kind: str) -> None:
+    """パスワード付きの Office は、破損や内部の失敗ではなく保護が原因だと返す（#7725）。"""
+    content_type = f"application/vnd.openxmlformats-officedocument.{kind}"
+    warnings = []
+    for data in (ENCRYPTED_OFFICE, b"PK\x03\x04broken"):
+        profile = SourceProfile.model_construct(
+            extension=extension,
+            content_type=content_type,
+            modality=SourceModality.OFFICE,
+            content_sha256="0" * 64,
+            sanitized_file_name=f"synthetic{extension}",
+            unsupported_reason=None,
+        )
+        result = run_external_adapter(
+            "unstructured", data, source_profile=profile, content_type=content_type
+        )
+        assert result.extraction is None
+        warnings.append(result.warnings)
+    assert warnings[0] == ("unstructured_adapter_password_protected",)
+    assert warnings[1] != warnings[0]

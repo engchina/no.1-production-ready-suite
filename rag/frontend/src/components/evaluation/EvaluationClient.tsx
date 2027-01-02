@@ -41,6 +41,7 @@ import { type FormEvent, type ReactNode, createContext, useContext, useEffect, u
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 
+import { deletedUserLabel } from "@production-ready/system-settings";
 import { listCountProps, useClientListPaging } from "@production-ready/system-settings/rag-screens/lib/list-paging";
 import { DataLoadFailure } from "@production-ready/system-settings/rag-screens/DataLoadStates";
 import { ExpandedSwitch, SearchOptionSwitch } from "@production-ready/system-settings/rag-screens/search/ExpandedSwitch";
@@ -727,7 +728,7 @@ function EvaluationJobSection({
           t("evaluation.job.expanded", { value: t(job.expanded ? "search.expanded.on" : "search.expanded.off") }),
           t("evaluation.job.generateAnswer", { value: t(job.generate_answer ? "search.expanded.on" : "search.expanded.off") }),
           t("evaluation.job.answerModel", { model: job.answer_model_name ?? "—" }),
-          t("evaluation.job.actor", { actor: job.actor_display_name ?? "—" }),
+          t("evaluation.job.actor", { actor: job.actor_display_name === "" ? deletedUserLabel() : (job.actor_display_name ?? "—") }),
         ]}
       />
       {pollError ? (

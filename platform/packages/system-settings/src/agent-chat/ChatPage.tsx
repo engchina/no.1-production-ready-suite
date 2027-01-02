@@ -113,19 +113,18 @@ import {
   pendingClarificationKinds,
 } from "./answer-review";
 import { runAnswerEvidence } from "./answer-evidence";
-import { answerStructureTitles, structureAnswer } from "./answer-structure";
 import { chatSubmitProgressSteps } from "./chat-progress";
 import { RagAnswerReview, hasRagAnswer, type FileScopeActions } from "./RagAnswerReview";
 import { AnswerFeedback, UndeliveredFeedback } from "./AnswerFeedback";
 import { useAgentChatAttachments } from "./useAgentChatAttachments";
-import { AnswerEvidenceBlock, StructuredAnswer } from "./AnswerEvidenceView";
+import { AnswerEvidenceBlock, RunAnswerText } from "./AnswerEvidenceView";
 import { RunFileArtifacts } from "./FileArtifacts";
 import { SharedThread } from "./SharedThread";
 import { AnswerReviewPanel } from "./AnswerReview";
 import { ClarificationCancelActions, ClarificationCancelNote } from "./ClarificationCancel";
 import { ConfirmationRecordBubble, PendingConfirmationCard } from "./RunConfirmation";
 import { agentConfirmationRecords, pendingConfirmation, responseRecord } from "./confirmation";
-import { AnswerBody, OutputResultTable, ToolResultTable } from "./ResultTables";
+import { OutputResultTable, ToolResultTable } from "./ResultTables";
 import { t } from "./messages";
 import { ToolCallArguments } from "./shared";
 import { processFailureLabels, runFailure } from "./process-failure";
@@ -149,6 +148,7 @@ import { runStatusView } from "./status-labels";
 import { isNullableString, isString, useWorkspaceState } from "./workspace-state";
 import { isOwnDecision } from "./approval-decision";
 import { randomUuid } from "../sql-screens/lib/randomUuid";
+import { deletedUserLabel } from "../users-roles/userDisplayName";
 
 /**
  * 業務利用者のチャット（#768）。使ってよい業務 Agent を選んで会話する。1 往復が 1 Run で、
@@ -994,7 +994,9 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       void queryClient.invalidateQueries({ queryKey: ["threads"] });
     },
      // 他の利用者の会話（system_admin が見る）の名前は持ち主だけが変えられる。削除は出す（#3244）。
+    // 業務 Agent が使えない会話（履歴には並ばない）も、削除だけを出す（D-7699）。
     canRename: (item) =>
+      !conversationAgentUnavailable &&
       historyThreads.data?.items.find((thread) => thread.thread_id === item.id)?.owned !== false,
   });
 
@@ -1010,7 +1012,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
           ? // system_admin が見る他の利用者の会話には、利用者の表示名を添える（#1889）。
             t("chat.threads.owner", {
               meta: `${formatTime(item.updated_at)}・${t("chat.threads.turns", { count: item.run_count })}`,
-              name: item.actor_display_name || t("chat.threads.ownerMissing"),
+              name: item.actor_display_name || deletedUserLabel(),
             })
           : `${formatTime(item.updated_at)}・${t("chat.threads.turns", { count: item.run_count })}`,
         badge:
@@ -1096,6 +1098,8 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   const readOnlyThread =
     conversationAgentUnavailable ||
     (Boolean(currentThreadId) && (thread.data?.owned ?? listedOwned) === false);
+  // 業務 Agent が削除された・使えない自分の会話は、質問はできないが、ダウンロードと削除はできる（D-7699）。
+  const ownUnavailableThread = conversationAgentUnavailable && thread.data !== undefined && viewingOwnThread;
   // 分岐の切り替えの間は送らない（切り替える前の分岐に付けない。#7236）。
   const composerBlocked = running || waitingApproval || tryBlocked || branchSwitch.isPending;
   // 編集中は入力欄のモデルが編集する質問のものなので、再送信・確認の取り消し・質問し直しで送らない（#7236）。
@@ -1171,13 +1175,19 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         conversationTitleLoading={Boolean(currentThreadId)}
         download={
           // 他の利用者の会話と「試す」では出さない（持ち主だけ。#7302）。空の会話・回答の作成中は押せない。
-          readOnlyThread || tryTarget ? null : (
+          (readOnlyThread && !ownUnavailableThread) || tryTarget ? null : (
             <ChatDownloadMenu
               scope="conversation"
               disabled={!currentThreadId || !lastRunId || stoppable || branchSwitch.isPending}
               onDownload={(format) => agentApi.exportThread(currentThreadId ?? "", lastRunId ?? "", format)}
             />
           )
+        }
+        remove={
+          // 会話の履歴に並ばないので、履歴の行と同じ「削除」を上端の行に出す（D-7699）。
+          ownUnavailableThread && currentThreadId
+            ? historyActions.renderActions({ id: currentThreadId, title: currentThreadTitle ?? "" })
+            : undefined
         }
         share={
           // 自分の会話だけ。押せない間は「ダウンロード」と同じ。
@@ -1220,7 +1230,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 // 業務 Agent が削除された・使えない会話（#3356）は、その理由と続け方を出す。
                 labels={
                   conversationAgentUnavailable
-                    ? { title: t("chat.agentUnavailable.title"), message: t("chat.agentUnavailable.message") }
+                    ? { title: t("chat.agentUnavailable.title"), message: t(ownUnavailableThread ? "chat.agentUnavailable.ownMessage" : "chat.agentUnavailable.message") }
                     : undefined
                 }
                 testIdPrefix={conversationAgentUnavailable ? "chat-agent-unavailable" : undefined}
@@ -1404,7 +1414,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               latest={index === runs.length - 1 && !pending}
               // 閲覧だけの会話（#3244）では、確認への回答・確認の取り消しの操作・評価を出さない。
               readOnly={readOnlyThread}
-              downloadable={!readOnlyThread && !tryTarget}
+              downloadable={(!readOnlyThread || ownUnavailableThread) && !tryTarget}
               cancelDisabled={resendBlocked || threadLoading || threadFailed}
               onCancelClarification={cancelClarification}
               confirmationDisabled={
@@ -1430,7 +1440,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               // 持ち主以外（system_admin）が送った往復は、送った人の表示名を質問に添える（#1928）。
               sender={
                 run.id in senderNames
-                  ? t("chat.sender", { name: senderNames[run.id] || t("chat.threads.ownerMissing") })
+                  ? t("chat.sender", { name: senderNames[run.id] || deletedUserLabel() })
                   : undefined
               }
               // 承認したツールは Run の利用者の権限で実行するため、自分の会話でも、ほかの利用者（system_admin）が
@@ -1439,7 +1449,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               // 自分では操作できない待ちは、待っている相手（実行した system_admin）を出し、自分で質問し直せる（#1954）。
               waitingFor={
                 !runDecidable(run) && WAITING_STATUSES.has(run.status)
-                  ? run.executor_display_name || senderNames[run.id] || t("chat.threads.ownerMissing")
+                  ? run.executor_display_name || senderNames[run.id] || deletedUserLabel()
                   : undefined
               }
               onReask={capabilities.operateRuns && !readOnlyThread ? () => reaskAsSelf(run) : undefined}
@@ -1607,13 +1617,6 @@ function RunChatTurn({
   const missingOutput = !outputTable && outputMissing(run);
   // 回答の確認事項（回答の対応のバッジと、確かめた条件・確認待ちの質問・業務ガイド。#1286・#2361）。作成中は出さない。
   const review = ACTIVE_STATUSES.has(run.status) ? null : answerReview(run.artifacts);
-  // 回答の本文の節（要約 →「資料により確認できた事項」と根拠の行 →「資料から確認できなかった事項」。RAG 検索と
-  // 同じ形。#2328）。段落に根拠を結び付けられないときは今までの Markdown の描き方にする。
-  const answerBlocks = useMemo(
-    () =>
-      answer && evidence ? structureAnswer(answer, evidence, answerStructureTitles()) : null,
-    [answer, evidence]
-  );
   // 確認の取り消し（#1441・#1445）。取り消した往復には補足の文を、利用者の答えを待っている最後の回答には操作を出す。
   const cancelledKinds = cancelledClarificationKinds(run);
   // 回答前の確認（#1839）。答えていない確認は最後の往復だけにカードで出し、答えた内容は利用者の側に残す。
@@ -1665,17 +1668,7 @@ function RunChatTurn({
               ) : undefined
             }
           >
-            {answerBlocks ? (
-              <StructuredAnswer
-                runId={run.id}
-                blocks={answerBlocks}
-                evidence={evidence}
-                markdownHeadingLevel={4}
-                testId={`chat-answer-${run.id}`}
-              />
-            ) : (
-              <AnswerBody text={answer} headingLevel={4} testId={`chat-answer-${run.id}`} />
-            )}
+            <RunAnswerText runId={run.id} text={answer} evidence={evidence} headingLevel={4} testId={`chat-answer-${run.id}`} />
           </ChatAnswerBody>
   ) : null;
   return (

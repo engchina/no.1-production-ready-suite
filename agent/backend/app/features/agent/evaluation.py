@@ -893,8 +893,9 @@ class EvaluationJobItem(BaseModel):
     judge_fingerprint: str | None = None
     status: JobStatus
     summary: EvaluationSummary
-    # 評価を実行した利用者の表示名（一覧の API が入れる。引けなければ None。D-7494）。UUID は
-    # 名前を引くためだけに使い、応答には出さない。
+    # 評価を実行した利用者の表示名（一覧の API が入れる。D-7494）。
+    # 記録が無ければ None、削除済みは空。
+    # UUID は名前を引くためだけに使い、応答には出さない。
     created_by_user_uuid: str | None = Field(default=None, exclude=True)
     actor_display_name: str | None = None
     created_at: datetime

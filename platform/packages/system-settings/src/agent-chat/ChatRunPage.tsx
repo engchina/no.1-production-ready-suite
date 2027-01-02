@@ -234,7 +234,11 @@ function ChatRunView({ runId, notice, reviewExtra, onBack }: ChatRunPageProps) {
             {(current) => (
               <RunDetail
                 run={current}
-                agentName={agents.data?.agents.find((agent) => agent.id === current.agent_id)?.name ?? current.agent_id}
+                agentName={
+                  agents.data
+                    ? (agents.data.agents.find((agent) => agent.id === current.agent_id)?.name ?? t("run.agentDeleted"))
+                    : current.agent_id
+                }
                 actions={actionsFor(current)}
                 sseState={sseState}
                 capabilities={capabilities}

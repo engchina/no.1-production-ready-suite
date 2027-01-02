@@ -37,7 +37,16 @@ test("NL2SQL の結果（列名をキーにした行）を共通の結果の表�
   assert.equal(isIncompleteResult({}), false);
 });
 
-test("実行の接続は既定（deterministic）で VPD が無いときだけ出さない", () => {
+test("日付・日時の列の型を共通の結果の表へ渡す（D-7694）", () => {
+  const table = toResultTableData({
+    column_metadata: [{ name: "D", data_type: "DATE" }, { name: "ID", data_type: "" }],
+    columns: ["ID", "D"],
+    rows: [{ ID: 1, D: "2026-11-05T00:00:00" }],
+  });
+  assert.deepEqual(table.columns, [{ name: "ID" }, { name: "D", type: "DATE" }]);
+});
+
+test("実行の接続は、DB に接続しない結果と Deep Data Security の対象の接続では出さない（D-7707）", () => {
   assert.equal(queryResultExecutionContextKey({}), null);
   assert.equal(queryResultExecutionContextKey({ execution_context: "deterministic" }), null);
   assert.equal(
@@ -45,9 +54,11 @@ test("実行の接続は既定（deterministic）で VPD が無いときだけ�
     "queryResults.executionContext.admin_control_plane",
   );
   assert.equal(
-    queryResultExecutionContextKey({ execution_context: "deterministic", vpd_context_enforced: true }),
-    "queryResults.executionContext.deterministic",
+    queryResultExecutionContextKey({ execution_context: "oracle_data_plane" }),
+    "queryResults.executionContext.oracle_data_plane",
   );
+  // 制限を受ける利用者にだけ付く印は、制限のあることの手がかりになるので出さない。
+  assert.equal(queryResultExecutionContextKey({ execution_context: "deepsec_data_plane" }), null);
 });
 
 test("CSV のファイル名は画面ごとの接頭辞と利用者の地域の時刻", () => {

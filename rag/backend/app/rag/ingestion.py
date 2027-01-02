@@ -234,7 +234,8 @@ INGESTION_JOB_CANCELLED_MESSAGE = "利用者によりキャンセルされまし
 # 22: Unstructured を 0.27.40 へ上げた(表の「N/A」などの文字、HTML の未知の要素、
 # Word の番号つきの見出し、XML の文の中のタグ)。#7030。
 # 23: Unstructured のテキストで、日本語の段落の行を英語の折り返しとしてつながない。#7662。
-EXTRACTION_ARTIFACT_SCHEMA_VERSION = 23
+# 24: メールの、文字コードの指定が無いテキストの添付を、原本から判定した文字コードで読む。#7724。
+EXTRACTION_ARTIFACT_SCHEMA_VERSION = 24
 # 原本の図形と接続線を読む PowerPoint の形式（OOXML。Office→PDF で変換して解析するとき。#5359）。
 _PRESENTATION_SHAPE_EXTENSIONS = frozenset({".pptx", ".pptm"})
 # 観測用に正規化する知識文書カテゴリ。特定業務(帳票等)には固定しない。

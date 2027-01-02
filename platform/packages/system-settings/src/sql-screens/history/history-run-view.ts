@@ -9,6 +9,7 @@ import {
 } from "@production-ready/ui";
 
 import { t } from "../lib/i18n";
+import { deletedUserLabel } from "../../users-roles/userDisplayName";
 import { SQL_SCREEN_PATHS } from "../lib/screen-paths";
 import { querySqlGenerationUrl } from "../queryPrefillState";
 import type { HistoryItem } from "../types";
@@ -46,7 +47,7 @@ export function isCancelledHistory(item: Pick<HistoryItem, "run_status">): boole
 }
 
 /**
- * 停止の行の「取消」（共通の `RunSummary` の `cancellation`。#3348）。表示名を引けない利用者は「削除済みのユーザー」、
+ * 停止の行の「取消」（共通の `RunSummary` の `cancellation`。#3348）。表示名を引けない利用者は「（削除済みのユーザー）」、
  * 取り消した人の記録が無い取消（認証無効の期間）は人を出さずに入口だけを出す。
  */
 export function historyCancellation(item: HistoryItem): RunCancellation | null {
@@ -55,7 +56,7 @@ export function historyCancellation(item: HistoryItem): RunCancellation | null {
   return {
     via: value.via === "agent_run" ? "agentRun" : value.via,
     actor: value.actor_recorded
-      ? { name: value.actor_display_name.trim() || t("history.actor.missing"), isSelf: value.by_me }
+      ? { name: value.actor_display_name.trim() || deletedUserLabel(), isSelf: value.by_me }
       : null,
     apiKeyName: value.api_key_name || null,
   };
@@ -93,7 +94,7 @@ export function historyExecutorName(item: HistoryItem) {
     item.executor_display_name?.trim() ||
     item.actor_display_name?.trim() ||
     item.actor_login_user_id?.trim() ||
-    t("history.actor.missing")
+    deletedUserLabel()
   );
 }
 

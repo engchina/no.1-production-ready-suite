@@ -40,6 +40,7 @@ export function RagSourcePreview({
   documentId,
   chunkId,
   fileName,
+  highlight = true,
   open,
 }: {
   runId: string;
@@ -49,6 +50,8 @@ export function RagSourcePreview({
   fileName: string;
   /** 根拠の抜粋。テキストの原文では、その箇所へ移って強調する（#2512）。 */
   quote?: string | null;
+  /** 箇所を強調するか。位置の決まらない根拠の行から開いたときは頁へ移るだけにする（#2710）。 */
+  highlight?: boolean;
   /** パネルが開いているか（閉じている間は取らない・取り直さない）。 */
   open: boolean;
 }) {
@@ -116,17 +119,15 @@ export function RagSourcePreview({
       fileName={data.file_name || fileName}
       imageUrl={data.content_url}
       pages={pages}
-      // ページの画像を描けない PDF は、原文の URL をブラウザの PDF 表示で開く。
-      iframeUrl={data.content_url}
       // 期限の前に取り直しても、本文は読み直さない（同じ根拠の同じ本文）。
       textKey={`${documentId}:${chunkId}`}
       unsupportedMessage={t("evidence.previewUnsupported")}
       focusPage={focus.focusPage}
-      focusBbox={focus.focusBbox}
+      focusBbox={highlight ? focus.focusBbox : null}
       focusBboxMode={focus.focusBboxMode}
       focusBboxUnit={focus.focusBboxUnit}
       focusPageSize={focus.focusPageSize}
-      highlights={focus.highlights}
+      highlights={highlight ? focus.highlights : []}
       labels={PREVIEW_LABELS}
       className="min-h-0 flex-1"
     />

@@ -284,7 +284,7 @@ describe("API キーの画面（#1805）", () => {
     expect(html).toContain("全員の API キー");
     expect(html).toContain("Agent・RAG・NL2SQL");
     expect(html).toContain("山田");
-    expect(html).toContain("削除されたユーザー");
+    expect(html).toContain("（削除済みのユーザー）");
     expect(html).toContain("期限切れ");
     expect(html).not.toContain("API キーを発行</");
   });
@@ -386,7 +386,7 @@ describe("API キーの削除の確認（#3121）", () => {
       { all: [{ ...KEY, owner_display_name: "", products: ["rag"] }] }
     );
     try {
-      expect(opened.text).toContain("削除されたユーザー さんのキーです。");
+      expect(opened.text).toContain("（削除済みのユーザー） さんのキーです。");
       expect(opened.text).toContain(`${LOSS}RAG を呼べなくなります。`);
     } finally {
       opened.cleanup();

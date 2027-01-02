@@ -273,15 +273,13 @@ def build_chat_sharing_router(
         shares = [item for item in shares if item.conversation_id in existing]
         page = shares[paging.offset : paging.offset + paging.limit]
         names = await run_in_threadpool(
-            sharing.service.display_identities, sorted({item.owner_user_uuid for item in page})
+            sharing.service.display_names, [item.owner_user_uuid for item in page]
         )
         items = [
             SharedChatItem(
                 conversation_id=item.conversation_id,
                 title=item.title,
-                owner_name=names[item.owner_user_uuid].display_name
-                if item.owner_user_uuid in names
-                else "",
+                owner_name=names.get(item.owner_user_uuid, ""),
                 shared_at=item.shared_at,
             )
             for item in page

@@ -25,6 +25,7 @@ import type {
   RunSummary,
   RunSurface,
 } from "../lib/api";
+import { deletedUserLabel } from "../../users-roles/userDisplayName";
 import { t } from "../lib/i18n";
 import { searchPrefillHref } from "../search/search-prefill";
 
@@ -79,9 +80,9 @@ export function runProfileLabel(run: Pick<RunSummary, "search_answer_profile_id"
   return run.search_answer_profile_name || t("history.profile.missing");
 }
 
-/** 実行した利用者（実行者）の表示名（引けない利用者は「削除済みのユーザー」。UUID は出さない）。 */
+/** 実行した利用者（実行者）の表示名（引けない利用者は「（削除済みのユーザー）」。UUID は出さない）。 */
 export function runExecutorLabel(run: Pick<RunSummary, "executor_display_name">): string {
-  return run.executor_display_name?.trim() || t("history.user.missing");
+  return run.executor_display_name?.trim() || deletedUserLabel();
 }
 /**
  * 実行の詳細の「RAG 検索で開く」の URL（#3309。run-history.md「詳細」）。RAG 検索の実行を、質問・検索・回答

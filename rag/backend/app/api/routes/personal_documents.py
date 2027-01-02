@@ -23,6 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api.routes import documents as shared
 from app.clients.oracle import OracleClient, personal_knowledge_base_id
 from app.config import get_settings
+from app.rag.extracted_text_duplicate import DUPLICATE_CONTENT_SKIP_REASON
 from app.rag.personal_documents import (
     PERSONAL_DOCUMENT_LABEL,
     PersonalDocumentLimitError,
@@ -37,6 +38,7 @@ from app.schemas.document import (
     DocumentSummary,
     FileStatus,
     IngestionJob,
+    IngestionJobStatus,
 )
 from app.schemas.personal_document import (
     PersonalDocumentDetail,
@@ -44,6 +46,7 @@ from app.schemas.personal_document import (
     PersonalDocumentUsageData,
     PersonalUploadResult,
 )
+from app.security.service import get_security_service
 from app.security.user_names import existing_user_names
 
 logger = logging.getLogger(__name__)
@@ -53,23 +56,38 @@ router = APIRouter()
 _NOT_FOUND_MESSAGE = "ドキュメントが見つかりません。"
 
 
-async def _owner_names(oracle: OracleClient) -> dict[str, str | None]:
-    """持ち主の UUID → 表示名（None は削除済み）。全員の資料を見る system_admin のときだけ引く。"""
+async def _owner_names(oracle: OracleClient) -> dict[str, tuple[str, bool]]:
+    """持ち主の UUID → （表示名, 削除済みか）。全員の資料を見る system_admin のときだけ引く。
+
+    削除済みかは、今いる利用者に無いことだけで決める。名前が残っていない人の表示名は空（D-7684）。
+    """
     if not current_audit_request_context().personal.all_owners:
         return {}
     owners = await oracle.personal_document_owners()
-    names = await run_in_threadpool(existing_user_names, owners)
-    return {owner: names.get(owner) for owner in owners}
+    existing = await run_in_threadpool(existing_user_names, owners)
+    deleted = [owner for owner in owners if owner not in existing]
+    kept = (
+        await run_in_threadpool(get_security_service().deleted_user_names, deleted)
+        if deleted
+        else {}
+    )
+    return {
+        **{owner: (name, False) for owner, name in existing.items()},
+        **{owner: (kept.get(owner, ""), True) for owner in deleted},
+    }
 
 
-def _owner_fields(document: DocumentSummary, names: dict[str, str | None]) -> dict[str, object]:
+def _owner_fields(
+    document: DocumentSummary, names: dict[str, tuple[str, bool]]
+) -> dict[str, object]:
     owner = document.owner_user_uuid
     if owner is None or owner not in names:
         return {}
+    name, deleted = names[owner]
     return {
         "owned": owner == current_audit_request_context().user_uuid,
-        "owner_display_name": names[owner] or "",
-        "owner_deleted": names[owner] is None,
+        "owner_display_name": name,
+        "owner_deleted": deleted,
     }
 
 
@@ -89,7 +107,7 @@ async def list_personal_documents(
     names = await _owner_names(oracle)
     knowledge_base_id: str | None = None
     if owner == "deleted":
-        deleted = [uuid for uuid, name in names.items() if name is None]
+        deleted = [uuid for uuid, (_, is_deleted) in names.items() if is_deleted]
         if not deleted:
             return ApiResponse(data=paginate([], total=0, limit=paging.limit, offset=paging.offset))
         knowledge_base_id = ",".join(personal_knowledge_base_id(uuid) for uuid in deleted)
@@ -154,21 +172,27 @@ async def upload_personal_documents(
     result = await shared.store_upload_batch(files, personal_limits=limits)
     if result.items:
         set_audit_target(target_id=",".join(item.id for item in result.items)[:1000])
-    not_started = 0
+    duplicates = not_started = 0
     for item in result.items:
         # 登録は済んでいるので、始められない資料があっても続ける（一覧からやり直せる）。
         [outcome] = await asyncio.gather(
             shared._enqueue_ingestion_job_for_document(item.id, force=False),
             return_exceptions=True,
         )
-        if isinstance(outcome, Exception):
+        if isinstance(outcome, BaseException):
             not_started += 1
             logger.warning(
                 "personal_document_ingestion_start_failed",
                 extra={"document_id": item.id, "error_type": type(outcome).__name__},
             )
+        elif outcome.skip_reason == DUPLICATE_CONTENT_SKIP_REASON:
+            duplicates += 1
+        elif outcome.status == IngestionJobStatus.SKIPPED:
+            not_started += 1
     return ApiResponse(
-        data=PersonalUploadResult(**result.model_dump(), not_started_count=not_started)
+        data=PersonalUploadResult(
+            **result.model_dump(), duplicate_count=duplicates, not_started_count=not_started
+        )
     )
 
 
@@ -179,6 +203,7 @@ async def get_personal_document(document_id: str) -> ApiResponse[PersonalDocumen
     detail = await oracle.get_document(document_id)
     if detail is None:
         raise HTTPException(status_code=404, detail=_NOT_FOUND_MESSAGE)
+    detail = await shared._attach_duplicate_source(detail, oracle)
     names = await _owner_names(oracle)
     recipe = await oracle.ensure_default_document_recipe(document_id)
     return ApiResponse(

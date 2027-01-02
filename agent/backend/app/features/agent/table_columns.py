@@ -31,7 +31,7 @@ NUMBER_FORMATS: dict[str, str] = {
 DATE_FORMATS: dict[str, str] = {
     "date": "yyyy-mm-dd",
     "date_slash": "yyyy/mm/dd",
-    "datetime": "yyyy-mm-dd hh:mm",
+    "datetime": "yyyy-mm-dd hh:mm:ss",
 }
 TYPE_LABELS: dict[str, str] = {"text": "文字", "number": "数値", "date": "日付"}
 
@@ -76,8 +76,16 @@ def format_issue(at: str, column_type: str, format_name: str | None) -> SpecIssu
     )
 
 
-def iso_date_value(value: Any) -> date | datetime | None:
-    """ISO 8601 の文字を日付・日時にする（時刻が 0 時ちょうどなら日付。時間帯は外す）。"""
+def date_time_text(value: str) -> str:
+    """ISO 8601 の日時の、日付と時刻の間の `T` を空白にした文字（時差は残す）。"""
+    return value.strip().replace("T", " ", 1)
+
+
+def iso_date_value(value: Any) -> date | datetime | str | None:
+    """ISO 8601 の文字を日付・日時にする（時刻が 0 時ちょうどなら日付）。
+
+    ファイルの日時は時間帯を持てないので、時差つきの値は時差を残した文字にする（D-7694）。
+    """
     if value is None:
         return None
     if not isinstance(value, str):
@@ -86,8 +94,8 @@ def iso_date_value(value: Any) -> date | datetime | None:
         parsed = datetime.fromisoformat(value.strip())
     except ValueError as exc:
         raise ValueProblem("not_date", _NOT_DATE) from exc
-    # ファイルの日時は時間帯を持たない。書かれた時刻のまま入れる。
-    parsed = parsed.replace(tzinfo=None)
+    if parsed.tzinfo is not None:
+        return date_time_text(value)
     return parsed.date() if parsed.time() == time.min else parsed
 
 
@@ -111,6 +119,7 @@ __all__ = [
     "ColumnType",
     "SpecIssue",
     "ValueProblem",
+    "date_time_text",
     "display_width",
     "format_issue",
     "iso_date_value",
