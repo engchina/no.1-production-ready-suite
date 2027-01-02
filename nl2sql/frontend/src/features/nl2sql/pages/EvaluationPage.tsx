@@ -1414,12 +1414,20 @@ function ResultJudgementSummary({ result }: { result: QualityEvaluationResult })
           </span>
         ) : null}
         <StatusBadge
-          variant={result.deterministic_analysis.is_safe ? "success" : "danger"}
-          label={
-            result.deterministic_analysis.is_safe
-              ? t("qualityEvaluation.details.safe")
-              : t("qualityEvaluation.details.unsafe")
+          variant={
+            !result.deterministic_analysis.is_safe
+              ? "danger"
+              : result.deterministic_analysis.safety_checked === false
+                ? "neutral"
+                : "success"
           }
+          label={t(
+            !result.deterministic_analysis.is_safe
+              ? "qualityEvaluation.details.unsafe"
+              : result.deterministic_analysis.safety_checked === false
+                ? "qualityEvaluation.details.safetySkipped"
+                : "qualityEvaluation.details.safe"
+          )}
         />
       </div>
       {result.judge?.summary ? (

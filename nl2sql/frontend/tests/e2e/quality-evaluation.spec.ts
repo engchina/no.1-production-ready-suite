@@ -197,6 +197,8 @@ const results = [
     deterministic_analysis: {
       is_safe: true,
       is_select_only: true,
+      // Select AI の SQL は安全確認を省略する（#1523）。
+      safety_checked: false,
       referenced_objects: ["APP.INVOICES"],
       structure_summary: "INVOICES を STATUS で絞り込み",
       risk_findings: [],
@@ -1418,6 +1420,9 @@ test("mobile restores completed results as cards without page overflow", { tag: 
   await expect(
     page.getByTestId("quality-evaluation-analysis-detail").filter({ visible: true }).first()
   ).toBeVisible();
+  // 確かめていない SQL に「安全」を付けない（#7686）。
+  await expect(page.getByText("安全確認を省略", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText("安全", { exact: true })).toHaveCount(0);
   const noHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth <= window.innerWidth
   );

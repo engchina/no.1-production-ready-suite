@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: チャット"
-version: 3.2.0
+version: 3.3.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # 共有 UI の部品の参照: チャット
@@ -858,8 +858,8 @@ const labels = clarificationLabels({ stage: "SQL の生成", action: "SQL を生
 | 部品 | 主な props | 説明 |
 |---|---|---|
 | `ChatSqlBlock` | `sql`・`badges`（左の状態）・`actions?`（コピーの右。吹き出しの中なので secondary の sm）・`labels?`・`onCopied?` / `onCopyError?`・`testId?`（`pre` に付く） | 上の行に状態のバッジ・「SQL をコピー」・操作、下に SQL の本文（枠の中で横スクロール） |
-| `SqlSafetyBadge` | `safe`・`executed`・`labels?` | 「安全検査済み・未実行」「安全検査済み・実行済み」（success）・「安全検査でブロック」（danger）。アイコンつき |
+| `SqlSafetyBadge` | `safe`・`executed`・`checked?`・`labels?` | 「安全検査済み・未実行」「安全検査済み・実行済み」（success）・「安全検査でブロック」（danger）。`checked={false}`（Select AI の SQL。#1523）は「安全確認を省略・…」（neutral。#7686）。アイコンつき |
 | `sqlBlockLabels(overrides?)` | — | 3 製品で同じ文言（NL2SQL は辞書の値を渡す） |
 
-- Agent: `system-settings/src/agent-chat/run-tables.ts` の `toolResultSql`（`executable_sql` を優先し、無ければ `generated_sql`。`is_safe`・`status`）。
+- Agent: `system-settings/src/agent-chat/run-tables.ts` の `toolResultSql`（`executable_sql` を優先し、無ければ `generated_sql`。`is_safe`・`safety_check`・`status`）。
 - 単体テストは `packages/ui/tests/chat-sql-block.test.tsx`。

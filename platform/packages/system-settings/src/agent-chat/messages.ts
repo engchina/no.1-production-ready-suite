@@ -387,6 +387,7 @@ export const AGENT_CHAT_MESSAGES = {
   "chat.feedback.undelivered": "評価は保存しましたが、{products} の「フィードバック」に送れませんでした。",
   "chat.feedback.redeliver": "もう一度送る",
   "chat.sql.failed": "安全検査済み・実行に失敗",
+  "chat.sql.failedUnchecked": "安全確認を省略・実行に失敗",
   "chat.sql.openDirectSql": "SELECT SQL を実行で開く",
   // ほかの製品でチャットを開いたとき（#7352）。
   "chat.viewer.loading": "チャットを準備しています",
