@@ -231,7 +231,7 @@ export function DocumentProcessingConfigPanel({
     if (!configs) return null;
     const id = `document-${EDITOR_ID_SUFFIX[item.field]}-${documentId}`;
     const label = t(item.label);
-    // 「グローバル設定に従う」の値を変える画面（#528）。権限のない画面へのリンクは出さない。
+    // 「全体の既定に従う」の値を変える画面（#528）。権限のない画面へのリンクは出さない。
     const globalHref =
       item.globalSettings && canOpenNavRoute(item.globalSettings.route, hasPermission)
         ? globalSettingsHref(item)
@@ -770,8 +770,8 @@ function BooleanRow({
   );
 }
 
-/** 「グローバル設定に従う: 値」と、その全体の既定を変える画面へのリンク（#528）。 */
-/** 固定分割の分割符（グローバルを継承 / 上書き）。分割方式が固定分割のときだけ出す（#2457）。 */
+/** 「全体の既定に従う: 値」と、その全体の既定を変える画面へのリンク（#528）。 */
+/** 固定分割の分割符（全体の既定を継承 / 上書き）。分割方式が固定分割のときだけ出す（#2457）。 */
 function ChunkDelimiterRow({
   id,
   value,

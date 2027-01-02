@@ -108,6 +108,36 @@ def _blocker_analysis(
     return SqlSemanticAnalysis(graph=None, validation=report)
 
 
+# 文が「1 つの照会」として読めないことを表す所見。FOR UPDATE などの安全性の所見は含めない。
+_NOT_A_QUERY_CODES = frozenset(
+    {"SQL_EMPTY", "SQL_PARSE_FAILED", "SQL_MULTIPLE_STATEMENTS", "SQL_NOT_READ_ONLY_QUERY"}
+)
+
+
+def parses_as_query(sql: str) -> bool:
+    """文が 1 つの SELECT / WITH の照会として構文解析できるか（安全性・表と列の範囲は見ない）。"""
+    return not any(
+        finding.code in _NOT_A_QUERY_CODES for finding in parse_oracle_sql(sql).validation.findings
+    )
+
+
+def parses_as_write(sql: str) -> bool:
+    """文が 1 つの INSERT / CREATE として構文解析できるか（内側に SELECT を持てる更新の文）。"""
+    import sqlglot
+    from sqlglot import exp
+    from sqlglot.errors import ErrorLevel, SqlglotError
+
+    try:
+        statements = sqlglot.parse(
+            prepare_oracle_query(sql), read=OracleConversion, error_level=ErrorLevel.RAISE
+        )
+    except SqlglotError:
+        return False
+    return len(statements) == 1 and isinstance(
+        statements[0], exp.Insert | exp.MultitableInserts | exp.Create
+    )
+
+
 def _sql(expression: Any) -> str:
     try:
         return str(expression.sql(dialect=OracleConversion, pretty=False))

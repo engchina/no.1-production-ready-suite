@@ -345,10 +345,10 @@ def test_numeric_mapping_metadata_exposes_minimum() -> None:
 
 
 @pytest.mark.parametrize("invalid", [False, True])
-def test_draft_api_fills_missing_fields_and_rejects_only_invalid_values(
+def test_draft_api_rejects_missing_and_invalid_fields_by_name(
     monkeypatch: pytest.MonkeyPatch, invalid: bool
 ) -> None:
-    """欠けた項目は組み込みの値で読み、値が検証に通らないときだけ項目の名前つきで 409(#5476)。"""
+    """項目の欠け・値の誤りは、値を出さずに項目の名前つきで 409 にする(#7674)。"""
     from copy import deepcopy
 
     from app.clients.language_pack_release_store import LanguagePackReleaseStore
@@ -358,15 +358,10 @@ def test_draft_api_fills_missing_fields_and_rejects_only_invalid_values(
     row = release_row()
     draft = deepcopy(row["effective_json"])
     assert isinstance(draft, dict)
-    for key in (
-        "insufficient_evidence_summary",
-        "empty_search_guidance",
-        "abstention_guidance",
-        "answer_evidence_budget_limited",
-    ):
-        del draft["answer_labels"][key]
     if invalid:
         draft["answer_labels"]["gaps_section"] = "合成の値" * 200
+    else:
+        del draft["answer_labels"]["gaps_section"]
     before = deepcopy(draft)
     pool = FakeOraclePool(
         execute_results=[
@@ -388,15 +383,11 @@ def test_draft_api_fills_missing_fields_and_rejects_only_invalid_values(
     monkeypatch.setattr(language_pack, "release_store", initialized)
     response = client.get("/api/settings/language-pack/draft")
     data = response.json()
-    if invalid:
-        assert response.status_code == 409
-        assert data["data"] is None
-        [message] = data["error_messages"]
-        assert "下書き" in message and "answer_labels.gaps_section" in message
-        assert "合成の値" not in message
-    else:
-        assert response.status_code == 200
-        assert data["data"]["draft_effective"] == row["effective_json"]
+    assert response.status_code == 409
+    assert data["data"] is None
+    [message] = data["error_messages"]
+    assert "下書き" in message and "answer_labels.gaps_section" in message
+    assert "合成の値" not in message
     assert draft == before
     assert all(call.statement.lstrip().startswith("SELECT") for call in pool.connection.calls)
 

@@ -84,7 +84,7 @@ test("全幅の一覧を検索・数値ページングし、全幅の詳細の�
   // 「詳細を開く」ボタンは行に置かない（行のクリックと名前のボタンで選ぶ）。
   await expect(page.getByRole("button", { name: "詳細を開く" })).toHaveCount(0);
 
-  await page.getByRole("searchbox", { name: "問題・回答・コメントを検索" }).fill("申請期限");
+  await page.getByRole("searchbox", { name: "質問・回答・コメントを検索" }).fill("申請期限");
   await expect.poll(() => requestedUrls.some((url) => url.includes("q=%E7%94%B3%E8%AB%8B%E6%9C%9F%E9%99%90"))).toBe(true);
 
   // 共通のページ送り（#1891）: 件数は一覧の見出しの右（ListCount。D-7513）、ページ番号を入れて移る、表示件数は 10 / 25 / 50 / 100。
@@ -762,7 +762,7 @@ test("検索欄は隣の絞り込みと同じ高さで、先頭アイコン・�
   await mockFeedback(page, []);
   await page.goto("/feedback?period=30&sort=created_at&order=desc&size=50&page=1");
 
-  const search = page.getByRole("searchbox", { name: "問題・回答・コメントを検索" });
+  const search = page.getByRole("searchbox", { name: "質問・回答・コメントを検索" });
   await expect(search).toBeVisible();
   const toolbar = page.getByTestId("feedback-filters-toolbar");
   // desktop は期間の絞り込み、375px は「絞り込み」のシートを開くボタンが検索欄の隣（下）に並ぶ。

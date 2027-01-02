@@ -863,7 +863,8 @@ test("SELECT 以外は実行確認語を入れたときだけ実行し、失敗�
   await ask(page, "在庫が 0 の行を消す");
   const turn = page.getByTestId("db-admin-chat-turn").first();
   await expect(turn.getByText("変更あり", { exact: true })).toBeVisible();
-  await expect(turn.getByText("この文はデータベースを変更します。", { exact: false })).toBeVisible();
+  // 実行の前に、確定して元に戻せないことを伝える（#7687）。
+  await expect(turn.getByText("この文はデータベースを変更します。実行すると確定し、元に戻せません。", { exact: false })).toBeVisible();
   const confirmation = turn.getByRole("textbox", { name: "実行確認語" });
   const execute = turn.getByTestId("db-admin-chat-execute");
   await expect(execute).toBeDisabled();

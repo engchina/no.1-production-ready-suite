@@ -24,7 +24,7 @@ export const feedbackJa = {
   "feedback.filters.allRatings": "すべて",
   "feedback.filters.reason": "低評価の理由",
   "feedback.filters.allReasons": "すべて",
-  "feedback.filters.search": "問題・回答・コメントを検索",
+  "feedback.filters.search": "質問・回答・コメントを検索",
   "feedback.target.answer": "回答",
   "feedback.target.citation": "引用",
   "feedback.summary.questionRate": "質問の解決率",

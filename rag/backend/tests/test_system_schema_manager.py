@@ -955,6 +955,10 @@ _DATA_LOSS_SQL = re.compile(
 )
 
 
+# data_step を持つが、足りない値を入れるだけでデータを消さない migration（#7674）。
+_FILL_ONLY_MIGRATIONS = {"20270102_7674_language_pack_all_fields"}
+
+
 def test_migrations_that_drop_or_delete_data_are_marked_destructive() -> None:
     """DROP TABLE・DROP COLUMN・DELETE を含む migration は、すべて破壊的の印と説明を持つ（#619）。
 
@@ -966,7 +970,7 @@ def test_migrations_that_drop_or_delete_data_are_marked_destructive() -> None:
     dropping = {
         section.name
         for section in sections
-        if section.data_step is not None
+        if (section.data_step is not None and section.name not in _FILL_ONLY_MIGRATIONS)
         or any(_DATA_LOSS_SQL.search(statement) for statement in split_sql_statements(section.sql))
     }
     assert marked == dropping
