@@ -229,3 +229,58 @@ describe("describedBy（欄の外の説明への aria-describedby）", () => {
     expect(ids[1]).toBe("kb-description");
   });
 });
+
+// #7706: 選択中の値を選び直しても「値が変わった」と知らせない（ネイティブの select と同じ）。知らせると、
+// 値の変更で入力を消す画面が、何も変わっていないのに入力を失う。
+describe("選択中の値の選び直し（#7706）", () => {
+  const FIELDS = [
+    { name: "SelectField", Field: SelectField },
+    { name: "SearchableSelectField", Field: SearchableSelectField },
+  ] as const;
+
+  /** 一覧を開き、渡した名前の選択肢を選ぶ。検索付きの欄は開いた層の検索欄がキーを受け取る。 */
+  function choose(label: string, by: "click" | "Enter") {
+    const button = host.querySelector<HTMLButtonElement>("#region")!;
+    act(() => button.click());
+    const option = optionsInList().find((item) => item.textContent?.includes(label))!;
+    if (by === "click") act(() => option.click());
+    else keydown(document.querySelector('[role="dialog"] input') ?? button, "Enter");
+    return button;
+  }
+
+  for (const { name, Field } of FIELDS) {
+    for (const by of ["click", "Enter"] as const) {
+      it(`${name} は ${by} で選択中の値を選ぶと、知らせずに一覧を閉じてボタンへフォーカスを戻す`, async () => {
+        const onChange = vi.fn();
+        act(() => root.render(<Field id="region" label="リージョン" value="emea" options={OPTIONS} onValueChange={onChange} />));
+        const button = choose("欧州", by);
+        expect(onChange).not.toHaveBeenCalled();
+        expect(button.getAttribute("aria-expanded")).toBe("false");
+        expect(document.querySelector('[role="listbox"]')).toBeNull();
+        await act(async () => { await new Promise((resolve) => window.requestAnimationFrame(resolve)); });
+        expect(document.activeElement).toBe(button);
+      });
+    }
+
+    it(`${name} の onReselect は選び直したときだけ呼び、値の変更では呼ばない`, () => {
+      const onChange = vi.fn();
+      const onReselect = vi.fn();
+      act(() => root.render(
+        <Field id="region" label="リージョン" value="emea" options={OPTIONS} onValueChange={onChange} onReselect={onReselect} />
+      ));
+      choose("欧州", "click");
+      expect(onReselect.mock.calls).toEqual([["emea"]]);
+      expect(onChange).not.toHaveBeenCalled();
+      choose("米国", "click");
+      expect(onReselect).toHaveBeenCalledTimes(1);
+      expect(onChange.mock.calls).toEqual([["us"]]);
+    });
+
+    it(`${name} は別の値を選ぶと 1 回だけ知らせる`, () => {
+      const onChange = vi.fn();
+      act(() => root.render(<Field id="region" label="リージョン" value="emea" options={OPTIONS} onValueChange={onChange} />));
+      choose("米国", "click");
+      expect(onChange.mock.calls).toEqual([["us"]]);
+    });
+  }
+});

@@ -7109,6 +7109,56 @@ test("DeepSec 再取得修正: 関連メタデータを更新し草稿保持と�
   await page.screenshot({ path: testInfo.outputPath("related-metadata-refreshed.png"), fullPage: true });
 });
 
+test("関連の定義が変わった後に同じ関連を選び直すと今の定義を使い、変わっていなければ条件を残す（#7706）", async ({ page }) => {
+  await mockRefreshableRelatedMetadata(page);
+  let relationVersion = "1";
+  await page.route("**/api/security/deepsec/relations?*", route => fulfill(route, { profile_id: "hr", object_scope_version: 1, objects: ["HR.DEPARTMENTS"], relations: [
+    { id: "fk-a", source: "FOREIGN_KEY", version: relationVersion, target: "HR.DEPARTMENTS", join_keys: [{ source_column: "DEPARTMENT_CODE", target_column: "CODE" }] },
+  ] }));
+  const related = await openReviewedRelatedCondition(page);
+  const relation = related.getByLabel("関連キーの設定方法");
+  await chooseSelectFieldOption(relation, "fk-a");
+  // 対象が変わっていなければ、関連する表を選び直しても条件は残る。
+  await chooseSelectFieldOption(related.getByRole("button", { name: /^関連テーブル / }), "HR.DEPARTMENTS");
+  await expect(related.getByLabel("値", { exact: true })).toHaveValue("東京");
+  await expectSelectFieldValue(relation, "fk-a");
+
+  const versions: string[] = [];
+  await page.route("**/api/security/deepsec/data-entitlements/review-a/preview", route => {
+    const data = route.request().postDataJSON();
+    versions.push(data.data_entitlements[0].scope_expression.root.children[1].relation_version);
+    return fulfill(route, { role_id: "review-a", version: 1, data_entitlements: data.data_entitlements, cleanup_sql: [], checksum: "relation" });
+  });
+  relationVersion = "2";
+  const refreshed = page.waitForResponse(/\/deepsec\/relations\?/);
+  await page.getByRole("button", { name: "最新情報を取得", exact: true }).click();
+  await refreshed;
+  await expect(page.getByRole("button", { name: "最新情報を取得", exact: true })).toBeEnabled();
+  await chooseSelectFieldOption(relation, "fk-a");
+  await expect(related.getByLabel("値", { exact: true })).toHaveValue("東京");
+  await page.getByText("ロール全体の SQL プレビュー", { exact: true }).click();
+  await page.getByTestId("security-deepsec-sql-preview-generate").click();
+  await expect.poll(() => versions).toEqual(["2"]);
+});
+
+test("列の型が変わった後に同じ列を選び直すと今の型の条件にし、変わっていなければ値を残す（#7706）", async ({ page }) => {
+  await mockRefreshableRelatedMetadata(page);
+  let dataType = "VARCHAR2";
+  await page.route("**/api/security/deepsec/target-objects/HR/DEPARTMENTS?*", route => fulfill(route, { owner: "HR", name: "DEPARTMENTS", object_type: "TABLE", comment: "", columns: [["CODE", "VARCHAR2"], ["LOCATION", dataType]].map(([column_name, data_type]) => ({ column_name, data_type, nullable: false, logical_name: "", comment: "" })) }));
+  const related = await openReviewedRelatedCondition(page);
+  const column = related.getByRole("button", { name: /^列 / });
+  await chooseSelectFieldOption(column, "LOCATION");
+  await expect(related.getByLabel("値", { exact: true })).toHaveValue("東京");
+
+  await expect.poll(() => selectFieldOptionLabels(related.getByLabel("演算子"))).toContain("含む");
+  dataType = "NUMBER";
+  await page.getByRole("button", { name: "最新情報を取得", exact: true }).click();
+  await expect.poll(() => selectFieldOptionLabels(column)).toContain("LOCATION · NUMBER");
+  await chooseSelectFieldOption(column, "LOCATION");
+  await expect(related.getByLabel("値", { exact: true })).toHaveValue("");
+  await expect.poll(() => selectFieldOptionLabels(related.getByLabel("演算子"))).not.toContain("含む");
+});
+
 test("DeepSec 再取得修正: 関連情報の待機と失敗を成功扱いせず再試行できる", async ({ page }) => {
   const state = await mockRefreshableRelatedMetadata(page);
   const related = await openReviewedRelatedCondition(page);
