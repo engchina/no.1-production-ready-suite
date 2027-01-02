@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from typing import Any
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request, Response
 
 from app.features.nl2sql.db_profiling.profiling import (
     ProfilingColumn,
@@ -186,11 +186,8 @@ def test_schema_detail_api_interprets_path_with_quoting_rules(
     service = _service()
     monkeypatch.setattr(schema_router, "nl2sql_service", service)
 
-    class _Response:
-        headers: dict[str, str] = {}
-
     def detail(owner: str, name: str) -> str:
-        data = schema_router.object_detail(owner, name, _Response(), None)  # type: ignore[arg-type]
+        data = schema_router.object_detail(owner, name, Request({"type": "http"}), Response())
         return data.data.table.table_name  # type: ignore[union-attr]
 
     assert detail("SALES", '"Mixed_Case"') == "Mixed_Case"

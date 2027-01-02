@@ -188,6 +188,7 @@ from .incremental_store import (
     OracleIncrementalNl2SqlRepository,
     ProfileAssetsBusy,
     ProfileAssetsOperation,
+    SchemaOwnerCounts,
     SchemaRefreshActiveJobConflict,
     SchemaRefreshExecutionLost,
     VersionedTtlCache,
@@ -435,6 +436,7 @@ from .object_visibility import (
     is_user_visible_schema_object,
     physical_catalog_table,
     runtime_catalog_table,
+    scoped_catalog_table,
     shared_catalog_table,
 )
 from .ontology_models import SqlSemanticGraph, SqlTableReference
@@ -2178,6 +2180,15 @@ def _comment_on_column_ref(statement: str) -> str | None:
     if not keyword:
         return None
     return body[: keyword.start() + 1].rstrip() or None
+
+
+def _scoped_schema_etag(etag: str, scope: set[str]) -> str:
+    """版が同じでも、読める範囲が違えば別の ETag にする。"""
+
+    if not etag:
+        return ""
+    digest = hashlib.sha256("\n".join(sorted(scope)).encode("utf-8")).hexdigest()[:16]
+    return f"{etag}-{digest}"
 
 
 def _dedupe_schema_refresh_targets(
@@ -6100,6 +6111,115 @@ class Nl2SqlService:
     ) -> SchemaRefreshMutationSync:
         return SchemaRefreshMutationSync(required=True, reason_code=reason_code)
 
+    def _schema_repository(self) -> IncrementalNl2SqlRepository:
+        """保存済みの DB 構造を読む repository。保存先が無ければ、今のカタログから作る。"""
+
+        if self._incremental_repository is not None:
+            return self._incremental_repository
+        memory = MemoryIncrementalNl2SqlRepository(seed_default=False)
+        catalog = self.get_catalog()
+        manifest = {
+            (table.owner, table.table_name): catalog.refreshed_at for table in catalog.tables
+        }
+        memory.apply_schema_refresh(
+            catalog=catalog,
+            manifest=manifest,
+            changed_keys=set(manifest),
+            deleted_keys=set(),
+        )
+        return memory
+
+    def _schema_owner_counts(self, scope: set[str]) -> list[SchemaOwnerCounts]:
+        repository = self._schema_repository()
+        try:
+            return repository.schema_owner_counts(scope)
+        except Exception as exc:
+            self._raise_incremental_repository_failure(
+                operation="schema_owner_counts",
+                exc=exc,
+                operation_error_code="schema_object_query_failed",
+            )
+
+    def scoped_catalog(self, scope: set[str]) -> SchemaCatalog:
+        """`scope`（`OWNER.OBJECT` の集合）の中だけのカタログ。全体の cache から作る。"""
+
+        catalog = self.get_catalog()
+        tables: list[SchemaTable] = []
+        dependencies: list[SchemaViewDependency] = []
+        for table in catalog.tables:
+            if self._catalog_qualified_name(table) not in scope:
+                continue
+            scoped, visible = scoped_catalog_table(
+                table,
+                [
+                    item
+                    for item in catalog.view_dependencies
+                    if (item.owner, item.view_name) == (table.owner, table.table_name)
+                ],
+                scope,
+            )
+            tables.append(scoped)
+            dependencies.extend(visible)
+        owners = {table.owner for table in tables}
+        return catalog.model_copy(
+            update={
+                "tables": tables,
+                "view_dependencies": dependencies,
+                "current_owner": catalog.current_owner if catalog.current_owner in owners else "",
+                "excluded_oracle_maintained_count": 0,
+            }
+        )
+
+    def scoped_schema_owners(self, scope: set[str]) -> SchemaOwnersData:
+        """`scope` の中の object を持つ owner だけの一覧。"""
+
+        current_owner = self._current_schema_owner()
+        owners = [
+            SchemaOwnerSummary(
+                owner=item.owner,
+                is_current=item.owner == current_owner,
+                table_count=item.table_count,
+                view_count=item.view_count,
+            )
+            for item in self._schema_owner_counts(scope)
+        ]
+        return SchemaOwnersData(
+            current_owner=current_owner if any(item.is_current for item in owners) else "",
+            owners=owners,
+        )
+
+    def scoped_catalog_head(self, scope: set[str]) -> SchemaCatalogHead:
+        """件数を `scope` の中だけで数えた head。ETag に範囲を含める。"""
+
+        head = self.get_catalog_head()
+        counts = self._schema_owner_counts(scope)
+        return head.model_copy(
+            update={
+                "object_count": sum(item.table_count + item.view_count for item in counts),
+                "column_count": sum(item.column_count for item in counts),
+                "etag": _scoped_schema_etag(head.etag, scope),
+            }
+        )
+
+    def scoped_schema_object(
+        self, owner: str, object_name: str, scope: set[str]
+    ) -> SchemaObjectDetail | None:
+        """`scope` の外の object は、無い object と同じ None。"""
+
+        if catalog_match_key(owner, object_name) not in scope:
+            return None
+        detail = self.get_schema_object(owner, object_name)
+        if detail is None:
+            return None
+        table, dependencies = scoped_catalog_table(detail.table, detail.dependencies, scope)
+        return detail.model_copy(
+            update={
+                "table": table,
+                "dependencies": dependencies,
+                "etag": _scoped_schema_etag(detail.etag, scope),
+            }
+        )
+
     def get_schema_owners(self) -> SchemaOwnersData:
         """当前数据库用户可访问的非 Oracle 维护 schema。"""
 
@@ -6178,6 +6298,7 @@ class Nl2SqlService:
         query_scope: str = "all",
         row_state: str = "",
         include_counts: bool = True,
+        scope: set[str] | None = None,
         sort_key: str = "name",
         direction: str = "asc",
     ) -> SchemaObjectPage:
@@ -6189,24 +6310,15 @@ class Nl2SqlService:
             allowed_names = {
                 object_match_key(value) for value in self.profile_allowed_object_names(profile)
             }
+        if scope is not None:
+            allowed_names = scope if allowed_names is None else allowed_names & scope
         # owner は API 入力（引用なしは大文字、`"Sales"` は大文字小文字を保持）。repository には
         # 辞書ビュー上の名前を渡す。
         owner = normalize_object_part(owner) if owner.strip() else ""
         repository = self._incremental_repository
         if repository is None:
-            memory = MemoryIncrementalNl2SqlRepository(seed_default=False)
-            catalog = self.get_catalog()
-            manifest = {
-                (table.owner, table.table_name): catalog.refreshed_at for table in catalog.tables
-            }
-            memory.apply_schema_refresh(
-                catalog=catalog,
-                manifest=manifest,
-                changed_keys=set(manifest),
-                deleted_keys=set(),
-            )
             return filter_user_visible_object_page(
-                memory.search_schema_objects(
+                self._schema_repository().search_schema_objects(
                     cursor=cursor,
                     limit=limit,
                     query=query,
@@ -9644,10 +9756,13 @@ class Nl2SqlService:
         row_limit: int | None,
         *,
         use_llm: bool = False,
+        use_default_profile: bool = True,
         catalog: SchemaCatalog | None = None,
         skip_safety_check: bool = False,
     ) -> AnalyzeData:
         """SQL の安全性・参照した表と列・構造を解析する。
+
+        `use_default_profile` は、LLM の解析に既定の業務プロファイルの用語・ルールを添えるか。
 
         Select AI が生成した SQL（`skip_safety_check`）は既定で SELECT 文なので、安全確認を
         一切しない（#1523。SELECT だけか・危険な関数・bind の placeholder・未承認の関数・他製品の
@@ -9828,7 +9943,9 @@ class Nl2SqlService:
             aggregations=structure["aggregations"],
         )
         if use_llm and not skip_safety_check:
-            return self._enhance_sql_analysis_with_llm(data, sql, allowed, catalog=catalog)
+            return self._enhance_sql_analysis_with_llm(
+                data, sql, allowed, use_default_profile=use_default_profile, catalog=catalog
+            )
         return data
 
     @staticmethod
@@ -10947,13 +11064,16 @@ class Nl2SqlService:
             source="deterministic",
         )
 
-    def reverse_sql(self, request: ReverseSqlRequest) -> ReverseSqlData:
+    def reverse_sql(
+        self, request: ReverseSqlRequest, *, scope: set[str] | None = None
+    ) -> ReverseSqlData:
+        """`scope`（読める DB 構造の範囲。None は全体）の外の表は、無い表と同じに扱う。"""
         profile = self.get_profile(request.profile_id)
         referenced = _extract_referenced_tables(
             request.sql,
             current_owner=self._current_schema_owner(),
         )
-        catalog = self._reverse_sql_catalog(profile, referenced)
+        catalog = self._reverse_sql_catalog(profile, referenced, scope=scope)
         structure = self._sql_structure(request.sql, referenced)
         table_labels = self._reverse_table_labels(
             referenced,
@@ -11031,8 +11151,10 @@ class Nl2SqlService:
             logical_step_details=logical_step_details,
         )
 
-    def reverse_sql_deep(self, request: ReverseSqlRequest) -> ReverseSqlData:
-        deterministic = self.reverse_sql(request)
+    def reverse_sql_deep(
+        self, request: ReverseSqlRequest, *, scope: set[str] | None = None
+    ) -> ReverseSqlData:
+        deterministic = self.reverse_sql(request, scope=scope)
         if not self._enterprise_ai_client.is_configured():
             return deterministic.model_copy(
                 update={
@@ -11048,7 +11170,7 @@ class Nl2SqlService:
         try:
             profile = self.get_profile(request.profile_id)
             catalog = self._reverse_sql_catalog(
-                profile, deterministic.referenced_tables, for_model=True
+                profile, deterministic.referenced_tables, for_model=True, scope=scope
             )
             allowed = AllowedObjects(table_names=deterministic.referenced_tables)
             context = self._enterprise_ai_schema_context(
@@ -11259,8 +11381,13 @@ class Nl2SqlService:
         referenced: list[str],
         *,
         for_model: bool = False,
+        scope: set[str] | None = None,
     ) -> SchemaCatalog | None:
         table_names = referenced or self.profile_allowed_object_names(profile)
+        if scope is not None:
+            table_names = [name for name in table_names if name in scope]
+            if not table_names:
+                return None
         try:
             if table_names:
                 catalog = self._generation_schema_catalog(
@@ -11275,6 +11402,16 @@ class Nl2SqlService:
         except Exception:
             logger.debug("reverse_sql_catalog_unavailable", exc_info=True)
             return None
+        if scope is not None:
+            catalog = catalog.model_copy(
+                update={
+                    "tables": [
+                        table
+                        for table in catalog.tables
+                        if self._catalog_qualified_name(table) in scope
+                    ]
+                }
+            )
         return catalog if catalog.tables else None
 
     def _reverse_table_labels(
@@ -11675,6 +11812,7 @@ class Nl2SqlService:
         sql: str,
         allowed: AllowedObjects,
         *,
+        use_default_profile: bool = True,
         catalog: SchemaCatalog | None = None,
     ) -> AnalyzeData:
         if not self._enterprise_ai_client.is_configured():
@@ -11686,7 +11824,9 @@ class Nl2SqlService:
                 }
             )
         try:
-            profile = self.get_profile(None)
+            profile = (
+                self.get_profile(None) if use_default_profile else Nl2SqlProfile(id="", name="")
+            )
             raw = call_with_model_purpose(
                 "sql.describe",
                 self._enterprise_ai_client.generate,
@@ -11695,8 +11835,13 @@ class Nl2SqlService:
                 context=self._enterprise_ai_schema_context(
                     profile=profile,
                     allowed=allowed,
-                    catalog=catalog
-                    or self._generation_schema_catalog(profile, allowed, for_model=True),
+                    catalog=(
+                        # 対象が 0 件の範囲では、業務プロファイルの既定の対象へ広げない。
+                        SchemaCatalog(refreshed_at=_utc_now(), tables=[])
+                        if allowed.enforce_table_scope and not allowed.table_names
+                        else catalog
+                        or self._generation_schema_catalog(profile, allowed, for_model=True)
+                    ),
                 ),
                 system_prompt=(
                     "## Step 1: 対象の Oracle SQL を読む\n"
@@ -21715,6 +21860,25 @@ class Nl2SqlService:
 
         return self._resolve_allowed_objects(profile_id, requested)
 
+    def profile_object_scope(self, profile_ids: set[str]) -> set[str]:
+        """業務プロファイル群の対象の和（`OWNER.OBJECT`）。使えないプロファイルは含めない。
+
+        「SQL を直接実行」で実行できる範囲と、DB 構造の参照 API で読める範囲を、これで決める。
+        """
+
+        current_owner = self._current_schema_owner()
+        scope: set[str] = set()
+        for profile_id in profile_ids:
+            try:
+                profile = self.get_profile(profile_id)
+            except ValueError:
+                continue
+            scope.update(
+                parse_object_identity(name, default_owner=current_owner).qualified_name
+                for name in self.profile_allowed_object_names(profile)
+            )
+        return scope
+
     def resolve_direct_sql_allowed_objects(
         self,
         requested: AllowedObjects,
@@ -21745,16 +21909,7 @@ class Nl2SqlService:
             requested_names.append(normalized)
         profile_scope: set[str] | None = None
         if profile_ids is not None:
-            profile_scope = set()
-            for profile_id in profile_ids:
-                try:
-                    profile = self.get_profile(profile_id)
-                except ValueError:
-                    continue
-                profile_scope.update(
-                    parse_object_identity(name, default_owner=current_owner).qualified_name
-                    for name in self.profile_allowed_object_names(profile)
-                )
+            profile_scope = self.profile_object_scope(profile_ids)
             requested_names = (
                 [name for name in requested_names if name in profile_scope]
                 if requested_names
@@ -22117,6 +22272,8 @@ class Nl2SqlService:
     ) -> str:
         if allowed.table_names:
             return self._resolve_profile_object_name(allowed.table_names[0])
+        if allowed.enforce_table_scope:
+            return ""
         active_catalog = catalog or self._catalog
         return (
             self._catalog_qualified_name(active_catalog.tables[0]) if active_catalog.tables else ""
@@ -22185,10 +22342,13 @@ class Nl2SqlService:
             ]
             if allowed and "許可されていない表" in safety.blocked_reason:
                 active_catalog = catalog or self._catalog
-                allowed_tables = allowed.table_names or [
-                    table.table_name for table in active_catalog.tables[:5]
-                ]
-                recommendations.append(f"参照可能な表は {', '.join(allowed_tables[:5])} です。")
+                allowed_tables = allowed.table_names or (
+                    []
+                    if allowed.enforce_table_scope
+                    else [table.table_name for table in active_catalog.tables[:5]]
+                )
+                if allowed_tables:
+                    recommendations.append(f"参照可能な表は {', '.join(allowed_tables[:5])} です。")
             if allowed and "許可されていない列" in safety.blocked_reason:
                 allowed_columns = [
                     f"{_column_identifier_token(table)}.{_column_identifier_token(column)}"

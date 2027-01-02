@@ -93,6 +93,13 @@ def _oracle_to_sqlite(sql: str) -> str:
         ":cursor_name",
     ):
         sql = sql.replace(natural_name_order_sql(column), column)
+    # 対象の名前の一覧（JSON_TABLE）は、同じ列を持つ json_each の表で代える。
+    sql = re.sub(
+        r"JSON_TABLE\((:\w+), '\$\[\*\]' COLUMNS \(.*?'\$\.name'\)\)",
+        r"(SELECT json_extract(value, '$.owner') ALLOWED_OWNER, "
+        r"json_extract(value, '$.name') ALLOWED_NAME FROM json_each(\1))",
+        sql,
+    )
     return re.sub(r"WHERE ROWNUM <= (:\w+)", r"LIMIT \1", sql)
 
 

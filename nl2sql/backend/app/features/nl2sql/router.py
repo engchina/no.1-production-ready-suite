@@ -212,6 +212,7 @@ from .profile_access import (
     allowed_profile_ids_for_request,
     assert_profile_access,
     profile_access_denied,
+    schema_scope_for_request,
 )
 from .quality_evaluation_models import (
     QualityEvaluationCapabilities,
@@ -447,6 +448,11 @@ def _profile_access_denied() -> HTTPException:
 
 def _allowed_profile_ids_for_request(request: Request) -> set[str] | None:
     return allowed_profile_ids_for_request(request, nl2sql_service)
+
+
+def _schema_scope(request: Request) -> set[str] | None:
+    """利用者が読める DB 構造の範囲（`/schema/*` と同じ）。None は全体。"""
+    return schema_scope_for_request(request, nl2sql_service)
 
 
 def _profile_access_digest(request: Request) -> str:
@@ -2005,16 +2011,18 @@ def rewrite(req: RewriteRequest, request: Request) -> ApiResponse[RewriteData]:
 @router.post("/analyze", response_model=ApiResponse[AnalyzeData])
 def analyze(req: AnalyzeRequest, request: Request) -> ApiResponse[AnalyzeData]:
     """SQL の安全性・参照表・推奨修正を返す。"""
+    profile_ids = _allowed_profile_ids_for_request(request)
     try:
         allowed = nl2sql_service.resolve_direct_sql_allowed_objects(
             req.allowed_objects,
-            profile_ids=_allowed_profile_ids_for_request(request),
+            profile_ids=profile_ids,
         )
         data = nl2sql_service.analyze_sql(
             req.sql,
             allowed,
             req.row_limit,
             use_llm=req.use_llm,
+            use_default_profile=profile_ids is None or "default" in profile_ids,
         )
     except SchemaCatalogEmptyError:
         raise
@@ -2254,7 +2262,7 @@ def reverse(req: ReverseSqlRequest, request: Request) -> ApiResponse[ReverseSqlD
     """
     _assert_profile_access(request, req.profile_id, default_profile=True)
     try:
-        return ApiResponse(data=nl2sql_service.reverse_sql(req))
+        return ApiResponse(data=nl2sql_service.reverse_sql(req, scope=_schema_scope(request)))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -2267,7 +2275,7 @@ def reverse_deep(req: ReverseSqlRequest, request: Request) -> ApiResponse[Revers
     """
     _assert_profile_access(request, req.profile_id, default_profile=True)
     try:
-        return ApiResponse(data=nl2sql_service.reverse_sql_deep(req))
+        return ApiResponse(data=nl2sql_service.reverse_sql_deep(req, scope=_schema_scope(request)))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
