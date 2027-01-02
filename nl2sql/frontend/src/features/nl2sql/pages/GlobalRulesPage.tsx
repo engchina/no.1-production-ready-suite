@@ -1,352 +1,69 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Download, Layers3, RefreshCw } from "lucide-react";
+import { Layers3 } from "lucide-react";
 
-import {
-  apiErrorMessage,
-  Button,
-  EmptyState,
-  toast,
-  ListToolbar,
-  PageHeader,
-  PageBody,
-  ProcessingIndicator,
-  PagedDataTable,
-  useConfirm,
-} from "@production-ready/ui";
-
-import { OperationErrorBanner, PageNotice } from "@production-ready/system-settings/sql-screens/components/page-notice";
-import { FileDropzone } from "@production-ready/system-settings";
-import { apiFetch, apiGet, isAbortError } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { listCountLabels, listScrollLabel } from "@production-ready/system-settings/sql-screens/lib/pagination-labels";
-import { useWorkspacePaging } from "@/lib/use-workspace-paging";
-import { LEARNING_MATERIAL_MAX_BYTES, XLSX_TEMPLATE_FILE_FORMATS } from "@/lib/tabular-file-formats";
-import { downloadBlob } from "../components/DbAdminShared";
-import { DbManagementLoadingSkeleton, DbObjectManagementPanelShell, DbObjectPanelHeader, ScrollablePreviewText } from "../components/DbObjectManagementShared";
+import { ScrollablePreviewText } from "../components/DbObjectManagementShared";
+import { LearningMaterialPage } from "../components/LearningMaterialPage";
 import type { LegacyLearningMaterialData } from "../types";
 
-const GLOBAL_RULES_ID = "global-rules";
+const rulesOf = (data: LegacyLearningMaterialData) => data.rules.map((rule) => ({ rule }));
 
 export function GlobalRulesPage() {
-  const [rules, setRules] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
-  // 取込と書き出しで、スピナーを出すのは操作した側だけにする（同じ処理のスピナーは 1 つ。messaging §3.7、#416）。
-  const [busyAction, setBusyAction] = useState<"import" | "export" | null>(null);
-  const busy = busyAction !== null;
-  // danger（原因+対処）のみ Banner で常設表示。成功の「瞬間」は toast で 1 回通知する（messaging-spec §9 P1）。
-  // ページ先頭の案内は、登録内容の読み込みの失敗だけ。
-  const [errorText, setErrorText] = useState<string | null>(null);
-  // 取込・出力の失敗は操作ごとの文で、押した操作の行の直下に出す（messaging.md §3.3・§10.1。#6213）。
-  const [operationError, setOperationError] = useState<{ kind: "import" | "export"; error: unknown } | null>(null);
-  const [lastLoadedAt, setLastLoadedAt] = useState("");
-  // 読込に失敗したか。一度も取得できていないときは、件数 0・空の案内を出さない（取得の失敗を空と取り違えさせない。#953）。
-  const [loadFailed, setLoadFailed] = useState(false);
-  const confirm = useConfirm();
-  const [filename, setFilename] = useState("");
-  const loadSequence = useRef(0);
-  const loadControllerRef = useRef<AbortController | null>(null);
-  const initialLoadStartedRef = useRef(false);
-  const cleanupTimerRef = useRef<number | null>(null);
-
-  const load = async (announce = false) => {
-    if (loading || busy) return;
-    loadControllerRef.current?.abort();
-    const sequence = loadSequence.current + 1;
-    loadSequence.current = sequence;
-    setLoading(true);
-    setErrorText(null);
-    const controller = new AbortController();
-    loadControllerRef.current = controller;
-    try {
-      const data = await apiGet<LegacyLearningMaterialData>(
-        "/api/nl2sql/legacy-learning-material",
-        { signal: controller.signal }
-      );
-      if (controller.signal.aborted || sequence !== loadSequence.current) return;
-      setRules(data.rules);
-      setLastLoadedAt(new Date().toISOString());
-      setLoadFailed(false);
-      if (announce) {
-        toast.success(t("common.action.refreshed"));
-      }
-    } catch (err) {
-      if (isAbortError(err) || controller.signal.aborted || sequence !== loadSequence.current) {
-        return;
-      }
-      setLoadFailed(true);
-      setErrorText(apiErrorMessage(err, t("globalRules.error.load")));
-    } finally {
-      if (loadControllerRef.current === controller) loadControllerRef.current = null;
-      if (sequence === loadSequence.current) setLoading(false);
-    }
-  };
-
-  // 初回ロードは mount 時だけ行う。最新の load を commit 時に ref へ入れて呼ぶ（load は毎レンダーで作り直される）。
-  const loadRef = useRef(load);
-  useLayoutEffect(() => {
-    loadRef.current = load;
-  });
-  useEffect(() => {
-    if (cleanupTimerRef.current !== null) {
-      window.clearTimeout(cleanupTimerRef.current);
-      cleanupTimerRef.current = null;
-    }
-    if (!initialLoadStartedRef.current) {
-      initialLoadStartedRef.current = true;
-      void loadRef.current();
-    }
-    return () => {
-      cleanupTimerRef.current = window.setTimeout(() => {
-        cleanupTimerRef.current = null;
-        loadSequence.current += 1;
-        loadControllerRef.current?.abort();
-      }, 0);
-    };
-  }, []);
-
-  const unavailable = loadFailed && !lastLoadedAt;
-
-  const importRules = async (file: File) => {
-    if (loading || busy) return;
-    // 取込は登録済みの共通ルールをすべて置き換える。0 件と分かっているとき以外は確認する
-    // （上書きは確認ダイアログ。messaging.md §3、#953）。
-    if (unavailable || rules.length > 0) {
-      const ok = await confirm({
-        title: t("globalRules.importConfirm.title"),
-        description: unavailable
-          ? t("globalRules.importConfirm.descriptionUnknown", { filename: file.name })
-          : t("globalRules.importConfirm.description", { count: rules.length, filename: file.name }),
-        confirmLabel: t("globalRules.importConfirm.confirm"),
-        tone: "danger",
-        dismissOnOverlay: false,
-      });
-      if (!ok) return;
-    }
-    loadSequence.current += 1;
-    loadControllerRef.current?.abort();
-    setFilename(file.name);
-    setBusyAction("import");
-    setErrorText(null);
-    setOperationError(null);
-    try {
-      const data = await uploadRulesFile(file);
-      setRules(data.rules);
-      setLastLoadedAt(new Date().toISOString());
-      setLoadFailed(false);
-      toast.success(t("globalRules.message.imported", { count: data.rules.length }));
-    } catch (err) {
-      setOperationError({ kind: "import", error: err });
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const exportRules = async () => {
-    if (loading || busy) return;
-    setBusyAction("export");
-    setErrorText(null);
-    setOperationError(null);
-    try {
-      const response = await apiFetch("/api/nl2sql/legacy-learning-material/rules/export.xlsx", {
-        headers: { Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
-      });
-      if (!response.ok) throw new Error(t("globalRules.error.export"));
-      downloadBlob("rules.xlsx", await response.blob());
-      toast.success(t("common.action.downloaded"));
-    } catch (err) {
-      setOperationError({ kind: "export", error: err });
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
   return (
-    <>
-      <PageHeader
-        title={t("globalRules.title")}
-        subtitle={t("globalRules.subtitle")}
-        actions={[
-          {
-            id: "refresh",
-            kind: "utility",
-            label: t("common.action.refresh"),
-            icon: RefreshCw,
-            onClick: () => load(true),
-            loading,
-            disabled: busy,
-          },
-        ]}
-      />
-      <PageBody className="grid">
-        <PageNotice notice={errorText ? { tone: "danger", message: errorText } : null} />
-
-        <DbObjectManagementPanelShell
-          id="global-rules-panel"
-          labelledBy="global-rules-panel-heading"
-          idPrefix={GLOBAL_RULES_ID}
-          ariaLabel={t("globalRules.workspace")}
-          processing={
-            loading && lastLoadedAt ? (
-              <ProcessingIndicator
-                active
-                label={t("common.processing.refreshing")}
-                operationKey="global-rules-refresh"
-                placement="workspace"
-                testId="global-rules-workspace-processing"
-                activityIcon="none"
-              />
-            ) : undefined
-          }
-        >
-          <section className="grid min-w-0 content-start gap-block">
-            <DbObjectPanelHeader
-              headingId="global-rules-panel-heading"
-              title={t("globalRules.title")}
-              description={t("globalRules.hint")}
-              icon={Layers3}
-            />
-            <FileDropzone
-              label={t("globalRules.import")}
-              labelAside={
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  icon={Download}
-                  loading={busyAction === "export"}
-                  disabled={loading || busyAction === "import"}
-                  onClick={() => void exportRules()}
-                >
-                  {t("globalRules.export")}
-                </Button>
-              }
-              accept={XLSX_TEMPLATE_FILE_FORMATS.accept}
-              selectedText={filename}
-              formatLabel={XLSX_TEMPLATE_FILE_FORMATS.formatLabel}
-              maxBytes={LEARNING_MATERIAL_MAX_BYTES}
-              icon="spreadsheet"
-              required
-              disabled={busy || loading}
-              loading={busyAction === "import"}
-              dataTestId="global-rules-file"
-              onFiles={([file]) => void importRules(file)}
-            />
-            {/* 取込・出力の失敗は、押した操作の行の直下に操作の文で出す（ページ先頭の案内へ送らない。
-                messaging.md §3.3・§10.1。#6213）。 */}
-            <OperationErrorBanner
-              error={operationError?.error}
-              operation={t(operationError?.kind === "export" ? "globalRules.error.export" : "globalRules.error.import")}
-              testId="global-rules-operation-error"
-            />
-            {loading && !lastLoadedAt ? (
-              <DbManagementLoadingSkeleton
-                idPrefix="global-rules"
-                ariaLabel={t("globalRules.loading")}
-                variant="list"
-                rows={6}
-                // 初回の読込は PageHeader の「再読み込み」の loading がスピナーを出す（同じ処理のスピナーは 1 つ。
-                // messaging §3.7、#416）。
-                activityIcon="none"
-              />
-            ) : unavailable ? (
-              // 取得の失敗を「共通ルールがありません」（空）と取り違えさせない。再試行はヘッダーの「最新情報を取得」（#953）。
-              <div className="rounded-md border border-border bg-surface p-frame" data-testid="global-rules-unavailable">
-                <EmptyState title={t("globalRules.unavailable.title")} hint={t("globalRules.unavailable.hint")} />
-              </div>
-            ) : (
-              <RulesPreviewTable rules={rules} />
-            )}
-          </section>
-        </DbObjectManagementPanelShell>
-      </PageBody>
-    </>
-  );
-}
-
-async function uploadRulesFile(file: File): Promise<LegacyLearningMaterialData> {
-  const form = new FormData();
-  form.append("file", file);
-  const response = await apiFetch("/api/nl2sql/legacy-learning-material/rules/import", {
-    method: "POST",
-    body: form,
-    headers: { Accept: "application/json" },
-  });
-  const payload = (await response.json().catch(() => ({}))) as {
-    data?: LegacyLearningMaterialData;
-    error?: unknown;
-    detail?: unknown;
-    error_messages?: unknown;
-  };
-  if (!response.ok || !payload.data) {
-    throw new Error(importErrorMessage(payload, t("globalRules.error.import")));
-  }
-  return payload.data;
-}
-
-function importErrorMessage(
-  payload: { error?: unknown; detail?: unknown; error_messages?: unknown },
-  fallback: string
-): string {
-  if (Array.isArray(payload.error_messages) && payload.error_messages.length > 0) {
-    return payload.error_messages.map(String).join(" ");
-  }
-  const message = payload.error ?? payload.detail;
-  return typeof message === "string" && message.trim() ? message : fallback;
-}
-
-function RulesPreviewTable({ rules }: { rules: string[] }) {
-  // ページ番号と表示件数は作業状態に残す（再読込・画面の移動のあとも同じページに戻る。#1891）。
-  const paging = useWorkspacePaging("globalRulesPaging");
-  // 行番号は全体の通し番号。
-  const rows = rules.map((rule, index) => ({ rule, number: index + 1 }));
-
-  if (rules.length === 0) {
-    return (
-      <div className="rounded-md border border-border bg-surface p-frame">
-        <EmptyState title={t("globalRules.empty")} hint={t("globalRules.emptyHint")} />
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid gap-action" data-testid="global-rules-preview">
-      {/* 件数はツールバーの ListCount 1 か所（見出しのバッジに出さない。#1891）。 */}
-      <ListToolbar count={{ total: rules.length, labels: listCountLabels() }} testId="global-rules-toolbar" />
-      <PagedDataTable
-        columns={[
-          {
-            key: "number",
-            header: t("glossary.preview.rowNumber"),
-            align: "right",
-            headerClassName: "w-12",
-            className: "tabular-nums text-fg-muted",
-            render: (row) => <span data-testid="global-rules-row-number">{row.number}</span>,
-          },
-          {
-            key: "rule",
-            header: "RULE",
-            className: "min-w-0 align-top text-sm",
-            render: ({ rule }) => (
-              <ScrollablePreviewText testId="global-rules-preview-text">
-                {rule}
-              </ScrollablePreviewText>
-            ),
-          },
-        ]}
-        rows={rows}
-        getRowKey={(row) => row.number}
-        tableClassName="w-full table-fixed"
-        // セルが最大 15rem まで高くなるので、実測の 10 行ではなく共通の高さの上限で止める（page-archetypes.md の例外
-        // 「長い文章を持つ一覧」。#4636）。
-        viewport="bounded"
-        scrollAriaLabel={listScrollLabel(t("globalRules.preview.scrollLabel"))}
-        page={paging.page}
-        onPageChange={paging.setPage}
-        pageSize={paging.pageSize}
-        onPageSizeChange={paging.setPageSize}
-        paginationAriaLabel={t("globalRules.pagination.label")}
-        paginationTestId="global-rules-pagination"
-      />
-    </div>
+    <LearningMaterialPage
+      material={{
+        resource: "rules",
+        rowsOf: rulesOf,
+        icon: Layers3,
+        idPrefix: "global-rules",
+        panelId: "global-rules-panel",
+        fileTestId: "global-rules-file",
+        text: {
+          title: t("globalRules.title"),
+          subtitle: t("globalRules.subtitle"),
+          panelTitle: t("globalRules.title"),
+          hint: t("globalRules.hint"),
+          workspace: t("globalRules.workspace"),
+          loading: t("globalRules.loading"),
+          import: t("globalRules.import"),
+          export: t("globalRules.export"),
+          unavailableTitle: t("globalRules.unavailable.title"),
+          unavailableHint: t("globalRules.unavailable.hint"),
+          loadError: t("globalRules.error.load"),
+          importError: t("globalRules.error.import"),
+          exportError: t("globalRules.error.export"),
+          confirmTitle: t("globalRules.importConfirm.title"),
+          confirmDescription: (count, filename) => t("globalRules.importConfirm.description", { count, filename }),
+          confirmDescriptionUnknown: (filename) => t("globalRules.importConfirm.descriptionUnknown", { filename }),
+          confirmLabel: t("globalRules.importConfirm.confirm"),
+          imported: (count) => t("globalRules.message.imported", { count }),
+        },
+        table: {
+          idPrefix: "global-rules",
+          pagingField: "globalRulesPaging",
+          empty: t("globalRules.empty"),
+          emptyHint: t("globalRules.emptyHint"),
+          scrollLabel: t("globalRules.preview.scrollLabel"),
+          paginationLabel: t("globalRules.pagination.label"),
+          columns: [
+            {
+              key: "number",
+              header: t("glossary.preview.rowNumber"),
+              align: "right",
+              headerClassName: "w-12",
+              className: "tabular-nums text-fg-muted",
+              render: (row) => <span data-testid="global-rules-row-number">{row.number}</span>,
+            },
+            {
+              key: "rule",
+              header: "RULE",
+              className: "min-w-0 align-top text-sm",
+              render: ({ rule }) => (
+                <ScrollablePreviewText testId="global-rules-preview-text">{rule}</ScrollablePreviewText>
+              ),
+            },
+          ],
+        },
+      }}
+    />
   );
 }
