@@ -558,6 +558,25 @@ def test_state_changing_request_requires_csrf_token(auth: ProductionAuth) -> Non
     assert data["agent_ids"] == []
 
 
+def test_role_and_user_text_over_the_limit_is_a_field_error(auth: ProductionAuth) -> None:
+    """上限の字数までは受け、超えたら欄のエラーで上限を返す（#7795）。"""
+    auth.user_with_permissions("security-admin", ["menu.security_roles", "menu.security_users"])
+    headers = login("security-admin")
+    body = {"role_code": "LONG", "display_name": "役" * 256, "description": "説" * 1000}
+    assert client.post("/api/security/roles", json=body, headers=headers).status_code == 200
+    for path, payload, field, limit in (
+        ("roles", {**body, "description": "説" * 1001}, "/description", 1000),
+        ("roles", {**body, "display_name": "役" * 257}, "/display_name", 256),
+        ("users", {"login_user_id": "u1", "display_name": "名" * 257}, "/display_name", 256),
+    ):
+        response = client.post(f"/api/security/{path}", json=payload, headers=headers)
+        assert response.status_code == 422
+        errors = {
+            item["pointer"]: item["message"] for item in response.json()["problem"]["field_errors"]
+        }
+        assert errors[field] == f"{limit} 文字以内で入力してください。"
+
+
 def test_forced_password_change_blocks_other_apis(auth: ProductionAuth) -> None:
     role = auth.create_role(["menu.history"])
     auth.create_user("new-user", [role], force_password_change=True)

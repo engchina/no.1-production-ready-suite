@@ -35,9 +35,9 @@ CREATE TABLE rag_wiki_references (
     ordinal NUMBER NOT NULL,
     document_id VARCHAR2(64) NOT NULL,
     unit_id VARCHAR2(64) NOT NULL,
-    target_name VARCHAR2(400) NOT NULL,
-    target_key VARCHAR2(400) NOT NULL,
-    target_section VARCHAR2(400),
+    target_name VARCHAR2(400 CHAR) NOT NULL,
+    target_key VARCHAR2(400 CHAR) NOT NULL,
+    target_section VARCHAR2(400 CHAR),
     relation VARCHAR2(32) NOT NULL,
     CONSTRAINT rag_wiki_reference_pk PRIMARY KEY (page_id,ordinal)
 );

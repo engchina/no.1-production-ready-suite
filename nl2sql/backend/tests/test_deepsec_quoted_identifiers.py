@@ -122,6 +122,13 @@ def test_input_keeps_quoted_target_and_derives_resource_code() -> None:
     assert entitlement.scope_column == '"Region"'
 
 
+def test_scope_value_over_the_column_bytes_is_rejected_before_saving() -> None:
+    """SCOPE_CODE は 256 バイトの列。文字数の上限（256）だけでは日本語が 500 になる（#7795）。"""
+    assert DataEntitlementInput(capability="SELECT", scope_code="東" * 85).scope_code == "東" * 85
+    with pytest.raises(ValueError, match="日本語で 85 文字"):
+        DataEntitlementInput(capability="SELECT", scope_code="東" * 86)
+
+
 def test_input_keeps_legacy_keys_for_names_that_need_no_quotes() -> None:
     entitlement = DataEntitlementInput.model_validate(
         {

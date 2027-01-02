@@ -306,7 +306,7 @@ async def test_ensure_default_search_answer_profile_preserves_settings_and_fixes
     assert detail.description == DEFAULT_SEARCH_ANSWER_PROFILE_DESCRIPTION
     assert len(connection.calls) == 1
     assert "UPDATE rag_search_answer_profiles" in connection.calls[0].statement
-    assert "description = :description" in connection.calls[0].statement
+    assert "description_text = :description" in connection.calls[0].statement
     assert (
         connection.calls[0].parameters["description"] == DEFAULT_SEARCH_ANSWER_PROFILE_DESCRIPTION
     )

@@ -67,6 +67,7 @@ from app.clients.oracle_read_stats import (
     current_db_call_stats,
     db_call_label,
     lobs_as_values_enabled,
+    read_lobs_as_values,
     read_rows_per_round_trip,
     rows_per_round_trip,
 )
@@ -2419,14 +2420,16 @@ class OracleClient:
         sort: ListSort | None = None,
     ) -> list[KnowledgeBaseSummary]:
         """ナレッジベース一覧を返す。`knowledge_base_ids` を渡すとその ID に絞る(#302)。"""
-        return await self._list_knowledge_bases_with_oracle(
-            status=status,
-            query=query,
-            limit=limit,
-            offset=offset,
-            knowledge_base_ids=knowledge_base_ids,
-            sort=sort,
-        )
+        # 説明(CLOB)を、行ごとに往復せずに受け取る。
+        with read_lobs_as_values():
+            return await self._list_knowledge_bases_with_oracle(
+                status=status,
+                query=query,
+                limit=limit,
+                offset=offset,
+                knowledge_base_ids=knowledge_base_ids,
+                sort=sort,
+            )
 
     async def count_knowledge_bases(
         self,
@@ -4123,14 +4126,16 @@ class OracleClient:
 
         `search_answer_profile_ids` を渡すとその ID に絞る（権限管理の選択済みの名前の解決。#608）。
         """
-        stored = await self._list_search_answer_profiles_with_oracle(
-            status=status,
-            query=query,
-            limit=limit,
-            offset=offset,
-            search_answer_profile_ids=search_answer_profile_ids,
-            sort=sort,
-        )
+        # 説明(CLOB)を、行ごとに往復せずに受け取る。
+        with read_lobs_as_values():
+            stored = await self._list_search_answer_profiles_with_oracle(
+                status=status,
+                query=query,
+                limit=limit,
+                offset=offset,
+                search_answer_profile_ids=search_answer_profile_ids,
+                sort=sort,
+            )
         return await self._with_knowledge_base_reference_counts(stored)
 
     async def _with_knowledge_base_reference_counts(
@@ -8416,7 +8421,8 @@ class OracleClient:
                    AND {document_access_sql}
                 GROUP BY kb.knowledge_base_id
             )
-            SELECT kb.knowledge_base_id, kb.tenant_id_hash, kb.name, kb.description,
+            SELECT kb.knowledge_base_id, kb.tenant_id_hash, kb.name,
+                kb.description_text AS description,
                 kb.status, kb.default_search_mode, kb.retrieval_config,
                 kb.created_at, kb.updated_at, kb.archived_at,
                 dc.document_count, dc.indexed_document_count,
@@ -8484,7 +8490,11 @@ class OracleClient:
                 kb.knowledge_base_id,
                 kb.tenant_id_hash,
                 kb.name,
-                kb.description,
+                (
+                    SELECT text_kb.description_text
+                    FROM rag_knowledge_bases text_kb
+                    WHERE text_kb.knowledge_base_id = kb.knowledge_base_id
+                ) AS description,
                 kb.status,
                 kb.default_search_mode,
                 kb.retrieval_config,
@@ -8520,7 +8530,6 @@ class OracleClient:
                 kb.knowledge_base_id,
                 kb.tenant_id_hash,
                 kb.name,
-                kb.description,
                 kb.status,
                 kb.default_search_mode,
                 kb.retrieval_config,
@@ -8610,7 +8619,7 @@ class OracleClient:
                     UPDATE rag_knowledge_bases
                     SET
                         name = :name,
-                        description = :description,
+                        description_text = :description,
                         default_search_mode = :default_search_mode,
                         updated_at = :updated_at
                     WHERE knowledge_base_id = :knowledge_base_id
@@ -8717,7 +8726,7 @@ class OracleClient:
                 bv.search_answer_profile_id,
                 bv.tenant_id_hash,
                 bv.name,
-                bv.description,
+                bv.description_text AS description,
                 bv.status,
                 bv.profile_config,
                 bv.created_at,
@@ -8782,7 +8791,7 @@ class OracleClient:
                 bv.search_answer_profile_id,
                 bv.tenant_id_hash,
                 bv.name,
-                bv.description,
+                bv.description_text AS description,
                 bv.status,
                 bv.profile_config,
                 bv.created_at,
@@ -8897,7 +8906,7 @@ class OracleClient:
                         UPDATE rag_search_answer_profiles
                         SET
                             name = :name,
-                            description = :description,
+                            description_text = :description,
                             profile_config = :profile_config,
                             updated_at = :updated_at
                         WHERE search_answer_profile_id = :search_answer_profile_id
@@ -11901,10 +11910,17 @@ def evaluation_job_visibility_sql(viewer: EvaluationJobVisibility) -> tuple[str,
 
 
 def _truncate_text(value: str | None, limit: int) -> str | None:
-    """VARCHAR2 の列に収まるように文字数で切る。"""
+    """VARCHAR2 の列に収まるように切る。文字数の上限と、型の上限の 4,000 バイトの両方に収める。"""
     if value is None:
         return None
-    return value if len(value) <= limit else value[: limit - 1] + "…"
+    if len(value) > limit:
+        value = value[: limit - 1] + "…"
+    return truncate_utf8(value, 4000)
+
+
+def truncate_utf8(value: str, max_bytes: int) -> str:
+    """UTF-8 のバイト数の上限に収まるように、文字の境目で切る。"""
+    return value.encode("utf-8", "replace")[:max_bytes].decode("utf-8", "ignore")
 
 
 def _execute_count_with_input_sizes(
@@ -13589,7 +13605,7 @@ def _select_knowledge_base(
             knowledge_base_id,
             tenant_id_hash,
             name,
-            description,
+            description_text AS description,
             status,
             default_search_mode,
             retrieval_config,
@@ -13623,7 +13639,7 @@ def _select_search_answer_profile(
             search_answer_profile_id,
             tenant_id_hash,
             name,
-            description,
+            description_text AS description,
             status,
             profile_config,
             created_at,
@@ -13686,7 +13702,7 @@ def _select_search_answer_profile_by_name(
             search_answer_profile_id,
             tenant_id_hash,
             name,
-            description,
+            description_text AS description,
             status,
             profile_config,
             created_at,
@@ -13715,7 +13731,7 @@ def _select_knowledge_base_by_name(
             knowledge_base_id,
             tenant_id_hash,
             name,
-            description,
+            description_text AS description,
             status,
             default_search_mode,
             retrieval_config,
@@ -13751,7 +13767,7 @@ def _insert_knowledge_base(
             knowledge_base_id,
             tenant_id_hash,
             name,
-            description,
+            description_text,
             status,
             default_search_mode,
             retrieval_config,
@@ -13791,7 +13807,7 @@ def _insert_search_answer_profile(
             search_answer_profile_id,
             tenant_id_hash,
             name,
-            description,
+            description_text,
             status,
             profile_config,
             created_at,
@@ -13904,7 +13920,7 @@ def _ensure_default_knowledge_base(
                 """
             UPDATE rag_knowledge_bases
             SET
-                description = :description,
+                description_text = :description,
                 updated_at = :updated_at
             WHERE knowledge_base_id = :knowledge_base_id
               AND {tenant_sql}
@@ -14005,7 +14021,7 @@ def _ensure_default_search_answer_profile(
             """
         UPDATE rag_search_answer_profiles
         SET
-            description = :description,
+            description_text = :description,
             status = :status,
             profile_config = :profile_config,
             updated_at = :updated_at,
@@ -14643,6 +14659,16 @@ def _oracle_in_predicate(
     return f"{column} IN ({placeholders})", binds
 
 
+def _description_contains_sql(column: str, bind: str) -> str:
+    """説明(CLOB。2,000 字まで)に、語が含まれるかの条件。
+
+    共通の照合は 4,000 バイトを超えた分を見ないので、2 つに分けて比べる。重なり(600 字)は、
+    検索語の上限(200 字)より長く、境目にある語も見つかる。
+    """
+    parts = (f"DBMS_LOB.SUBSTR({column}, 1300, {start})" for start in (1, 701))
+    return "(" + " OR ".join(match_contains_sql(part, bind) for part in parts) + ")"
+
+
 def _oracle_knowledge_base_where(
     *,
     status: KnowledgeBaseStatus | None = None,
@@ -14666,7 +14692,7 @@ def _oracle_knowledge_base_where(
     if query and query.strip():
         clauses.append(
             f"({match_contains_sql('kb.name', 'knowledge_base_query')} "
-            f"OR {match_contains_sql('kb.description', 'knowledge_base_query')})"
+            f"OR {_description_contains_sql('kb.description_text', 'knowledge_base_query')})"
         )
         binds["knowledge_base_query"] = match_key(query)
     return " AND ".join(clauses), binds
@@ -14697,7 +14723,7 @@ def _oracle_search_answer_profile_where(
     if query and query.strip():
         clauses.append(
             f"({match_contains_sql('bv.name', 'search_answer_profile_query')} "
-            f"OR {match_contains_sql('bv.description', 'search_answer_profile_query')})"
+            f"OR {_description_contains_sql('bv.description_text', 'search_answer_profile_query')})"
         )
         binds["search_answer_profile_query"] = match_key(query)
     return " AND ".join(clauses), binds
@@ -17089,8 +17115,11 @@ def oracle_knowledge_base_schema_sql(
 CREATE TABLE {knowledge_base_table} (
     knowledge_base_id     VARCHAR2(64) PRIMARY KEY,
     tenant_id_hash        CHAR(64),
-    name                  VARCHAR2(256) NOT NULL,
+    name                  VARCHAR2(256 CHAR) NOT NULL,
+    -- #7795 より前の説明。読み書きしない(列を消す migration は承認が要る。D-619)。
     description           VARCHAR2(2000),
+    -- 説明(2,000 字まで。日本語では VARCHAR2 の上限の 4,000 バイトを超えるので CLOB。#7795)。
+    description_text      CLOB,
     status                VARCHAR2(32) DEFAULT 'ACTIVE' NOT NULL,
     default_search_mode   VARCHAR2(16) DEFAULT 'hybrid' NOT NULL,
     retrieval_config      JSON,
@@ -17156,8 +17185,11 @@ def oracle_search_answer_profile_schema_sql(
 CREATE TABLE {table_name} (
     search_answer_profile_id   VARCHAR2(64) PRIMARY KEY,
     tenant_id_hash     CHAR(64),
-    name               VARCHAR2(256) NOT NULL,
+    name               VARCHAR2(256 CHAR) NOT NULL,
+    -- #7795 より前の説明。読み書きしない(列を消す migration は承認が要る。D-619)。
     description        VARCHAR2(2000),
+    -- 説明(2,000 字まで。日本語では VARCHAR2 の上限の 4,000 バイトを超えるので CLOB。#7795)。
+    description_text   CLOB,
     status             VARCHAR2(32) DEFAULT 'ACTIVE' NOT NULL,
     profile_config        JSON,
     created_at         TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
@@ -17681,7 +17713,7 @@ CREATE TABLE {table_name} (
     file_name                VARCHAR2(512) NOT NULL,
     status                   VARCHAR2(32) NOT NULL,
     tenant_id_hash           CHAR(64),
-    category_name            VARCHAR2(256),
+    category_name            VARCHAR2(256 CHAR),
     object_storage_path      VARCHAR2(1024),
     classification           JSON,
     content_type             VARCHAR2(255),
