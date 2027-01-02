@@ -14,6 +14,7 @@ import {
   type AnswerCitationRef,
   type AnswerSectionEntry,
   type AnswerSectionsBlock,
+  type EvidenceSourceState,
   type SplitMarkdownTablesOptions,
 } from "@production-ready/ui";
 import { FileText } from "lucide-react";
@@ -34,6 +35,7 @@ import {
 import type { UnreadSectionLink } from "../lib/answer-diagnostics";
 import { t } from "../lib/i18n";
 
+import { citationTargetLabel } from "./citation-label";
 import { CitationSourceSheet } from "./CitationSourceSheet";
 import { SectionSourceSheet, type SectionSource } from "./SectionSourceSheet";
 
@@ -62,6 +64,8 @@ export function AnswerText({
   citations = [],
   unreadSections = [],
   diagnostics,
+  renderSource,
+  testId,
 }: {
   text: string;
   streaming?: boolean;
@@ -75,6 +79,12 @@ export function AnswerText({
   unreadSections?: readonly UnreadSectionLink[];
   /** 回答の記録の診断（`diagnostics.answer`）。回答の形式を読む。生成中は渡さない。 */
   diagnostics?: unknown;
+  /**
+   * 根拠の原文のシートを呼び出し側が描く（Agent のチャット。#7758）。渡される根拠は一部だけのことがあるので、根拠の行は
+   * 番号（`answer_citation_lines` など）だけで結び、番号の無い行はファイル名と頁で探さずに文字のまま出す。
+   */
+  renderSource?: (source: EvidenceSourceState<CitationTarget>) => ReactNode;
+  testId?: string;
 }) {
   const source = useEvidenceSource<CitationTarget>();
   const sectionSource = useEvidenceSource<SectionSource>();
@@ -96,7 +106,7 @@ export function AnswerText({
     }
     return (
       <AnswerSections
-       
+        testId={testId}
         blocks={[{ kind: "content", key: "body", content: <AnswerMarkdownBody text={text} />, passageText: text }]}
       >
         {cursor}
@@ -106,7 +116,7 @@ export function AnswerText({
   // 節・段落・根拠の行の見た目は 3 製品で共通の AnswerSections（#2328）。
   return (
     <AnswerSections
-     
+      testId={testId}
       blocks={blocks.map((block, index): AnswerSectionsBlock =>
         block.kind === "paragraph" && block.citations?.length
           ? sourcedParagraph(block.text, numberedCitations(block.citations, block.citationLines), index)
@@ -123,7 +133,7 @@ export function AnswerText({
       )}
     >
       {/* 根拠の行から、根拠の一覧の「根拠を表示」と同じ右のサイドパネルを開く（#2360）。 */}
-      {source.mounted && source.shown != null ? (
+      {renderSource ? renderSource(source) : source.mounted && source.shown != null ? (
         <CitationSourceSheet
           chunk={citations[source.shown.index] ?? null}
           index={source.shown.index}
@@ -196,25 +206,11 @@ export function AnswerText({
 
   function toCitations(citation: string, ordinal: number | undefined): AnswerCitationRef[] {
     const ref = parseCitationLine(citation, format);
-    const targets = resolveCitationLineTargets(ordinal, ref, citations);
+    const targets = resolveCitationLineTargets(ordinal, renderSource ? null : ref, citations);
     if (!targets.length) return [{ key: `${ordinal}:${citation}`, label: citation }];
-    const exactCount = targets.filter((entry) => entry.position.kind === "exact").length;
-    const unresolvedCount = targets.length - exactCount;
     return targets.map((target, index) => {
-      const unresolved = target.position.kind === "unresolved";
-      const display = displayCitationLine(citation, ref, citations[target.index], ordinal, format);
-      const label = targets.length === 1 ? display : t(
-        !unresolved
-          ? "search.answerText.citationPart"
-          : unresolvedCount > 1
-            ? "search.answerText.citationCandidatePart"
-            : "search.answerText.citationCandidates",
-        {
-          citation: display,
-          number: unresolved ? index - exactCount + 1 : index + 1,
-          total: unresolved ? unresolvedCount : exactCount,
-        },
-      );
+      const display = renderSource ? citation : displayCitationLine(citation, ref, citations[target.index], ordinal, format);
+      const label = citationTargetLabel(display, targets, index);
       return {
         key: `${ordinal}:${citations[target.index].document_id}:${citations[target.index].chunk_id ?? target.index}:${target.position.kind}`,
         label,

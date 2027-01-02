@@ -37,8 +37,8 @@ import {
 } from "@production-ready/ui";
 import { runAnswerEvidence } from "./answer-evidence";
 import { ANSWER_KIND, answerOutcome } from "./answer-review";
-import { answerStructureTitles, structureAnswer, withoutFrameHeading } from "./answer-structure";
-import { AnswerEvidenceBlock, StructuredAnswer } from "./AnswerEvidenceView";
+import { withoutFrameHeading } from "./answer-structure";
+import { AnswerEvidenceBlock, RunAnswerText } from "./AnswerEvidenceView";
 import { AnswerFeedback } from "./AnswerFeedback";
 import { OutcomeBadge } from "./AnswerReview";
 import { agentApi, type Artifact, type RunAuditData, type RunState, type ToolAuditRecord } from "./api";
@@ -47,7 +47,7 @@ import { formatDateTime, formatNumber } from "./format";
 import { t } from "./messages";
 import { processFailureLabels, runFailure } from "./process-failure";
 import { QueryView } from "./QueryView";
-import { AnswerBody, ResultTable } from "./ResultTables";
+import { ResultTable } from "./ResultTables";
 import { answerNoticeText, FILE_ARTIFACT_KIND, internalRecordArtifacts, runFileArtifacts, userOutputArtifacts } from "./run-artifacts";
 import { agentRunDetailLabels, commonRunStatus, runCancellation, runConversationHref, runDurationMs, runFinishedAt, runOutcomeUnknownWrites, runStatusLabel, runTimelineSteps, runToolTitles } from "./run-history";
 import { runSourceLabelOf } from "./run-source";
@@ -287,18 +287,14 @@ export function RunDetail({
                 );
                 // 回答の本文はチャットと同じ節の形（根拠の行つき。#2328）。結び付けられなければ Markdown のまま
                 // （表は共通の結果の表。#1158 / #1808）。
-                const blocks =
-                  evidence ? structureAnswer(text, evidence, answerStructureTitles()) : null;
-                return blocks ? (
-                  <StructuredAnswer
+                return (
+                  <RunAnswerText
                     key={artifact.id}
                     runId={run.id}
-                    blocks={blocks}
+                    text={text}
                     evidence={evidence}
                     testId={`run-answer-${artifact.id}`}
                   />
-                ) : (
-                  <AnswerBody key={artifact.id} text={text} testId={`run-answer-${artifact.id}`} />
                 );
               })}
               {/* 回答に付けた注意書き（そのときの文。回答の本文の後。#2405）。根拠は別の Section（RAG と同じ。#2707）。 */}

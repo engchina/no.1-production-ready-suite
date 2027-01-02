@@ -469,6 +469,70 @@ def test_evidence_of_the_shown_sentences_is_kept(world: _World) -> None:
     ]
 
 
+def test_lines_with_the_same_text_are_hidden_when_one_source_is_hidden(world: _World) -> None:
+    """同じ文字の根拠の行が別の根拠を指すとき、1 つでも見られなければどれも出さない（#7758）。
+
+    残る行の根拠は、本文に出る順のまま返す。
+    """
+    same, kept = "根拠：同じ名前.pdf p.1", "根拠：残る資料.pdf p.2"
+    passages = [
+        {"text": same, "chunk_ids": [f"{HIDDEN}:c1"], "unresolved_chunk_ids": []},
+        {"text": kept, "chunk_ids": [f"{READABLE}:c1"], "unresolved_chunk_ids": []},
+        {"text": same, "chunk_ids": [f"{READABLE}:c1"], "unresolved_chunk_ids": []},
+        {
+            "text": kept,
+            "chunk_ids": [f"{READABLE}:c1"],
+            "unresolved_chunk_ids": [f"{READABLE}:c1"],
+        },
+    ]
+    text = f"一。\n{same}\n二。\n{kept}\n三。\n{same}\n四。\n{kept}"
+    world.first.artifacts = [
+        Artifact(name="回答", kind="answer", content={"text": text}),
+        Artifact(
+            name="回答の根拠",
+            kind="answer_evidence",
+            content={
+                "items": [_evidence(READABLE), _evidence(HIDDEN)],
+                "passages": passages,
+                "citation_lines": [same, kept],
+            },
+        ),
+    ]
+    world.share()
+    world.rag.unreadable_documents = {HIDDEN}
+    [shared] = world.data()["runs"]
+    answer, evidence = (item["content"] for item in shared["artifacts"])
+    assert answer["text"] == f"一。\n二。\n{kept}\n三。\n四。\n{kept}"
+    assert evidence["passages"] == [passages[1], passages[3]]
+    assert evidence["citation_lines"] == [kept]
+
+
+@pytest.mark.parametrize("unreadable", [set(), {HIDDEN}])
+def test_line_without_saved_evidence_follows_the_unrecorded_source_rule(
+    world: _World, unreadable: set[str]
+) -> None:
+    """根拠を保存していない行（`chunk_ids` なし）は、資料を全部見られる人にだけ残す（#7758）。"""
+    line = f"根拠：{READABLE}.pdf p.9"
+    world.first.artifacts = [
+        Artifact(name="回答", kind="answer", content={"text": f"一。\n{line}"}),
+        Artifact(
+            name="回答の根拠",
+            kind="answer_evidence",
+            content={
+                "items": [_evidence(READABLE), _evidence(HIDDEN)],
+                "passages": [{"text": line}],
+                "citation_lines": [line],
+            },
+        ),
+    ]
+    world.share()
+    world.rag.unreadable_documents = unreadable
+    [shared] = world.data()["runs"]
+    answer, evidence = (item["content"] for item in shared["artifacts"])
+    assert answer["text"] == ("一。" if unreadable else f"一。\n{line}")
+    assert evidence["passages"] == ([] if unreadable else [{"text": line}])
+
+
 @pytest.mark.parametrize("heading", UNREAD_TITLES)
 def test_sections_that_list_unread_documents_are_not_shown(world: _World, heading: str) -> None:
     # RAG の回答をそのまま出した回答の節と、Agent が足す節（どちらも、資料と章節の名前を書く）。

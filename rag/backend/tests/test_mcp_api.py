@@ -1526,6 +1526,75 @@ def test_rag_search_keeps_its_evidence_limit_default() -> None:
     assert mcp_tools.ChatInput.model_validate({"query": "台帳"}).evidence_limit == 12
 
 
+def test_answer_citation_lines_point_to_returned_evidence(
+    auth: ProductionAuth, monkeypatch: MonkeyPatch
+) -> None:
+    """本文の根拠の行を、番号（#1330・#2710）が指す根拠の ID と組にして返す（#7758）。"""
+
+    def chunk(chunk_id: str, **metadata: Any) -> RetrievedChunk:
+        return RetrievedChunk(
+            document_id="doc-a",
+            chunk_id=chunk_id,
+            text="合成の本文",
+            file_name="文書 A.pdf",
+            score=0.5,
+            metadata=metadata,
+        )
+
+    child = {"answer_citation_provenance": "child"}
+    citations = [
+        chunk("c1", answer_citation_lines=[1], **child),
+        chunk("c2", answer_citation_lines=[2], **child),
+        chunk("c3", answer_citation_candidate_lines=[2, 3]),
+        chunk("c4", answer_citation_candidate_lines=[3], answer_citation_candidate_open_lines=[3]),
+        # 決め方の印の無い番号（以前の記録）は確定として扱わない。
+        chunk("c5", answer_citation_lines=[4]),
+        # evidence_limit で返さない根拠は指さない。
+        chunk("c6", answer_citation_lines=[5], **child),
+    ]
+    line = "根拠：文書 A.pdf p.1"
+    answer = "\n".join(f"・項目 {n}。\n  {line}" for n in range(1, 6))
+
+    async def fake_run(request: SearchRequest, **_: Any) -> SearchResponse:
+        del request
+        return SearchResponse(
+            answer=answer,
+            citations=citations,
+            trace_id="trace-lines",
+            elapsed_ms=1.0,
+            diagnostics=SearchDiagnostics(
+                answer={
+                    "answer_format": {
+                        "citation_prefix": "根拠：",
+                        "gaps_section": "確認できなかった事項",
+                        "neutral_summary": "決まった文",
+                        "section_read_error": "画面が読まない語",
+                    }
+                }
+            ),
+        )
+
+    monkeypatch.setattr(search_route, "_run_search_with_timeout", fake_run)
+    user = auth.user_with_permissions("searcher", ["menu.search"])
+    body = _call("rag_search", {"query": "項目", "evidence_limit": 5}, _token(user.user_uuid))[
+        "structuredContent"
+    ]
+    assert [item["evidence_id"] for item in body["evidence"]] == ["c1", "c2", "c3", "c4", "c5"]
+    assert body["citation_lines"] == [
+        {"text": line, "evidence_ids": ["c1"], "unresolved_evidence_ids": []},
+        {"text": line, "evidence_ids": ["c2", "c3"], "unresolved_evidence_ids": ["c3"]},
+        {"text": line, "evidence_ids": ["c4"], "unresolved_evidence_ids": ["c4"]},
+        # 返していない・確定していない根拠だけの行も、順番がずれないように入れる。
+        {"text": line, "evidence_ids": [], "unresolved_evidence_ids": []},
+        {"text": line, "evidence_ids": [], "unresolved_evidence_ids": []},
+    ]
+    assert body["answer_format"] == {
+        "citation_prefix": "根拠：",
+        "gaps_section": "確認できなかった事項",
+        "neutral_summary": "決まった文",
+    }
+
+
 def test_search_orders_used_then_anchors_then_context(
     auth: ProductionAuth, monkeypatch: MonkeyPatch
 ) -> None:

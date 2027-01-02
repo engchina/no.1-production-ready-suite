@@ -184,11 +184,11 @@ def _with_marks(
 
     見られない根拠だけに結び付いた出典の行は、資料の名前を含むので除く（画面と同じ）。
     """
-    hidden = {
-        entry.get("text")
-        for entry in evidence.get("passages") or []
-        if isinstance(entry, Mapping) and not entry.get("chunk_ids")
-    } & set(evidence.get("citation_lines") or [])
+    passages = [item for item in evidence.get("passages") or [] if isinstance(item, Mapping)]
+    hidden = set(evidence.get("citation_lines") or []) & (
+        {item.get("text") for item in passages if item.get("chunk_ids") == []}
+        - {item.get("text") for item in passages if item.get("chunk_ids") != []}
+    )
     text = "\n".join(line for line in text.split("\n") if line.strip() not in hidden)
     used: set[str] = set()
     markers = [item for item in evidence.get("markers") or [] if isinstance(item, Mapping)]
