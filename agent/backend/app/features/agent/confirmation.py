@@ -574,6 +574,7 @@ def items_from_pending(pending: Sequence[Mapping[str, Any]], source: str) -> lis
                 ConfirmationOption(
                     id=_text(candidate.get("id"), 128),
                     label=_text(candidate.get("label"), _MAX_LABEL_CHARS * 2),
+                    description=_text(candidate.get("description"), _MAX_PROMPT_CHARS),
                 )
                 for candidate in entry.get("candidates") or []
                 if isinstance(candidate, Mapping)

@@ -111,7 +111,7 @@ NL2SQL の SQL に書き込みの文があれば `nl2sql.non_readonly_sql_return
   SDK の function tool の timeout は待つ分を足した値にする。外部の MCP 接続のツールは対象外。
 - **NL2SQL の SQL の生成前の確認（#1441）**: `nl2sql_query` は SQL の生成前の確認で
   要件を確かめ、足りない・明確でない情報があれば SQL を作らずに `status=needs_clarification` と `requirement.question`
-  （質問・候補・理由。表・列は物理名）を 1 つだけ返す。確認はジョブの中で行う（#6030）ので、ツールの中の待ちを超えたときは
+  （質問・候補・理由。使う表の候補は業務の名前が先で、物理名は説明。列は物理名）を 1 つだけ返す。確認はジョブの中で行う（#6030）ので、ツールの中の待ちを超えたときは
   モデルが呼んだ `nl2sql_get_job` の結果で返る。Agent はその結果を、ジョブを作った `nl2sql_query` の引数（`question`・
   `profile_id`）で読む（`support_task.nl2sql_query_calls`）。Agent はモデルへの結果に `next_step`（`ask_clarification`。RAG の確認と
   同じ形）を足し、確かめ中の問い（`kind=nl2sql`・`requirement_session_id`・候補）を支援タスクの状態に残す。利用者が答えた次の Run は、

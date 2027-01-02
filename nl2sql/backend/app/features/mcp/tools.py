@@ -27,10 +27,11 @@ SQL の生成前の確認（#1439・#1441）: `nl2sql_query` は SQL を作る�
 Schema・業務プロファイル・オントロジーから SQL の要件を確かめる。
 確認（LLM）はジョブの中で行い（#6030。`app.features.nl2sql.job_requirement`）、呼び出しは確認を
 含めて `wait_seconds` で job_id を返す。足りない情報・明確でない情報があれば SQL を作らずにジョブを
-`status=needs_clarification` で終え、確認の項目（`requirement.question`。質問・候補・理由。表・列は
-物理名）を 1 つだけ返す（`nl2sql_query` か、待ちを超えたら `nl2sql_get_job`）。呼び出し元が利用者に
-聞き、`requirement_session_id` と `answer` を付けて呼び直すと要件を更新し、確認の要るものが無くなり
-SELECT と FROM が明確になってから SQL を生成・実行する。確認が要らなければ聞かずに進む。
+`status=needs_clarification` で終え、確認の項目（`requirement.question`。質問・候補・理由。表・列の
+物理名は refs）を 1 つだけ返す（`nl2sql_query` か、待ちを超えたら `nl2sql_get_job`）。
+呼び出し元が利用者に聞き、`requirement_session_id` と `answer` を付けて呼び直すと要件を更新し、
+確認の要るものが無くなり SELECT と FROM が明確になってから SQL を生成・実行する。
+確認が要らなければ聞かずに進む。
 
 サービストークンにプロファイルの範囲の claim（`profile_ids`。業務 Agent のデータの範囲。#1379）が
 あれば、業務プロファイルは「利用者の権限 ∩ claim」で判定する: 範囲外の `profile_id` は 403
@@ -1156,7 +1157,8 @@ def build_mcp_server(request: Request) -> McpServer:
                 "質問から SELECT SQL を生成して実行し、結果の行を返します。"
                 "SQL を作る前に、足りない情報・明確でない情報を確かめます（SQL の生成前の確認）。"
                 "確かめる項目があれば SQL を作らずに status=needs_clarification と "
-                "requirement.question（質問・候補・理由。表・列は物理名）を 1 つだけ返すので、"
+                "requirement.question（質問・候補・理由。表・列の物理名は refs）を "
+                "1 つだけ返すので、"
                 "利用者に聞いてから requirement_session_id と answer を付けて呼び直します。"
                 "確認と SQL の生成・実行が wait_seconds 内に終わらなければ job_id を返すので、"
                 "nl2sql_get_job で続きを取ります。"

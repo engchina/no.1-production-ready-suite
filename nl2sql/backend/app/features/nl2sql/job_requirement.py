@@ -76,7 +76,7 @@ class RequirementCandidateOutput(BaseModel):
 
 
 class RequirementQuestionOutput(BaseModel):
-    """利用者に確かめる 1 つの項目（表・列は物理名）。"""
+    """利用者に確かめる 1 つの項目（表・列の物理名は refs）。"""
 
     item_id: str
     section: str = Field(
