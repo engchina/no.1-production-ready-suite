@@ -41,6 +41,7 @@ from pr_backend_core.text_match import contains_match, match_contains_sql, match
 from .incremental_observability import record_cache, record_repository
 from .japanese_collation import japanese_collation_key
 from .models import (
+    DbAdminObjectPage,
     Nl2SqlProfile,
     ProfileSummary,
     ProfileSummaryPage,
@@ -738,6 +739,14 @@ def _etag(payload: Mapping[str, Any], version: int) -> str:
     data.pop("etag", None)
     data["version"] = version
     return hashlib.sha256(_canonical_json(data).encode("utf-8")).hexdigest()
+
+
+def object_page_etag(page: SchemaObjectPage | DbAdminObjectPage) -> str:
+    """オブジェクトの一覧の ETag。返す中身から作る（#7803）。
+
+    カタログの版だけでは、業務プロファイルの対象や利用者の権限が変わっても同じ値になる。
+    """
+    return f'"{_etag(page.model_dump(mode="json"), page.catalog_version)}"'
 
 
 def encode_keyset_cursor(*parts: str) -> str:

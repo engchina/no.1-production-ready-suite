@@ -79,6 +79,7 @@ from .incremental_store import (
     HISTORY_SORT_DIRECTIONS,
     HISTORY_SORT_KEYS,
     IncrementalVersionConflict,
+    object_page_etag,
 )
 from .models import (
     HISTORY_RUN_STATUS_CANCELLED,
@@ -2430,7 +2431,7 @@ def db_admin_objects(
         )
     except InvalidCursorError as exc:
         raise _invalid_cursor(exc) from exc
-    quoted_etag = f'"schema-{page.catalog_version}"'
+    quoted_etag = object_page_etag(page)
     if if_none_match == quoted_etag:
         return Response(status_code=304, headers={"ETag": quoted_etag})
     response.headers["ETag"] = quoted_etag

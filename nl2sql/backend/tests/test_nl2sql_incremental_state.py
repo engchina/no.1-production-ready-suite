@@ -1941,12 +1941,71 @@ def test_schema_api_supports_page_and_detail_etag(
     )
 
     assert page.data.counts_included is True  # type: ignore[union-attr]
-    assert page_response.headers["etag"] == '"schema-1"'
     assert page_304.status_code == 304  # type: ignore[union-attr]
     assert cursor_page.data.counts_included is False  # type: ignore[union-attr]
     assert cursor_page.data.total is None  # type: ignore[union-attr]
     assert detail.data.table.table_name == "ORDERS"  # type: ignore[union-attr]
     assert detail_304.status_code == 304  # type: ignore[union-attr]
+
+
+def test_schema_object_list_etag_follows_the_returned_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """カタログの版が同じでも、返す行が変われば 304 を返さない（#7803）。"""
+    from app.features.nl2sql import router as nl2sql_router
+    from app.features.schema import router as schema_router
+    from app.settings import get_settings
+
+    repository = MemoryIncrementalNl2SqlRepository(seed_default=False)
+    monkeypatch.setattr(get_settings(), "oracle_user", "APP")
+    tables = [_table("ORDERS", comment="注文"), _table("PAYMENTS", comment="支払い")]
+    _apply_incremental_catalog(repository, SchemaCatalog(refreshed_at="now", tables=tables))
+    profile = repository.save_profile(
+        _profile(1).model_copy(update={"allowed_tables": ["APP.ORDERS"], "allowed_views": []}),
+        expected_etag=None,
+    )
+    service = _incremental_service(repository)
+    monkeypatch.setattr(schema_router, "nl2sql_service", service)
+    monkeypatch.setattr(nl2sql_router, "nl2sql_service", service)
+    paging = CursorParams(cursor=None, limit=10)
+    etags = {"picker": "", "admin": ""}
+
+    def names(kind: str) -> list[str] | None:
+        """前の ETag を送って読む。304 なら None。"""
+        response = Response()
+        page: Any = (
+            schema_router.search_objects(
+                response, paging, profile_id=profile.id, if_none_match=etags[kind] or None
+            )
+            if kind == "picker"
+            else nl2sql_router.db_admin_objects(response, paging, if_none_match=etags[kind] or None)
+        )
+        if isinstance(page, Response):
+            assert page.status_code == 304
+            return None
+        etags[kind] = response.headers["etag"]
+        return [getattr(item, "object_name", "") or item.name for item in page.data.items]
+
+    assert names("picker") == ["ORDERS"]
+    assert names("picker") is None
+    assert names("admin") == ["ORDERS", "PAYMENTS"]
+    assert names("admin") is None
+
+    # 業務プロファイルの対象を変えた。
+    repository.save_profile(
+        profile.model_copy(update={"allowed_tables": ["APP.PAYMENTS"]}), expected_etag=profile.etag
+    )
+    assert names("picker") == ["PAYMENTS"]
+    assert names("picker") is None
+    # コメントが見えない利用者に替わった。
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
+    assert names("picker") == ["PAYMENTS"]
+    assert names("picker") is None
+    # 行数だけが変わった（版は進めない）。
+    counted = [table.model_copy(update={"row_count": 7}) for table in tables]
+    monkeypatch.setattr(repository, "_catalog", SchemaCatalog(refreshed_at="now", tables=counted))
+    assert names("admin") == ["ORDERS", "PAYMENTS"]
+    assert names("admin") is None
 
 
 def test_deepsec_schema_picker_hides_management_text_before_search_and_paging(
