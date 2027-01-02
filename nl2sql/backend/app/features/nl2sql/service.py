@@ -20429,17 +20429,19 @@ class Nl2SqlService:
                             attempt=attempt,
                             skip_reason=grounding_skip_reason,
                         )
-                    from .ontology_retrieval import RetrievedContext
+                    if ontology_graph is not None:
+                        from .ontology_models import OntologyNode
+                        from .ontology_retrieval import RetrievedContext
 
-                    if ontology_graph is not None and isinstance(
-                        ontology_context, RetrievedContext
-                    ):
-                        from .ontology_models import OntologyEdge, OntologyNode
-
+                        # SQL が使う表の、公開版にあるすべての列・属性と照合する。質問の検索で
+                        # 生成に渡した列だけに絞ると、公開版にある列も未接地になる（#7688）。
+                        sql_tables = {object_match_key(name) for name in safety.referenced_tables}
                         nodes = [
                             node
                             for node in ontology_graph.nodes
-                            if ontology_context.matches_node(OntologyNode.model_validate(node))
+                            if RetrievedContext.uses_only_tables(
+                                OntologyNode.model_validate(node), sql_tables
+                            )
                         ]
                         node_ids = {node["id"] for node in nodes}
                         edges = [
@@ -20447,7 +20449,6 @@ class Nl2SqlService:
                             for edge in ontology_graph.edges
                             if edge["source_node_id"] in node_ids
                             and edge["target_node_id"] in node_ids
-                            and ontology_context.matches_edge(OntologyEdge.model_validate(edge))
                         ]
                         ontology_graph = ontology_graph.model_copy(
                             update={"nodes": nodes, "edges": edges}

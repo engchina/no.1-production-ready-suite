@@ -2678,9 +2678,7 @@ class OntologyApiRuntime:
                 "revision_id": ontology.revision.id,
                 "generation_projection": True,
                 "revision": ontology.revision.model_dump(mode="json"),
-                "nodes": [
-                    node.model_dump(mode="json") for node in ontology.nodes if node.id in node_ids
-                ],
+                "nodes": [_display_node(node) for node in ontology.nodes if node.id in node_ids],
                 "edges": [
                     edge.model_dump(mode="json") for edge in ontology.edges if edge.id in edge_ids
                 ],
@@ -4468,6 +4466,18 @@ def _allowed_profile_ids_for_request(request: Request) -> set[str] | None:
     if principal is None or principal.has_permission(PROFILE_MANAGE_PERMISSION):
         return None
     return set(principal.allowed_profile_ids)
+
+
+def _display_node(node: OntologyNode) -> dict[str, Any]:
+    """接地確認の図に出すノード。出典を確かめた名称があれば、物理名より先に出す（#7688）。
+
+    公開版のグラフの名前そのものは変えない。同じグラフを質問の確認と検索がモデルへ渡すため。
+    """
+
+    payload = node.model_dump(mode="json")
+    if confirmed := node.metadata.get("qa_synonyms"):
+        payload["business_name_ja"] = confirmed[0]
+    return payload
 
 
 def _published_layer_json(snapshot: dict[str, Any]) -> str:
