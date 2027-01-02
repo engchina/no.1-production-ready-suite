@@ -2507,7 +2507,7 @@ async function openSidebarLink(page: Page, name: string | RegExp) {
   await link.click();
 }
 
-async function useOverflowSchemaCatalog(page: Page) {
+async function useOverflowSchemaCatalog(page: Page, catalog: typeof overflowSchemaCatalog = overflowSchemaCatalog) {
   // スキーマ参照は選択 profile の許可表でフィルタされるため、overflow 表も許可に含める。
   await page.unroute("**/api/nl2sql/profiles/*/usage-context");
   await page.route("**/api/nl2sql/profiles/*/usage-context", (route) => {
@@ -2520,7 +2520,7 @@ async function useOverflowSchemaCatalog(page: Page) {
       name: profile.name,
       category: profile.category,
       description: profile.description,
-      allowed_tables: overflowSchemaCatalog.tables.map((table) => table.table_name),
+      allowed_tables: catalog.tables.map((table) => table.table_name),
       allowed_views: [],
       archived: profile.archived,
       object_scope_version: 1,
@@ -2530,11 +2530,11 @@ async function useOverflowSchemaCatalog(page: Page) {
     });
   });
   await page.unroute("**/api/schema/catalog");
-  await page.route("**/api/schema/catalog", (route) => fulfillJson(route, overflowSchemaCatalog));
+  await page.route("**/api/schema/catalog", (route) => fulfillJson(route, catalog));
   await page.unroute("**/api/schema/objects?*");
   await page.route("**/api/schema/objects?*", (route) =>
     fulfillJson(route, {
-      items: overflowSchemaCatalog.tables.map((table) => ({
+      items: catalog.tables.map((table) => ({
         owner: table.owner,
         object_name: table.table_name,
         object_type: table.table_type,
@@ -2545,7 +2545,7 @@ async function useOverflowSchemaCatalog(page: Page) {
         last_ddl_at: "",
       })),
       next_cursor: null,
-      total: overflowSchemaCatalog.tables.length,
+      total: catalog.tables.length,
       catalog_version: 1,
     })
   );
@@ -2556,8 +2556,8 @@ async function useOverflowSchemaCatalog(page: Page) {
     );
     return fulfillJson(route, {
       table:
-        overflowSchemaCatalog.tables.find((table) => table.table_name === objectName) ??
-        overflowSchemaCatalog.tables[0],
+        catalog.tables.find((table) => table.table_name === objectName) ??
+        catalog.tables[0],
       dependencies: [],
       catalog_version: 1,
       etag: "schema-overflow",
@@ -3024,6 +3024,33 @@ test("スキーマ参照の表と列の行は、長い論理名と修飾名を�
     `"${longTable.logical_name}"\n"${longTable.logical_name}"."${longColumn.logical_name}"`
   );
   await expectNoHorizontalScroll(page);
+});
+
+test("スキーマ参照の札は、論理名の下に修飾名を置き、同じ名前と無い行数を出さない (#7691)", async ({ page }) => {
+  await mockNl2SqlApi(page);
+  const [, invoices] = overflowSchemaCatalog.tables;
+  // Deep Data Security が有効なときの API の形（論理名に物理名・行数なし。#6368）。
+  const physical = {
+    ...invoices,
+    logical_name: invoices.table_name,
+    comment: "",
+    row_count: null as unknown as number, // 合成の一覧の型は行数を必ず持つ
+    columns: invoices.columns.map((column) => ({ ...column, logical_name: column.column_name, comment: "" })),
+  };
+  await useOverflowSchemaCatalog(page, { ...overflowSchemaCatalog, tables: [invoices, { ...physical, table_name: "ITEMS", logical_name: "ITEMS" }] });
+  await page.goto("/query");
+  const items = page.getByTestId("nl2sql-schema-table-item");
+  await expect(items).toHaveCount(2);
+
+  const logical = await items.first().getByText(invoices.logical_name, { exact: true }).boundingBox();
+  const qualified = await items.first().getByTestId("nl2sql-schema-table-qualified-name").boundingBox();
+  expect(qualified!.y).toBeGreaterThanOrEqual(logical!.y + logical!.height - 1);
+
+  await expect(items.last().getByRole("button", { name: "APP.ITEMS", exact: true })).toBeVisible();
+  await expect(items.last()).not.toContainText("行");
+  await items.last().getByRole("button", { name: "ITEMS を開閉" }).click();
+  const [column] = physical.columns;
+  await expect(items.last().getByRole("button", { name: `${column.column_name} · ${column.data_type}`, exact: true })).toBeVisible();
 });
 
 test("SQL 系の必須入力欄は共有の必須バッジと required 属性で統一する", async ({ page }) => {

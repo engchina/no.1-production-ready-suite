@@ -2237,7 +2237,6 @@ function SyntheticWorkspace({
               clearLabel: t("common.clearSearch"),
             }}
             loading={loading === "tables"}
-            fixedHeight
             labels={{
               resultCount: ({ visible, selected }) =>
                 t("objectSelector.resultCountWithSelected", {

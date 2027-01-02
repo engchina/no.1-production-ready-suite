@@ -320,7 +320,7 @@ export const sqlScreensJa: Record<string, string> = {
   "nl2sql.ontology.nodeValidation.unreviewed": "未検証",
   "nl2sql.ontology.nodeAria.validation": "検証状態: {status}",
   "nl2sql.ontology.nodeAria.highlighted": "質問に一致",
-  "nl2sql.ontology.legendLabel": "オントロジーグラフ凡例",
+  "nl2sql.ontology.legendLabel": "凡例",
   "nl2sql.ontology.legend.business": "業務概念",
   "nl2sql.ontology.legend.physical": "物理表・ビュー",
   "nl2sql.ontology.legend.attribute": "属性・列",
