@@ -277,6 +277,40 @@ function publisherDisplayNames(agents: Json[], names: Record<string, string>): R
   );
 }
 
+/** 一覧の要約（backend の `AgentListItem`）。編集できない人には、公開中の版の内容だけを返す。 */
+function agentListItem(state: MockApiState, agent: Json, etag: string): Json {
+  const versions = (agent.versions as Json[] | undefined) ?? [];
+  const published = versions.find((item) => item.version === agent.published_version);
+  const editable = managesAgent(state, agent);
+  // 版の中身を持たない合成の業務 Agent（公開中の版の番号だけ）は、今の内容を公開中の版とみなす。
+  const content: Json = editable || (!published && agent.published_version) ? agent : (published ?? { name: agent.name });
+  return {
+    id: agent.id,
+    name: content.name,
+    description: content.description ?? "",
+    skill_ids: content.skill_ids ?? [],
+    model_id: content.model_id ?? "",
+    published_model_id: (published ?? (agent.published_version ? agent : {})).model_id ?? "",
+    enabled: agent.enabled ?? true,
+    source: agent.source ?? "runtime",
+    template_id: agent.template_id ?? "",
+    output_fields: content.output_fields ?? [],
+    skill_policy: content.skill_policy ?? "pinned",
+    published_version: agent.published_version ?? null,
+    latest_version: Math.max(0, ...versions.map((item) => Number(item.version))),
+    unpublished_changes: editable
+      ? (agent.unpublished_changes ?? false)
+      : !agent.published_version || Boolean((agent.skill_updates as string[] | undefined)?.length),
+    draft_changed: editable ? (agent.draft_changed ?? agent.unpublished_changes ?? false) : !agent.published_version,
+    skill_updates: agent.skill_updates ?? [],
+    unavailable_skill_ids: agent.unavailable_skill_ids ?? [],
+    owner_user_uuid: agent.owner_user_uuid ?? null,
+    created_at: agent.created_at ?? MOCK_NOW,
+    etag: editable ? etag : "",
+    share_request: editable ? (agent.share_request ?? null) : null,
+  };
+}
+
 function publicJob(job: Json): Json {
   return clone(Object.fromEntries(Object.entries(job).filter(([key]) => key !== "_polls")));
 }
@@ -824,7 +858,7 @@ function createState() {
     chatHistoryDays: null as number | null,
     // 業務 Agent の model_id（空は既定のテキストモデル）→ 表示名（`GET /api/agents` の `model_display_names`。#7432）。
     modelDisplayNames: {} as Record<string, string>,
-    // 承認の判断者・版の公開者（ログイン ID）→ 表示名（`GET /api/approvals/{id}` / `GET /api/agents` の `publisher_display_names`。#1696）。
+    // 承認の判断者・版の公開者（ログイン ID）→ 表示名（`GET /api/approvals/{id}` / `GET /api/agents/{id}` の `publisher_display_names`。#1696）。
     // ここに無いログイン ID は削除済みの利用者として扱う。
     userDisplayNames: {
       local: "ローカル利用者",
@@ -2711,7 +2745,12 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       }
     };
     // 下書きの編集の版（backend の AgentProfile.etag）。保存・公開は、画面が見ていた版を求める（#7584）。
-    const withEtag = (agent: Json) => ({ ...agent, etag: editEtag(VERSIONED, agent) });
+    const SHARE = ["share_request", "published_version"] as const;
+    const withEtag = (agent: Json) => ({
+      ...agent,
+      etag: editEtag(VERSIONED, agent),
+      share_etag: editEtag(SHARE, agent),
+    });
     const requireCurrentVersion = (agent: Json) => requireEditVersion(VERSIONED, agent, ifMatch);
     const requireKnownSkills = (skillIds: unknown) => {
       const known = new Set(state.skills.map((skill) => String(skill.id)));
@@ -2748,7 +2787,9 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
     // 一覧は利用者の対象範囲の業務 Agent だけ（backend の list_agents）。
     if (method === "GET" && at("agents"))
       return {
-        agents: state.agents.filter((agent) => agentAllowed(state, agent.id)).map(withEtag),
+        agents: state.agents
+          .filter((agent) => agentAllowed(state, agent.id))
+          .map((agent) => agentListItem(state, agent, editEtag(VERSIONED, agent))),
         share_approvals: state.agents.filter((agent) => {
           const sharing = agent.share_request as Json | null | undefined;
           return sharing?.status === "approved" && sharing.requested_by_user_uuid === state.auth.currentUser?.user_uuid && !agentAllowed(state, agent.id);
@@ -2756,13 +2797,22 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
           const sharing = agent.share_request as Json;
           return { agent_id: agent.id, name: sharing.approved_name, decided_at: sharing.decided_at };
         }),
-        publisher_display_names: publisherDisplayNames(state.agents, state.userDisplayNames),
-        max_published_versions: MAX_PUBLISHED_VERSIONS,
-        // 個人の業務 Agent の持ち主（user_uuid）→ 表示名（#2523）。
-        owner_display_names: state.creatorDisplayNames,
         // 業務 Agent のモデル（空は既定のテキストモデル）→ 表示名（#7432）。
         model_display_names: state.modelDisplayNames,
       };
+    // 詳細（下書き・版の履歴）は編集できる人だけ（backend の get_agent）。
+    if (method === "GET" && at("agents", "*")) {
+      const agent = findOr404(state.agents, "id", second, "agent");
+      if (!agentAllowed(state, agent.id)) throw new HttpError(404, "業務 Agent が見つかりません。");
+      if (!managesAgent(state, agent)) throw new HttpError(403, "この業務 Agent は変更できません。");
+      return {
+        agent: withEtag(agent),
+        publisher_display_names: publisherDisplayNames([agent], state.userDisplayNames),
+        max_published_versions: MAX_PUBLISHED_VERSIONS,
+        // 個人の業務 Agent の持ち主の表示名（#2523）。
+        owner_display_name: state.creatorDisplayNames[String(agent.owner_user_uuid)] ?? "",
+      };
+    }
     // 説明から下書きを提案する（#2519。保存しない）。
     if (method === "POST" && at("agents", "draft-suggestion")) {
       const description = String(body.description ?? "").trim();
@@ -2911,19 +2961,31 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       const agent = findOr404(state.agents, "id", second, "agent");
       requireManagesAgent(state, agent);
       if (!agent.owner_user_uuid) throw new HttpError(409, "組織の業務 Agent は、共有の申請をせずにロールで共有します。");
-      if ((agent.share_request as Json | null | undefined)?.status === "requested") {
+      if ((agent.published_version ?? null) === null) throw new HttpError(409, "公開してから共有を申請してください。");
+      const current = agent.share_request as Json | null | undefined;
+      if (current?.status === "requested" && current.published_version === agent.published_version) {
         throw new HttpError(409, "共有を申請しています。結果を待ってください。");
       }
-      if ((agent.published_version ?? null) === null) throw new HttpError(409, "公開してから共有を申請してください。");
-      agent.share_request = { status: "requested", note: String(body.note ?? "").trim(), requested_at: MOCK_NOW, reason: "", decided_at: null };
-      return agent;
+      agent.share_request = {
+        status: "requested",
+        note: String(body.note ?? "").trim(),
+        requested_at: MOCK_NOW,
+        published_version: agent.published_version,
+        reason: "",
+        decided_at: null,
+      };
+      return withEtag(agent);
     }
     if (method === "POST" && (at("agents", "*", "share-request", "approve") || at("agents", "*", "share-request", "reject"))) {
       const agent = findOr404(state.agents, "id", second, "agent");
+      requireEditVersion(SHARE, agent, ifMatch);
       if ((agent.share_request as Json | null | undefined)?.status !== "requested") {
         throw new HttpError(409, "この業務 Agent は共有を申請していません。");
       }
       if (segments[3] === "approve") {
+        if ((agent.share_request as Json).published_version !== agent.published_version) {
+          throw new HttpError(409, "申請の後に変わりました。申請し直してから承認してください。");
+        }
         agent.share_request = { status: "approved", requested_by_user_uuid: agent.owner_user_uuid,
           approved_name: agent.name, requested_at: (agent.share_request as Json).requested_at,
           decided_at: MOCK_NOW, note: "", reason: "" };
@@ -2933,7 +2995,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
         if (!reason) throw new HttpError(422, "却下の理由を入力してください。");
         agent.share_request = { ...(agent.share_request as Json), status: "rejected", reason, decided_at: MOCK_NOW };
       }
-      return agent;
+      return withEtag(agent);
     }
     if (method === "POST" && at("agents", "*", "publish")) {
       const agent = findOr404(state.agents, "id", second, "agent");
@@ -3012,7 +3074,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
       agent.unpublished_changes = Boolean(agent.draft_changed) || Boolean((agent.skill_updates as string[]).length);
       return agent;
     });
-    return { agents: changed, publisher_display_names: publisherDisplayNames(changed, state.userDisplayNames) };
+    return { agents: changed.map((agent) => agentListItem(state, agent, "")) };
   }
 
   // --- Skill ---

@@ -31,7 +31,7 @@ test("ほかの人が先に保存していたら、入力を残して知らせ�
   await expect(instructions).toHaveValue("最初の指示");
   await instructions.fill("後の人の指示");
   agent.instructions = "先の人の指示";
-  // 開いている間に一覧を取り直しても、編集中の内容を最新で上書きしない。
+  // 開いている間に取り直しても、編集中の内容を最新で上書きしない。
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
   const save = page.getByTestId("agent-form-actions").getByRole("button", { name: "保存", exact: true });
   await save.click();
@@ -85,7 +85,7 @@ test("見ていない変更は公開せず、最新を読み直す", async ({ pa
   await expect.poll(() => agent.published_version).toBe(1);
 });
 
-test("続けて保存しても、一覧の取り直しが届くまでの間に 1 つ前の内容へ戻らない", async ({ page, mockApi }) => {
+test("続けて保存しても、取り直しが届くまでの間に 1 つ前の内容へ戻らない", async ({ page, mockApi }) => {
   const agent = seedAgent(mockApi);
   await page.goto("/agents?id=agent-7584");
   const instructions = page.getByRole("textbox", { name: "指示", exact: true });
@@ -93,18 +93,21 @@ test("続けて保存しても、一覧の取り直しが届くまでの間に 1
   const actions = page.getByTestId("agent-form-actions");
   const save = actions.getByRole("button", { name: "保存", exact: true });
   const discard = actions.getByRole("button", { name: "変更を破棄" });
-  // 一覧の取り直しを 1 回ずつ待たせる。
+  // 詳細の取り直しを 1 回ずつ待たせる。
   const waiting: (() => void)[] = [];
-  await page.route("**/api/agents", async (route) => {
+  await page.route("**/api/agents/agent-7584", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
     await new Promise<void>((resolve) => waiting.push(resolve));
     await route.fallback();
   });
   await instructions.fill("2 つ目の指示");
   await save.click();
   await expect.poll(() => waiting.length).toBe(1);
-  // 次の入力を始めた後に、1 回目の保存の後の一覧が届く。
+  // 次の入力を始めた後に、1 回目の保存の後の内容が届く。
   await instructions.fill("3 つ目の指示");
-  const refetched = page.waitForResponse((response) => response.url().endsWith("/api/agents"));
+  const refetched = page.waitForResponse(
+    (response) => response.request().method() === "GET" && response.url().endsWith("/api/agents/agent-7584"),
+  );
   waiting[0]();
   await (await refetched).finished();
   await expect(discard).toBeEnabled();
@@ -126,13 +129,15 @@ test("ほかの人が元の内容に戻していても、最新を読み込ん�
   await expect(instructions).toHaveValue("最初の指示");
   const save = page.getByTestId("agent-form-actions").getByRole("button", { name: "保存", exact: true });
   const original = structuredClone(agent);
-  // 自分の保存の後の取り直しだけが失敗し、画面は保存の前の一覧のまま残る。
-  await page.route("**/api/agents", (route) => route.abort());
+  // 自分の保存の後の取り直しだけが失敗し、画面は保存の前の内容のまま残る。
+  await page.route("**/api/agents/agent-7584", (route) =>
+    route.request().method() === "GET" ? route.abort() : route.fallback(),
+  );
   await instructions.fill("自分の指示");
   await save.click();
   await expect.poll(() => agent.instructions).toBe("自分の指示");
   await page.waitForTimeout(300);
-  await page.unroute("**/api/agents");
+  await page.unroute("**/api/agents/agent-7584");
   for (const key of Object.keys(agent)) delete agent[key];
   Object.assign(agent, original);
   await instructions.fill("続きの指示");
@@ -146,7 +151,7 @@ test("ほかの人が元の内容に戻していても、最新を読み込ん�
   await expect.poll(() => agent.instructions).toBe("読み直した後の指示");
 });
 
-test("読み込みの確認を開いている間に一覧が届いても、ほかの人の変更を古い内容に戻さない", async ({ page, mockApi }) => {
+test("読み込みの確認を開いている間に最新が届いても、ほかの人の変更を古い内容に戻さない", async ({ page, mockApi }) => {
   const agent = seedAgent(mockApi);
   await page.goto("/agents?id=agent-7584");
   const instructions = page.getByRole("textbox", { name: "指示", exact: true });

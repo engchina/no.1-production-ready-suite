@@ -176,7 +176,7 @@ Agent Control Plane はRAG / NL2SQL と同じ Compute 1 台に配備します。
 | `GET` | `/api/security/permissions` / `/api/security/access-targets/agents` | 権限カタログ・権限管理で選べるエージェント（`q` / `limit` / `offset` / `ids` で検索とページング。#608） |
 | `PUT` | `/api/security/roles/{role_id}/access` | ロールの Agent 権限と対象範囲 |
 | `GET` | `/api/runtime/status` | 組み込み Runtime の状態（SDK の版・既定のモデル・選べるモデル。API key は出さない） |
-| `GET/POST/PATCH` | `/api/agents` | Business Agent |
+| `GET/POST/PATCH` | `/api/agents` | Business Agent（一覧は要約。詳細は `GET /api/agents/{id}`） |
 | `GET/POST/PATCH` | `/api/skills` | Skill registry |
 | `POST` | `/api/runs` | Run 作成（組み込み Runtime で実行） |
 | `GET` | `/api/runs/{id}/events` | SSE event（Run のイベントの push は SSE だけ。取消・再開・承認は REST。#2260） |

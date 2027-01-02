@@ -722,12 +722,8 @@ def test_api_reads_and_writes_the_policy_with_the_versions(api_agent: None) -> N
     assert patched.status_code == 200, patched.text
     data = patched.json()["data"]
     assert (data["ungrounded_answer_policy"], data["unpublished_changes"]) == ("refuse", True)
-    listed = next(
-        item
-        for item in client.get("/api/agents").json()["data"]["agents"]
-        if item["id"] == API_AGENT_ID
-    )
-    assert listed["ungrounded_answer_policy"] == "refuse"
+    saved = client.get(f"/api/agents/{API_AGENT_ID}").json()["data"]["agent"]
+    assert saved["ungrounded_answer_policy"] == "refuse"
 
     v2 = client.post(
         f"/api/agents/{API_AGENT_ID}/publish", json={}, headers=edit_headers(API_AGENT_ID)

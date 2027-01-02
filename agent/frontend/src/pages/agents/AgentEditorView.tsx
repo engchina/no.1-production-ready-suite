@@ -47,6 +47,7 @@ import {
   type AgentDataScopes,
   type AgentOutputField,
   type AgentDraftSuggestion,
+  type AgentDetail,
   type AgentProfile,
   type AgentTemplate,
   type AgentProfilePatchPayload,
@@ -72,7 +73,7 @@ import { AgentChat, formatNumber } from "@production-ready/system-settings/agent
 import { t } from "@/lib/i18n";
 import { sameDraft, useDirtySources, useEditorLeaveGuard } from "@/lib/leave-guard";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
-import { AgentVersionBadges, AgentVersionsSection } from "@/pages/agents/AgentsPage";
+import { AgentEnabledBadge, AgentVersionBadges, AgentVersionsSection } from "@/pages/agents/AgentsPage";
 import { focusField, formatDate } from "@/pages/shared/page-helpers";
 import { skillSourceLabel, skillSourceVariant } from "@/pages/skills/skill-labels";
 
@@ -147,7 +148,7 @@ function useReportDirty(dirty: boolean, onDirtyChange: (dirty: boolean) => void)
  * （切り替えで一覧を取り直しても、編集中の内容を上書きしない）。新規作成だけは初期状態をフォームで選ぶ。
  */
 export function AgentEditorView({
-  agent,
+  detail,
   availableSkills,
   skillsLoading,
   skillsError,
@@ -159,12 +160,12 @@ export function AgentEditorView({
   onRetryModels,
   ungroundedNotice,
   actions,
-  readOnly,
   sharing,
   onBack,
   onCreated,
 }: {
-  agent?: AgentProfile;
+  /** 保存済みの業務 Agent の詳細。無ければ新規作成。 */
+  detail?: AgentDetail;
   availableSkills: AgentSkill[];
   /** Skill を取得中は「取得できません」と誤って出さず、読み込み中の表示にする。 */
   skillsLoading: boolean;
@@ -182,14 +183,13 @@ export function AgentEditorView({
   /** 資料・データで確かめていない回答に付ける注意の文（backend の文。案内に差し込む。#5859）。 */
   ungroundedNotice: string;
   actions: EntityAction[];
-  /** 変更の権限がない利用者は閲覧だけ（保存を出さず、入力を無効にする）。 */
-  readOnly: boolean;
   /** 個人の業務 Agent の共有（申請・承認。#2523）。概要の下に出す。 */
   sharing?: ReactNode;
   onBack: () => void;
   onCreated: (agent: AgentProfile) => void;
 }) {
   const queryClient = useQueryClient();
+  const agent = detail?.agent;
   const saved = agentDraftOf(agent);
   const savedKey = savedKeyOf(agent);
   const [name, setName] = useState(saved.name);
@@ -324,9 +324,9 @@ export function AgentEditorView({
     mutationFn: (payload: AgentProfilePatchPayload) => agentApi.patchAgent(agent?.id ?? "", version, payload),
     onSuccess: (updated, payload) => {
       toast.success(t("agent.saved"));
-      // 保存に成功した内容と版を基準にする（一覧の再取得を待たずに dirty を解く）。
+      // 保存に成功した内容と版を基準にする（再取得を待たずに dirty を解く）。
       setVersion(updated.etag);
-      // 保存で上書きした前の一覧の内容を、取り直しが届くまでフォームへ戻さない。
+      // 保存で上書きした前の内容を、取り直しが届くまでフォームへ戻さない。
       setSeenKey(savedKey);
       setBaseline({
         name: payload.name ?? "",
@@ -511,8 +511,8 @@ export function AgentEditorView({
 
   const fieldId = agent?.id ?? "new";
   const title = agent ? agent.name : t("agent.create");
-  // 試せるのは保存済みの業務 Agent を変更できる利用者（下書きの実行は Agent 管理だけ。#770）。
-  const canTry = Boolean(agent) && !readOnly;
+  // 試せるのは保存済みの業務 Agent（下書きで実行する。#770）。
+  const canTry = Boolean(agent);
   const activeTab: EditorTab = canTry ? tab : "settings";
   // 試すのは保存した下書き。画面の入力と違う内容で試さないよう、未保存の変更があるあいだは送らない（公開と同じ）。
   const tryBlockedReason = !agent
@@ -525,13 +525,10 @@ export function AgentEditorView({
   const error = createAgent.error ?? patchAgent.error;
   const saveAttemptKey = Math.max(createAgent.submittedAt, patchAgent.submittedAt);
   const reloadLatest = async () => {
-    await queryClient.refetchQueries({ queryKey: ["agents"], exact: true }, { throwOnError: true });
-    // 確認を待つ間にも一覧が届くので、描画のときの値ではなく、読み直した内容をそのまま取り込む。
-    const latest = queryClient
-      .getQueryData<Awaited<ReturnType<typeof agentApi.listAgents>>>(["agents"])
-      ?.agents.find((item) => item.id === agent?.id);
-    if (!latest) throw new Error("agent not found");
-    takeSaved(latest);
+    if (!agent) return;
+    const latest = await agentApi.getAgent(agent.id);
+    queryClient.setQueryData(["agents", "detail", agent.id], latest);
+    takeSaved(latest.agent);
     patchAgent.reset();
   };
   const onReloadLatest =
@@ -590,7 +587,7 @@ export function AgentEditorView({
           </TabPanel>
         ) : null}
         <TabPanel idPrefix="agent-editor" id="settings" value={activeTab}>
-        {!agent && !readOnly ? (
+        {!agent ? (
           <>
             <AgentDraftAssistant disabled={pending} onApply={(suggestion) => void applyDraftSuggestion(suggestion)} />
             {draftCases.length ? (
@@ -657,10 +654,7 @@ export function AgentEditorView({
             </CardHeader>
             <CardContent className="grid min-w-0 grid-cols-1">
               <div className="flex flex-wrap items-center gap-action">
-                <StatusBadge
-                  variant={agent.enabled ? "success" : "neutral"}
-                  label={agent.enabled ? t("agent.enabled") : t("agent.disabled")}
-                />
+                <AgentEnabledBadge enabled={agent.enabled} />
                 <AgentVersionBadges agent={agent} />
                 <span className="text-xs text-fg-muted">{`${t("common.updatedAt")}: ${formatDate(agent.updated_at)}`}</span>
               </div>
@@ -691,17 +685,15 @@ export function AgentEditorView({
                           </p>
                           {/* 差分 → 評価で比べる → スキルの更新だけを公開（#1867）。 */}
                           <div className="flex flex-wrap items-center gap-action">
-                            {!readOnly ? (
-                              <Button
-                                size="sm"
-                                icon={Rocket}
-                                loading={publishSkillUpdates.isPending}
-                                onClick={() => publishSkillUpdates.mutate([agent.id])}
-                                data-testid="agent-publish-skill-updates"
-                              >
-                                {t("agent.skillUpdates.publishOne")}
-                              </Button>
-                            ) : null}
+                            <Button
+                              size="sm"
+                              icon={Rocket}
+                              loading={publishSkillUpdates.isPending}
+                              onClick={() => publishSkillUpdates.mutate([agent.id])}
+                              data-testid="agent-publish-skill-updates"
+                            >
+                              {t("agent.skillUpdates.publishOne")}
+                            </Button>
                             <ButtonLink
                               to={evaluationHref(agent.id)}
                               linkComponent={Link}
@@ -738,7 +730,7 @@ export function AgentEditorView({
         {sharing}
         {/* 保存の対象（基本・スキル・データの範囲）を包み、その末尾に確定の行を置く（#1786）。 */}
         <div className="min-w-0 space-y-section">
-          <fieldset disabled={readOnly} className="min-w-0">
+          <fieldset className="min-w-0">
             <div data-fieldset-body className="space-y-section">
               <Section title={t("agent.basic")}>
                 <Card className="min-w-0">
@@ -901,7 +893,7 @@ export function AgentEditorView({
                       value: skillSearch,
                       onSearch: setSkillSearch,
                     }}
-                    disabled={readOnly || pending}
+                    disabled={pending}
                     labels={{
                       resultCount: ({ visible, total, selected }) =>
                         t("agent.skillPicker.count", {
@@ -936,7 +928,6 @@ export function AgentEditorView({
                 fieldId={fieldId}
                 value={dataScopes}
                 onChange={setDataScopes}
-                readOnly={readOnly}
                 disabled={pending}
               />
               <AgentOutputFieldsSection
@@ -947,7 +938,6 @@ export function AgentEditorView({
                   setOutputErrors({});
                 }}
                 errors={outputErrors}
-                readOnly={readOnly}
               />
               {/* 回答前の確認（#1839。3 製品で業務の単位に置く設定。用語は UX 契約 confirm-before-answer.md）。 */}
               <Section title={t("agent.clarification.title")} description={t("agent.clarification.description")}>
@@ -1021,34 +1011,32 @@ export function AgentEditorView({
             testId="agent-save-error"
             onReloadLatest={onReloadLatest}
           />
-          {!readOnly ? (
-            // 確定はフォームの末尾の左（作成・保存 → 変更を破棄）。複数のカードを 1 つの保存で確定するので、
-            // 最後のカードの下に置く。画面の下端に貼り付けない（#1786 / #2715）。
-            <FormActionBar
-              ariaLabel={t("editor.actions.formLabel")}
-              testId="agent-form-actions"
-              primaryActions={[
-                {
-                  id: "save",
-                  label: agent ? t("common.save") : t("common.create"),
-                  icon: Save,
-                  loading: pending,
-                  onClick: saveAgent,
-                },
-              ]}
-              secondaryActions={[
-                {
-                  id: "discard",
-                  label: t("editor.actions.discard"),
-                  icon: RotateCcw,
-                  disabled: !formDirty || pending,
-                  onClick: discardChanges,
-                },
-              ]}
-            />
-          ) : null}
+          {/* 確定はフォームの末尾の左（作成・保存 → 変更を破棄）。複数のカードを 1 つの保存で確定するので、
+              最後のカードの下に置く。画面の下端に貼り付けない（#1786 / #2715）。 */}
+          <FormActionBar
+            ariaLabel={t("editor.actions.formLabel")}
+            testId="agent-form-actions"
+            primaryActions={[
+              {
+                id: "save",
+                label: agent ? t("common.save") : t("common.create"),
+                icon: Save,
+                loading: pending,
+                onClick: saveAgent,
+              },
+            ]}
+            secondaryActions={[
+              {
+                id: "discard",
+                label: t("editor.actions.discard"),
+                icon: RotateCcw,
+                disabled: !formDirty || pending,
+                onClick: discardChanges,
+              },
+            ]}
+          />
         </div>
-        {agent ? <AgentVersionsSection agent={agent} readOnly={readOnly} /> : null}
+        {detail ? <AgentVersionsSection detail={detail} /> : null}
         </TabPanel>
       </PageBody>
     </>

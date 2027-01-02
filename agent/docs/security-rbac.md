@@ -4,7 +4,7 @@ version: 2.1.0
 status: approved
 owner: agent
 created: 2026-09-27
-updated: 2027-01-02
+updated: 2027-01-03
 ---
 
 # ログインと権限（#215 / #750）
@@ -119,8 +119,8 @@ API は `(method, route template)` ごとに登録し、登録のない API は�
 | `GET /approvals`・`GET /approvals/{id}`（#1897） | `menu.history` / `menu.approvals` | viewer 以上・対象範囲で絞る・system_admin 以外は自分の Run の承認だけ（§4.1。範囲外・ほかの利用者・無い承認の詳細は 404） |
 | `POST /agents/draft-suggestion`（#2519。業務の説明から下書きを提案。保存しない） | `agent.admin` / `agent.agents.build` | 候補は有効なスキルと、編集者が使えるプロファイル（データの範囲の候補と同じく編集者のサービストークンで取得）。候補に無い ID・形の正しくない出力の項目はコードで外す |
 | `POST /agents`・`PATCH`・`DELETE /agents/{id}`・`POST /agents/{id}/publish`・`POST /agents/{id}/versions/{version}/restore`（#770・#2523） | `agent.admin` / `agent.agents.build` | `agent.agents.build` だけの利用者は自分の個人の業務 Agent だけ（ほかは 403、見えない Agent は 404）。作った Agent の持ち主は作った人（Agent 管理が作れば組織の業務 Agent）。下書きで実行（`POST /runs` の `draft=true`）と下書きの評価、下書きの会話の一覧（`GET /threads?draft=true`。編集画面の「試す」。#2515）も Agent 管理と持ち主だけ。会話は始めた Run の種類（下書き / 公開中の版）に固定し、種類をまたぐ続きは 409。`DELETE` は、有効な自動実行か終わっていない Run があれば 409（自動実行の名前は Agent 管理にだけ返す。#7699） |
-| `POST /agents/{id}/share-request`（#2523） | `agent.admin` / `agent.agents.build` | 持ち主だけ。公開した個人の業務 Agent の共有を申請する |
-| `POST /agents/{id}/share-request/approve`・`reject`（#2523） | `agent.admin` | 承認で組織の業務 Agent（持ち主なし）になる。却下は理由（必須）を持ち主に返す。承認前の個人の Agent はロールに割り当てられない（`PUT /security/roles/{id}/access` が 409） |
+| `POST /agents/{id}/share-request`（#2523） | `agent.admin` / `agent.agents.build` | 持ち主だけ。公開した個人の業務 Agent の共有を、今の公開中の版で申請する |
+| `POST /agents/{id}/share-request/approve`・`reject`（#2523） | `agent.admin` | 画面で読んだ版（`share_etag`）を `If-Match` で求める（無ければ 428、違えば 409）。承認は申請した版が今の公開中の版のときだけ。承認で組織の業務 Agent（持ち主なし）になる。却下は理由（必須）を持ち主に返す。承認前の個人の Agent はロールに割り当てられない（`PUT /security/roles/{id}/access` が 409） |
 | `GET /runs/{id}`・`/artifacts*`（成果物のファイルの `/artifacts/{artifact_id}/download` を含む。#5837）・`/figure-url`・`/audit` | `menu.chat` / `menu.history` / `menu.approvals` / `agent.agents.build` / `agent.admin`（あとの 2 つは業務 Agent の「試す」用。#7350）（`/audit` は `menu.history` / `menu.approvals` / `agent.audit.view`） | viewer 以上（監査は auditor）・ほかの利用者の Run は 404（§4.1。自分の会話の Run は読める）・範囲外は 403（削除した業務 Agent の自分の会話は読める。§4.1） |
 | `GET /mcp?file=…`（MCP の応答の `files[].download_url`。#6484・#6486） | なし（公開の操作。Cookie・API キーなし） | ID の記録・期限に加えて、発行した API キーが今も有効で、キーの持ち主が今も `agent.runs.view` / `agent.runs.operate` / `agent.admin` のどれかを持ち、Run を読めて業務 Agent がキーの範囲の中、成果物がその Run の渡せるファイルのときだけ返す（ほかは 404、期限を過ぎた記録は 410、キーの回数の上限は 429。[mcp.md](./agents/mcp.md)） |
 | `GET /runs/{id}/events`（SSE） | `menu.history` / `menu.approvals` / `agent.audit.view` | viewer 以上・ほかの利用者の Run は 404・範囲外は 403 |
@@ -131,7 +131,9 @@ API は `(method, route template)` ごとに登録し、登録のない API は�
 | `GET /chat-shares/{conversation_id}*`・`POST …/users`・`…/refresh`・`DELETE …/users/{user_uuid}`（会話の共有。#7303） | `ai_use.chat.share` | 会話の持ち主の会話だけ（ほかの利用者の会話は 404、system_admin でも 403） |
 | `GET /shared-chats`・`/shared-chats/{conversation_id}`・`…/runs/{run_id}/source-preview`（共有された会話。#7303） | `menu.chat` | 選ばれた人だけ（ほかは 404）。見る人の権限で見えない根拠は除き、ツールの結果・経過・成果物のファイルは返さない |
 | `POST /approvals/{id}/decision` | `agent.approvals.decide` / `agent.admin` | approver・自分が実行した Run の承認だけ（ほかの利用者の Run は、自分の会話の Run でも 404。system_admin は全員。§4.1）・範囲外は 403・決定者は利用者 |
-| `GET /agents` | `menu.agents` / `menu.history` | 利用できるエージェントだけ |
+| `GET /agents` | `menu.agents` / `menu.history` / `menu.chat` / `menu.automations` / `menu.evaluation` / `menu.feedback` | 利用できるエージェントだけ。応答は要約（名前・説明・モデル・スキルの ID・状態）で、編集できない業務 Agent は公開中の版の内容（公開した版が無ければ名前だけ） |
+| `GET /agents/{id}` | `agent.admin` / `agent.agents.build` | 詳細（指示・下書き・版の履歴）。編集できる人だけ（`agent.agents.build` だけの利用者は自分の個人の業務 Agent。ほかは 403、見えない Agent は 404） |
+| `GET /agents/{id}/skill-updates`（#1867） | `menu.skills` / `menu.agents` | 利用できるエージェントだけ（ほかは 404）。権限は `GET /skills` と同じ |
 | `GET /runtime/status` | `menu.runtimes` / `menu.agents` | 組み込み Runtime の状態（API key は出さない） |
 | 業務 Agent・スキル・Agent 固有の設定（MCP 接続）の変更 | `agent.admin` | admin |
 | システム設定（OCI 認証・アップロード保存先・モデル・データベース）の保存・接続テスト・ADB 操作 | 各メニュー（`menu.settings_oci` / `menu.settings_upload_storage` / `menu.settings_model` / `menu.settings_database`。RAG / NL2SQL と同じ割り当て） | 同じメニュー権限（`require_system_settings_write`） |

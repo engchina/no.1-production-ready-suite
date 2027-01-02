@@ -75,14 +75,11 @@ export function AgentDataScopeSection({
   fieldId,
   value,
   onChange,
-  readOnly,
   disabled,
 }: {
   fieldId: string;
   value: AgentDataScopes;
   onChange: (value: AgentDataScopes) => void;
-  /** 変更の権限が無い利用者は候補を問い合わせず、選んだ ID を見せるだけ。 */
-  readOnly: boolean;
   disabled: boolean;
 }) {
   return (
@@ -95,7 +92,6 @@ export function AgentDataScopeSection({
             connection={connection}
             fieldId={`${fieldId}-data-scope-${connection}`}
             scope={value[connection]}
-            readOnly={readOnly}
             disabled={disabled}
             onChange={(scope) => {
               const next = { ...value };
@@ -114,14 +110,12 @@ function DataScopeCard({
   connection,
   fieldId,
   scope,
-  readOnly,
   disabled,
   onChange,
 }: {
   connection: AgentDataScopeConnection;
   fieldId: string;
   scope: AgentDataScope | undefined;
-  readOnly: boolean;
   disabled: boolean;
   onChange: (scope: AgentDataScope | undefined) => void;
 }) {
@@ -129,7 +123,6 @@ function DataScopeCard({
   const candidates = useQuery({
     queryKey: ["agent-data-scope-candidates", connection],
     queryFn: () => agentApi.listDataScopeCandidates(connection),
-    enabled: !readOnly,
     // 接続の設定・権限の失敗は再試行しても変わらない（「再試行」で取り直す）。
     retry: false,
     staleTime: 60_000,
@@ -208,7 +201,7 @@ function DataScopeCard({
               selectedOptions={selectedOptions}
               value={ids}
               onValueChange={setIds}
-              disabled={disabled || readOnly || forbidden}
+              disabled={disabled || forbidden}
               labels={{
                 empty: candidates.error ? t("agent.dataScope.emptyOnError") : t("agent.dataScope.empty"),
                 searchPlaceholder: t("agent.dataScope.search"),
@@ -241,7 +234,7 @@ function DataScopeCard({
                 label={t(keys.defaultLabel)}
                 helper={t("agent.dataScope.defaultHint")}
                 required
-                disabled={disabled || readOnly}
+                disabled={disabled}
                 value={scope.default_profile_id}
                 // 候補に無い選択済みは ID を名前にする。
                 targets={ids.map((id) => known.get(id) ?? { id, name: id })}

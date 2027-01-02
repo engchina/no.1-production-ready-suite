@@ -46,6 +46,7 @@ from pr_backend_core.version_retention import DEFAULT_MAX_PUBLISHED_VERSIONS, ve
 from pr_system_settings.chat_attachments import AttachmentNotice, ChatAttachmentReference
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     ValidationError,
     computed_field,
@@ -386,6 +387,9 @@ class AgentShareRequest(BaseModel):
     note: str = Field(default="", max_length=500)
     requested_at: datetime = Field(default_factory=_now)
     requested_by_user_uuid: str = ""
+    # 申請したときの公開中の版。承認できるのは、今の公開中の版と同じときだけ。None は記録の無い
+    # 申請で、申請し直すまで承認できない。
+    published_version: int | None = None
     approved_name: str = ""
     # 却下の理由と時刻（status が rejected のとき）。
     reason: str = Field(default="", max_length=500)
@@ -528,6 +532,17 @@ class AgentProfile(BaseModel):
         """応答に出す `draft_etag`。Python からは `draft_etag()` を使う。"""
         return self.draft_etag()
 
+    def sharing_etag(self) -> str:
+        """承認・却下の `If-Match` に使う、共有の申請と公開中の版の版（下書きでは変わらない）。"""
+        return edit_etag(
+            self.model_dump(mode="json", include={"share_request", "published_version"})
+        )
+
+    @computed_field
+    def share_etag(self) -> str:
+        """応答に出す `sharing_etag`。Python からは `sharing_etag()` を使う。"""
+        return self.sharing_etag()
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def draft_changed(self) -> bool:
@@ -547,6 +562,29 @@ class AgentProfile(BaseModel):
     def published(self) -> AgentVersion | None:
         return next(
             (item for item in self.versions if item.version == self.published_version), None
+        )
+
+    @property
+    def published_model_id(self) -> str:
+        """公開中の版のモデル（空は既定のテキストモデルか、公開した版が無い）。"""
+        published = self.published()
+        return published.model_id if published is not None else ""
+
+    @property
+    def latest_version(self) -> int:
+        """最後に公開した版の番号（公開した版が無ければ 0）。"""
+        return max((item.version for item in self.versions), default=0)
+
+    def published_view(self) -> AgentProfile:
+        """公開中の版の内容だけにした写し（公開した版が無ければ名前だけ）。下書き・前の版を持たない。"""
+        published = self.published()
+        content = published or AgentVersion(version=0, name=self.name)
+        return self.model_copy(
+            update={
+                **{field: getattr(content, field) for field in AGENT_VERSIONED_FIELDS},
+                "versions": [published] if published is not None else [],
+                "share_request": None,
+            }
         )
 
     @computed_field  # type: ignore[prop-decorator]
@@ -571,6 +609,10 @@ class AgentInUseError(ValueError):
             f"この業務 Agent には終わっていない実行が {active_runs} 件あります。"
             "実行が終わるか、取り消してから削除してください。"
         )
+
+
+class AgentShareError(ValueError):
+    """共有の申請・承認・却下を、今の状態では受け付けられない。"""
 
 
 class AgentNotPublishedError(ValueError):
@@ -1593,19 +1635,64 @@ class AgentShareApprovalNotice(BaseModel):
     decided_at: datetime | None = None
 
 
+class AgentListItem(BaseModel):
+    """業務 Agent の一覧の 1 件（選ぶ・名前で示す・状態を示すための要約）。
+
+    指示・データの範囲・版の中身は持たない（編集できる人が `GET /agents/{id}` で読む）。編集できない
+    人には、公開中の版の内容（`AgentProfile.published_view`）から作る。
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    description: str
+    skill_ids: list[str]
+    model_id: str
+    published_model_id: str
+    enabled: bool
+    source: str
+    template_id: str
+    output_fields: list[AgentOutputField]
+    skill_policy: SkillPolicy
+    published_version: int | None
+    latest_version: int
+    unpublished_changes: bool
+    draft_changed: bool
+    skill_updates: list[str]
+    unavailable_skill_ids: list[str]
+    owner_user_uuid: str | None
+    created_at: datetime
+    # 編集できる人だけに返す（ほかの人には、空と None）。
+    etag: str
+    share_request: AgentShareRequest | None
+
+    @classmethod
+    def of(cls, agent: AgentProfile, *, editable: bool) -> AgentListItem:
+        if editable:
+            return cls.model_validate(agent)
+        return cls.model_validate(agent.published_view()).model_copy(update={"etag": ""})
+
+
 class AgentsData(BaseModel):
-    agents: list[AgentProfile]
+    agents: list[AgentListItem]
     share_approvals: list[AgentShareApprovalNotice] = Field(default_factory=list)
+    # 一覧の業務 Agent（下書き・公開中の版）の model_id → 登録モデルの表示名。空の model_id は
+    # 既定のテキストモデル。登録に無いモデルは入れない（チャットの「既定」に出す。#7432）。
+    model_display_names: dict[str, str] = Field(default_factory=dict)
+
+
+class AgentDetailData(BaseModel):
+    """業務 Agent の詳細（`GET /agents/{id}`。編集できる人だけ）。"""
+
+    agent: AgentProfile
     # 版（`<業務 Agent の ID>:<版>`）→ 公開者の表示名。画面は公開者を表示名で出す（保存しない。
     # #1696）。同じログイン ID を後から別の人が使えるので、ログイン ID ごとではなく版ごと（#7684）。
     publisher_display_names: dict[str, str] = Field(default_factory=dict)
     # 版の履歴に残す版の数（`AGENT_MAX_PUBLISHED_VERSIONS`。画面の版の履歴の案内に出す。#2356）。
     max_published_versions: int = DEFAULT_MAX_PUBLISHED_VERSIONS
-    # 個人の業務 Agent の持ち主（user_uuid）→ 表示名（#2523。画面は持ち主を表示名で出す）。
-    owner_display_names: dict[str, str] = Field(default_factory=dict)
-    # 一覧の業務 Agent（下書き・公開中の版）の model_id → 登録モデルの表示名。空の model_id は
-    # 既定のテキストモデル。登録に無いモデルは入れない（チャットの「既定」に出す。#7432）。
-    model_display_names: dict[str, str] = Field(default_factory=dict)
+    # 個人の業務 Agent の持ち主の表示名（#2523）。組織の業務 Agent と、削除された利用者は空。
+    owner_display_name: str = ""
 
 
 class ArtifactsData(BaseModel):
@@ -1885,12 +1972,10 @@ class AgentRuntimeRepositoryContract(Protocol):
         self, agent_id: str, patch: AgentProfilePatch, *, expected_etag: str | None = None
     ) -> AgentProfile: ...
     def owned_agent_ids(self, user_uuid: str | None) -> frozenset[str]: ...
-    def update_agent_sharing(
-        self,
-        agent_id: str,
-        *,
-        owner_user_uuid: str | None,
-        share_request: AgentShareRequest | None,
+    def request_agent_share(self, agent_id: str, *, note: str) -> AgentProfile: ...
+    def approve_agent_share(self, agent_id: str, *, expected_etag: str) -> AgentProfile: ...
+    def reject_agent_share(
+        self, agent_id: str, *, reason: str, expected_etag: str
     ) -> AgentProfile: ...
     def publish_agent(
         self,
@@ -5224,36 +5309,42 @@ class AgentRuntimeRepository:
     def set_published_version(self, agent_id: str, version: int) -> AgentProfile:
         """公開中の版だけを前の版にする（まとめての再公開を戻す。下書きは変えない。#1867）。"""
         with self._lock:
-            agent = self._agents.get(agent_id)
-            if agent is None:
-                raise KeyError(agent_id)
-            if not any(item.version == version for item in agent.versions):
-                raise KeyError(f"{agent_id}@{version}")
-            agent.published_version = version
-            agent.updated_at = _now()
-            self._mark_agent_changed(agent.id)
-            self._persist_locked()
-            return agent.model_copy(deep=True)
+            return self._set_published_version_locked(agent_id, version)
+
+    def _set_published_version_locked(self, agent_id: str, version: int) -> AgentProfile:
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            raise KeyError(agent_id)
+        if not any(item.version == version for item in agent.versions):
+            raise KeyError(f"{agent_id}@{version}")
+        agent.published_version = version
+        agent.updated_at = _now()
+        self._mark_agent_changed(agent.id)
+        self._persist_locked()
+        return agent.model_copy(deep=True)
 
     def restore_agent_version(
         self, agent_id: str, version: int, *, published_by: str | None = None
     ) -> AgentProfile:
         """前の版を公開し直し、下書きもその内容にする（ロールバック。#770）。"""
         with self._lock:
-            agent = self._agents.get(agent_id)
-            if agent is None:
-                raise KeyError(agent_id)
-            target = next((item for item in agent.versions if item.version == version), None)
-            if target is None:
-                raise KeyError(f"{agent_id}@{version}")
-            for field in AGENT_VERSIONED_FIELDS:
-                setattr(agent, field, deepcopy(getattr(target, field)))
-            agent.published_version = version
-            agent.updated_at = _now()
-            agent.draft_updated_at = agent.updated_at
-            self._mark_agent_changed(agent.id)
-            self._persist_locked()
-            return agent.model_copy(deep=True)
+            return self._restore_agent_version_locked(agent_id, version)
+
+    def _restore_agent_version_locked(self, agent_id: str, version: int) -> AgentProfile:
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            raise KeyError(agent_id)
+        target = next((item for item in agent.versions if item.version == version), None)
+        if target is None:
+            raise KeyError(f"{agent_id}@{version}")
+        for field in AGENT_VERSIONED_FIELDS:
+            setattr(agent, field, deepcopy(getattr(target, field)))
+        agent.published_version = version
+        agent.updated_at = _now()
+        agent.draft_updated_at = agent.updated_at
+        self._mark_agent_changed(agent.id)
+        self._persist_locked()
+        return agent.model_copy(deep=True)
 
     def owned_agent_ids(self, user_uuid: str | None) -> frozenset[str]:
         """利用者が持ち主の個人の業務 Agent（#2523。対象範囲に足す）。"""
@@ -5264,24 +5355,105 @@ class AgentRuntimeRepository:
                 agent.id for agent in self._agents.values() if agent.owner_user_uuid == user_uuid
             )
 
-    def update_agent_sharing(
+    def request_agent_share(self, agent_id: str, *, note: str) -> AgentProfile:
+        """持ち主の共有の申請を、公開中の版と一緒に残す（#2523）。"""
+        with self._lock:
+            return self._request_agent_share_locked(agent_id, note)
+
+    def _request_agent_share_locked(self, agent_id: str, note: str) -> AgentProfile:
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            raise KeyError(agent_id)
+        if agent.owner_user_uuid is None:
+            raise AgentShareError("組織の業務 Agent は、共有の申請をせずにロールで共有します。")
+        if agent.published_version is None:
+            raise AgentShareError("公開してから共有を申請してください。")
+        current = agent.share_request
+        if (
+            current is not None
+            and current.status == "requested"
+            # 申請の後に公開の版が変わっていれば、今の版で申請し直せる。
+            and current.published_version == agent.published_version
+        ):
+            raise AgentShareError("共有を申請しています。結果を待ってください。")
+        return self._save_agent_sharing_locked(
+            agent,
+            owner_user_uuid=agent.owner_user_uuid,
+            share_request=AgentShareRequest(
+                note=note,
+                requested_by_user_uuid=agent.owner_user_uuid,
+                published_version=agent.published_version,
+            ),
+        )
+
+    def approve_agent_share(self, agent_id: str, *, expected_etag: str) -> AgentProfile:
+        """共有の申請を承認し、組織の業務 Agent（持ち主なし）にする（#2523）。
+
+        画面で読んだ版（`expected_etag`）・申請した版・今の公開中の版が同じときだけ承認する。
+        """
+        with self._lock:
+            return self._approve_agent_share_locked(agent_id, expected_etag)
+
+    def _approve_agent_share_locked(self, agent_id: str, expected_etag: str) -> AgentProfile:
+        agent, request = self._requested_share_locked(agent_id, expected_etag)
+        published = agent.published()
+        if published is None or request.published_version != published.version:
+            raise AgentShareError("申請の後に変わりました。申請し直してから承認してください。")
+        return self._save_agent_sharing_locked(
+            agent,
+            owner_user_uuid=None,
+            share_request=AgentShareRequest(
+                status="approved",
+                requested_by_user_uuid=agent.owner_user_uuid or "",
+                requested_at=request.requested_at,
+                published_version=published.version,
+                decided_at=_now(),
+                approved_name=published.name,
+            ),
+        )
+
+    def reject_agent_share(self, agent_id: str, *, reason: str, expected_etag: str) -> AgentProfile:
+        """共有の申請を却下し、理由を持ち主に残す（#2523）。画面で読んだ版と違えば却下しない。"""
+        with self._lock:
+            return self._reject_agent_share_locked(agent_id, reason, expected_etag)
+
+    def _reject_agent_share_locked(
+        self, agent_id: str, reason: str, expected_etag: str
+    ) -> AgentProfile:
+        agent, request = self._requested_share_locked(agent_id, expected_etag)
+        return self._save_agent_sharing_locked(
+            agent,
+            owner_user_uuid=agent.owner_user_uuid,
+            share_request=request.model_copy(
+                update={"status": "rejected", "reason": reason, "decided_at": _now()}
+            ),
+        )
+
+    def _requested_share_locked(
+        self, agent_id: str, expected_etag: str
+    ) -> tuple[AgentProfile, AgentShareRequest]:
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            raise KeyError(agent_id)
+        ensure_edit_version(expected_etag, agent.sharing_etag())
+        if agent.share_request is None or agent.share_request.status != "requested":
+            raise AgentShareError("この業務 Agent は共有を申請していません。")
+        return agent, agent.share_request
+
+    def _save_agent_sharing_locked(
         self,
-        agent_id: str,
+        agent: AgentProfile,
         *,
         owner_user_uuid: str | None,
-        share_request: AgentShareRequest | None,
+        share_request: AgentShareRequest,
     ) -> AgentProfile:
-        """持ち主と共有の申請を変える（申請・承認・却下。#2523。下書きの時刻は進めない）。"""
-        with self._lock:
-            agent = self._agents.get(agent_id)
-            if agent is None:
-                raise KeyError(agent_id)
-            agent.owner_user_uuid = owner_user_uuid
-            agent.share_request = share_request
-            agent.updated_at = _now()
-            self._mark_agent_changed(agent.id)
-            self._persist_locked()
-            return agent.model_copy(deep=True)
+        """持ち主と共有の申請を変える（下書きの時刻は進めない）。"""
+        agent.owner_user_uuid = owner_user_uuid
+        agent.share_request = share_request
+        agent.updated_at = _now()
+        self._mark_agent_changed(agent.id)
+        self._persist_locked()
+        return agent.model_copy(deep=True)
 
     def patch_agent(
         self, agent_id: str, patch: AgentProfilePatch, *, expected_etag: str | None = None
@@ -5890,6 +6062,36 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
             lambda: self._publish_agent_locked(
                 agent_id, note=note, published_by=published_by, expected_etag=expected_etag
             )
+        )
+
+    def set_published_version(self, agent_id: str, version: int) -> AgentProfile:
+        """別のプロセスの公開・共有の変更をそろえてから、公開中の版を変える。"""
+        return self._storage_transition(
+            lambda: self._set_published_version_locked(agent_id, version)
+        )
+
+    def restore_agent_version(
+        self, agent_id: str, version: int, *, published_by: str | None = None
+    ) -> AgentProfile:
+        """別のプロセスの公開・共有の変更をそろえてから、前の版を公開し直す。"""
+        return self._storage_transition(
+            lambda: self._restore_agent_version_locked(agent_id, version)
+        )
+
+    def request_agent_share(self, agent_id: str, *, note: str) -> AgentProfile:
+        """別のプロセスの公開をそろえてから、公開中の版と一緒に申請を残す。"""
+        return self._storage_transition(lambda: self._request_agent_share_locked(agent_id, note))
+
+    def approve_agent_share(self, agent_id: str, *, expected_etag: str) -> AgentProfile:
+        """別のプロセスの公開をそろえてから版を比べ、同じ transaction で承認を書く。"""
+        return self._storage_transition(
+            lambda: self._approve_agent_share_locked(agent_id, expected_etag)
+        )
+
+    def reject_agent_share(self, agent_id: str, *, reason: str, expected_etag: str) -> AgentProfile:
+        """別のプロセスの公開をそろえてから版を比べ、同じ transaction で却下を書く。"""
+        return self._storage_transition(
+            lambda: self._reject_agent_share_locked(agent_id, reason, expected_etag)
         )
 
     def delete_agent(self, agent_id: str, *, refuse_active_runs: bool = False) -> None:

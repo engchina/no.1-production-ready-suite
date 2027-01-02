@@ -20,7 +20,7 @@ import {
 import { usePersistedServerPaging } from "@/components/ListViews";
 import { listTotal } from "@/components/ListFilters";
 import { SkillUpdateDiffDisclosure } from "@/components/agents/SkillUpdateDiff";
-import { agentApi, type AgentProfile, type AgentSkill, type SkillUpdatePublishResult } from "@/lib/api";
+import { agentApi, type AgentListItem, type AgentSkill, type SkillUpdatePublishResult } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { APP_ROUTES } from "@/lib/routes";
 
@@ -29,7 +29,7 @@ export function evaluationHref(agentId: string): string {
   return `${APP_ROUTES.evaluation}?agent=${encodeURIComponent(agentId)}`;
 }
 
-function skillNames(agent: AgentProfile, skills: AgentSkill[]): string {
+function skillNames(agent: AgentListItem, skills: AgentSkill[]): string {
   return (agent.skill_updates ?? []).map((id) => skills.find((skill) => skill.id === id)?.name ?? id).join("、");
 }
 
@@ -89,7 +89,7 @@ export function SkillUpdatesPanel({
   skills,
   canManage,
 }: {
-  agents: AgentProfile[];
+  agents: AgentListItem[];
   skills: AgentSkill[];
   canManage: boolean;
 }) {

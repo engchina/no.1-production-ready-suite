@@ -139,10 +139,7 @@ def test_agent_list_names_the_model_a_run_uses(
 
     data = client.get("/api/agents").json()["data"]
     listed = next(item for item in data["agents"] if item["id"] == agent)
-    version = next(
-        item for item in listed["versions"] if item["version"] == listed["published_version"]
-    )
-    assert version["model_id"] == agent_model
+    assert listed["published_model_id"] == agent_model
     # 下書きのモデルの名前は「試す」で使う。
     assert data["model_display_names"] == {**names, "draft-model": "下書きのモデル"}
 
@@ -150,4 +147,4 @@ def test_agent_list_names_the_model_a_run_uses(
     assert created.status_code == 200, created.text
     started = runtime_repository.begin_builtin_run(created.json()["data"]["id"])
     assert started is not None
-    assert started[1].model_id == version["model_id"]
+    assert started[1].model_id == listed["published_model_id"]

@@ -50,13 +50,11 @@ export function AgentOutputFieldsSection({
   value,
   onChange,
   errors,
-  readOnly,
 }: {
   fieldId: string;
   value: AgentOutputField[];
   onChange: (fields: AgentOutputField[]) => void;
   errors: OutputFieldErrors;
-  readOnly: boolean;
 }) {
   const update = (index: number, patch: Partial<AgentOutputField>) =>
     onChange(value.map((field, position) => (position === index ? { ...field, ...patch } : field)));
@@ -117,21 +115,18 @@ export function AgentOutputFieldsSection({
                           checked={field.required}
                           aria-label={t("agent.output.requiredOf", { label: field.label || field.key })}
                           onCheckedChange={(required) => update(index, { required })}
-                          disabled={readOnly}
                         />
                         {t("agent.output.required")}
                       </label>
-                      {!readOnly ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          iconOnly
-                          icon={Trash2}
-                          aria-label={t("agent.output.remove", { label: field.label || field.key })}
-                          onClick={() => remove(index)}
-                          data-testid={`agent-output-remove-${index}`}
-                        />
-                      ) : null}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        iconOnly
+                        icon={Trash2}
+                        aria-label={t("agent.output.remove", { label: field.label || field.key })}
+                        onClick={() => remove(index)}
+                        data-testid={`agent-output-remove-${index}`}
+                      />
                     </div>
                   </div>
                   {field.type === "text" ? (
@@ -159,18 +154,16 @@ export function AgentOutputFieldsSection({
               ))}
             </ol>
           )}
-          {!readOnly ? (
-            <Button
-              type="button"
-              variant="secondary"
-              icon={Plus}
-              disabled={value.length >= MAX_OUTPUT_FIELDS}
-              onClick={add}
-              data-testid="agent-output-add"
-            >
-              {t("agent.output.add")}
-            </Button>
-          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            icon={Plus}
+            disabled={value.length >= MAX_OUTPUT_FIELDS}
+            onClick={add}
+            data-testid="agent-output-add"
+          >
+            {t("agent.output.add")}
+          </Button>
         </CardContent>
       </Card>
     </Section>

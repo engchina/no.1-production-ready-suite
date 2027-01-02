@@ -20,6 +20,13 @@ def edit_headers(agent_id: str, headers: Mapping[str, str] | None = None) -> dic
     return {**(headers or {}), "If-Match": f'"{etag}"'}
 
 
+def share_headers(agent_id: str, headers: Mapping[str, str] | None = None) -> dict[str, str]:
+    """今の共有の申請の版を `If-Match` に付ける（承認・却下の画面と同じ）。"""
+    repository: AgentRuntimeRepositoryContract = vars(router)["runtime_repository"]
+    agent = next(item for item in repository.list_agents() if item.id == agent_id)
+    return {**(headers or {}), "If-Match": f'"{agent.sharing_etag()}"'}
+
+
 def latest_version(client: Any, url: str) -> dict[str, str]:
     """`url` の対象の今の版を付けたヘッダー（対象が無ければ、どの版とも合わない値）。"""
     listed = url.startswith(f"{MCP_CONNECTIONS}/")

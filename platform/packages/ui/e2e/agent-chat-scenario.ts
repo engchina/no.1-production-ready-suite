@@ -16,9 +16,9 @@ interface AgentPage {
 const TIME = "2026-06-01T09:00:00Z";
 const THREAD_ID = `thread_${"a".repeat(32)}`;
 const agent = (id: string, name: string, created_at: string): Json => ({
-  id, name, description: "", instructions: "", enabled: true, archived: false, status: "published", published: true, version: 1,
+  id, name, description: "", enabled: true, archived: false, status: "published", published: true, version: 1,
   published_version: 1, created_at, updated_at: created_at, owner_user_uuid: null, owned: false, builtin: true,
-  allowed_tools: [], skill_ids: [], data_scope: {}, model_id: null,
+  allowed_tools: [], skill_ids: [], data_scope: {}, model_id: "", published_model_id: "", latest_version: 1,
 });
 
 /** API の Run の形（配列は必ずある）。 */

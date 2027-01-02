@@ -4,7 +4,7 @@ version: 1.1.0
 status: approved
 owner: agent
 created: 2026-10-18
-updated: 2026-12-07
+updated: 2027-01-03
 ---
 
 # Agent のアーキテクチャ不変条件
@@ -117,6 +117,7 @@ updated: 2026-12-07
   - モデルの呼び出しごとの入力は、モデルの呼び出しの span（`gen_ai.chat`。送り直しは `pr.attempt` の別の span）の属性に残す（#2583。`model_call_observation.py`。本文は含めず、属性は platform の allowlist の名前だけ）: 指示の変わらない部分（業務 Agent の指示・スキル・データの範囲の案内。`build_sdk_agent` が Run の状態を足す前の指示）・指示の全体・ツールの定義の集合の指紋（`pr.context.instructions.static_fingerprint` / `.fingerprint`・`pr.context.tools.fingerprint`。sha256 の先頭 16 桁）、入力の部分ごとの見積もり（`pr.context.estimate.*`: 変わらない指示・Run の状態・ツールの定義・会話の履歴・ツールの結果と合計）、Run の予算と残り（`pr.context.budget.*`）、縮める前後と縮めた数（`pr.context.compaction.*`）。指紋の一致は cache の hit の証明ではない。cache の実測は usage の `gen_ai.usage.cache_read.input_tokens` で、プロバイダが返さなければ付けない（不明。0 と区別する）。呼び出しごとの usage は span だけに、Run の累計は SDK の `Usage`（`RunUsage`。承認の再開・差し戻しも累計を引き継いで上書き）だけに持ち、互いに足さない。送り直した試行のうち未完了・入力の超過の span は失敗で、累計に入るのは完了した span の usage だけ。
 - 業務 Agent は版を持つ。編集は下書きで、「公開」した版だけが利用者の Run に使われる。「この版に戻す」で前の版を公開し直す。下書きで実行できるのは Agent 管理（admin）と、個人の業務 Agent の持ち主だけ（#2523）。会話は始めた Run の種類（下書き / 公開中の版）に固定し、下書きの会話はチャットの会話の履歴に出さない（編集画面の「試す」の履歴に出す。#2515）。
   - 個人の業務 Agent（#2523）: `agent.agents.build` だけを持つ利用者が作った業務 Agent は、作った人が持ち主（`owner_user_uuid`）になる。持ち主の Agent は対象範囲に足し（`owned_agent_ids`）、持ち主は編集・下書きで実行・評価・公開・削除ができる。共有は持ち主の申請（`POST /agents/{id}/share-request`）を Agent 管理が承認すると組織の業務 Agent（持ち主なし。元の持ち主は変更できない）になり、権限管理でロールに割り当てる。承認前の個人の Agent はロールに割り当てられない（409、権限管理の候補に出さない）。
+    - 共有の申請は、申請したときの公開中の版（`share_request.published_version`）を記録する。承認は、画面で読んだ版（`If-Match` に `share_etag`）・申請した版・今の公開中の版が同じときだけ行い、比べるのと書くのは同じ transaction（D-7584 と同じ形）。申請の後に公開し直したら申請は残し、持ち主が今の版で申請し直すまで承認しない。承認の画面のフォームは下書きなので、公開中の版と違う項目は、承認する版の内容を「共有の申請」に出す（`AgentSharingSection`。版の項目を足したら、ここにも足す）。却下は、画面で読んだ版が今も同じなら、申請の後に公開し直した申請にもできる。
   - 削除（#7699）: 有効な自動実行か、終わっていない Run（実行待ち・実行中・承認や確認の待ち）があれば 409 で断る。組み込みは 400。会話・Run・評価セットは残る。記録が残る ID は、作り直しに使えない（古い会話と Run が新しい業務 Agent に付くため）。
   - 出力の項目（#2549。`output_fields`、版の項目）: 業務 Agent に key・表示名・型（文字 / 数値 / 日付 / 真偽）・必須・説明を最大 30 項目まで定義すると、その Run にだけ `record_output` を渡す（引数の schema は項目から作る。`output_fields.py`）。値の検証はコードで行い、項目ごとの誤りを `argument_errors` でモデルに返す。正しい記録は成果物 `structured_output`（`{columns, rows}`。呼び直すと置き換える）に残し、チャットに表と CSV で出す。記録せずに回答した Run は 1 回だけ差し戻す（`_require_output`。経過には `output_retry`）。それでも記録しなければ、画面が記録の無いことを示す。品質評価は、評価ケースの期待する出力（`expected_output`）を、記録した出力とコードで項目ごとに比べ（文字は全角半角・大小・空白を無視、数値は桁区切りも数、日付は ISO、真偽は はい / いいえ も。1 列目の値で行を組む）、項目の比べ方（`match`）が「意味が同じ」の文字の項目で文字が一致しなかったものだけを、ケースごとに 1 回の LLM の呼び出しでまとめて判定し（#2562。判定の理由は `reason`（#2568）、失敗したら文字の一致の結果のまま `note` に理由）、ケースの `field_results` / `field_correct` と概要の `field_accuracy` / `field_item_accuracy` に残す。合格率（公開前の評価の門）には含めない（#2558）。
   - 公開前の評価の門（#2519）: `AGENT_PUBLISH_MIN_PASS_RATE`（0〜1。既定 0 = 使わない）が 0 より大きいと、`POST /agents/{id}/publish` は、下書きを最後に変えた時刻（`draft_updated_at`。版の項目が変わったときだけ進む）の後に始めた下書きの評価（完了したもの）の最新の合格率を求め、足りなければ 409 `publish_evaluation_required`。回帰の門（#2569）: `AGENT_PUBLISH_MAX_PASS_RATE_DROP`（0〜1。未設定は使わない）を設定すると、公開中の版がある業務 Agent は、その下書きの評価と同じ評価セット・同じ評価ケース（`cases_fingerprint`）で公開中の版を評価した最新の評価を基準にし、下書きの合格率が「基準 − この値」より低ければ 409（基準の評価が無ければ、公開中の版を評価するよう案内して 409。初めての公開は対象外）。どちらかの門を使うときは、`AGENT_PUBLISH_MIN_CASES`（0 は求めない）で下書きの評価の合格率の分母のケースの数（`summary.judged_cases`）の下限も見る。既定はすべて使わない。閾値は、基線（今の版の合格率とそのぶれ）を測ってから決める。変更の無い再公開・前の版に戻す・スキルの更新だけの公開は対象にしない。

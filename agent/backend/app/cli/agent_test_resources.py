@@ -298,7 +298,8 @@ class Provisioner:
                 )
             self.log(f"業務 Agent を作成しました（グループ {key}）。")
             return dict(created)
-        agent = found[0]
+        # 一覧は要約なので、下書きは詳細から読む。
+        agent = self.api.call("GET", f"/agents/{found[0]['id']}")["agent"]
         if (
             agent.get("source") != "runtime"
             or agent.get("owner_user_uuid")
