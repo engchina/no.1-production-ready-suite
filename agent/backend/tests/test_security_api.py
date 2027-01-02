@@ -430,7 +430,7 @@ def test_login_rejects_invalid_credentials(auth: ProductionAuth) -> None:
     assert response.json()["error_messages"] == [
         "ログインユーザー ID またはパスワードを確認してください。"
     ]
-    assert response.json()["error_code"] == "SECURITY_AUTHENTICATION_REQUIRED"
+    assert response.json()["error_code"] == "SECURITY_LOGIN_FAILED"
 
 
 def test_login_is_rate_limited_with_retry_after(auth: ProductionAuth) -> None:
