@@ -801,6 +801,38 @@ test("承認待ちの判断は概要の操作から行い、承認の記録も�
   await expect(page.getByTestId("run-approvals-section")).toContainText("nl2sql__nl2sql_query");
 });
 
+test("承認の記録の判断者は表示名で出し、ログイン ID を出さない（#7753）", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+  seedRun(mockApi, "run-layout");
+  const decided = (id: string, decidedBy: string, status: string) => ({
+    id,
+    run_id: "run-layout",
+    step_id: `step-${id}`,
+    status,
+    tool_call: { name: "sample__update", arguments: {} },
+    reason: "承認が必要",
+    created_at: MOCK_NOW,
+    decided_by: decidedBy,
+    decided_at: MOCK_NOW,
+  });
+  Object.assign(mockApi.state.runs[0], {
+    approvals: [
+      decided("admin", "system_admin", "approved"),
+      decided("named", "former.user", "approved"),
+      decided("gone", "deleted.user", "rejected"),
+      decided("system", "system", "cancelled"),
+    ],
+    approval_decider_names: { admin: "システム管理者", named: "合成 花子（削除済み）" },
+  });
+  await page.goto("/runs?id=run-layout");
+  const rows = page.getByTestId("run-approvals-section").getByRole("listitem");
+  await expect(rows.nth(0)).toContainText(/システム管理者 が .+ に判断/u);
+  await expect(rows.nth(1)).toContainText(/合成 花子（削除済み） が .+ に判断/u);
+  await expect(rows.nth(2)).toContainText(/（削除済みのユーザー） が .+ に判断/u);
+  await expect(rows.nth(3)).toContainText(/システム（自動） が .+ に判断/u);
+  await expect(page.getByTestId("run-approvals-section")).not.toContainText(/system_admin|former\.user|deleted\.user/u);
+  await page.getByTestId("run-approvals-section").screenshot({ path: testInfo.outputPath("run-approvals-deciders.png") });
+});
+
 function seedPendingApproval(mockApi: MockApi) {
   seedRun(mockApi, "run-layout", "waiting_approval");
   const approval: Record<string, unknown> = {
