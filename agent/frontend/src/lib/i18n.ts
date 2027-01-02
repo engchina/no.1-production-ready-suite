@@ -759,7 +759,7 @@ const agentJa = {
   "agent.share.reviewRequested": "{name} さんが共有を申請しています（{date}）。",
   "agent.share.reviewOutdated": "申請の後に変わりました。承認するには、申請し直してもらってください。",
   "agent.share.reviewNoVersion": "版の記録が無い申請です。承認するには、申請し直してもらってください。",
-  "agent.share.reviewDraftDiffers": "承認するのは公開中の v{version} です。下の下書きと違う項目は、v{version} では次の内容です。",
+  "agent.share.reviewDraftDiffers": "承認するのは公開中の v{version} です。下書きと違う項目は、v{version} では次の内容です。",
   "agent.share.outputContract": "参照付きレポートの形式",
   "agent.share.decisionConflict": "ほかの操作で変更されたため、判断を保存しませんでした。最新の内容を確認してください。",
   "agent.share.approve": "承認",
