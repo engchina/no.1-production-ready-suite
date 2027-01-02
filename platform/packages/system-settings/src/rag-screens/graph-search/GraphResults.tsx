@@ -258,7 +258,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
       <TabPanel gap="none" idPrefix="graph-inspector" id="evidence" value={tab}>
         {evidence.length ? evidence.map((e) => <article key={e.id} className="space-y-action break-words border-b border-border py-frame">
           <GraphSource heading={sourceLabels.headings.get(e.id)} source={e} />
-          <SourceQuote>{e.text}</SourceQuote>
+          <SourceQuote text={e.text} />
           {pickFile(e)}
         </article>) : t("graph.emptyEvidence")}
       </TabPanel>
@@ -381,7 +381,7 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
             <ListScrollRegion className={region} label={t("graph.sources")}>
               {originals.map((ref) => <article key={ref.id} className="space-y-action break-words border-b border-border py-frame last:border-0">
                 <GraphSource heading={sourceLabels.headings.get(ref.id)} source={ref} />
-                <SourceQuote>{ref.text}</SourceQuote>
+                <SourceQuote text={ref.text} />
                 {pickFile(ref)}
               </article>)}
             </ListScrollRegion>

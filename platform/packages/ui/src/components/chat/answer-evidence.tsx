@@ -2,7 +2,7 @@ import { BookOpen, ExternalLink, FileText, History, Layers, LocateFixed, Lock, t
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { resolveContentLang } from "../../lib/content-lang";
-import { excerptPlainText } from "../../lib/excerpt-text";
+import { excerptDisplayText } from "../../lib/excerpt-text";
 import { INFORMATION_TABLE_FOCUS_CLASS } from "../../lib/list-density";
 import { cn } from "../../lib/utils";
 import { ExcerptContent } from "../data/excerpt-content";
@@ -381,7 +381,7 @@ function EvidenceSummaryBody({
               className="mt-2.5 line-clamp-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-fg/90"
               lang={resolveContentLang(item.lang, item.text)}
             >
-              {excerptPlainText(item.text)}
+              {excerptDisplayText(item.text)}
             </p>
             <EvidenceMetadata item={item} labels={labels} />
           </>
@@ -512,7 +512,7 @@ function EvidenceMetadata({ item, labels }: { item: EvidenceListItem; labels: Ev
 }
 
 /**
- * パネルの抜粋の全文。抜粋に入る文書の表（HTML の `<table>`）は表にする（HTML として注入しない。#2387）。
+ * パネルの抜粋の全文。抜粋に入る文書の表（HTML・Markdown）は表にする（HTML として注入しない。#2387）。
  */
 function EvidenceExcerpt({ text, lang, labels }: { text: string; lang?: string | null; labels: EvidenceLabels }) {
   return (

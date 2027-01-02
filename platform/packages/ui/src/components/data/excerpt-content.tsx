@@ -10,7 +10,7 @@ import { DataTable, type DataTableColumn } from "./data-table";
 const highlightLabels = sourceTableHighlightLabels();
 
 export interface ExcerptContentProps {
-  /** 抜粋・chunk の本文（HTML の表・`<br>` を含んでよい。HTML として注入しない）。 */
+  /** 抜粋・chunk の本文（HTML の表・`<br>`・Markdown の表を含んでよい。HTML として注入しない）。 */
   text: string;
   /** 元文字列のcodepoint範囲。対応するセル全体を強調する。 */
   highlights?: readonly [number, number][];
@@ -26,8 +26,9 @@ export interface ExcerptContentProps {
 }
 
 /**
- * 抜粋の全文の表示（#2387）。本文は改行を保って出し、文書の表（HTML の `<table>`）は共通の `DataTable` で表にする。
- * 3 行に畳む表示は {@link excerptPlainText}（表は「セル | セル」の行）を使う。本文の言語の `lang`（#3335）は本文の段落・
+ * 抜粋の全文の表示（#2387）。本文は改行を保って出し、文書の表（HTML の `<table>` と Markdown の表。#7682）は
+ * 共通の `DataTable` で表にする。強調する範囲（`highlights`）があるときは、文字の位置を保つため Markdown の表を読まない
+ * （`contentKind="table"` の本文は除く）。3 行に畳む表示は {@link excerptDisplayText}（表は「セル / セル」の行）を使う。本文の言語の `lang`（#3335）は本文の段落・
  * 表の題・セルにだけ付け、表の読み上げの名前（`tableLabel`。部品の文言）は画面の言語のまま（#3349）。
  */
 export function ExcerptContent({ text, highlights, contentKind, className, tableLabel = "抜粋の表", lang, testId }: ExcerptContentProps) {
@@ -36,7 +37,7 @@ export function ExcerptContent({ text, highlights, contentKind, className, table
     return highlights?.filter(([start,end]) => Number.isInteger(start) && Number.isInteger(end) && 0 <= start && start < end && end <= length);
   }, [text, highlights]);
   const blocks = useMemo(() => {
-    const parsed=parseExcerpt(text, {trackSourceRanges:Boolean(validHighlights?.length),tableText:contentKind==="table"});
+    const parsed=parseExcerpt(text, {trackSourceRanges:Boolean(validHighlights?.length),tableText:contentKind==="table",markdownTables:contentKind!=="table" && !validHighlights?.length});
     return contentKind==="table" && !parsed.some(block=>block.kind==="table") ? [{kind:"text" as const,text}] : parsed;
   }, [text, validHighlights, contentKind]);
   const table = blocks.some(block=>block.kind==="table");
@@ -81,7 +82,7 @@ function ExcerptTable({
     return (
       <p className="whitespace-pre-wrap break-words" lang={lang}>
         {block.caption ? <>{highlightedText(block.caption,block.captionSourceRanges,highlights)}{head?.length ? "\n" : null}</> : null}
-        {head?.map((cell,index)=><span key={index}>{index ? " | " : ""}{highlightedText(cell.text,cell.sourceRanges,highlights)}</span>)}
+        {head?.map((cell,index)=><span key={index}>{index ? " / " : ""}{highlightedText(cell.text,cell.sourceRanges,highlights)}</span>)}
       </p>
     );
   }

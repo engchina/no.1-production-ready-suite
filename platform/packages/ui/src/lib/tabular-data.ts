@@ -160,7 +160,12 @@ export function toTabularData(value: unknown): TabularData | null {
 
 export type MarkdownTableSegment =
   | { kind: "text"; text: string }
-  | { kind: "table"; data: TabularData };
+  | {
+      kind: "table";
+      data: TabularData;
+      /** 原文の行のセル（区切りの行があれば先頭が表頭。列の番号・足りないセルを足さず、多いセルも捨てない）。 */
+      sourceRows: string[][];
+    };
 
 export interface SplitMarkdownTablesOptions {
   /**
@@ -278,9 +283,10 @@ function headerlessRowsAt(lines: string[], start: number): { rows: string[][]; w
   return rows.length >= 2 && width >= 2 ? { rows, width, end: cursor } : null;
 }
 
-function tableSegment(header: string[], rows: TabularCellValue[][]): MarkdownTableSegment {
+function tableSegment(header: string[], rows: TabularCellValue[][], sourceRows: string[][]): MarkdownTableSegment {
   return {
     kind: "table",
+    sourceRows,
     data: {
       columns: header.map((name, cellIndex) => {
         const column: TabularColumn = { name: name || String(cellIndex + 1) };
@@ -324,15 +330,15 @@ export function splitMarkdownTables(text: string, options: SplitMarkdownTablesOp
     if (!inFence && next !== undefined && isTableRowLine(line)) {
       const header = splitTableRow(line);
       if (isSeparatorRow(next, header.length)) {
-        const rows: TabularCellValue[][] = [];
+        const sourceRows = [header];
         let cursor = index + 2;
         while (cursor < lines.length && isTableRowLine(lines[cursor])) {
-          const cells = splitTableRow(lines[cursor]);
-          rows.push(header.map((_, cellIndex) => cells[cellIndex] ?? ""));
+          sourceRows.push(splitTableRow(lines[cursor]));
           cursor += 1;
         }
+        const rows = sourceRows.slice(1).map((cells) => header.map((_, cellIndex) => cells[cellIndex] ?? ""));
         flushText();
-        segments.push(tableSegment(header, rows));
+        segments.push(tableSegment(header, rows, sourceRows));
         index = cursor;
         continue;
       }
@@ -342,7 +348,7 @@ export function splitMarkdownTables(text: string, options: SplitMarkdownTablesOp
       if (found) {
         const rows = found.rows.map((cells) => Array.from({ length: found.width }, (_, cell) => cells[cell] ?? ""));
         flushText();
-        segments.push(tableSegment(Array.from({ length: found.width }, () => ""), rows));
+        segments.push(tableSegment(Array.from({ length: found.width }, () => ""), rows, found.rows));
         index = found.end;
         continue;
       }

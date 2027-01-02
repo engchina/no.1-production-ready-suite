@@ -1,3 +1,5 @@
+import { hasMarkdownTable } from "@production-ready/ui";
+
 import type { AnswerEvidenceData } from "./answer-evidence";
 import { t } from "./messages";
 
@@ -17,6 +19,8 @@ export interface StructuredEntry {
   muted?: boolean;
   /** Markdown として読まない文（根拠の原文・決まった説明の文）。 */
   plain?: boolean;
+  /** 根拠の原文の表（見出しの行とデータの行の組。共通の抜粋の表で描く。#7682）。 */
+  table?: boolean;
   /** 画面の決まった説明の文（回答の言語ではなく画面の言語で描く。#3349）。 */
   uiText?: boolean;
 }
@@ -118,7 +122,7 @@ export function structureAnswer(
   return blocks;
 }
 
-/** 「参考情報」の節（説明の文 → 根拠の原文「…」と「根拠：文書 p.N」）。 */
+/** 「参考情報」の節（説明の文 → 根拠の原文「…」か表と「根拠：文書 p.N」）。 */
 function referenceSection(evidence: AnswerEvidenceData, titles: AnswerStructureTitles): StructuredBlock {
   return {
     kind: "section",
@@ -127,12 +131,16 @@ function referenceSection(evidence: AnswerEvidenceData, titles: AnswerStructureT
     ordered: false,
     entries: [
       { key: "reference-note", text: titles.referenceNote, chunkIds: [], muted: true, plain: true, uiText: true },
-      ...evidence.references.map((reference, index) => ({
-        key: `reference-${index}`,
-        text: `「${reference.quote}」`,
-        chunkIds: reference.chunkIds,
-        plain: true,
-      })),
+      ...evidence.references.map((reference, index) => {
+        const table = hasMarkdownTable(reference.quote);
+        return {
+          key: `reference-${index}`,
+          text: table ? reference.quote : `「${reference.quote}」`,
+          chunkIds: reference.chunkIds,
+          plain: true,
+          ...(table ? { table } : {}),
+        };
+      }),
     ],
   };
 }

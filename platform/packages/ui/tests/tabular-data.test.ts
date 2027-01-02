@@ -137,6 +137,7 @@ describe("splitMarkdownTables", () => {
       { kind: "text", text: "部門別の売上です。\n" },
       {
         kind: "table",
+        sourceRows: [["部門", "売上"], ["営業", "1,200"], ["開発", "800"]],
         data: {
           // 値がすべて数の列は数値の列（右寄せ）。
           columns: [{ name: "部門" }, { name: "売上", type: "number" }],
@@ -214,6 +215,7 @@ describe("splitMarkdownTables の headerlessRows（#4734）", () => {
       { kind: "text", text: "前の文。" },
       {
         kind: "table",
+        sourceRows: [["項目 A", "1,000"], ["項目 B", "2,000"]],
         data: {
           columns: [{ name: "1" }, { name: "2", type: "number" }],
           rows: [

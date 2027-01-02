@@ -55,7 +55,7 @@ describe("解析済みの縦線表と引用座標", () => {
     expect(host.querySelector('mark')?.textContent).toBe('😀');
     expect(host.textContent).toContain(text);
   });
-  it("表と宣言していない本文の縦線は表にしない", () => {
+  it("強調する範囲がある本文の縦線は、表と宣言していなければ表にしない", () => {
     act(()=>root.render(<ExcerptContent text={pipe} highlights={[[0,5]]}/>));
     expect(host.querySelector('table')).toBeNull();
     expect(host.querySelector('mark')).toBeNull();
