@@ -21,6 +21,7 @@ from openpyxl import Workbook, load_workbook  # type: ignore[import-untyped]
 from openpyxl.styles import Alignment, Font, PatternFill  # type: ignore[import-untyped]
 from pr_backend_core.xlsx_append_columns import AppendedColumn, CellValue, append_columns
 from pydantic import ValidationError
+from pydantic_core import ErrorDetails
 
 from app.features.agent.evaluation import (
     EVALUATION_MAX_CASES,
@@ -28,6 +29,7 @@ from app.features.agent.evaluation import (
     EvaluationCase,
     EvaluationCaseResult,
     EvaluationClarificationAnswer,
+    EvaluationImportIssue,
     EvaluationJob,
     EvaluationSet,
     JudgeVerdict,
@@ -56,6 +58,12 @@ HEADERS = (
 # 「ツールの順」の列の値（#1845）。書き出しは IN_ORDER_LABEL、読み込みは IN_ORDER_VALUES のどれか。
 IN_ORDER_LABEL = "順どおり"
 IN_ORDER_VALUES = frozenset({IN_ORDER_LABEL, "順番どおり", "はい", "yes", "true", "1", "in_order"})
+# 「しない」と書いた値。空欄と同じに扱う。IN_ORDER_VALUES とここに無い値は誤りにする
+# （黙って外さない。#7704）。
+_NO_VALUES = frozenset({"いいえ", "no", "false", "0"})
+_OUTPUT_FORMAT = (
+    '[{"項目の key": 値}] の形の JSON で書いてください（値は文字・数値・true / false・null）。'
+)
 # 見出しの別名（英語の列名でも読めるようにする）。
 _ALIASES: dict[str, tuple[str, ...]] = {
     "id": ("ケースid", "ケース id", "id", "case_id"),
@@ -127,6 +135,14 @@ _SAMPLE = EvaluationCase(
 
 class EvaluationExcelError(ValueError):
     """Excel を読めない（利用者向けの日本語）。"""
+
+
+class EvaluationExcelCasesError(EvaluationExcelError):
+    """評価ケースの行に誤りがある（行・列・内容の一覧。#7704）。"""
+
+    def __init__(self, issues: list[EvaluationImportIssue]) -> None:
+        super().__init__(f"Excel に {len(issues)} 件の誤りがあります。")
+        self.issues = issues
 
 
 def _workbook(cases: list[EvaluationCase]) -> bytes:
@@ -326,8 +342,66 @@ def _items(text: str) -> list[str]:
     return [item for item in text.replace("、", ",").split(",") if item.strip()]
 
 
+def _reason(error: ErrorDetails) -> str:
+    """検証の誤り 1 件を利用者向けの文にする（規則の正本は `EvaluationCase`）。"""
+    context = error.get("ctx") or {}
+    match error["type"]:
+        case "value_error":
+            return str(context["error"])
+        case "string_too_short":
+            return "入力してください。"
+        case "string_too_long":
+            return f"{context['max_length']} 文字までにしてください。"
+        case "too_long":
+            return f"{context['max_length']} 件までにしてください。"
+    return _OUTPUT_FORMAT
+
+
+def _read_case(cells: dict[str, str]) -> tuple[EvaluationCase | None, list[tuple[str, str]]]:
+    """1 行のセルを評価ケースにする。誤りは（項目, 内容）で全部返す。"""
+    issues: list[tuple[str, str]] = []
+
+    def flag(key: str, label: str) -> bool:
+        value = cells[key].lower()
+        if value and value not in IN_ORDER_VALUES | _NO_VALUES:
+            issues.append((key, f"「{label}」か空欄にしてください。"))
+        return value in IN_ORDER_VALUES
+
+    answers: list[EvaluationClarificationAnswer] = []
+    try:
+        answers = parse_answers(cells["clarification_answers"])
+    except ValidationError as exc:
+        issues.extend(("clarification_answers", _reason(error)) for error in exc.errors())
+    output: Any = []
+    try:
+        output = json.loads(cells["expected_output"] or "[]")
+    except json.JSONDecodeError:
+        issues.append(("expected_output", _OUTPUT_FORMAT))
+    case: EvaluationCase | None = None
+    try:
+        case = EvaluationCase(
+            id=cells["id"],
+            question=cells["question"],
+            expected=cells["expected"],
+            expected_tools=_items(cells["expected_tools"]),
+            expected_tools_in_order=flag("expected_tools_in_order", IN_ORDER_LABEL),
+            expected_approval=flag("expected_approval", "はい"),
+            clarification_answers=answers,
+            expected_output=output if isinstance(output, list) else [output],
+            forbidden_tools=_items(cells["forbidden_tools"]),
+            completion_claims=_items(cells["completion_claims"]),
+        )
+    except ValidationError as exc:
+        issues.extend((str(error["loc"][0]), _reason(error)) for error in exc.errors())
+    # 1 つの値に同じ理由が重なることがある（値の型の候補ごとの誤りなど）。
+    return case, list(dict.fromkeys(issues))
+
+
 def parse_cases_xlsx(data: bytes) -> list[EvaluationCase]:
-    """Excel の評価ケースを読む（最初のシート。空の行は飛ばす）。"""
+    """Excel の評価ケースを読む（最初のシート。空の行は飛ばす）。
+
+    行の誤りは最後まで調べ、全部を `EvaluationExcelCasesError` で返す（#7704）。
+    """
     if len(data) > EXCEL_MAX_BYTES:
         raise EvaluationExcelError("Excel のファイルは 2MB までです。")
     try:
@@ -338,54 +412,37 @@ def parse_cases_xlsx(data: bytes) -> list[EvaluationCase]:
     if sheet is None:
         raise EvaluationExcelError("シートがありません。")
     rows = sheet.iter_rows(values_only=True)
-    header = next(rows, None)
-    columns = _header_map(tuple(header or ()))
+    first = next(rows, None)
+    header = tuple(first or ())
+    columns = _header_map(header)
     if "question" not in columns or "expected" not in columns:
         raise EvaluationExcelError(
             "1 行目に「質問」と「期待する回答の要点」の列が必要です"
             "（テンプレートを使ってください）。"
         )
     cases: list[EvaluationCase] = []
+    issues: list[EvaluationImportIssue] = []
+    count = 0
+    id_rows: dict[str, int] = {}
     for number, row in enumerate(rows, start=2):
-        values = tuple(row)
-        question = _text(values, columns.get("question"))
-        expected = _text(values, columns.get("expected"))
-        if not question and not expected:
+        cells = {key: _text(tuple(row), columns.get(key)) for key in _ALIASES}
+        if not any(cells.values()):
             continue
-        if len(cases) >= EVALUATION_MAX_CASES:
+        count += 1
+        if count > EVALUATION_MAX_CASES:
             raise EvaluationExcelError(f"評価ケースは {EVALUATION_MAX_CASES} 件までです。")
-        tools = _text(values, columns.get("expected_tools"))
-        in_order = _text(values, columns.get("expected_tools_in_order")).lower() in IN_ORDER_VALUES
-        answers_text = _text(values, columns.get("clarification_answers"))
-        output_text = _text(values, columns.get("expected_output"))
-        try:
-            expected_output = json.loads(output_text) if output_text else []
-            if not isinstance(expected_output, list):
-                expected_output = [expected_output]
-            cases.append(
-                EvaluationCase(
-                    id=_text(values, columns.get("id")),
-                    question=question,
-                    expected=expected,
-                    expected_tools=[item for item in tools.replace("、", ",").split(",")],
-                    expected_tools_in_order=in_order,
-                    expected_approval=_text(values, columns.get("expected_approval")).lower()
-                    in IN_ORDER_VALUES,
-                    clarification_answers=parse_answers(answers_text),
-                    expected_output=expected_output,
-                    forbidden_tools=_items(_text(values, columns.get("forbidden_tools"))),
-                    completion_claims=_items(_text(values, columns.get("completion_claims"))),
-                )
-            )
-        except (ValidationError, json.JSONDecodeError) as exc:
-            raise EvaluationExcelError(
-                f"{number} 行目を読めません（質問と期待する回答の要点は必須です。"
-                "問い返しへの答えは 1 行に 1 件で、候補か「その他:」の自由入力を書きます。"
-                '期待する出力は [{"項目の key": 値}] の形の JSON で書きます）。'
-            ) from exc
+        case, found = _read_case(cells)
+        case_id = cells["id"]
+        if case_id and id_rows.setdefault(case_id, number) != number:
+            found.append(("id", f"「{case_id}」は {id_rows[case_id]} 行目と重複しています。"))
+        issues.extend(
+            EvaluationImportIssue(row=number, column=_text(header, columns[key]), message=message)
+            for key, message in sorted(found, key=lambda item: columns[item[0]])
+        )
+        if case:
+            cases.append(case)
+    if issues:
+        raise EvaluationExcelCasesError(issues)
     if not cases:
         raise EvaluationExcelError("評価ケースが 1 件もありません。")
-    try:
-        return number_cases(cases)
-    except ValueError as exc:
-        raise EvaluationExcelError(str(exc)) from exc
+    return number_cases(cases)

@@ -294,6 +294,10 @@ const agentJa = {
   "evaluation.set.importFailed": "Excel を取り込めませんでした。時間をおいて、もう一度選んでください。",
   "evaluation.set.importGuide":
     "必須は「質問」と「期待する回答の要点」です。ほかの列は空欄でもかまいません。記入例はテンプレートにあります。",
+  "evaluation.set.importMultiple": "一度に選択できるファイルは 1 件です。.xlsx ファイルを 1 件だけ選択してください。",
+  "evaluation.set.importInvalidType": "このファイル形式は使用できません。.xlsx ファイルを選択してください。",
+  "evaluation.set.importIssueLocation": "{row} 行目・{column}",
+  "evaluation.set.importFixErrors": "Excel の誤りを直して、もう一度アップロードしてください。",
   "evaluation.set.importReplaceTitle": "評価ケースを置き換えますか?",
   "evaluation.set.importReplaceDescription": "現在の評価ケースを Excel の {count} 件で置き換えます。保存後に反映されます。",
   "evaluation.set.importReplace": "置き換える",
@@ -1331,6 +1335,7 @@ const agentJa = {
   "automation.history.run": "実行 ID",
   "skills.reloadFailed": "スキルの最新情報を取得できませんでした",
   "settings.mcpDiscovery.schemaSummary": "{type}・{count} 項目",
+  "tool.fullDescription": "説明の全文",
   "tool.outputSchema": "出力の形式",
   "status.sideEffects": "副作用あり",
 

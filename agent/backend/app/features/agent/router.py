@@ -241,6 +241,7 @@ from app.features.agent.evaluation import (
 from app.features.agent.evaluation_ablation import ablation_report
 from app.features.agent.evaluation_excel import (
     EXCEL_MAX_BYTES,
+    EvaluationExcelCasesError,
     EvaluationExcelError,
     export_results_xlsx,
     export_set_xlsx,
@@ -2185,7 +2186,7 @@ async def create_run(
 
 SELECTED_PROFILE_FORBIDDEN_MESSAGE = (
     "選んだファイルの検索・回答プロファイルは、この業務 Agent では使えません。"
-    "業務 Agent を選び直すか、選んだファイルを外してください。"
+    "新しい会話で別の業務 Agent を選ぶか、選んだファイルを外してください。"
 )
 
 
@@ -3258,14 +3259,27 @@ async def evaluation_set_template() -> Response:
     )
 
 
+# 一度に返す Excel の誤りの数（NL2SQL の品質評価と同じ）。総数は `error_count` で返す。
+_EVALUATION_IMPORT_ISSUE_LIMIT = 200
+
+
 @router.post("/evaluation-sets/parse-xlsx", response_model=ApiResponse[EvaluationCasesData])
 async def parse_evaluation_cases(
     file: Annotated[UploadFile, File()],
 ) -> ApiResponse[EvaluationCasesData]:
-    """Excel の評価ケースを読む（保存しない。画面が評価セットのフォームに入れる）。"""
+    """Excel の評価ケースを読む（保存しない。画面が評価セットのフォームに入れる）。
+
+    行の誤りは行・列・内容の一覧で返す（#7704）。ファイル全体の誤りは 422。
+    """
     data = await file.read(EXCEL_MAX_BYTES + 1)
     try:
         cases = await run_in_threadpool(parse_cases_xlsx, data)
+    except EvaluationExcelCasesError as exc:
+        return ApiResponse(
+            data=EvaluationCasesData(
+                errors=exc.issues[:_EVALUATION_IMPORT_ISSUE_LIMIT], error_count=len(exc.issues)
+            )
+        )
     except EvaluationExcelError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return ApiResponse(data=EvaluationCasesData(cases=cases))
