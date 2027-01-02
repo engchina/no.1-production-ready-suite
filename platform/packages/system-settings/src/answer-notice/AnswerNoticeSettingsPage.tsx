@@ -1,34 +1,23 @@
 import {
-  MessageText,
   AnswerNotice,
-  Banner,
-  Button,
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
   ChatAnswer,
-  ErrorState,
-  FormActionBar,
   FormGrid,
-  FormSkeleton,
-  PageBody,
-  SaveErrorBanner,
-  Switch,
+  MessageText,
   TextField,
   TextareaField,
-  TimedLoadingState,
-  toast,
-  useEditableForm,
 } from "@production-ready/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, History, MessageSquareWarning, RefreshCw, Save } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { Eye, History, MessageSquareWarning } from "lucide-react";
+import { useRef, useState } from "react";
 
 import { formatMessage } from "../auth/messages";
-import { useSettingsDraftGuard, type DraftGuardMessages } from "../guards/useSettingsDraftGuard";
-import { discardChangesAction, settingsFormStatus } from "../settings-form/formActions";
+import type { DraftGuardMessages } from "../guards/useSettingsDraftGuard";
+import { SettingFormPage, SettingSwitchField } from "../settings-form/SettingFormPage";
+import { useSettingForm } from "../settings-form/useSettingForm";
 import { ANSWER_NOTICE_MESSAGES, type AnswerNoticeMessages } from "./messages";
 import {
   ANSWER_NOTICE_QUERY_KEY,
@@ -122,238 +111,69 @@ export function AnswerNoticeSettingsPage({
   draftGuardMessages,
 }: AnswerNoticeSettingsPageProps) {
   const m = { ...ANSWER_NOTICE_MESSAGES, ...messages };
-  const enabledLabelId = useId();
-  const enabledHintId = useId();
-  const queryClient = useQueryClient();
-  const query = useQuery({
+  const setting = useSettingForm({
     queryKey: ANSWER_NOTICE_QUERY_KEY,
-    queryFn: ({ signal }) => api.get({ signal }),
-  });
-  const edit = useEditableForm({
-    saved: query.data ? formFromSettings(query.data) : EMPTY_FORM,
-    version: query.data ? query.data.etag : "",
+    get: api.get,
+    update: (form, { version, data }) =>
+      api.update(version, answerNoticePayload(form, data.default_text, data.default_contact ?? "")),
+    toForm: formFromSettings,
+    empty: EMPTY_FORM,
+    versionOf: (data) => data.etag,
     same: sameForm,
+    draftGuardMessages,
   });
-  const { form, setForm, dirty } = edit;
-  const save = useMutation({
-    mutationFn: (payload: AnswerNoticeSettingsUpdate) => api.update(edit.version, payload),
-    onSuccess: (data) => {
-      queryClient.setQueryData(ANSWER_NOTICE_QUERY_KEY, data);
-    },
-  });
+  const { data, form } = setting;
   const [error, setError] = useState<string | undefined>();
   const [contactError, setContactError] = useState<string | undefined>();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  useSettingsDraftGuard(dirty, save.isPending, draftGuardMessages);
+  const text = normalizeAnswerNoticeText(form.text);
+  const contact = normalizeAnswerNoticeContact(form.contact);
+  const contactMax = data?.contact_max_chars ?? 200;
+  const defaultContact = data?.default_contact ?? "";
+  const contactTemplate = data?.contact_template ?? DEFAULT_CONTACT_TEMPLATE;
+  const isDefaultText = text === data?.default_text && (contact || defaultContact) === defaultContact;
 
   function updateForm(update: Partial<AnswerNoticeForm>) {
-    if (save.isPending) return;
-    setForm((current) => ({ ...current, ...update }));
+    setting.change((current) => ({ ...current, ...update }));
     if ("text" in update) setError(undefined);
     if ("contact" in update) setContactError(undefined);
-    save.reset();
   }
 
-  function submit() {
-    if (save.isPending || !query.data) return;
-    const text = normalizeAnswerNoticeText(form.text);
+  function validate() {
     const validation = !text
       ? m.validationRequired
-      : text.length > query.data.max_chars
-        ? formatMessage(m.validationTooLong, { max: query.data.max_chars })
+      : data && text.length > data.max_chars
+        ? formatMessage(m.validationTooLong, { max: data.max_chars })
         : undefined;
-    const contactMax = query.data.contact_max_chars ?? 200;
     const contactValidation =
-      normalizeAnswerNoticeContact(form.contact).length > contactMax
-        ? formatMessage(m.validationContactTooLong, { max: contactMax })
-        : undefined;
-    if (validation || contactValidation) {
-      setError(validation);
-      setContactError(contactValidation);
-      if (validation) textareaRef.current?.focus();
-      else document.getElementById("answer-notice-contact")?.focus();
-      return;
-    }
-    setError(undefined);
-    setContactError(undefined);
-    save.mutate(answerNoticePayload(form, query.data.default_text, query.data.default_contact ?? ""), {
-      onSuccess: (data) => {
-        edit.markSaved(formFromSettings(data), data.etag, form);
-        toast.success(m.saved);
-      },
-    });
+      contact.length > contactMax ? formatMessage(m.validationContactTooLong, { max: contactMax }) : undefined;
+    setError(validation);
+    setContactError(contactValidation);
+    if (validation) textareaRef.current?.focus();
+    else if (contactValidation) document.getElementById("answer-notice-contact")?.focus();
+    return !validation && !contactValidation;
   }
-
-  if (query.isPending) {
-    return (
-      <PageBody>
-        <TimedLoadingState label={m.loading} operationKey="answer-notice-settings" testId="settings-answer-notice-loading">
-          <FormSkeleton fields={2} />
-        </TimedLoadingState>
-      </PageBody>
-    );
-  }
-
-  if (query.isError && !query.data) {
-    return (
-      <PageBody>
-        <ErrorState
-          message={errorMessage?.(query.error) ?? m.loadError}
-          onRetry={() => void query.refetch()}
-          retryLabel={m.retry}
-        />
-      </PageBody>
-    );
-  }
-
-  const data = query.data;
-  const normalizedText = normalizeAnswerNoticeText(form.text);
-  const normalizedContact = normalizeAnswerNoticeContact(form.contact);
-  const defaultContact = data.default_contact ?? "";
-  const contactTemplate = data.contact_template ?? DEFAULT_CONTACT_TEMPLATE;
-  const isDefaultText =
-    normalizedText === data.default_text && (normalizedContact || defaultContact) === defaultContact;
-  const previewText = composeAnswerNotice(normalizedText, normalizedContact || defaultContact, contactTemplate);
-  const saveError = (save.error && errorMessage?.(save.error)) || m.saveError;
-  const reloadLatest = edit.reloadOnConflict(save.error, async () => {
-    const latest = await api.get();
-    queryClient.setQueryData(ANSWER_NOTICE_QUERY_KEY, latest);
-    save.reset();
-    return { saved: formFromSettings(latest), version: latest.etag };
-  });
 
   return (
-    <PageBody>
-      {query.isError ? (
-        <Banner
-          severity="warning"
-          action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              icon={RefreshCw}
-              loading={query.isFetching}
-              onClick={() => void query.refetch()}
-            >
-              {m.retry}
-            </Button>
-          }
-        >
-          {m.refetchError}
-        </Banner>
-      ) : null}
-      <div className="space-y-section">
-        <form
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit();
-          }}
-        >
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-action">
-                    <MessageSquareWarning size={16} className="text-accent-fg" aria-hidden />
-                    {m.settingsTitle}
-                  </CardTitle>
-                  <CardDescription>{m.settingsDescription}</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  {/* 保存中は入力欄だけを fieldset で無効にし、操作の行は外に置く（押した保存がネイティブの disabled になると
-                      フォーカスが body へ外れる。buttons.md §8・#6313）。 */}
-                  <fieldset disabled={save.isPending} aria-busy={save.isPending} className="min-w-0">
-                    <div data-fieldset-body className="space-y-block">
-                  <div className="flex items-start justify-between gap-block">
-                    <div className="min-w-0 space-y-text">
-                      <p id={enabledLabelId} className="text-sm font-medium text-fg">
-                        {m.enabledLabel}
-                      </p>
-                      <p id={enabledHintId} className="text-xs leading-relaxed text-fg-muted">
-                        <MessageText text={m.enabledHint} />
-                      </p>
-                    </div>
-                    <Switch
-                      checked={form.enabled}
-                      aria-labelledby={enabledLabelId}
-                      aria-describedby={enabledHintId}
-                      onCheckedChange={(enabled) => updateForm({ enabled })}
-                      data-testid="answer-notice-enabled"
-                    />
-                  </div>
-                  {/* 本文と窓口は普通の欄なので、フォームの最大幅（60rem）で止める（#1891・#5851）。 */}
-                  <FormGrid columns={1}>
-                    <TextareaField
-                      ref={textareaRef}
-                      id="answer-notice-text"
-                      label={m.fieldText}
-                      value={form.text}
-                      onValueChange={(text) => updateForm({ text })}
-                      helper={
-                        <>
-                          {m.helperText}
-                          <span className="block pt-text" data-testid="answer-notice-source">
-                            {isDefaultText ? m.usingDefault : m.usingCustom}
-                          </span>
-                        </>
-                      }
-                      error={error}
-                      rows={4}
-                      maxLength={data.max_chars}
-                      showCount
-                      width="full"
-                      required
-                    />
-                    <TextField
-                      id="answer-notice-contact"
-                      label={m.fieldContact}
-                      value={form.contact}
-                      onValueChange={(contact) => updateForm({ contact })}
-                      helper={formatMessage(m.helperContact, {
-                        line: contactTemplate.replace("{contact}", `〈${m.fieldContact}〉`),
-                      })}
-                      placeholder={defaultContact}
-                      error={contactError}
-                      maxLength={data.contact_max_chars ?? 200}
-                      width="full"
-                    />
-                  </FormGrid>
-                    </div>
-                  </fieldset>
-                  <SaveErrorBanner
-                    message={reloadLatest ? saveError : null}
-                    attemptKey={save.submittedAt}
-                    onReloadLatest={reloadLatest}
-                    testId="answer-notice-save-error"
-                  />
-                  <FormActionBar
-                    ariaLabel={m.actionsLabel}
-                    // 設定のカードのフォームは、変更が無いと保存と変更を破棄を押せない（#6312・#6313）。
-                    primaryActions={[{ id: "save", type: "submit", label: m.save, icon: Save, loading: save.isPending, disabled: !dirty }]}
-                    secondaryActions={[
-                      discardChangesAction({
-                        dirty,
-                        busy: save.isPending,
-                        onDiscard: () => {
-                          save.reset();
-                          setError(undefined);
-                          setContactError(undefined);
-                          edit.discard();
-                        },
-                      }),
-                    ]}
-                    restoreDefaultsAction={{
-                      id: "reset",
-                      label: m.resetToDefault,
-                      icon: History,
-                      disabled: isDefaultText || save.isPending,
-                      onClick: () => updateForm({ text: data.default_text, contact: defaultContact }),
-                    }}
-                    status={settingsFormStatus({ dirty, error: save.isError && !reloadLatest ? saveError : null })}
-                  />
-                </CardContent>
-              </Card>
-        </form>
+    <SettingFormPage
+      setting={setting}
+      name="answer-notice"
+      icon={MessageSquareWarning}
+      messages={m}
+      errorMessage={errorMessage}
+      validate={validate}
+      onDiscard={() => {
+        setError(undefined);
+        setContactError(undefined);
+      }}
+      restoreDefaultsAction={{
+        id: "reset",
+        label: m.resetToDefault,
+        icon: History,
+        disabled: isDefaultText || setting.saving,
+        onClick: () => updateForm({ text: data?.default_text ?? "", contact: defaultContact }),
+      }}
+      after={
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-action">
@@ -366,14 +186,63 @@ export function AnswerNoticeSettingsPage({
             <ChatAnswer testId="answer-notice-preview">
               <p className="text-sm text-fg-muted">{m.previewAnswer}</p>
               {form.enabled ? (
-                <AnswerNotice notice={previewText} label={m.noticeLabel} testId="answer-notice-preview-notice" />
+                <AnswerNotice
+                  notice={composeAnswerNotice(text, contact || defaultContact, contactTemplate)}
+                  label={m.noticeLabel}
+                  testId="answer-notice-preview-notice"
+                />
               ) : (
                 <p className="text-xs text-fg-muted"><MessageText text={m.previewDisabled} /></p>
               )}
             </ChatAnswer>
           </CardContent>
         </Card>
-      </div>
-    </PageBody>
+      }
+    >
+      <SettingSwitchField
+        label={m.enabledLabel}
+        hint={m.enabledHint}
+        checked={form.enabled}
+        onCheckedChange={(enabled) => updateForm({ enabled })}
+        testId="answer-notice-enabled"
+      />
+      {/* 本文と窓口は普通の欄なので、フォームの最大幅（60rem）で止める（#1891・#5851）。 */}
+      <FormGrid columns={1}>
+        <TextareaField
+          ref={textareaRef}
+          id="answer-notice-text"
+          label={m.fieldText}
+          value={form.text}
+          onValueChange={(text) => updateForm({ text })}
+          helper={
+            <>
+              {m.helperText}
+              <span className="block pt-text" data-testid="answer-notice-source">
+                {isDefaultText ? m.usingDefault : m.usingCustom}
+              </span>
+            </>
+          }
+          error={error}
+          rows={4}
+          maxLength={data?.max_chars}
+          showCount
+          width="full"
+          required
+        />
+        <TextField
+          id="answer-notice-contact"
+          label={m.fieldContact}
+          value={form.contact}
+          onValueChange={(contact) => updateForm({ contact })}
+          helper={formatMessage(m.helperContact, {
+            line: contactTemplate.replace("{contact}", `〈${m.fieldContact}〉`),
+          })}
+          placeholder={defaultContact}
+          error={contactError}
+          maxLength={contactMax}
+          width="full"
+        />
+      </FormGrid>
+    </SettingFormPage>
   );
 }
