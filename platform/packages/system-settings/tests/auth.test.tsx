@@ -174,6 +174,8 @@ describe("ログイン後の戻り先", () => {
     expect(requestedPathFrom({ from: "//evil.example/" })).toBeNull();
     expect(requestedPathFrom({ from: "https://evil.example/" })).toBeNull();
     expect(requestedPathFrom({ from: "/\\evil.example" })).toBeNull();
+    // ブラウザは URL の中のタブ・改行を取り除くので、「//」と同じになる。
+    expect(requestedPathFrom({ from: "/\t/evil.example" })).toBeNull();
     expect(requestedPathFrom({ from: 1 })).toBeNull();
     expect(requestedPathFrom(null)).toBeNull();
   });
@@ -192,7 +194,7 @@ describe("認証画面", () => {
   });
 
   it("ログイン画面は wordmark と NL2SQL と同じ入力 ID を持つ", () => {
-    const html = render(<LoginPage brand={brand} routes={routes} entryRoute={() => "/"} />);
+    const html = render(<LoginPage brand={brand} routes={routes} entryRoute={() => "/"} canOpenRoute={() => true} />);
     expect(html).toContain("Production Ready");
     expect(html).toContain("システムにログイン");
     expect(html).toContain('id="auth-login-user-id"');
@@ -202,7 +204,7 @@ describe("認証画面", () => {
   });
 
   it("ログイン画面は「パスワードを忘れた場合」の案内を同じ画面に開ける（#1873。メールの送信は無い）", () => {
-    const html = render(<LoginPage brand={brand} routes={routes} entryRoute={() => "/"} />);
+    const html = render(<LoginPage brand={brand} routes={routes} entryRoute={() => "/"} canOpenRoute={() => true} />);
     expect(html).toContain('data-testid="auth-login-forgot-password"');
     expect(html).toContain("パスワードを忘れた場合");
     expect(html).toContain("<details");
@@ -214,6 +216,7 @@ describe("認証画面", () => {
         brand={brand}
         routes={routes}
         entryRoute={() => "/"}
+        canOpenRoute={() => true}
         messages={{ loginTitle: "RAG コンソールにログイン" }}
       />,
     );

@@ -1,10 +1,10 @@
 ---
 title: "部品ごとの決定: ページの骨格と画面の操作（README §4）"
-version: 1.5.0
+version: 1.6.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # 部品ごとの決定: ページの骨格と画面の操作（README §4）
@@ -213,7 +213,7 @@ readme が規定していた「左右ガター 2rem / セクション間 1.5rem�
 
 - 外枠は `fixed inset-0` で視口に収め、本文は `main#pr-main` の中でスクロールする（#855）。document 側に第2の縦スクロールを作らない。長い一覧・詳細・設定の本文は切り捨てず、main のスクロールを維持する。
 - **`main#pr-main` は `relative`（本文の absolute の要素の包含ブロック）**: 本文の中の `position: absolute` の要素（読み上げ専用の `sr-only` のライブリージョン・ラベルなど）は、位置を持つ祖先が無いと包含ブロックが外枠（`fixed`）になり、main をスクロールしても動かずに外枠の下端・右端の外に残る。外枠は `overflow: hidden` でもその分だけ隠れてスクロールでき、要素を見える位置へ移す操作（`scrollIntoView`・ページ内検索・支援技術）で外枠ごとずれて、本文の下端が画面の外に切れた（RAG の品質評価の実行中。#2064。表のスクロール領域の同じ型は #1116）。外枠は縦にも横にも隠れたあふれを持たない（e2e の共通の `measureShellHiddenOverflow`）。**本文の中のスクロール領域（`overflow` が visible でない箱）も `relative` にする**: 中の `sr-only` などがスクロール領域から抜け出すと、切り取られずに main のスクロールの範囲を伸ばし、本文の末尾に空白を作る（共通の `DataTable`・`.bounded-scroll-area(-lg)`・`ChatLayout` の会話の欄は `relative`。e2e の共通の `findEscapedAbsoluteElements`）。
-- **スクロールバーによる幅変更を防ぐ（#867）**: `AppShell` の本文・ナビ、`DataTable`、一覧・候補選択、SideSheet・Dialog の縦スクロール領域には `scrollbar-gutter: stable` を指定する。通常の scrollbar が出たり消えたりしても本文幅・折り返し・表示行数の測定を変えない。overlay scrollbar では余白は増えない。横だけをスクロールする Tabs や操作部品には追加しない。表の動的な高さは利用可能な内幅を一定にしたうえで測定する。
+- **スクロールバーによる幅変更を防ぐ（#867）**: `AppShell` の本文・ナビ、`DataTable`、一覧・候補選択、SideSheet・Dialog の縦スクロール領域には `scrollbar-gutter: stable` を指定する。通常の scrollbar が出たり消えたりしても本文幅・折り返し・表示行数の測定を変えない。overlay scrollbar では余白は増えない。横だけをスクロールする Tabs や操作部品には追加しない。表の動的な高さは利用可能な内幅を一定にしたうえで測定する。溝は表の外にあるので、`DataTable` は表頭の帯（地の色と下の線）をスクロール領域の背景で溝の右端まで塗る（縦にスクロールする表は `stickyHeader` を付ける）。行の区切り線は溝へ延ばさない（#7667）。
 - **測った大きさの書き戻し（#1222）**: DOM で測った大きさ（`ResizeObserver`・`getBoundingClientRect`・`offsetHeight` / `clientWidth` など）を state・style（高さ・幅・`max-height`・段組み）に書き戻す処理は、必ず `stabilizeMeasuredSize` / `stabilizeMeasuredBox`（`@production-ready/ui`）を通し、差が 1px 以内の測り直しでは値を変えない。拡大 125% などで大きさが小数になると、整数への丸めが書き換えのたびに変わり、測定が 2 つの値を往復して画面が揺れ続ける（RAG の利用者フィードバック画面で報告）。中身を収める大きさ（表の `max-height`）は `prefer: "larger"`、容れ物の内側に置く大きさの上限（プレビューのページ）は `prefer: "smaller"` にし、内側に置く大きさには 1px の余裕（`MEASURED_SIZE_TOLERANCE_PX`）を残す。測った幅で配置を切り替える処理（横並び / 縦積み）は、戻すときだけ境目より狭い値にする（`nextFixedSplitWideEnough`）。はみ出しの判定（`scrollHeight > clientHeight` など）は 1px の余裕を持たせる。**`ResizeObserver` は自分の書き込みの結果に反応させない（#1232）**: 測った大きさを書く先（またはその容れ物）を observe するときは、書き込みで変わる軸（表の `max-height` なら高さ）の変化を無視し、別の原因で変わる軸（幅）と中身の変化だけで測り直す（`DataTable` の `shouldRemeasureOnResize`）。ヒステリシスは 1px の往復しか止めず、丸めが 2px 違えば循環が続くため、循環そのものを断つ。
 - チャットは会話の内部スクロールと入力欄を分ける。自動移動・引用への移動は会話コンテナの `scrollTo` で行い、祖先まで動かす `scrollIntoView` を使わない。狭い画面では会話の高さを制限し、長い回答でページを無限に伸ばさない。
 
@@ -279,4 +279,4 @@ B 型（マスタ詳細の閲覧）の一覧 + 詳細の部品です。以前は
 
 ### チャットの高さ
 
-`ChatLayout` は desktop でも最小 28rem を保ちます。ブラウザの拡大や低いウィンドウで、見出しと入力領域が残りの高さを使い切る場合は、ページ側の縦スクロールで読む形にします。会話欄の内容領域を 0 に縮めず、完了した回答の根拠と評価まで到達できることを確かめます。
+`ChatLayout` は desktop でも最小 30rem を保ちます（対象の選択欄の補足の 1 行の分を含む。#7715）。ブラウザの拡大や低いウィンドウで、見出しと入力領域が残りの高さを使い切る場合は、ページ側の縦スクロールで読む形にします。会話欄の内容領域を 0 に縮めず、完了した回答の根拠と評価まで到達できることを確かめます。

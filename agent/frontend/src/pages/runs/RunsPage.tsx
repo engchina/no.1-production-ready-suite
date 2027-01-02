@@ -25,7 +25,7 @@ import {
   toast,
   useActionPending,
 } from "@production-ready/ui";
-import { isString, RunHistoryPage, useWorkspaceState } from "@production-ready/system-settings/agent-chat";
+import { isString, removeWorkspaceValue, RunHistoryPage, useWorkspaceState } from "@production-ready/system-settings/agent-chat";
 
 import { AddToEvaluationCase, useCanEditEvaluationSets } from "@/components/evaluation/AddToEvaluationCase";
 import { QueryState } from "@/components/ListViews";
@@ -37,8 +37,6 @@ import { useEditorLeaveGuard } from "@/lib/leave-guard";
 import { useCapabilities } from "@/lib/permissions";
 import { searchableSelectLabels } from "@/lib/searchable-select-labels";
 import { focusField } from "@/pages/shared/page-helpers";
-
-const DEFAULT_RUN_GOAL = t("run.form.goalDefault");
 
 /** 実行履歴（3 製品で同じ画面。#7353）。Agent だけが、実行の作成と「評価ケースに追加」を足す。 */
 export function RunsPage() {
@@ -79,6 +77,8 @@ function NewRunPage({ editor }: { editor: EditorRoute }) {
     mutationFn: agentApi.createRun,
     onSuccess: (run) => {
       toast.success(t("run.createdToast"));
+      // 送った目標は書きかけではないので、次の作成に残さない（失敗したときは残す。#7683）。
+      removeWorkspaceValue("runs", "goal");
       queryClient.setQueryData<RunState>(["runs", "detail", run.id], run);
       editor.openItem(run.id, { replace: true });
       void queryClient.invalidateQueries({ queryKey: ["runs"] });
@@ -86,11 +86,11 @@ function NewRunPage({ editor }: { editor: EditorRoute }) {
     },
   });
   // 目標の下書きはこのタブの sessionStorage に残す（#87）。業務 Agent は実行条件なので残さず、戻るたびに選び直す。
-  const [goal, setGoal, goalSaved] = useWorkspaceState("runs", "goal", DEFAULT_RUN_GOAL, isString);
+  const [goal, setGoal, goalSaved] = useWorkspaceState("runs", "goal", "", isString);
   const [agentId, setAgentId] = useState("default");
   const [goalError, setGoalError] = useState<string | null>(null);
   // 一時保存に失敗した下書きは、離脱の前に破棄を確認する。
-  const { confirmClose } = useEditorLeaveGuard(!goalSaved && goal !== DEFAULT_RUN_GOAL, createRun.isPending);
+  const { confirmClose } = useEditorLeaveGuard(!goalSaved && goal.trim() !== "", createRun.isPending);
 
   // 利用できるエージェントは backend が絞り込む。既定の Agent を使えない利用者は、使える最初の Agent を選ぶ（#215）。
   // 下書きで実行するのは Agent 管理（admin）だけ（#770）。下書きでなければ公開した版のある Agent だけ選べる。
@@ -197,6 +197,7 @@ function NewRunPage({ editor }: { editor: EditorRoute }) {
                   width="full"
                   required
                   error={goalError ?? undefined}
+                  placeholder={t("run.form.goalPlaceholder")}
                   value={goal}
                   onValueChange={(value) => {
                     setGoal(value);

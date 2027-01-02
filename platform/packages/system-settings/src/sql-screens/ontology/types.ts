@@ -1,5 +1,6 @@
 import { compareNames } from "@production-ready/ui";
 
+import type { OntologyPublicationStatus } from "../types";
 import {
   ontologyJoinConditionText,
   ontologyPhysicalNodeLabel,
@@ -526,6 +527,7 @@ export interface OntologyMarkdownState {
   published_findings?: OntologyFinding[];
   published_data_report?: Record<string, unknown> | null;
   published_diagnostics_available?: boolean;
+  ontology_status?: OntologyPublicationStatus;
 }
 
 export interface OntologyMarkdownDraftPatch {

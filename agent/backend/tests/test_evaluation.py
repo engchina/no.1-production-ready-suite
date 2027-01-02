@@ -22,6 +22,7 @@ from edit_version_support import latest_version
 from openai import APIError
 from pytest import MonkeyPatch
 from security_support import ProductionAuth, client, enable_production_auth, login
+from test_evaluation_excel_text import cases_sheet
 
 from app.features.agent import ai_calls, builtin_runtime, evaluation, user_names
 from app.features.agent.ai_calls import retry_model_target
@@ -618,6 +619,20 @@ def test_cases_can_be_imported_and_exported_as_excel(agent: None) -> None:
     )
     assert broken.status_code == 422
     assert "Excel" in broken.text
+
+    # 行の誤りは 200 で、行・列・内容の一覧で返す（#7704）。
+    checked = client.post(
+        "/api/evaluation-sets/parse-xlsx",
+        files={
+            "file": ("cases.xlsx", cases_sheet({"質問": "合成の質問"}), "application/octet-stream")
+        },
+    )
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["data"] == {
+        "cases": [],
+        "errors": [{"row": 2, "column": "期待する回答の要点", "message": "入力してください。"}],
+        "error_count": 1,
+    }
 
 
 def test_sets_and_jobs_are_restored_and_running_jobs_are_interrupted(agent: None) -> None:

@@ -1,10 +1,10 @@
 ---
 title: "ユーザーへのメッセージの提示（Messaging）"
-version: 1.7.1
+version: 1.8.0
 status: approved
 owner: platform
 created: 2026-09-26
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # ユーザーへのメッセージの提示（Messaging）
@@ -147,7 +147,7 @@ toast.error(message, opts?)     // = danger。固定面がない場合だけ。�
 
 ### 3.2 FieldError
 
-- **配置**：必ずその入力欄の**直下**（`error-placement`）。
+- **配置**：必ずその入力欄の**直下**（`error-placement`）。例外は、幅の狭い数字の欄が並ぶ行（章節の編集の開始・終了のページ）で、文に欄の名前を入れて行の直下に全幅で出す（#7663。欄は赤い枠と `aria-describedby` で文と結ぶ）。
 - **検証のタイミング**：blur 時または送信時（`inline-validation`、キー入力ごとに出さない）。
 - **a11y**：`<input aria-invalid aria-describedby={errorId}>` ↔ `<p id={errorId} role="alert">`。送信に失敗したら**最初の不正な欄に自動でフォーカス**する（`focus-management`）。
 - 共有 UI の `TextField` / `SelectField` と `<FieldError id message />` を使う。
@@ -699,7 +699,7 @@ header           : StatusBadge（エンティティの状態の正本 = P1）
   - **チャット以外の入口も同じ扱い**（#5205）: NL2SQL の SQL 生成の画面は、SQL の生成の投入で止まったら、汎用の失敗を出さず、質問の欄の下に `ChatGuardrailNotice`（案内は「質問を書き換えてください」）を出し、欄へフォーカスを戻す（質問を書き換えたら消す）。回答前の確認への答え（自由入力）を止めたときは、確認のカードの `error`（答えの操作の直前）に `ChatGuardrailNotice` の `subject="answer"`（「答えを書き換えてください」）を出す（チャット）。答えた欄の文は残す。
 - 停止したときも、送った質問は会話の欄に残す。RAG は吹き出しの下に「回答の作成を停止しました。…」（`Square`）を出す。NL2SQL・Agent はサーバーの中止の後のジョブ・Run の状態（停止しました）を出す。
 - 「停止」はサーバーの**明示の取消**（RAG: `POST .../messages/{質問の id}/cancel`、NL2SQL: ジョブの取消、Agent: Run の取消）で止める。接続を切ることで止めない（接続の切断は取消ではない。§11.6「接続が切れても作成は続く」）。止めた回答は「停止」として保存し、読み込み直しても停止の 1 行（`Square`）で出す。
-- 別の会話を開く・新しい会話にする・対象（検索・回答プロファイル / 業務プロファイル / 業務 Agent）を変えると、確定していない仮のメッセージは外す。
+- 別の会話を開く・新しい会話にする・対象（検索・回答プロファイル / 業務プロファイル / 業務 Agent。共通のチャットの業務 Agent は会話が始まる前だけ変えられる。D-7715）を変えると、確定していない仮のメッセージは外す。
 
 ### 11.4 読み上げ
 

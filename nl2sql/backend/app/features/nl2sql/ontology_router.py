@@ -12,7 +12,7 @@ import logging
 import math
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from threading import RLock
 from typing import Annotated, Any, Literal, NoReturn
@@ -33,6 +33,7 @@ from .models import (
     CLARIFICATION_DEFAULT_MAX_ROUNDS,
     AllowedObjects,
     Nl2SqlProfile,
+    OntologyPublicationStatus,
     SchemaCatalog,
     SqlRequirementSpec,
 )
@@ -262,6 +263,7 @@ class OntologyMarkdownState(OntologyContract):
     published_findings: list[dict[str, Any]] = Field(default_factory=list)
     published_data_report: dict[str, Any] | None = None
     published_diagnostics_available: bool = False
+    ontology_status: OntologyPublicationStatus = "none"
 
 
 class OntologyMarkdownDraftPatch(OntologyContract):
@@ -583,18 +585,25 @@ class OntologyApiRuntime:
         return None
 
     def _profile_markdown_artifacts(self, profile_id: str) -> list[dict[str, Any]]:
-        # 種類で絞って読む。全成果物（公開の snapshot・Turtle など。共有の DB で約 12 MB）を
-        # 読んでから絞らない（#1155）。並びは使わない（版の番号は作成の順で決める）。
+        # 種類と業務プロファイルで絞って読む。全成果物（公開の snapshot・Turtle など。共有の DB で
+        # 約 12 MB）や、ほかの業務プロファイルの本文を読んでから絞らない（#1155・#7702）。
+        # 並びは使わない（版の番号は作成の順で決める）。
         return [
             document
             for artifact_type in (_MARKDOWN_DRAFT_ARTIFACT_TYPE, _MARKDOWN_PUBLISHED_ARTIFACT_TYPE)
-            for document in self.store.list_documents("artifacts", {"artifact_type": artifact_type})
-            if self._artifact_profile_id(document) == profile_id
+            for document in self.store.list_documents(
+                "artifacts", {"artifact_type": artifact_type, "profile_id": profile_id}
+            )
         ]
 
     def _profile_markdown_revision_versions(self, profile_id: str) -> dict[str, int]:
+        return self._markdown_revision_versions(self._profile_markdown_artifacts(profile_id))
+
+    def _markdown_revision_versions(self, documents: Iterable[dict[str, Any]]) -> dict[str, int]:
+        """読み済みの下書きと公開版の本文から、版ごとの利用者向けの番号を決める。"""
+
         grouped: dict[str, dict[str, Any]] = {}
-        for document in self._profile_markdown_artifacts(profile_id):
+        for document in documents:
             revision_id = self._artifact_revision_id(document)
             if not revision_id:
                 continue
@@ -753,43 +762,46 @@ class OntologyApiRuntime:
             expected_etag=expected_etag if current is not None else None,
         )
 
-    def _latest_profile_markdown_artifact(
+    def _latest_markdown_document(
         self,
+        documents: Iterable[dict[str, Any]],
+        versions: Mapping[str, int],
         *,
-        profile_id: str,
         artifact_type: str,
-        statuses: set[OntologyRevisionStatus] | None = None,
+        statuses: set[OntologyRevisionStatus],
     ) -> tuple[dict[str, Any], OntologyRevision] | None:
-        documents = [
+        """読み済みの本文から、状態が合う最新の版を選ぶ。
+
+        新しい順に版の header だけを読み、合った所で止める。版のグラフ（DB 構造全体のノードと辺。
+        1 版で数千行）は読まない（#7702）。
+        """
+
+        candidates = [
             document
-            for document in self.store.list_documents("artifacts", {"artifact_type": artifact_type})
-            if self._artifact_profile_id(document) == profile_id
+            for document in documents
+            if document.get("artifact_type") == artifact_type
+            and self._artifact_revision_id(document)
         ]
-        candidates: list[tuple[dict[str, Any], OntologyRevision]] = []
-        profile_versions = self._profile_markdown_revision_versions(profile_id)
-        for document in documents:
-            revision_id = self._artifact_revision_id(document)
-            if not revision_id:
-                continue
-            ontology = self._load_ontology_revision(revision_id)
-            if ontology is None:
-                continue
-            revision = ontology.revision
-            if statuses is not None and revision.status not in statuses:
-                continue
-            candidates.append((document, revision))
-        return (
-            max(
-                candidates,
-                key=lambda item: (
-                    profile_versions.get(item[1].id, item[1].version),
-                    str(item[0].get("updated_at") or item[0].get("created_at") or ""),
-                    item[1].id,
-                ),
-            )
-            if candidates
-            else None
+        candidates.sort(
+            key=lambda item: (
+                versions[self._artifact_revision_id(item)],
+                str(item.get("updated_at") or item.get("created_at") or ""),
+                self._artifact_revision_id(item),
+            ),
+            reverse=True,
         )
+        for document in candidates:
+            record = self.store.get_document(
+                "revisions", {"revision_id": self._artifact_revision_id(document)}
+            )
+            if record is None:
+                continue
+            revision = OntologyRevision.model_validate(
+                self._stored_payload(record, collection="revision")
+            )
+            if revision.status in statuses:
+                return document, revision
+        return None
 
     def published_release_id(self, profile_id: str) -> str:
         """SQL の生成のジョブが固定する、業務プロファイルの公開版の ID（無ければ空）。
@@ -833,7 +845,7 @@ class OntologyApiRuntime:
         if len({revision.id for _document, revision in candidates}) == 1:
             return candidates[0][1].id
         # 公開中の版は所有者ごとに 1 つのため、複数になるのは旧共有版と業務プロファイルの版が
-        # 両方公開中のときだけ。`_latest_profile_markdown_artifact` と同じ順で選ぶ。
+        # 両方公開中のときだけ。`_latest_markdown_document` と同じ順で選ぶ。
         profile_versions = self._profile_markdown_revision_versions(profile_id)
         return max(
             candidates,
@@ -863,59 +875,67 @@ class OntologyApiRuntime:
         return self._profile_markdown_revision_versions(profile_id).get(release_id)
 
     def ontology_markdown_state(self, profile_id: str) -> OntologyMarkdownState:
-        with self._lock:
-            self._ensure_store()
-            self._strict_profile(profile_id)
-            self._load_published_revision()
-            self._load_revision_headers()
-            # 公開元の下書きは、公開後も version 表示用の履歴として残す。
-            draft_match = self._latest_profile_markdown_artifact(
-                profile_id=profile_id,
-                artifact_type=_MARKDOWN_DRAFT_ARTIFACT_TYPE,
-                statuses={OntologyRevisionStatus.DRAFT, OntologyRevisionStatus.PUBLISHED},
-            )
-            draft_document: dict[str, Any] | None = None
-            draft_revision: OntologyRevision | None = None
-            if draft_match is not None:
-                draft_document, draft_revision = draft_match
+        """下書きと公開版の今の状態。
 
-            published_document: dict[str, Any] | None = None
-            published_revision: OntologyRevision | None = None
-            published_match = self._latest_profile_markdown_artifact(
-                profile_id=profile_id,
+        store を読むだけで、runtime の lock を取らず、キャッシュに触れない（DB を読む間、同じ
+        lock を使う別の処理を待たせない）。保存・公開の競合は、呼び出し側が版の ETag で確かめる。
+        読むのは、この業務プロファイルの本文と、選んだ版の header だけ（#7702）。
+        """
+
+        from .ontology_markdown_workspace import MarkdownOntologyWorkspace, republish_finding
+
+        self._ensure_store()
+        workspace = MarkdownOntologyWorkspace(self)
+        head = workspace.head(profile_id)
+        documents = self._profile_markdown_artifacts(profile_id)
+        versions = self._markdown_revision_versions(documents)
+        # 公開元の下書きは、公開後も version 表示用の履歴として残す。
+        draft_document, draft_revision = self._latest_markdown_document(
+            documents,
+            versions,
+            artifact_type=_MARKDOWN_DRAFT_ARTIFACT_TYPE,
+            statuses={OntologyRevisionStatus.DRAFT, OntologyRevisionStatus.PUBLISHED},
+        ) or (None, None)
+        snapshot = (
+            workspace.management_snapshot(profile_id, head["snapshot_id"])
+            if (head["snapshot_id"])
+            else None
+        )
+        published_layer_json = ""
+        published_revision: OntologyRevision | None = None
+        published_version: int | None = None
+        diagnostics: dict[str, Any] = {}
+        if snapshot:
+            published_layer_json = _published_layer_json(snapshot)
+            published_revision = OntologyRevision.model_validate(snapshot["graph"]["revision"])
+            published_version = snapshot["display_version"]
+            diagnostics = workspace._snapshot_diagnostics(profile_id, snapshot)
+        else:
+            published_match = self._latest_markdown_document(
+                documents,
+                versions,
                 artifact_type=_MARKDOWN_PUBLISHED_ARTIFACT_TYPE,
                 statuses={OntologyRevisionStatus.PUBLISHED},
             )
             if published_match is not None:
                 published_document, published_revision = published_match
-
-            from .ontology_markdown_workspace import MarkdownOntologyWorkspace, republish_finding
-
-            workspace = MarkdownOntologyWorkspace(self)
-            snapshot = workspace.management_snapshot(profile_id)
-            diagnostics = workspace._snapshot_diagnostics(profile_id, snapshot) if snapshot else {}
-            if not snapshot and published_match:
+                published_layer_json = self._artifact_content(published_document, management=True)
+                published_version = versions[published_revision.id]
                 diagnostics = {"available": True, "findings": [republish_finding()]}
-            if snapshot:
-                published_document = {"content": _published_layer_json(snapshot)}
-                published_revision = SchemaOntology.model_validate(snapshot["graph"]).revision
-            return OntologyMarkdownState(
-                draft_layer_json=self._artifact_content(draft_document, management=True),
-                published_layer_json=self._artifact_content(published_document, management=True),
-                draft_revision=draft_revision,
-                published_revision=published_revision,
-                draft_version=self._profile_markdown_revision_version(profile_id, draft_document),
-                published_version=(
-                    snapshot["display_version"]
-                    if snapshot
-                    else self._profile_markdown_revision_version(profile_id, published_document)
-                ),
-                draft_etag=str(draft_document.get("etag") or "") if draft_document else "",
-                published_at=published_revision.published_at if published_revision else None,
-                published_findings=diagnostics.get("findings", []),
-                published_data_report=diagnostics.get("data_report"),
-                published_diagnostics_available=diagnostics.get("available", False),
-            )
+        return OntologyMarkdownState(
+            draft_layer_json=self._artifact_content(draft_document, management=True),
+            published_layer_json=published_layer_json,
+            draft_revision=draft_revision,
+            published_revision=published_revision,
+            draft_version=versions[draft_revision.id] if draft_revision else None,
+            published_version=published_version,
+            draft_etag=str(draft_document.get("etag") or "") if draft_document else "",
+            published_at=published_revision.published_at if published_revision else None,
+            published_findings=diagnostics.get("findings", []),
+            published_data_report=diagnostics.get("data_report"),
+            published_diagnostics_available=diagnostics.get("available", False),
+            ontology_status=workspace.publication_status(profile_id, head),
+        )
 
     def save_ontology_markdown_draft(
         self,
@@ -2658,9 +2678,7 @@ class OntologyApiRuntime:
                 "revision_id": ontology.revision.id,
                 "generation_projection": True,
                 "revision": ontology.revision.model_dump(mode="json"),
-                "nodes": [
-                    node.model_dump(mode="json") for node in ontology.nodes if node.id in node_ids
-                ],
+                "nodes": [_display_node(node) for node in ontology.nodes if node.id in node_ids],
                 "edges": [
                     edge.model_dump(mode="json") for edge in ontology.edges if edge.id in edge_ids
                 ],
@@ -4448,6 +4466,18 @@ def _allowed_profile_ids_for_request(request: Request) -> set[str] | None:
     if principal is None or principal.has_permission(PROFILE_MANAGE_PERMISSION):
         return None
     return set(principal.allowed_profile_ids)
+
+
+def _display_node(node: OntologyNode) -> dict[str, Any]:
+    """接地確認の図に出すノード。出典を確かめた名称があれば、物理名より先に出す（#7688）。
+
+    公開版のグラフの名前そのものは変えない。同じグラフを質問の確認と検索がモデルへ渡すため。
+    """
+
+    payload = node.model_dump(mode="json")
+    if confirmed := node.metadata.get("qa_synonyms"):
+        payload["business_name_ja"] = confirmed[0]
+    return payload
 
 
 def _published_layer_json(snapshot: dict[str, Any]) -> str:

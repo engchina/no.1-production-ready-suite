@@ -4820,8 +4820,8 @@ async def resume_run(run_id: str, *, claim: RunClaim | None = None) -> None:
                 if decisions and not any(decisions.values()):
                     runtime_repository.complete_builtin_run(
                         run_id,
+                        # 利用者の却下は拒答ではないので、回答の対応を残さない（#7713）。
                         "承認が却下されたため、対象の処理は実行していません。",
-                        outcome=tool_grounding.refusal_outcome(declined=True),
                     )
                     return
                 task = _support_task_run(run, agent)
@@ -4874,7 +4874,6 @@ async def resume_run(run_id: str, *, claim: RunClaim | None = None) -> None:
                     runtime_repository.complete_builtin_run(
                         run_id,
                         "却下された処理は実行していません。承認された処理の結果は実行の経過で確認してください。",
-                        outcome=tool_grounding.refusal_outcome(declined=True),
                     )
                     return
                 result = await _settle_and_finish(run, agent, sdk_agent, result, task)

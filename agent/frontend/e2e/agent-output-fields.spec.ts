@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
@@ -48,6 +49,17 @@ for (const viewport of [
     await page.getByRole("button", { name: "作成", exact: true }).click();
     await expect(row.getByText("英小文字で始め、英小文字・数字・_ の 40 文字以内にしてください。")).toBeVisible();
     expect(mockApi.lastRequest("POST", "/api/agents")).toBeUndefined();
+    if (viewport.name === "desktop") {
+      // 隣の欄に補足・エラーが出ても、「必須」と削除は入力欄の行に置く（#7704）。
+      const middle = async (target: Locator) => {
+        const box = (await target.boundingBox())!;
+        return box.y + box.height / 2;
+      };
+      const type = await middle(row.getByRole("combobox", { name: "型" }));
+      for (const control of [row.getByRole("switch"), page.getByTestId("agent-output-remove-0")]) {
+        expect(Math.abs((await middle(control)) - type)).toBeLessThanOrEqual(2);
+      }
+    }
 
     await row.getByRole("textbox", { name: "key" }).fill("amount");
     // #2562: 評価の比べ方は文字の項目だけに出す。

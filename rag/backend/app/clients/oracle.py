@@ -8415,9 +8415,7 @@ class OracleClient:
                     kb.knowledge_base_id,
                     COUNT(DISTINCT dkb.document_id) AS document_count,
                     COUNT(DISTINCT CASE WHEN d.status = 'INDEXED' THEN d.document_id END)
-                        AS indexed_document_count,
-                    COUNT(DISTINCT CASE WHEN d.status = 'ERROR' THEN d.document_id END)
-                        AS error_document_count
+                        AS indexed_document_count
                 FROM selected_kbs kb
                 LEFT JOIN rag_document_knowledge_bases dkb
                     ON dkb.knowledge_base_id = kb.knowledge_base_id
@@ -8429,7 +8427,8 @@ class OracleClient:
             SELECT kb.knowledge_base_id, kb.tenant_id_hash, kb.name, kb.description,
                 kb.status, kb.default_search_mode, kb.retrieval_config,
                 kb.created_at, kb.updated_at, kb.archived_at,
-                dc.document_count, dc.indexed_document_count, dc.error_document_count,
+                dc.document_count, dc.indexed_document_count,
+                {error_document_count_sql} AS error_document_count,
                 CAST(NULL AS NUMBER) AS searchable_chunk_count
             FROM selected_kbs kb
             LEFT JOIN document_counts dc ON dc.knowledge_base_id = kb.knowledge_base_id
@@ -8437,6 +8436,7 @@ class OracleClient:
             """,
                 where_sql=where_sql,
                 document_access_sql=_oracle_access_predicate_sql(alias="d"),
+                error_document_count_sql=_knowledge_base_error_count_sql(),
                 paging_sql=paging_sql,
                 # 件数の列はページングの前に全件で数え、そのページの中では集計済みの件数で並べる。
                 selected_order_sql=_oracle_knowledge_base_order_sql(
@@ -8502,8 +8502,7 @@ class OracleClient:
                 COUNT(DISTINCT dkb.document_id) AS document_count,
                 COUNT(DISTINCT CASE WHEN d.status = 'INDEXED' THEN d.document_id END)
                     AS indexed_document_count,
-                COUNT(DISTINCT CASE WHEN d.status = 'ERROR' THEN d.document_id END)
-                    AS error_document_count,
+                {error_document_count_sql} AS error_document_count,
                 (
                     SELECT COUNT(*)
                     FROM rag_document_knowledge_bases count_dkb
@@ -8540,6 +8539,7 @@ class OracleClient:
                 _SERVED_CHUNK_SET_SQL=_SERVED_CHUNK_SET_SQL,
                 count_document_access_sql=_oracle_access_predicate_sql(alias="count_d"),
                 document_access_sql=_oracle_access_predicate_sql(alias="d"),
+                error_document_count_sql=_knowledge_base_error_count_sql(),
                 knowledge_base_access_sql=_oracle_knowledge_base_access_predicate_sql(alias="kb"),
             ),
             _with_tenant_bind({"knowledge_base_id": knowledge_base_id}),
@@ -13268,6 +13268,18 @@ _DOCUMENT_LIST_QUEUED_PHASE_SQL = """(
                   ) = 1
             )"""
 
+
+def _document_list_status_predicate_sql(value_sql: str) -> str:
+    """一覧に出す状態が ``value_sql`` の文書の条件(``rag_documents`` を別名なしで読む SQL 用)。
+
+    順番待ちの行は「〈工程〉の順番待ち」と出るため、どの状態にも入れない(#2677)。一覧の絞り込み・
+    件数と、ナレッジベースの「エラー n 件」(#7664)で同じ条件を使う。
+    """
+    return (
+        f"{_DOCUMENT_LIST_STATUS_SQL} = {value_sql} AND {_DOCUMENT_LIST_QUEUED_PHASE_SQL} IS NULL"
+    )
+
+
 # 一覧の列。状態を `_DOCUMENT_LIST_STATUS_SQL` に置き換え、待機中・実行中の取込 job があるかを
 # 足す(投入直後の job は worker が拾うまでレシピの状態が変わらないため、一覧の定期の取り直しの
 # 判定に使う)。
@@ -14358,6 +14370,21 @@ def _knowledge_base_sort_count_sql(*, indexed: bool = False) -> str:
     )
 
 
+def _knowledge_base_error_count_sql() -> str:
+    """KB の「エラー」の件数の式。文書インデックスを「エラー」で絞った件数と同じ(#7664)。
+
+    取込の失敗はレシピの行だけに書く(#504)ので、文書の行の状態では数えない。
+    """
+    return (
+        "(SELECT COUNT(*) FROM rag_documents "  # nosec B608 - 固定の SQL だけ
+        "JOIN rag_document_knowledge_bases error_dkb "
+        "ON error_dkb.document_id = rag_documents.document_id "
+        "WHERE error_dkb.knowledge_base_id = kb.knowledge_base_id "
+        f"AND {_oracle_access_predicate_sql(alias='rag_documents')} "
+        f"AND {_document_list_status_predicate_sql("'ERROR'")})"
+    )
+
+
 def _oracle_knowledge_base_order_sql(
     sort: ListSort | None, *, document_count: str, indexed_document_count: str
 ) -> str:
@@ -14561,11 +14588,8 @@ def _oracle_document_where(
     binds = _with_tenant_bind({})
     if status is not None:
         # 一覧に出す状態(レシピ1の状態)で絞り込む(#2012)。
-        clauses.append(f"{_DOCUMENT_LIST_STATUS_SQL} = :status")
+        clauses.append(_document_list_status_predicate_sql(":status"))
         binds["status"] = status.value
-        if queued_phase is None:
-            # 順番待ちの行は「〈工程〉の順番待ち」と出るため、状態の絞り込みには入れない(#2677)。
-            clauses.append(f"{_DOCUMENT_LIST_QUEUED_PHASE_SQL} IS NULL")
     if queued_phase is not None:
         # 一覧の行が「〈工程〉の順番待ち」と出る段で絞り込む(#2677)。
         clauses.append(f"{_DOCUMENT_LIST_QUEUED_PHASE_SQL} = :queued_phase")

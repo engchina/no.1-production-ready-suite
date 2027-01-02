@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: 一覧"
-version: 1.4.0
+version: 1.5.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # 共有 UI の部品の参照: 一覧
@@ -138,6 +138,10 @@ export interface RowTitleButtonProps
   title: React.ReactNode;
   /** 対象名の下の補足（12px、--color-fg-muted）。 */
   subtitle?: React.ReactNode;
+  /** 補足の内容を別の列で出し始める幅。この幅から補足を余白ごと出さない（#7673）。 */
+  wideFrom?: DataTableBreakpoint;
+  /** 対象名の大きさ。既定 sm は 14px、inherit は置き場所に合わせる（日時など、名前ではない値の列だけ。#7673）。 */
+  titleSize?: "sm" | "inherit";
   /** 詳細に表示中の対象か。aria-current="true" を付ける。 */
   current?: boolean;
   /** 切り詰める最大行数（1〜3）。既定は切り詰めずに折り返す。 */
@@ -153,6 +157,7 @@ export interface RowTitleButtonProps
 | `type="button"` の文字だけのボタン（共有 `Button` は使わない）。`aria-label`・`aria-describedby`・`data-*`・`disabled`・`ref` はそのまま渡す | 情報一覧の構造コントロールで、アクションボタンの枠・高さを持たせない。詳細を閉じたときのフォーカスの戻り先を `data-*` や `ref` で探せる |
 | 選択の状態は `aria-current="true"` だけ。見た目は行（`DataTable` の `selectedRowKey`）やカードが持つ | 行とボタンの両方が同じ意味の「現在の項目」を持つ（行は背景と左バー、ボタンは Tab で届いたときの読み上げ）。`DataTable` は行の中のボタンのクリックで `onRowClick` を重ねて呼ばない |
 | `maxLines` の切り詰めは `ResizeObserver` で `scrollHeight > clientHeight` を測り、切り詰めているときだけ `Tooltip`（`describe={false}`）を有効にする。文言は `rowTitleTooltipText`（先頭 120 文字 + 「…」） | 切り詰めていない題名に同じ文言の吹き出しを出さない。読み上げ名は全文なので説明として二重に結び付けない。長い全文の吹き出しで一覧を覆わない |
+| 広い幅で列に出す補足は `wideFrom` で隠す。`subtitle` の全体に `lg:hidden` を書かない（#7673） | 中身だけを隠すと補足の上の余白が残り、題名が同じ行のほかの列より上にずれる |
 | class は `pr-touch-target relative`（タッチ端末の当たり判定）と、題名の `group-hover/row-title:underline` | Button の `--button-height-*` と同じく入力方式で判定し、見た目は変えない |
 
 - 製品の置き換え（#421）: RAG（フィードバック・検索・回答プロファイルの管理・検索・回答プロファイルの用語 / ルール）、Agent（エージェント・承認・ツール・メモリ・MCP サーバー・Skill・Plugin・マーケットプレイス・Run）、NL2SQL（プロファイル・DB 管理のオブジェクト一覧・データ管理の対象の選択・フィードバック管理のエントリ）、system-settings（ユーザー・ロール・ロール権限。`SecurityIdentityRowTitleButton`）。
@@ -471,12 +476,13 @@ import { ClampedText } from "@production-ready/ui";
 | `text` | `string` | 全文 |
 | `maxLines` | `1 \| 2 \| 3` | 省略するまでの行数（既定 2） |
 | `as` | `"p" \| "span"` | 要素（既定 `p`。ボタン・リンクの中は `span`） |
+| `onClampedChange` | `(clamped: boolean) => void` | 省略しているかが変わったとき。詳細の無い一覧で、その場で全文を開く操作（`Disclosure`）を省略しているときだけ出すのに使う（Agent のツールの説明。#7681） |
 | `className` ほか | | 文字の大きさ・色・余白と、`data-*` などの属性 |
 
 - 語の途中でも折り返す（`[overflow-wrap:anywhere]`。`break-words` を併せない）。`maxLines` 行を超えたら末尾を「…」で省略する。
 - 実際に省略しているときだけ全文を `title` に入れる（幅が変わるたびに測り直す）。キーボード・タッチの利用者は、同じ行の名前のリンク・行の題名のボタンで開く詳細で全文を読む。
 - 印は `data-clamped-text`（e2e の `findClippedNameTexts` が、表のセルの省略の手段として数える）。
-- 使う画面: RAG のナレッジベースの一覧の説明、利用者フィードバックの一覧の低評価の理由・利用者コメント、NL2SQL の Select AI のフィードバックの SQL。単体テストは `packages/ui/tests/clamped-text.test.tsx`、実ブラウザは RAG `e2e/table-cell-text.spec.ts`。
+- 使う画面: RAG のナレッジベースの一覧の説明、利用者フィードバックの一覧の低評価の理由・利用者コメント、NL2SQL の Select AI のフィードバックの SQL、Agent のツール権限と外部接続のツールの説明（全文は同じセルの `Disclosure`）。単体テストは `packages/ui/tests/clamped-text.test.tsx`、実ブラウザは RAG `e2e/table-cell-text.spec.ts`。
 
 ---
 

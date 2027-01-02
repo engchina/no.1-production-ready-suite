@@ -90,7 +90,7 @@ def semantic_graph(source: Any, layer: SemanticLayer, revision: str) -> Any:
                 physical_mappings=[mapping],
                 provenance=provenance,
                 review_status=OntologyReviewStatus.APPROVED,
-                metadata={"synonyms": concept.synonyms},
+                metadata={"synonyms": concept.synonyms, "qa_synonyms": concept.qa_synonyms},
             )
         )
         edge(OntologyEdgeKind.MAPS_TO, cid, obj.id, "表に対応")
@@ -123,6 +123,7 @@ def semantic_graph(source: Any, layer: SemanticLayer, revision: str) -> Any:
                         "examples": attr.examples,
                         "format": attr.format,
                         "synonyms": attr.synonyms,
+                        "qa_synonyms": attr.qa_synonyms,
                     },
                 )
             )
