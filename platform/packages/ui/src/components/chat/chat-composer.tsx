@@ -1,13 +1,15 @@
-import { SendHorizontal } from "lucide-react";
-import type { ReactNode, Ref } from "react";
+import { SendHorizontal, SlidersHorizontal } from "lucide-react";
+import { useState, type ReactNode, type Ref } from "react";
 
 import { isSubmitEnter } from "../../lib/keyboard";
 import { cn } from "../../lib/utils";
+import { Disclosure } from "../ui/disclosure";
 import { FieldActionRow } from "../ui/field-action-row";
 import { InfoTip, type InfoTipProps } from "../ui/info-tip";
 import { RunStopButton } from "../ui/run-stop-button";
 import { TextareaField } from "../ui/textarea-field";
 import { ChatComposerAttachmentArea, type ChatComposerAttachments } from "./chat-attachments";
+import { CHAT_HISTORY_INLINE_QUERY, useMediaQuery } from "./use-chat-history-panel";
 
 export interface ChatComposerProps {
   /** 入力欄の id。 */
@@ -33,6 +35,8 @@ export interface ChatComposerProps {
   label: string;
   /** 入力欄の placeholder（翻訳済み。例:「質問を入力（Enter で送信、Shift+Enter で改行）」）。 */
   placeholder?: string;
+  /** lg 未満の 1 行の欄に収まる短い placeholder（翻訳済み。例:「質問を入力」。#7676）。既定は `placeholder`。 */
+  narrowPlaceholder?: string;
   /** 「送信」「停止」（翻訳済み）。 */
   sendLabel: string;
   stopLabel: string;
@@ -40,9 +44,11 @@ export interface ChatComposerProps {
   textareaRef?: Ref<HTMLTextAreaElement>;
   /** 入力の上限（文字数）。 */
   maxLength?: number;
-  /** 入力欄の最小の行数（既定 3.5。#2008）。入力の量に合わせてここから伸びる。 */
+  /** 入力欄の最小の行数（lg 以上。既定 3.5。#2008）。入力の量に合わせてここから伸びる。lg 未満は 1 行から（#7676）。 */
   rows?: number;
-  /** 入力欄の上の設定の行（`ChatComposerOption`。RAG「回答するモデル」、NL2SQL「生成方法」）。 */
+  /** 質問の送り方の設定。lg 以上は行のまま、lg 未満は「設定」1 つに畳む（`ChatComposerSettings`。#7676）。 */
+  settings?: ChatComposerSettingsValue | null;
+  /** 設定の下に常に見せる行（選んだファイルなど、送る前に分かる必要があるもの。畳まない）。 */
   options?: ReactNode;
   /**
    * 送信の前に知らせる案内（送ると失敗しうる・送れない条件。#5412）。入力欄の領域の先頭（設定の行・添付・入力欄の
@@ -61,20 +67,69 @@ export interface ChatComposerProps {
   sendTestId?: string;
 }
 
+export interface ChatComposerSettingsValue {
+  /** 設定の中身（質問テンプレート・回答するモデル・個人用の資料など）。 */
+  content: ReactNode;
+  /** 畳んだ行に短く出す今の値（翻訳済み。選んでいるモデルの名前）。 */
+  summary?: string;
+  /** 直さないと送れない設定がある（選んだモデルが使えないなど）。true になったら開いて理由を見せる。 */
+  attention?: boolean;
+}
+
+/** 文言（3 製品で同じ）。 */
+const SETTINGS_LABEL = "設定";
+
+/**
+ * 入力欄の上の「設定」（#7676）。lg 以上は中身をそのまま並べ、lg 未満は 1 行に畳んで、会話を読む高さを残す。
+ * その場で開く（中の質問テンプレートは自分の `SideSheet` を開くので、シートに入れると二重になる）。
+ */
+export function ChatComposerSettings({ content, summary, attention = false }: ChatComposerSettingsValue) {
+  const wide = useMediaQuery(CHAT_HISTORY_INLINE_QUERY);
+  const [open, setOpen] = useState(attention);
+  const [previousAttention, setPreviousAttention] = useState(attention);
+  if (previousAttention !== attention) {
+    setPreviousAttention(attention);
+    if (attention) setOpen(true);
+  }
+  if (wide) return content;
+  return (
+    <Disclosure
+      variant="plain"
+      icon={SlidersHorizontal}
+      open={open}
+      onOpenChange={setOpen}
+      summary={
+        <span className="flex min-w-0 gap-action">
+          <span className="shrink-0">{SETTINGS_LABEL}</span>
+          {summary ? <span className="min-w-0 truncate font-normal text-fg-muted">{summary}</span> : null}
+        </span>
+      }
+      summaryProps={{ "data-testid": "chat-settings-toggle" }}
+      data-testid="chat-settings"
+    >
+      {content}
+    </Disclosure>
+  );
+}
+
 /**
  * 自動で伸びる上限（#7299）: 10 行と、画面の高さから決めた値の小さい方。最小の行数は下回らない。会話の欄は残りの
- * 高さなので、低い画面・拡大では伸びを抑えて会話を読めるように残す。lg 以上は画面の高さの 1/4。lg 未満は会話の領域が
- * 画面の 7 割で、設定の行と送信のボタンが縦に積まれるので、その分（7rem）を引く。
+ * 高さなので、低い画面・拡大では伸びを抑えて会話を読めるように残す。lg 以上は画面の高さの 1/4。lg 未満は会話の欄に
+ * 画面の 4 割（`ChatLayout`）を残すので、残りの 6 割から、画面の見出し・会話の上端の行・「設定」の行などの固定の高さ
+ * （タッチ端末で約 23rem）を引いた値にし、それより低い画面でも 2.5 行は見せる（#7676）。
  * 1rem + 2px は欄の上下の余白と枠線（`TextareaField` の高さの式と同じ）。
  */
-const COMPOSER_MAX_HEIGHT_CLASS =
-  "max-h-[max(var(--textarea-rows)*1lh+1rem+2px,min(10lh+1rem+2px,30dvh-7rem))] lg:max-h-[max(var(--textarea-rows)*1lh+1rem+2px,min(10lh+1rem+2px,25dvh))]";
+const COMPOSER_MAX_HEIGHT_CLASS = "max-h-[max(var(--textarea-rows)*1lh+1rem+2px,min(10lh+1rem+2px,25dvh))]";
+/** lg 未満の欄。1 行のときに送信のボタンと同じ高さにする（上下の余白を行の高さから求める）。 */
+const COMPOSER_NARROW_CLASS =
+  "py-[calc((var(--control-height-lg)-1lh-2px)/2)] max-h-[max(2.5lh+1rem+2px,min(10lh+1rem+2px,60dvh-23rem))]";
 
 /**
  * チャットの入力欄の領域（3 製品共通。UX 契約 page-archetypes.md §6、#1161）。
  *
- * - 入力欄（`TextareaField`、3.5 行から入力の量に合わせて伸びる。#2008・#7299）と送信 / 停止（`RunStopButton`、lg）を
- *   `FieldActionRow` で並べる。送信は入力欄の下端にそろえ、sm 未満は下に全幅で置く（#613）。
+ * - 入力欄（`TextareaField`、3.5 行から入力の量に合わせて伸びる。#2008・#7299。lg 未満は 1 行から。#7676）と送信 / 停止
+ *   （`RunStopButton`、lg）を `FieldActionRow` で並べる。送信は幅に関係なく入力欄の右に置き、下端にそろえる。
+ * - 送り方の設定（`settings`）は、lg 未満では「設定」1 つに畳む（#7676）。
  * - Enter で送信、Shift+Enter で改行。IME の変換を確定する Enter では送らない（`isSubmitEnter`。#459）。
  *   実行中の Enter では停止しない。停止はボタンだけ（buttons.md §3.1）。
  * - 入力欄は回答の作成中も書ける（次の質問を書ける。messaging.md §11.1）。
@@ -95,22 +150,26 @@ export function ChatComposer({
   disabled = false,
   label,
   placeholder,
+  narrowPlaceholder = placeholder,
   sendLabel,
   stopLabel,
   textareaRef,
   maxLength,
   rows = 3.5,
+  settings,
   options,
   notices,
   footer,
   sendTestId,
   attachments,
 }: ChatComposerProps) {
+  const wide = useMediaQuery(CHAT_HISTORY_INLINE_QUERY);
   const attachmentsUploading = attachments?.items.some((item) => item.status === "uploading") ?? false;
   const blocked = submitBlocked || attachmentsUploading;
   const input = (
     <>
       <FieldActionRow
+        inline
         actions={
           // 主な問い合わせの入力の行なので lg（README §4「操作部品の高さと幅」）。
           <RunStopButton
@@ -151,11 +210,11 @@ export function ChatComposer({
                 }
               : undefined
           }
-          rows={rows}
+          rows={wide ? rows : 1}
           autoGrow
-          textareaClassName={COMPOSER_MAX_HEIGHT_CLASS}
+          textareaClassName={wide ? COMPOSER_MAX_HEIGHT_CLASS : COMPOSER_NARROW_CLASS}
           maxLength={maxLength}
-          placeholder={placeholder}
+          placeholder={wide ? placeholder : narrowPlaceholder}
           disabled={disabled}
           // ラベルは読み上げだけ（sr-only）なので、欄の上に余白を空けない。
           className="space-y-0"
@@ -166,6 +225,7 @@ export function ChatComposer({
   return (
     <>
       {notices}
+      {settings ? <ChatComposerSettings {...settings} /> : null}
       {options}
       {attachments ? <ChatComposerAttachmentArea attachments={attachments}>{input}</ChatComposerAttachmentArea> : input}
       {footer}

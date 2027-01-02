@@ -1,4 +1,5 @@
-import { downloadChat, mockChatDownloads } from "../../../platform/packages/ui/e2e/chat-download-scenario";
+import { downloadChat, downloadConversation, mockChatDownloads } from "../../../platform/packages/ui/e2e/chat-download-scenario";
+import { hasChatMenu, openChatSettings } from "../../../platform/packages/ui/e2e/chat-narrow-scenario";
 
 import { MOCK_NOW, expect, test, type MockApi } from "./fixtures/mock-api";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
@@ -51,19 +52,26 @@ test.describe("業務 Agent が使えない会話（#3356）", { tag: "@responsi
     await expect(page.getByRole("textbox", { name: "質問" })).toHaveCount(0);
     await expect(page.getByTestId("chat-send")).toHaveCount(0);
     const agentSelect = page.locator("#chat-agent");
+    await openChatSettings(page);
     await expect(agentSelect).toContainText("業務 Agent を選択");
     await expect(agentSelect).toBeDisabled();
     // 閲覧だけの会話なので、回答の評価は出さない（#3244）。
     await expect(page.getByRole("group", { name: "この回答で質問は解決しましたか？" })).toHaveCount(0);
     await expectNoPageHorizontalOverflow(page);
-    // 操作が増えても、375px で業務 Agent の欄の文が読める幅を残す（操作のボタンは 2 行目に分ける）。
+    // 375px でも、業務 Agent の欄の文が読める幅を残す（狭い画面は「設定」の中。#7676）。
     expect((await agentSelect.boundingBox())?.width).toBeGreaterThan(200);
     await page.screenshot({ path: testInfo.outputPath("chat-agent-unavailable.png"), fullPage: true });
 
     // 自分の会話なので、ダウンロードと削除の案内にする。共有は出さない（D-7699）。
     await expect(notice).toContainText("会話の閲覧・ダウンロード・削除だけできます。");
-    await expect(page.getByRole("button", { name: "ダウンロード（会話全体）" })).toBeEnabled();
-    await expect(page.getByRole("button", { name: "「合成の質問 C」を削除" })).toBeVisible();
+    if (await hasChatMenu(page)) {
+      await page.getByTestId("chat-menu-trigger").click();
+      await expect(page.getByRole("menuitem")).toHaveText(["会話 Word をダウンロード", "会話 Excel をダウンロード", "削除"]);
+      await page.keyboard.press("Escape");
+    } else {
+      await expect(page.getByRole("button", { name: "ダウンロード（会話全体）" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "「合成の質問 C」を削除" })).toBeVisible();
+    }
     await expect(page.getByRole("button", { name: "「合成の質問 C」の名前を変更" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "共有" })).toHaveCount(0);
 
@@ -87,14 +95,19 @@ test.describe("業務 Agent が使えない会話（#3356）", { tag: "@responsi
     seedOrphanRun(mockApi);
     const downloads = await mockChatDownloads(page);
     await page.goto(`/chat?agent_id=agent-deleted&thread_id=${THREAD_ID}`);
-    await downloadChat(page, page.getByRole("button", { name: "ダウンロード（会話全体）" }), "Word");
+    await downloadConversation(page, "Word");
     await downloadChat(page, page.getByRole("button", { name: "ダウンロード（この回答）" }), "Excel");
     expect(downloads.requests).toEqual([
       `/api/threads/${THREAD_ID}/export?format=docx&run_id=run-3356`,
       `/api/threads/${THREAD_ID}/runs/run-3356/export?format=xlsx`,
     ]);
 
-    await page.getByRole("button", { name: "「合成の質問 C」を削除" }).click();
+    if (await hasChatMenu(page)) {
+      await page.getByTestId("chat-menu-trigger").click();
+      await page.getByRole("menuitem", { name: "「合成の質問 C」を削除" }).click();
+    } else {
+      await page.getByRole("button", { name: "「合成の質問 C」を削除" }).click();
+    }
     const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
     await expect(dialog).toContainText("元に戻せませんが、管理者が見る記録には残ります。");
     await dialog.getByRole("button", { name: "削除", exact: true }).click();
@@ -111,6 +124,7 @@ test.describe("業務 Agent が使えない会話（#3356）", { tag: "@responsi
     await page.goto(`/chat?agent_id=agent-deleted&thread_id=${THREAD_ID}`);
     await expect(page.getByTestId("chat-agent-unavailable-notice")).toContainText("会話は閲覧だけできます。");
     await expect(page.getByRole("log", { name: "会話" })).toContainText("合成の回答です。");
+    await expect(page.getByTestId("chat-menu-trigger")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^ダウンロード/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /を削除$/ })).toHaveCount(0);
   });

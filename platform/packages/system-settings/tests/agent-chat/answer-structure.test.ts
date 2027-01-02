@@ -79,6 +79,12 @@ describe("structureAnswer", () => {
     ]);
   });
 
+  it("根拠の原文が表なら、かぎ括弧を付けずに表として出す（#7682）", () => {
+    const quote = "| 係 | 内線 |\n| --- | --- |\n| 受付 | 1201 |";
+    const section = shape(structureAnswer(answer, evidence([{ quote, chunk_ids: ["c1"] }]), TITLES))?.at(-1);
+    expect(section).toMatchObject({ entries: [{}, { text: quote, table: true }] });
+  });
+
   it("根拠を 1 つも結び付けられなければ null（Markdown のまま）", () => {
     expect(structureAnswer(answer, evidence([]), TITLES)).toBeNull();
     expect(structureAnswer(answer, null, TITLES)).toBeNull();

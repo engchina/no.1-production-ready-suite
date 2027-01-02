@@ -12,6 +12,7 @@ import pytest
 import test_runtime_checkpoint_oracle_live as checkpoints
 from clock_support import RuntimeClock
 
+from app.features.agent.data_scope import thread_profiles
 from app.features.agent.runtime import (
     AgentProfile,
     RunAlreadySubmittedError,
@@ -122,6 +123,24 @@ def test_same_text_does_not_merge_distinct_requests(conversation: Thread) -> Non
         (older.id, "回答A"),
         (newer.id, "回答B"),
     ]
+
+
+def test_two_connections_fix_one_profile_for_the_conversation(conversation: Thread) -> None:
+    """同じ会話の 2 つの質問が別の接続で同時に固定しても、プロファイルは 1 つ（D-7716）。"""
+    runs = conversation.pair()
+    workers = [conversation.load(), conversation.load()]
+    ready = Barrier(2, timeout=15)
+
+    def bind(idx: int) -> str:
+        ready.wait()
+        return workers[idx].bind_thread_profile(runs[idx].id, "rag", f"profile-{idx}")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fixed = set(pool.map(bind, [0, 1]))
+    assert len(fixed) == 1
+    # 続きの質問にも写す。
+    last = conversation.add(conversation.load(), "続き")
+    assert thread_profiles(last.metadata) == {"rag": fixed.pop()}
 
 
 def test_same_submission_from_two_connections_creates_one_run(conversation: Thread) -> None:

@@ -30,7 +30,7 @@ import {
   ListScrollRegion,
   dataLoadView,
 } from "@production-ready/ui";
-import { deletedUserLabel } from "@production-ready/system-settings";
+import { actorDisplayName, deletedUserLabel } from "@production-ready/system-settings";
 import { ApiError, agentApi, type AgentProfile, type AgentVersion } from "@/lib/api";
 import { MissingEditorTarget } from "@/components/EntityLayout";
 import { listScrollLabel, PagedDataTable, QueryState } from "@/components/ListViews";
@@ -49,7 +49,6 @@ import { AgentEditorView } from "@/pages/agents/AgentEditorView";
 import { AgentSharingSection } from "@/components/agents/AgentSharingSection";
 import { useAuth } from "@/components/security/AuthProvider";
 import { formatDate } from "@/pages/shared/page-helpers";
-import { actorDisplayName } from "@/pages/shared/user-names";
 import { NonPersistentStorageNotice } from "@/components/system/StorageNotice";
 import { SkillUpdatesPanel } from "@/components/agents/SkillUpdatesPanel";
 

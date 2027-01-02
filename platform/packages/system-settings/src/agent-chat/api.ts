@@ -220,6 +220,10 @@ export interface RunState {
    * （画面は「MCP」だけ）。詳細（`GET /api/runs/{id}`）と会話の Run に付く。
    */
   cancellation?: RunCancellationView | null;
+  /** 承認を判断した人の表示名（承認の ID → 表示名。自動の処理と、名前の残っていない利用者は入らない。#7753）。 */
+  approval_decider_names?: Record<string, string>;
+  /** 回答を評価できるか（backend の `run_ratable`。確認の問いだけの返答は false。#7678）。詳細と会話の Run に付く。 */
+  ratable?: boolean;
   /** 回答への評価（#774）。評価していない Run は null / 無し。 */
   feedback?: RunFeedback | null;
   /** 管理者の評価（本人の評価とは別。#774）。 */

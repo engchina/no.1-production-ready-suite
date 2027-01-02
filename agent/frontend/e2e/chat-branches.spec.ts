@@ -1,7 +1,8 @@
 import { MockChatBranches, type BranchTurn } from "../../../platform/packages/ui/e2e/chat-branch-scenario";
 import { checkChatHistorySearch, historySearchField, mockChatHistorySearch } from "../../../platform/packages/ui/e2e/chat-history-search-scenario";
+import { hasChatMenu, openChatSettings } from "../../../platform/packages/ui/e2e/chat-narrow-scenario";
 import { chooseChatModel, mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
-import { answerDownloadPlacement, downloadChat, mockChatDownloads } from "../../../platform/packages/ui/e2e/chat-download-scenario";
+import { answerDownloadPlacement, downloadChat, downloadConversation, mockChatDownloads } from "../../../platform/packages/ui/e2e/chat-download-scenario";
 import { mockChatSharing, openReceivedChat, searchOnlyOwnChats, shareAndRevokeChat } from "../../../platform/packages/ui/e2e/chat-sharing-scenario";
 import { mockQuestionTemplates, replaceWithQuestionTemplate } from "../../../platform/packages/ui/e2e/question-templates-scenario";
 import type { Page } from "@playwright/test";
@@ -102,6 +103,7 @@ test("1 つ目の質問をやり直しても元のやり取りが残り、最後
   // 質問とモデルが入力欄に戻る。
   await expect(composer(page)).toHaveValue("1 つ目の質問");
   await expect(composer(page)).toBeFocused();
+  await openChatSettings(page);
   await expect(page.getByTestId("chat-model-row").getByRole("combobox")).toContainText("モデル B");
   await expect(page.getByTestId("chat-question-edit")).toBeVisible();
   await expectNoPageHorizontalOverflow(page);
@@ -141,6 +143,7 @@ test("編集をやめると、入力欄とモデルを編集の前に戻す", as
   await expect(composer(page)).toHaveValue("1 つ目の質問");
   await page.getByRole("button", { name: "編集をやめる" }).click();
   await expect(composer(page)).toHaveValue("書きかけの質問");
+  await openChatSettings(page);
   await expect(page.getByTestId("chat-model-row").getByRole("combobox")).toContainText("モデル A");
   await page.getByRole("button", { name: "送信", exact: true }).click();
   await expect(turns(page)).toHaveCount(4);
@@ -433,8 +436,7 @@ test("会話全体と 1 つの回答を Word・Excel で保存する（#7302）"
   const downloads = await mockChatDownloads(page);
   await open();
   await expect(turns(page)).toHaveCount(3);
-  const whole = page.getByRole("button", { name: "ダウンロード（会話全体）" });
-  expect(await downloadChat(page, whole, "Word")).toBe("合成の会話.docx");
+  expect(await downloadConversation(page, "Word")).toBe("合成の会話.docx");
   await expect(page.getByText("ダウンロードしました", { exact: true })).toBeVisible();
   const one = turns(page).nth(1).getByRole("button", { name: "ダウンロード（この回答）" });
   expect(await answerDownloadPlacement(one)).toEqual({ sameRow: true, rightEnd: true, separate: true });
@@ -445,8 +447,10 @@ test("会話全体と 1 つの回答を Word・Excel で保存する（#7302）"
     `/api/threads/${THREAD_ID}/runs/q-2/export?format=xlsx`,
   ]);
   downloads.fail = true;
+  const narrow = await hasChatMenu(page);
+  const whole = page.getByTestId(narrow ? "chat-menu-trigger" : "chat-download-conversation");
   await whole.click();
-  await page.getByRole("menuitem", { name: "Excel", exact: true }).click();
+  await page.getByRole("menuitem", { name: narrow ? "会話 Excel をダウンロード" : "Excel", exact: true }).click();
   await expect(page.getByText("ダウンロードできませんでした", { exact: true })).toBeVisible();
   await expect(whole).toBeEnabled();
   await expectNoPageHorizontalOverflow(page);
@@ -525,7 +529,9 @@ test("共有された会話は閲覧だけで、取り消された後は中身�
   await open();
   await expect(turns(page)).toHaveCount(3);
   // 「チャットの共有」の権限が無い人には、共有の操作を出さない。
+  if (await hasChatMenu(page)) await page.getByTestId("chat-menu-trigger").click();
   await expect(page.getByTestId("chat-share-open")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await openReceivedChat(page, expect);
   const shown = page.getByTestId("shared-chat-turn");
   await expect(shown.nth(0)).toContainText("合成の結論です。");

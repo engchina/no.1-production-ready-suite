@@ -16,7 +16,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { sourceName: "", largeCircle: false, multiSource: false, many: false, manyKinds: false, empty: false, error: false, credential: false, partial: false, truncated: false, unbuilt: [] as string[], noPaths: false, kbs };
+  const scenario = { sourceName: "", sourceText: "企画部の担当者 A は研修計画を作成し、申請書を提出します。", largeCircle: false, multiSource: false, many: false, manyKinds: false, empty: false, error: false, credential: false, partial: false, truncated: false, unbuilt: [] as string[], noPaths: false, kbs };
   await page.route("**/api/search/file-scope", (route) => route.fulfill({ json: apiEnvelope({ selection_limit: 50 }) }));
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
@@ -74,7 +74,7 @@ async function setupGraphSearch(page: Page) {
       edges.push({ ...edges[0], id: "r" + i, target: "t" + i, type_name: "関係分類 " + i });
     }
     const evidence = [{ id: "s_" + "1".repeat(64), kb_id: "kb-A", build_id: "build-a", document_id: "doc-A", chunk_set_id: "v1", chunk_id: "01",
-      element_ids: ["01"], text: "企画部の担当者 A は研修計画を作成し、申請書を提出します。" },
+      element_ids: ["01"], text: scenario.sourceText },
     { id: "s_" + "2".repeat(64), kb_id: "kb-B", build_id: "build-b", document_id: "doc-B", chunk_set_id: "v2", chunk_id: "02",
       element_ids: ["02"], text: "研修計画は月次報告を参照します。" }].slice(0, second ? 2 : 1);
     if (scenario.multiSource && second) {
@@ -1335,6 +1335,25 @@ test("非表示のグラフの高さと表示設定を一覧や経路に適用�
       await expect.poll(() => workspace.evaluate((el) => getComputedStyle(el).minHeight)).toBe("0px");
     }
   }
+});
+
+test("原文の Markdown の表を、原文の一覧と根拠の原文で表として出す（#7682）", { tag: "@responsive" }, async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.sourceText = "3 章 連絡先\n| 係 | 担当曜日 | 内線 |\n| --- | --- | --- |\n| 受付 | 月曜 | 1201 |\n| 点検 | 火曜 | 1302 |";
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.locator("#graph-input").fill("点検の担当曜日は");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("tab", { name: /^原文/ }).click();
+  const source = page.getByRole("tabpanel", { name: /^原文/ }).getByRole("article").first();
+  await expect(source.getByRole("row")).toHaveText(["係担当曜日内線", "受付月曜1201", "点検火曜1302"]);
+  await expect(source).toContainText("3 章 連絡先");
+  await expect(source).not.toContainText(/\||---/);
+  await page.getByRole("tab", { name: "図の一覧", exact: true }).click();
+  await listItem(page, "企画部").click();
+  await page.getByRole("tab", { name: /根拠の原文/ }).click();
+  await expect(page.getByRole("tabpanel", { name: /根拠の原文/ }).getByRole("row")).toHaveCount(3);
+  await expectNoPageOverflow(page);
 });
 
 test("一覧の補足と検索した原文はポインターを重ねても読み取れる", async ({ page }) => {

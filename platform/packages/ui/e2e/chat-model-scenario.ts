@@ -3,6 +3,8 @@
  *
  * `@playwright/test` は import しない（`layout-checks.ts` と同じ理由）。確かめる式は各製品の spec に書く。
  */
+import { openChatSettings, type NarrowChatPage } from "./chat-narrow-scenario";
+
 interface ModelLocator {
   click(): Promise<void>;
   fill(value: string): Promise<void>;
@@ -11,7 +13,7 @@ interface ModelLocator {
 interface ModelRequest {
   postDataJSON(): unknown;
 }
-interface ModelPage<R extends ModelRequest> {
+interface ModelPage<R extends ModelRequest> extends NarrowChatPage {
   route(url: string, handler: (route: { fulfill(response: { json: unknown }): Promise<void> }) => Promise<void>): Promise<unknown>;
   getByTestId(id: string): ModelLocator;
   getByRole(role: "option" | "textbox" | "button", options: { name: string; exact: boolean }): ModelLocator;
@@ -31,6 +33,7 @@ export async function mockChatModels<R extends ModelRequest>(page: ModelPage<R>,
 }
 
 export async function chooseChatModel<R extends ModelRequest>(page: ModelPage<R>, name: string) {
+  await openChatSettings(page);
   await page.getByTestId("chat-model-row").getByRole("combobox").click();
   await page.getByRole("option", { name, exact: true }).click();
 }

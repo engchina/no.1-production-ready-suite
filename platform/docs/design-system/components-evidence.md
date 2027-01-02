@@ -168,7 +168,15 @@ npm run build
 
 `ExcerptContent contentKind="table"` はHTMLに加え、解析器が保存する縦線の表も共有の`DataTable`で表示する。
 セルの元文字列のcodepoint範囲から強調し、列数が不揃い・行途中・1行だけなど行列を確定できない断片は元の文字列と範囲を保って表示する。
-通常の本文では縦線の並びを表と推測しない。別表現のHTMLへ差し替えて座標を再利用しない。
+強調する範囲（`highlights`）のある通常の本文では、縦線の並びを表と推測しない。別表現のHTMLへ差し替えて座標を再利用しない。
+
+### 抜粋の Markdown の表（#7682）
+
+`ExcerptContent` は、強調する範囲が無い本文の中の Markdown の表（区切りの行の無い `| A | B |` の行の並びを含む）も、前後の文と分けて `DataTable` で出す。見分け方は回答の本文と同じ `splitMarkdownTables`（`headerlessRows`）で、列の番号は足さず、列数の違う行のセルも捨てない（`sourceRows`）。根拠のカードの 3 行の抜粋は `excerptDisplayText` を使い、表を「セル / セル」の行にする。
+
+- 使う所: 根拠のカードとパネル、Wiki 検索の原文、Graph 検索の原文と根拠の原文（`SourceQuote`）、実行履歴の Graph の根拠、チャットの「参考情報」の表の引用。
+- Wiki 検索の一覧の抜粋（検索結果と「構成」）は `ListExcerpt` を使う（#7767）。抜粋は原文の先頭を文字数で切ったものなので、途中で切れた最後の行を閉じてから `excerptDisplayText` に渡す。表のある抜粋だけ 3 行で出す。
+- 原本の中の引用の位置を探す文字は `excerptPlainText` のままにする（表の記号を除くと、`.md` などの原本で当たらなくなる）。
 
 ```bash
 cd platform/packages/ui

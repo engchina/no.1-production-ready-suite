@@ -66,6 +66,7 @@ from app.features.agent import (
 )
 from app.features.agent import runtime_checkpoint_store as checkpoint_store
 from app.features.agent.answer_data import DataReferenceError, register_data_result
+from app.features.agent.answer_outcome import NEEDS_CLARIFICATION
 from app.features.agent.approval_transaction import approval_stack, approval_transaction
 from app.features.agent.artifact_file_store import (
     FILE_ARTIFACT_KIND,
@@ -101,9 +102,12 @@ from app.features.agent.confirmation import (
 from app.features.agent.confirmation import METADATA_KEYS as CONFIRMATION_METADATA_KEYS
 from app.features.agent.data_scope import (
     RAG_CONNECTION_ID,
+    THREAD_PROFILES_METADATA_KEY,
     AgentDataScopes,
     narrowed_to_profile,
     normalize_data_scopes,
+    pinned_to_thread,
+    thread_profiles,
 )
 from app.features.agent.file_scope import (
     BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY,
@@ -779,7 +783,7 @@ class RunAlreadySubmittedError(Exception):
 
 
 class RunNotRatableError(ValueError):
-    """回答の無い Run（完了していない Run）には評価を付けられない（#774）。"""
+    """回答の無い Run（未完了・確認の問いだけ）には評価を付けられない（#774・#7678）。"""
 
 
 # 評価の Run（#776）で、承認が要るツールを実行しなかったときにモデルへ返す文。
@@ -877,6 +881,8 @@ RESERVED_RUN_METADATA_KEYS = frozenset(
         BRANCH_EXCLUDED_DOCUMENTS_METADATA_KEY,
         # 会話で選んだ分岐（#7236）。分岐の選択の操作から作る。
         "thread_selection",
+        # 会話で固定したプロファイル（D-7716）。成功したツールの呼び出しから作る。
+        THREAD_PROFILES_METADATA_KEY,
     }
 )
 
@@ -1052,6 +1058,12 @@ class FileScopeError(ValueError):
     """資料を選んで送り直す質問の範囲を、会話に当てられない（#6057）。"""
 
 
+SELECTED_FILES_OUTSIDE_THREAD_PROFILE_MESSAGE = (
+    "選んだファイルは、この会話で使っている検索・回答プロファイルのものではありません。"
+    "「新しい会話」で質問するか、選んだファイルを外してください。"
+)
+
+
 class ThreadKindMismatchError(ThreadNotFoundError):
     """下書きの会話を公開中の版で続ける・公開中の版の会話に下書きの Run を足す（#2515）。
 
@@ -1193,6 +1205,9 @@ class RunViewer(BaseModel):
     withheld_evidence_count: int = 0
     # 取り消した人と入口（取り消した Run だけ。`run.cancelled` のイベントから作る。#3348）。
     cancellation: RunCancellationView | None = None
+    # 承認を判断した人の表示名（承認の ID → 表示名。自動の処理と、名前の残っていない利用者は
+    # 入らない。#7753）。
+    approval_decider_names: dict[str, str] = Field(default_factory=dict)
 
 
 def files_delivered(status: RunStatus) -> bool:
@@ -1234,11 +1249,15 @@ def delivered_run(run: RunState) -> RunState:
 class RunView(RunViewer, RunState):
     """画面に返す Run（`RunState` と、見ている利用者から見た事実。#1954）。"""
 
+    # 回答を評価できるか（`run_ratable`。画面は評価の欄を出すかをこの値で決める。#7678）。
+    ratable: bool = False
+
     @classmethod
     def of(cls, run: RunState, viewer: RunViewer) -> RunView:
         """検証し直さずに組み立てる（Run の step・Event を複製しない）。"""
         values = {name: getattr(run, name) for name in RunState.model_fields}
         values.update(viewer.model_dump())
+        values["ratable"] = run_ratable(run)
         return cls.model_construct(_fields_set=set(values), **values)
 
 
@@ -1344,6 +1363,21 @@ def run_answer_notice(run: RunState) -> str | None:
             notice = artifact.content.get("notice")
             return notice if isinstance(notice, str) and notice else None
     return None
+
+
+def run_ratable(run: RunState) -> bool:
+    """回答を評価できるか。完了して回答がある Run だけで、確認の問いだけの返答は除く（#7678）。"""
+    if run.status != RunStatus.COMPLETED:
+        return False
+    for artifact in reversed(run.artifacts):
+        if artifact.kind == "answer" and isinstance(artifact.content, dict):
+            outcome = artifact.content.get("outcome")
+            return (
+                isinstance(artifact.content.get("text"), str)
+                and artifact.content.get("confirmation_only") is not True
+                and not (isinstance(outcome, dict) and outcome.get("value") == NEEDS_CLARIFICATION)
+            )
+    return False
 
 
 def is_withdrawn_run(run: RunState) -> bool:
@@ -1693,6 +1727,7 @@ class AgentRuntimeRepositoryContract(Protocol):
         outcome: JsonObject | None = None,
         confirmations: Sequence[ConfirmationRequest] = (),
         notice: str | None = None,
+        confirmation_only: bool = False,
     ) -> RunState: ...
     def decide_confirmation(
         self,
@@ -1780,6 +1815,7 @@ class AgentRuntimeRepositoryContract(Protocol):
     def select_thread_branch(
         self, thread_id: str, run_id: str, *, user_uuid: str | None
     ) -> ThreadData: ...
+    def bind_thread_profile(self, run_id: str, connection: str, profile_id: str) -> str: ...
     def rename_thread(
         self, thread_id: str, *, user_uuid: str | None, title: str, all_users: bool = False
     ) -> ThreadSummary: ...
@@ -3166,6 +3202,15 @@ class AgentRuntimeRepository:
             thread_seq = max(item.thread_seq or 0 for item in thread_runs) + 1
             ancestors = _ancestor_runs(thread_runs, request.parent_run_id)
         excluded, file_scope = self._file_scope_locked(request, ancestors)
+        fixed_profiles = self._thread_profiles_locked(request.thread_id)
+        fixed_rag = fixed_profiles.get(RAG_CONNECTION_ID)
+        if (
+            fixed_rag
+            and file_scope is not None
+            and file_scope.search_answer_profile_id not in {None, fixed_rag}
+        ):
+            # 選んだファイルのために、会話のプロファイルを変えない（D-7716）。
+            raise FileScopeError(SELECTED_FILES_OUTSIDE_THREAD_PROFILE_MESSAGE)
         run = RunState(
             id=f"run_{uuid4().hex}",
             goal=request.goal,
@@ -3219,6 +3264,7 @@ class AgentRuntimeRepository:
                     if request.thread_id is not None
                     else {}
                 ),
+                **({THREAD_PROFILES_METADATA_KEY: fixed_profiles} if fixed_profiles else {}),
             },
         )
         # 会話が先へ進んだら、前の回答の回答前の確認（ツールの結果。#1839）は古い確認にする（画面は
@@ -3294,6 +3340,38 @@ class AgentRuntimeRepository:
                 or (source.id if source else None),
             }
         )
+
+    def _thread_profiles_locked(self, thread_id: str | None) -> dict[str, str]:
+        """会話で固定したプロファイル（接続 → ID。分岐に依らず会話に 1 つ。D-7716）。"""
+        profiles: dict[str, str] = {}
+        for run in self._thread_runs_locked(thread_id) if thread_id else []:
+            profiles = {**thread_profiles(run.metadata), **profiles}
+        return profiles
+
+    def _sync_thread_profiles_locked(self, run: RunState) -> None:
+        """作った後に同じ会話の別の質問が固定したプロファイルを、始める Run に写す（D-7716）。"""
+        fixed = self._thread_profiles_locked(run.thread_id)
+        if fixed and fixed != thread_profiles(run.metadata):
+            run.metadata[THREAD_PROFILES_METADATA_KEY] = fixed
+
+    def bind_thread_profile(self, run_id: str, connection: str, profile_id: str) -> str:
+        """会話でまだ固定していなければ `profile_id` に固定し、固定したものを返す（D-7716）。
+
+        同じ会話の質問が同時に動いても 1 つに決まるよう、別のプロセスの変更をそろえてから決める。
+        """
+
+        def bind() -> str:
+            run = self._require_run(run_id)
+            # 会話を消した後の Run（`thread_id` が無い）は、自分の固定だけを見る。
+            fixed = self._thread_profiles_locked(run.thread_id) or thread_profiles(run.metadata)
+            fixed.setdefault(connection, profile_id)
+            if fixed != thread_profiles(run.metadata):
+                run.metadata[THREAD_PROFILES_METADATA_KEY] = fixed
+                self._mark_run_changed(run)
+                self._persist_locked()
+            return fixed[connection]
+
+        return self._thread_transition(bind)
 
     def _excluded_documents_locked(self, branch: Sequence[RunState]) -> dict[str, str]:
         """分岐の末端の Run の後に、会話で外している資料（#6057・#7236）。"""
@@ -3848,6 +3926,7 @@ class AgentRuntimeRepository:
                     "評価の開始後に実行条件が変わったため、実行しません。評価し直してください。",
                 )
                 return None
+        self._sync_thread_profiles_locked(run)
         self._set_builtin_running_locked(run, "実行を開始しました。", claim)
         return run.model_copy(deep=True), agent_for_run(agent, run)
 
@@ -3893,6 +3972,7 @@ class AgentRuntimeRepository:
             }
         )
         run.metadata.pop(_BUILTIN_STATE_KEY, None)
+        self._sync_thread_profiles_locked(run)
         self._set_builtin_running_locked(
             run, "承認・確認の答えを反映して実行を再開しました。", claim
         )
@@ -4229,13 +4309,15 @@ class AgentRuntimeRepository:
         outcome: JsonObject | None = None,
         confirmations: Sequence[ConfirmationRequest] = (),
         notice: str | None = None,
+        confirmation_only: bool = False,
     ) -> RunState:
         """モデルの最終回答を成果物に残して完了にする。
 
         `outcome` は回答の対応（#1305。`answer_outcome.answer_outcome`）。あれば成果物の
         `outcome` に残す。`confirmations` はツールの結果の回答前の確認（NL2SQL・RAG。#1839）で、
         完了した Run に出し、利用者の答えで次の Run を作る。`notice` は回答の注意書き（#2405）で、
-        本文（`text`。会話の履歴に使う）とは別の項目に残す。
+        本文（`text`。会話の履歴に使う）とは別の項目に残す。`confirmation_only` は、本文が
+        `confirmations` の問いだけか（#7678。画面はカードを出す間、同じ問いの本文を重ねない）。
         """
         with self._lock:
             run = self._require_run(run_id)
@@ -4250,6 +4332,8 @@ class AgentRuntimeRepository:
                 content["outcome"] = outcome
             if notice:
                 content["notice"] = notice
+            if confirmation_only:
+                content["confirmation_only"] = True
             artifact = Artifact(name="回答", kind="answer", content=content)
             run.artifacts.append(artifact)
             self._append_event(
@@ -4353,7 +4437,7 @@ class AgentRuntimeRepository:
                 run.feedback is None or run.feedback.updated_at != replacing
             ):
                 return run.model_copy(deep=True)
-            if run.status != RunStatus.COMPLETED or run_answer_text(run) is None:
+            if not run_ratable(run):
                 raise RunNotRatableError(run_id)
             if admin:
                 reviewed = self._set_admin_review_locked(run_id, feedback, expected_etag)
@@ -4370,7 +4454,7 @@ class AgentRuntimeRepository:
         self, run_id: str, review: RunFeedback, expected_etag: str | None
     ) -> RunState:
         run = self._require_run(run_id)
-        if run.status != RunStatus.COMPLETED or run_answer_text(run) is None:
+        if not run_ratable(run):
             raise RunNotRatableError(run_id)
         ensure_edit_version(expected_etag, admin_review_etag(run.admin_review))
         run.admin_review = review
@@ -7669,17 +7753,15 @@ def agent_for_run(agent: AgentProfile, run: RunState) -> AgentProfile:
     下書きではなく公開中の版で続ける（利用者の Run に公開していない下書きを使わない）。
     利用者がチャットでモデルを選んだ Run は、承認・確認の後の再開も含めてそのモデルを使う（#7234）。
     ファイルを選んだ質問の Run は、RAG の範囲をそのファイルを選んだプロファイルに狭める（#7352）。
+    会話でプロファイルを固定していれば、そのプロファイルに狭める（D-7716）。
     """
     agent = _agent_version_for_run(agent, run)
+    scopes = agent.data_scopes
     scope = run_file_scope(run.metadata)
-    if scope is None or scope.search_answer_profile_id is None:
-        return agent
+    if scope is not None and scope.search_answer_profile_id is not None:
+        scopes = narrowed_to_profile(scopes, RAG_CONNECTION_ID, scope.search_answer_profile_id)
     return agent.model_copy(
-        update={
-            "data_scopes": narrowed_to_profile(
-                agent.data_scopes, RAG_CONNECTION_ID, scope.search_answer_profile_id
-            )
-        }
+        update={"data_scopes": pinned_to_thread(scopes, thread_profiles(run.metadata))}
     )
 
 

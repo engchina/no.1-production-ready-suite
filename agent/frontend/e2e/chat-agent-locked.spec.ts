@@ -1,4 +1,5 @@
 import { mockChatModels } from "../../../platform/packages/ui/e2e/chat-model-scenario";
+import { openChatSettings } from "../../../platform/packages/ui/e2e/chat-narrow-scenario";
 import { expect, test, type MockApi } from "./fixtures/mock-api";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
 import { chooseSelectFieldOption } from "./fixtures/select-field";
@@ -32,6 +33,8 @@ test.describe("会話の業務 Agent の固定（#7715）", { tag: "@responsive"
 
     await composer.fill("合成の質問 1");
     await composer.press("Enter");
+    // 狭い画面では、変えられない間は「設定」の中に置く（#7676）。
+    await openChatSettings(page);
     await expect(agent).toBeDisabled();
     await expect(agent).toHaveAccessibleDescription(HINT);
 
@@ -46,6 +49,7 @@ test.describe("会話の業務 Agent の固定（#7715）", { tag: "@responsive"
     // 再読み込みの後も同じ。会話の途中で変えてよいものは、今までどおり操作できる。
     await page.reload();
     await expect(page.getByTestId("chat-conversation").getByText("「合成の質問 1」への回答です。")).toBeVisible();
+    await openChatSettings(page);
     await expect(agent).toBeDisabled();
     await expect(page.getByTestId("chat-model-row").getByRole("combobox")).toBeEnabled();
 
@@ -62,6 +66,7 @@ test.describe("会話の業務 Agent の固定（#7715）", { tag: "@responsive"
     // 実行の詳細の「会話を開く」から開いた会話も変えられない。
     await page.goto(`/chat?agent_id=agent-b&thread_id=${String(mockApi.state.runs.at(-1)?.thread_id)}`);
     await expect(page.getByTestId("chat-conversation").getByText("「合成の質問 1」への回答です。")).toBeVisible();
+    await openChatSettings(page);
     await expect(agent).toContainText("業務 Agent B");
     await expect(agent).toBeDisabled();
   });

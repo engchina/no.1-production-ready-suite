@@ -830,7 +830,7 @@ def _profile_search(call_id: str, profile_id: str) -> Any:
     return [function_call("rag__rag_chat", arguments, call_id=call_id)]
 
 
-def test_next_run_is_told_to_reuse_the_previous_profile(
+def test_next_run_keeps_the_profile_of_the_conversation(
     monkeypatch: MonkeyPatch, env: _Env
 ) -> None:
     model = _script(
@@ -849,10 +849,9 @@ def test_next_run_is_told_to_reuse_the_previous_profile(
     second = _run("その期限を過ぎたらどうなる？", thread_id=first.thread_id)
     assert second.status == RunStatus.COMPLETED, second.events[-1].message
     instructions = str(model.calls[2].system_instructions)
-    assert RAG_PROFILE_LINE.format("prof-expense") in instructions
-    assert FOLLOW_UP_RULE in instructions
-    # 指示のツールの名前はモデルに渡す名前にする（推薦のツールを渡していなければ素の名前のまま）。
-    assert "rag_recommend_search_answer_profile" in instructions
+    # 会話で固定したプロファイルは Runtime が決める（D-7716）。前の値を選ばせる案内は出さない。
+    assert "「prof-expense」に決まっている" in instructions
+    assert FOLLOW_UP_RULE not in instructions
 
 
 def test_profile_is_not_shown_when_the_data_scope_fixes_it(

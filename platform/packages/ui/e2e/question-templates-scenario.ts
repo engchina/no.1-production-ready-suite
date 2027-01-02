@@ -3,6 +3,8 @@
  *
  * `@playwright/test` は import しない（`layout-checks.ts` と同じ理由）。
  */
+import { openChatSettings, type NarrowChatPage } from "./chat-narrow-scenario";
+
 interface MockRoute {
   request: () => { url: () => string; method: () => string; postDataJSON: () => unknown };
   fulfill: (response: { status?: number; json?: unknown; body?: string; contentType?: string }) => Promise<void>;
@@ -147,7 +149,7 @@ export async function mockQuestionTemplates(
  * `capture` は撮影の節目（選ぶ画面・置き換えの確認）。
  */
 export async function chooseAndEditQuestionTemplate<L extends Element<L>>(
-  page: ChatPage<L>,
+  page: ChatPage<L> & NarrowChatPage,
   expect: Expect<L>,
   { capture }: { capture?: (name: string) => Promise<void> } = {},
 ): Promise<string> {
@@ -159,7 +161,8 @@ export async function chooseAndEditQuestionTemplate<L extends Element<L>>(
     await expect(picker).toBeHidden();
   };
 
-  // ボタンは、3 製品とも入力欄の上の設定の行の先頭に置く。
+  // ボタンは、3 製品とも入力欄の上の設定の行の先頭に置く（狭い画面は「設定」の中。#7676）。
+  await openChatSettings(page);
   await expect(page.locator('[data-testid="question-template-open"]:first-child')).toBeVisible();
 
   // 空の入力欄には、そのまま入る。穴埋めの本文は 1 行目の末尾から書ける。
@@ -192,7 +195,8 @@ export async function chooseAndEditQuestionTemplate<L extends Element<L>>(
 }
 
 /** 過去の質問の編集中（入力欄に元の質問がある）に、置き換えを確かめて質問テンプレートを入れる（#7236）。戻り値は入った本文。 */
-export async function replaceWithQuestionTemplate<L extends Element<L>>(page: ChatPage<L>, expect: Expect<L>): Promise<string> {
+export async function replaceWithQuestionTemplate<L extends Element<L>>(page: ChatPage<L> & NarrowChatPage, expect: Expect<L>): Promise<string> {
+  await openChatSettings(page);
   await page.getByTestId("question-template-open").click();
   await page.getByTestId("question-template-picker").getByTestId("question-template-choice-template-2").click();
   await page.getByRole("alertdialog").getByRole("button", { name: "置き換える" }).click();

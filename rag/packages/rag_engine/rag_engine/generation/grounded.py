@@ -50,7 +50,7 @@ from rag_engine.generation.applications import (
 )
 from rag_engine.generation.applications import render_lines as application_lines
 from rag_engine.generation.check_cues import check_cues
-from rag_engine.generation.citation_content import structure_only_quote, table_html_as_rows
+from rag_engine.generation.citation_content import markdown_table_quote_as_text, structure_only_quote, table_html_as_rows
 from rag_engine.generation.citation_locator import EVIDENCE_LABEL, clean_evidence_locators, replace_evidence_labels
 from rag_engine.generation.citation_unit_ids import EvidenceUnitSnapshot, SentUnitCatalog
 from rag_engine.generation.citation_wire import (
@@ -1550,7 +1550,12 @@ def render_answer(
             item = entry.item
             # 原文の改行（OCR・表題）を残すと1つの引用が複数行に割れる。引用は1行で示す。
             labels = answer_labels()
-            text = labels.quote(" ".join(_displayed_quote(entry).split())) if _shown_as_quote(entry) else table_html_as_rows(item.text)
+            if _shown_as_quote(entry):
+                # 表の行は、出す引用を選んだ後に平文にする（選ぶ判定は原文の行の形で見る。#7682）。
+                quote = markdown_table_quote_as_text(_displayed_quote(entry), str((entry.span or {}).get("text") or ""))
+                text = labels.quote(" ".join(quote.split()))
+            else:
+                text = table_html_as_rows(item.text)
             out.append((f"{number}. " if numbered else labels.item_bullet) + text)
             # 同じ文書・頁・chunk を再利用しても、各説明の直下に出典を付ける。
             for key in _citation_keys(entry):

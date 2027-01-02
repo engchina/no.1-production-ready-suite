@@ -80,6 +80,11 @@ export function answerNoticeText(artifacts: readonly Pick<Artifact, "kind" | "co
   return null;
 }
 
+/** 回答の本文が、確認のカードと同じ問いだけか（backend が付ける印。文は比べない。#7678）。 */
+export function isConfirmationOnly(artifacts: readonly Pick<Artifact, "kind" | "content">[]): boolean {
+  return artifacts.filter((artifact) => artifact.kind === ANSWER_KIND).at(-1)?.content.confirmation_only === true;
+}
+
 /** 利用者が使う出力（「成果物」の節に出す）か。 */
 export function isUserOutputArtifact(artifact: Pick<Artifact, "kind">): boolean {
   return USER_OUTPUT_ARTIFACT_KINDS.has(artifact.kind);

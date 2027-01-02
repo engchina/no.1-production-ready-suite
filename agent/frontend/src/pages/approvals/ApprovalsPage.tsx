@@ -34,6 +34,7 @@ import {
   parseApiDateTime,
   ServerPagedDataTable,
 } from "@production-ready/ui";
+import { actorDisplayName } from "@production-ready/system-settings";
 import {
   ApiError,
   agentApi,
@@ -60,7 +61,6 @@ import {
   ToolCallArguments,
   useWorkspaceState,
 } from "@production-ready/system-settings/agent-chat";
-import { actorDisplayName } from "@/pages/shared/user-names";
 import { useAuth } from "@/components/security/AuthProvider";
 import { useViewSwitchFocus } from "@production-ready/system-settings/agent-chat";
 

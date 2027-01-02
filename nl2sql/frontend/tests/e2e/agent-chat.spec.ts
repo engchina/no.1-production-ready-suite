@@ -1,4 +1,5 @@
 import { mockAgentChat } from "../../../../platform/packages/ui/e2e/agent-chat-scenario";
+import { expectChatMenuKeyboard, expectNarrowChatLayout } from "../../../../platform/packages/ui/e2e/chat-narrow-scenario";
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { expect, test } from "./_helpers/test";
 
@@ -37,3 +38,15 @@ for (const width of [1280, 375]) {
     expect(await page.evaluate(() => sessionStorage.getItem("production-ready-agent.workspace.v1:directSql"))).toBeNull();
   });
 }
+
+test("狭い画面でも、回答を読む領域が画面の高さの 4 割以上ある（#7676）", { tag: "@responsive" }, async ({ page, isMobile }) => {
+  test.skip(!isMobile, "タッチ端末の大きさで確かめる");
+  await mockDatabaseGateReady(page);
+  await mockAgentChat(page, { runs: [{ id: "run-1", goal: "前の質問", agent_id: "default", status: "completed" }] });
+  await page.goto("/chat");
+  await page.getByRole("textbox", { name: "質問", exact: true }).fill("続きの質問");
+  await page.getByTestId("chat-send").click();
+  await expect(page.getByTestId("chat-conversation").getByText("続きの質問")).toBeVisible();
+  await expectNarrowChatLayout(page, expect);
+  await expectChatMenuKeyboard(page, expect);
+});

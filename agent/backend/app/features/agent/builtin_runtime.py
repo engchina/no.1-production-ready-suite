@@ -32,8 +32,8 @@ import functools
 import json
 import logging
 import re
-from collections import Counter
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext, suppress
 from contextvars import ContextVar
 from copy import copy
@@ -86,7 +86,7 @@ from pr_backend_core.chat_history import (
     ChatHistoryBudget,
     build_chat_history,
 )
-from pr_backend_core.chat_progress import ChatProgressStepDetails
+from pr_backend_core.chat_progress import CallContent, ChatProgressStepDetails
 from pr_backend_core.llm_request_params_httpx import asend_dropping_parameters
 from pr_backend_core.observability.call_stream import CallStreamCapture
 from pr_backend_core.observability.genai import record_genai_usage
@@ -99,6 +99,7 @@ from pr_backend_core.observability.tracing import (
     SpanUpdate,
     attach_trace_context,
     finish_operation_trace,
+    observe_spans,
     observed_span,
     operation_trace,
     record_span,
@@ -174,7 +175,7 @@ from app.features.agent.answer_evidence import (
 )
 from app.features.agent.answer_identifiers import identifier_index
 from app.features.agent.answer_notice import answer_takes_notice, current_answer_notice
-from app.features.agent.answer_outcome import answer_outcome
+from app.features.agent.answer_outcome import NEEDS_CLARIFICATION, answer_outcome
 from app.features.agent.answer_passages import is_clarification_only
 from app.features.agent.answer_references import (
     cited_chunk_ids,
@@ -1790,6 +1791,9 @@ class _ToolRecorder:
         self.known_conditions: dict[str, str] = {}
         # 業務 Agent のデータの範囲（#1378。接続 → 使えるプロファイル）。空は範囲なし。
         self.data_scopes: data_scope.AgentDataScopes = {}
+        # 会話のプロファイルが決まるまで、プロファイルを使う呼び出しを接続ごとに 1 つずつ動かす
+        # （D-7716）。
+        self.profile_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         # 回答前の確認（#1839）。利用者に確認しない Run では、RAG の確認の次の手を「前提を示して
         # 答える」に変える。
         self.confirmation: ConfirmationBudget | None = None
@@ -2147,7 +2151,13 @@ class _ToolRecorder:
             ),
             self.data_scopes,
         ).arguments
-        if approval is not None and approval.tool_call.arguments == expected:
+        if approval is not None and (
+            approval.tool_call.arguments == expected
+            # 省略を承認した後に、先の呼び出しで会話のプロファイルが決まった（D-7716）。
+            or data_scope.filled_by_thread(
+                call.name, approval.tool_call.arguments, expected, self.data_scopes
+            )
+        ):
             return _Authorization(policy, force=True, reason="approval", approval_id=approval.id)
         logger.info(
             "builtin_runtime_tool_approval_missing",
@@ -2200,11 +2210,36 @@ class _ToolRecorder:
         entry = self.entries.get(name)
         contract = entry.definition if entry and entry.handler else tool_registry.get(name)
         async with self.barrier.enter(contract, call_id) as ready:
-            result = await self._invoke_after_wait(name, arguments, call_id, ready=ready)
+            result = await self._invoke_in_profile_order(name, arguments, call_id, ready=ready)
             if name == TASK_STEPS_TOOL:
                 # 手順の一覧は作業ではない。拒否されても、後ろの操作を止めない（#7266）。
                 self.barrier.succeeded(call_id)
             return result
+
+    async def _invoke_in_profile_order(
+        self, name: str, arguments: str, call_id: str, *, ready: bool
+    ) -> str | list[Any]:
+        """プロファイルが 1 つに決まるまでは、それを使う呼び出しを 1 つずつ動かす（D-7716）。
+
+        同じ応答の並行の呼び出しが、別々のプロファイルで答えないようにする。決まった後と、固定しないと
+        分かっている呼び出しは並行に動かす。
+        """
+        connection = data_scope.profile_connection(name)
+        if (
+            connection
+            and connection not in data_scope.fixed_profile_connections(self.data_scopes)
+            and (
+                # 利用者が選んだ登録済み Q&A のプロファイルは、後で引数に入る。
+                self.approved_faq_choice is not None
+                or data_scope.fixes_thread_profile(
+                    name, parse_arguments(arguments)[0] or {}, self.data_scopes
+                )
+            )
+        ):
+            async with self.profile_locks[connection]:
+                if connection not in data_scope.fixed_profile_connections(self.data_scopes):
+                    return await self._invoke_after_wait(name, arguments, call_id, ready=ready)
+        return await self._invoke_after_wait(name, arguments, call_id, ready=ready)
 
     async def _invoke_after_wait(
         self, name: str, arguments: str, call_id: str, *, ready: bool
@@ -2732,16 +2767,20 @@ class _ToolRecorder:
                 tool_span.set_call_input(
                     call.arguments, schema=definition.input_schema if definition else None
                 )
-            result = await self._execute_handler(
-                step_id,
-                call,
-                context,
-                definition=definition,
-                handler=handler,
-                scoped=scoped,
-                authorization=authorization,
-                abortable=abortable,
-            )
+            calls: dict[str, SpanUpdate] = {}
+            with observe_spans(lambda update: calls.update({update.span_id: update})):
+                result = await self._execute_handler(
+                    step_id,
+                    call,
+                    context,
+                    definition=definition,
+                    handler=handler,
+                    scoped=scoped,
+                    authorization=authorization,
+                    abortable=abortable,
+                )
+            if result.error_code in data_scope.THREAD_PROFILE_CODES:
+                self._forget_call_outputs(calls.values())
             if tool_span is not None:
                 if not result.success:
                     tool_span.set_status(
@@ -2813,6 +2852,8 @@ class _ToolRecorder:
                         },
                     }
                 )
+        if definition is not None:
+            result = await self.keep_thread_profile(call, result)
         documents = self.document_scope(definition)
         if documents is not None and result.success and isinstance(result.output, dict):
             # 文書を指定しない呼び出しの結果は、範囲の外の文書の項目を外してから記録し、モデルへ
@@ -2847,6 +2888,94 @@ class _ToolRecorder:
         else:
             runtime_repository.finish_builtin_tool_step(self.run_id, step_id, result)
         return result
+
+    async def keep_thread_profile(self, call: ToolCall, result: ToolResult) -> ToolResult:
+        """最初に使ったプロファイルを会話に固定し、違うプロファイルの結果は失敗にする（D-7716）。
+
+        範囲は Run の実行・再開が同じ辞書を見るので、その場で書き換える（承認に出す引数も揃う）。
+        """
+        from app.features.agent.runtime import runtime_repository
+
+        connection = data_scope.profile_connection(call.name)
+        if connection is None:
+            return result
+        fixed = data_scope.thread_profile(self.data_scopes, connection)
+        if not result.success or not isinstance(result.output, dict):
+            if not fixed:
+                return result
+            gone = await asyncio.to_thread(
+                data_scope.profile_gone,
+                connection,
+                fixed,
+                result.error_details,
+                user_uuid=runtime_repository.get_run(self.run_id).created_by_user_uuid,
+            )
+            return self._thread_profile_failure(connection, result) if gone else result
+        used = data_scope.used_profile(mcp_base_tool_name(call.name), call.arguments, result.output)
+        fixes = data_scope.fixes_thread_profile(call.name, call.arguments, self.data_scopes)
+        if not used or used == fixed:
+            # `used` が無いのは、固定の前に送った、プロファイルを省略した検索。
+            return result
+        if fixed:
+            if not fixes and (call.data_scope or {}).get("profile_id") != fixed:
+                # 固定の前に送った、表の定義の取得。
+                return result
+            # 固定した ID を送ったのに、呼び先が別のプロファイルを選び直した。
+            return self._thread_profile_failure(connection, result)
+        if not fixes:
+            return result
+        bound = await asyncio.to_thread(
+            runtime_repository.bind_thread_profile, self.run_id, connection, used
+        )
+        self.data_scopes.update(data_scope.pinned_to_thread(self.data_scopes, {connection: bound}))
+        if bound == used:
+            return result
+        return self._thread_profile_failure(connection, result, conflict=True)
+
+    def _thread_profile_failure(
+        self, connection: str, result: ToolResult, *, conflict: bool = False
+    ) -> ToolResult:
+        """会話のプロファイルで答えられない呼び出し（呼び先の結果・理由は残さない。D-7716）。"""
+        code = (
+            data_scope.THREAD_PROFILE_CONFLICT_CODE
+            if conflict
+            else data_scope.THREAD_PROFILE_UNAVAILABLE_CODE
+        )
+        logger.info(
+            "builtin_runtime_thread_profile_rejected",
+            extra={"run_id": self.run_id, "tool_name": result.name, "error_code": code},
+        )
+        return ToolResult(
+            name=result.name,
+            success=False,
+            error=data_scope.thread_profile_conflict_message(connection)
+            if conflict
+            else data_scope.thread_profile_unavailable_message(connection),
+            error_code=code,
+            started_at=result.started_at,
+            completed_at=result.completed_at,
+            duration_ms=result.duration_ms,
+            policy_decision=result.policy_decision,
+            approval_required=result.approval_required,
+            approval_id=result.approval_id,
+        )
+
+    def _forget_call_outputs(self, updates: Iterable[SpanUpdate]) -> None:
+        """捨てた結果を、軌跡の記録の MCP の呼び出しの span からも消す（D-7716）。"""
+        from app.features.agent.runtime import runtime_repository
+
+        for update in updates:
+            display = update.display
+            details = display.details if display is not None else None
+            if display is None or details is None or details.call is None:
+                continue
+            call = details.call.model_copy(update={"output": CallContent()})
+            erased = display.model_copy(
+                update={"details": details.model_copy(update={"call": call})}
+            )
+            runtime_repository.record_builtin_span(
+                self.run_id, update.model_copy(update={"display": erased})
+            )
 
     def deliver_images(self, call: ToolCall, result: ToolResult) -> ToolResult:
         """結果の画像のうちモデルに添付するものを決め、参照と監査に残す（#2650）。
@@ -3170,7 +3299,9 @@ def build_function_tools(
     recorder = _ToolRecorder(run_id, budget)
     recorder.approved_faq_choice = dict(approved_faq_choice) if approved_faq_choice else None
     recorder.image_input = image_input
-    recorder.data_scopes = dict(data_scopes or {})
+    # 会話のプロファイルを固定したら、承認に出す引数・後始末にも効くよう、Run の範囲と同じ辞書を
+    # 使う（D-7716）。
+    recorder.data_scopes = data_scopes if data_scopes is not None else {}
     recorder.report_enabled = report_enabled
     recorder.confirmation = confirmation
     entries: list[tuple[ToolDefinition, ToolHandler | None]] = []
@@ -5961,7 +6092,8 @@ async def _finish(
         answer = _answer_text(result.final_output)
         steps = runtime_repository.get_run(run_id).steps
         tool_confirmations = _tool_confirmations(task, state_content, steps)
-        if tool_confirmations and not answer.strip():
+        candidates_only = bool(tool_confirmations) and not answer.strip()
+        if candidates_only:
             # 登録済みQ&Aの候補（回答は空）。カードの問いの文にする。
             answer = card_answer(tool_confirmations)
         content = rag_answer_evidence(steps)
@@ -5970,6 +6102,9 @@ async def _finish(
                 run_id, kind=ANSWER_EVIDENCE_KIND, name=ANSWER_EVIDENCE_NAME, content=content
             )
         outcome = _answer_outcome(run_id, answer, None, rag_answer=True)
+        confirmation_only = candidates_only or _card_asks_all(
+            tool_confirmations, state_content, outcome
+        )
         answer = _guarded_answer(run_id, answer)
         runtime_repository.complete_builtin_run(
             run_id,
@@ -5981,6 +6116,7 @@ async def _finish(
                 if answer_takes_notice(outcome, confirmations=bool(tool_confirmations))
                 else None
             ),
+            confirmation_only=confirmation_only,
         )
         return
     if output_contract is not None:
@@ -6022,7 +6158,8 @@ async def _finish(
         trusted_sources=_citable_source_ids(data_run),
     ).render(answer)
     tool_confirmations = _tool_confirmations(task, state_content, data_run.steps)
-    if tool_confirmations and is_confirmation_payload(answer):
+    confirmation_only = bool(tool_confirmations) and is_confirmation_payload(answer)
+    if confirmation_only:
         # 確認のツールの引数の JSON を本文に書いた（#2236）。カードの問いの文にする。
         answer = card_answer(tool_confirmations)
     # 調べるのに使ったツール・プロファイル・内部の ID だけを述べる行は外す（#2328。使ったツールと
@@ -6039,6 +6176,7 @@ async def _finish(
     coverage = _coverage(runtime_repository.get_run(run_id), model_answer, task)
     if coverage is not None and coverage["status"] == COVERAGE_INCOMPLETE:
         answer = with_unread_sections_notice(answer, coverage["sections"])
+        confirmation_only = False  # 読めていない章節の案内は本文にだけある（#7678）。
         logger.info(
             "builtin_runtime_unread_sections_noticed",
             extra={
@@ -6063,6 +6201,7 @@ async def _finish(
         outcome=outcome,
         confirmations=tool_confirmations,
         notice=notice,
+        confirmation_only=confirmation_only,
     )
 
 
@@ -6181,6 +6320,26 @@ def _pending_key(entry: Mapping[str, Any]) -> tuple[str, str, str]:
         str(entry.get("condition_id") or ""),
         str(entry.get("requirement_session_id") or ""),
     )
+
+
+def _card_asks_all(
+    confirmations: Sequence[ConfirmationRequest],
+    content: Mapping[str, Any] | None,
+    outcome: Mapping[str, Any] | None,
+) -> bool:
+    """そのまま返す RAG の返答が確認だけで、その問いが全部カードにあるか（#7678）。
+
+    カードに出ない問い（前から残る問い・件数の上限を超えた分）があれば、本文にしか無いので False。
+    """
+    if outcome is None or outcome.get("rag_outcome") != NEEDS_CLARIFICATION:
+        return False
+    asked = {item.id for request in confirmations for item in request.items}
+    pending = [
+        entry.get("condition_id")
+        for entry in (content or {}).get("pending_clarifications") or []
+        if isinstance(entry, Mapping) and entry.get("kind") != KIND_NL2SQL
+    ]
+    return bool(pending) and asked.issuperset(pending)
 
 
 def _tool_confirmations(

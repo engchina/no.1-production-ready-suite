@@ -13,6 +13,7 @@ from uuid import uuid4
 from pr_backend_core.oracle_errors import oracle_error_codes
 from pr_backend_core.oracle_name_order import name_order_by_sql
 from pr_system_settings.auth.domain import CONFIGURED_SYSTEM_ADMIN_USER_UUID
+from rag_engine.generation.leading_table_text import leading_table_as_text
 from rag_parser_core.extraction import is_derived_content
 from rag_parser_core.xml_tree_json import XML_TREE_DOCUMENT_ARTIFACT_KEY
 
@@ -165,13 +166,14 @@ def _unit_title(heading: list[str], metadata: Mapping[str, Any], text: str) -> s
     """原文単位の題名。章節 → 引用の位置 → 原文の冒頭の順で、ファイル名にはしない（#6127）。
 
     同じ文書の単位がファイル名で並ぶと図・一覧で区別できないため、単位ごとに違う値を使う。
+    表で始まる原文の冒頭は、表の記法を除いた「セル / セル」の平文にする（#7774）。
     """
     if heading:
         return heading[-1]
     label = str(metadata.get("xml_tree_citation_label") or "").strip()
     if label:
         return label
-    head = " ".join(text.split())
+    head = " ".join(leading_table_as_text(text).split())
     return head if len(head) <= _TITLE_EXCERPT_CHARS else f"{head[:_TITLE_EXCERPT_CHARS]}…"
 
 

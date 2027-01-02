@@ -75,6 +75,7 @@ export {
 } from "./lib/tabular-data";
 export {
   excerptHasTable,
+  excerptDisplayText,
   excerptPlainText,
   parseExcerpt,
   type ExcerptBlock,
@@ -318,6 +319,7 @@ export {
 } from "./components/ui/chat-message";
 export {
   ChatLayout,
+  type ChatLayoutAction,
   type ChatLayoutLatest,
   type ChatLayoutNewConversation,
   type ChatLayoutProps,
@@ -326,12 +328,15 @@ export {
 export {
   ChatComposer,
   ChatComposerOption,
+  ChatComposerSettings,
   type ChatComposerOptionProps,
   type ChatComposerProps,
+  type ChatComposerSettingsValue,
 } from "./components/chat/chat-composer";
 export {
   ChatModelSelect,
   NO_CHAT_MODEL_CHOICE,
+  chatModelSummary,
   isChatModelChoice,
   useChatModelSelection,
   type ChatModelChoice,

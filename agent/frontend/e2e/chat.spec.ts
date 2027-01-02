@@ -655,6 +655,8 @@ async function expectHistoryToggleAtStart(page: Page) {
   const toggle = page.getByTestId("chat-history-toggle");
   const conversation = page.getByRole("region", { name: "会話", exact: true });
   const newThread = page.getByRole("button", { name: "新しい会話", exact: true });
+  const last = page.locator("[data-chat-toolbar] button").last();
+  await expect(last).toHaveAccessibleName((page.viewportSize()?.width ?? 0) < 1024 ? "会話の操作" : "新しい会話");
   await expect(toggle).toHaveAccessibleName("会話の履歴");
   // アイコンだけ（文字を出さない）。ナビの「実行履歴」と同じ History のアイコンは使わない。
   await expect(toggle).toHaveText("");
@@ -663,17 +665,18 @@ async function expectHistoryToggleAtStart(page: Page) {
   const controls = await toggle.getAttribute("aria-controls");
   expect(controls).toBeTruthy();
   await expect(page.locator(`[id="${controls}"]`)).toHaveCount(1);
-  const [toggleBox, conversationBox, newThreadBox] = await Promise.all([
+  const [toggleBox, conversationBox, newThreadBox, lastBox] = await Promise.all([
     toggle.boundingBox(),
     conversation.boundingBox(),
     newThread.boundingBox(),
+    last.boundingBox(),
   ]);
-  if (!toggleBox || !conversationBox || !newThreadBox) throw new Error("レイアウトを計測できません。");
-  // 会話の欄の上端の行の左端に置き、「新しい会話」は右端。
+  if (!toggleBox || !conversationBox || !newThreadBox || !lastBox) throw new Error("レイアウトを計測できません。");
+  // 会話の欄の上端の行の左端に置き、「新しい会話」は右端（狭い画面は、その右に「会話の操作」。#7676）。
   expect(toggleBox.x - conversationBox.x).toBeLessThanOrEqual(24);
   expect(toggleBox.y - conversationBox.y).toBeLessThanOrEqual(24);
   expect(newThreadBox.x).toBeGreaterThan(toggleBox.x + toggleBox.width);
-  expect(conversationBox.x + conversationBox.width - (newThreadBox.x + newThreadBox.width)).toBeLessThanOrEqual(24);
+  expect(conversationBox.x + conversationBox.width - (lastBox.x + lastBox.width)).toBeLessThanOrEqual(24);
 }
 
 test("会話の履歴は既定で閉じ、開くと会話の左に並び、開閉の状態が再読込で残る (1280px)", { tag: "@responsive" }, async ({ page, mockApi }) => {

@@ -126,6 +126,7 @@ export const USERS_ROLES_MESSAGES = {
   "security.users.delete": "削除",
   // 削除済み・取得できない利用者。UUID は出さない（#1696）。
   "security.users.deletedUser": "（削除済みのユーザー）",
+  "security.users.systemActor": "システム（自動）",
   "security.users.deleteConfirm":
     "「{name}」を完全に削除します。ユーザー本体、割り当てロール、既存セッションは削除され、元に戻せません。履歴の名前は、監査ログの保存期間まで残ります。",
   "security.users.deleteError": "ユーザーを削除できませんでした。",

@@ -3,7 +3,7 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ChatLayout } from "../src/components/chat/chat-layout";
+import { ChatLayout, type ChatLayoutProps } from "../src/components/chat/chat-layout";
 import { useChatHistoryPanel } from "../src/components/chat/use-chat-history-panel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -38,6 +38,7 @@ function Harness({
   embedded,
   target,
   download,
+  share,
 }: {
   onNew?: () => void;
   title?: string | null;
@@ -46,7 +47,8 @@ function Harness({
   caption?: string | null;
   embedded?: boolean;
   target?: string;
-  download?: string;
+  download?: ChatLayoutProps["download"];
+  share?: ChatLayoutProps["share"];
 }) {
   const [inlineOpen, setInlineOpen] = useState(false);
   const history = useChatHistoryPanel({ inlineOpen, onInlineOpenChange: setInlineOpen });
@@ -54,6 +56,7 @@ function Harness({
     <ChatLayout
       history={history}
       download={download}
+      share={share}
       historyTitle="会話の履歴"
       historyCloseLabel="会話の履歴を閉じる"
       historyCaption={caption}
@@ -109,8 +112,45 @@ describe("ChatLayout", () => {
     expect(log.getAttribute("tabindex")).toBe("0");
     expect(log.textContent).toBe("質問と回答");
     expect(section.querySelector('[data-testid="chat-composer-region"] textarea')).not.toBeNull();
-    // lg 未満は高さを制限して、長い会話でページを伸ばさない。
-    expect(section.className).toContain("min-h-[max(28rem,70dvh)]");
+    // 画面の残りの高さに伸び、画面の割合で高さを決めない（下に空きを残さない。#7676）。
+    expect(section.className).not.toContain("dvh");
+    expect($("[data-chat-layout]")!.className).toContain("flex-[1_0_auto]");
+    // lg 未満は、会話の欄に画面の高さの 4 割を残す（#7676）。
+    expect(log.parentElement!.className).toContain("max-lg:min-h-[40dvh]");
+  });
+
+  it("lg 未満は共有とダウンロードを「会話の操作」にまとめ、lg 以上はボタンのまま出す（#7676）", async () => {
+    wide = false;
+    const onShare = vi.fn();
+    const onDownload = vi.fn(async () => ({ blob: new Blob(["x"]), fileName: "a.docx" }));
+    const share = {
+      button: <button type="button">共有</button>,
+      action: { id: "share", label: "共有", onSelect: onShare },
+      panel: <div data-testid="share-panel" />,
+    };
+    act(() => root.render(<Harness title="会話 A" share={share} download={{ onDownload }} />));
+    const names = () => Array.from($("[data-chat-toolbar]")!.querySelectorAll("button"), (item) => item.getAttribute("aria-label") ?? item.textContent);
+    expect(names()).toEqual(["会話の履歴", "新しい会話", "会話の操作"]);
+    expect($('[data-testid="share-panel"]')).not.toBeNull();
+    const trigger = $('[data-testid="chat-menu-trigger"]')!;
+    click(trigger);
+    const items = () => Array.from(document.querySelectorAll('[role="menuitem"]'));
+    expect(items().map((item) => item.textContent)).toEqual(["共有", "会話 Word をダウンロード", "会話 Excel をダウンロード"]);
+    click(items()[0]);
+    expect(onShare).toHaveBeenCalledTimes(1);
+    click(trigger);
+    await act(async () => (items()[1] as HTMLElement).click());
+    expect(onDownload).toHaveBeenCalledWith("docx");
+
+    setWide(true);
+    expect($('[data-testid="chat-menu-trigger"]')).toBeNull();
+    expect(names()).toEqual(["会話の履歴", "共有", "ダウンロード（会話全体）", "新しい会話"]);
+  });
+
+  it("lg 未満でも、できる操作が無ければ「会話の操作」を出さない（#7676）", () => {
+    wide = false;
+    act(() => root.render(<Harness title="会話 A" />));
+    expect($('[data-testid="chat-menu-trigger"]')).toBeNull();
   });
 
   it("期間の補足: lg 以上は見出しの行、lg 未満はシートの本文の先頭に出し、パネルの説明にする（#2340）", () => {
@@ -258,7 +298,7 @@ it("対象の選択は会話名と新しい会話と同じツールバーに置�
 });
 
 it("「ダウンロード」と並んで文言を隠すときも、フォーカスで「新しい会話」の名前を出す（#7303）", () => {
-  act(() => root.render(<Harness download="ダウンロード" />));
+  act(() => root.render(<Harness download={{ onDownload: async () => ({ blob: new Blob(), fileName: "" }) }} />));
   const button = container.querySelector<HTMLButtonElement>('button[aria-label="新しい会話"]')!;
   act(() => button.focus());
   expect(document.body.querySelector('[role="tooltip"]:not([hidden])')?.textContent).toBe("新しい会話");

@@ -2481,7 +2481,7 @@ test("Graph 履歴の原文は開くたびに照合し、失効後は表示し�
       nodes: ["企画部", "担当者 A"].map((label, i) => ({ label, id: String(i), kb_id: "a", kb_name: "合成資料", evidence_ids: ["s"] })),
       edges: [{ id: "e", source: "0", target: "1", type_name: "担当", evidence_ids: ["s"] }],
       paths: [{ nodes: ["0", "1"], edges: ["e"] }],
-      evidence: [{ id: "s", kb_id: "a", document_id: "d".repeat(64), chunk_id: "c".repeat(64), text: "合成の担当者 A は企画部に所属します。" }],
+      evidence: [{ id: "s", kb_id: "a", document_id: "d".repeat(64), chunk_id: "c".repeat(64), text: "合成の担当者 A は企画部に所属します。\n| 係 | 内線 |\n| --- | --- |\n| 受付 | 1201 |" }],
     }) });
   });
   await page.goto("/history?id=run-proof");
@@ -2494,6 +2494,9 @@ test("Graph 履歴の原文は開くたびに照合し、失効後は表示し�
   await details.getByRole("button", { name: "原文 1 を表示" }).first().click();
   await expect(details.locator("summary").filter({ hasText: "合成資料" })).toBeFocused();
   await expect(details.getByText(/合成の担当者 A は/)).toBeVisible();
+  // 原文の Markdown の表は表で出す（#7682）。
+  await expect(details.getByRole("row")).toHaveText(["係内線", "受付1201"]);
+  await expect(details).not.toContainText("---");
   await expectNoPageOverflow(page);
   await page.getByRole("button", { name: "経路と原文を閉じる" }).click();
   await expect(details).toHaveCount(0);

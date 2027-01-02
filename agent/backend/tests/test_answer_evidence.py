@@ -22,6 +22,7 @@ from pytest import MonkeyPatch
 from app.features.agent import builtin_runtime
 from app.features.agent.answer_evidence import (
     ANSWER_EVIDENCE_KIND,
+    _reference_quote,
     answer_evidence,
     passed_evidence,
 )
@@ -330,3 +331,45 @@ def test_the_run_saves_the_answer_evidence_and_drops_lookup_notes(
     assert artifact.name == "回答の根拠"
     assert (artifact.content["passed"], artifact.content["cited"]) == (1, 0)
     assert artifact.content["items"][0]["chunk_id"] == "chunk-1"
+
+
+def _quote(excerpt: str, *passages: str) -> str:
+    return _reference_quote({"excerpt": excerpt}, passages)
+
+
+_CONTACTS = """## 連絡先
+| 係 | 担当曜日 | 内線 |
+| --- | --- | --- |
+| 受付 | 月曜 | 1201番 |
+| 点検 | 火曜 | 1302番 |"""
+
+
+def test_reference_quote_pairs_a_table_row_with_its_header() -> None:
+    """表の引用は見出しの行とデータの行の組にし、見出しの行だけを残さない（#7682）。"""
+    header = "| 係 | 担当曜日 | 内線 |\n| --- | --- | --- |\n"
+    assert _quote(_CONTACTS, "点検の内線は 1302番です。") == header + "| 点検 | 火曜 | 1302番 |"
+    # どの行にも当たらなければ、最初のデータの行（見出しの行・Markdown の見出しではない）。
+    assert _quote(_CONTACTS, "別の話です。") == header + "| 受付 | 月曜 | 1201番 |"
+    # 区切りの行の無い表・終わりで切れた行も、先頭の行を見出しにした組にする。
+    assert _quote("| 係 | 内線 |\n| 受付 | 1201番 |\n| 点検 | 1302番", "内線は 1302番です。") == (
+        "| 係 | 内線 |\n| --- | --- |\n| 点検 | 1302番 |"
+    )
+
+
+def test_reference_quote_keeps_sentences_and_drops_a_header_without_rows() -> None:
+    assert _quote("前の文。申請は 30日 前まで。\n" + _CONTACTS, "30日 前までです。") == (
+        "申請は 30日 前まで。"
+    )
+    assert _quote("| 係 | 内線 |\n| --- | --- |") == ""
+    # 見出しかデータか決まらない 1 行は、ほかに文があれば使わず、無ければ記号を除いて出す。
+    assert _quote("| 係 | 内線 |\n本文です。") == "本文です。"
+    assert _quote("| 受付 | 1201番 |") == "受付 1201番"
+    assert _quote("## 連絡先") == "## 連絡先"
+
+
+def test_reference_quote_shortens_cells_without_breaking_the_table() -> None:
+    quote = _quote("| 項目 | 説明 |\n| --- | --- |\n| 受付 | " + "長い説明" * 100 + " |")
+    header, rule, row = quote.split("\n")
+    assert (header, rule) == ("| 項目 | 説明 |", "| --- | --- |")
+    assert row.startswith("| 受付 | 長い説明") and row.endswith("… |")
+    assert len(row) < 200

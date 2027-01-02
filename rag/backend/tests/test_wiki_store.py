@@ -261,6 +261,23 @@ def test_multiple_originals_require_complete_hashes() -> None:
         ({"xml_tree_citation_label": "合成規程 第三条"}, "本文。", "合成規程 第三条"),
         ({}, "前提を確認する。\n手順を実行する。", "前提を確認する。 手順を実行する。"),
         ({}, "あ" * 40, "あ" * 30 + "…"),
+        # 表で始まる原文は、表の記法を除いた「セル / セル」にする（#7774）。
+        (
+            {},
+            "| 係 | 担当曜日 |\n| --- | --- |\n| 受付 | 月曜 |",
+            "係 / 担当曜日; 受付 / 月曜",
+        ),
+        ({}, f"| 係 | {'あ' * 40} |\n|:---|---:|", f"係 / {'あ' * 26}…"),
+        (
+            {},
+            "<table><caption>当番</caption><tr><th>係</th><th>曜日</th></tr>"
+            "<tr><td>受付</td><td></td></tr></table>\n\n注記。",
+            "当番 係 / 曜日; 受付 注記。",
+        ),
+        # 表で始まらない原文・見出しや引用の位置のある原文は変えない。
+        ({}, "絶対値 |x| を使う。\n| 係 | 曜日 |", "絶対値 |x| を使う。 | 係 | 曜日 |"),
+        ({"section_path": ["当番 | 一覧"]}, "| 係 | 曜日 |", "当番 | 一覧"),
+        ({"xml_tree_citation_label": "別表 | 一"}, "| 係 | 曜日 |", "別表 | 一"),
     ],
 )
 async def test_unit_title_never_falls_back_to_file_name(
@@ -308,6 +325,14 @@ def test_backfill_retitles_saved_pages_without_touching_guidance(
             "page_json": json.dumps(page("第一章", ["第一章"], "本文")),
             "metadata_json": {},
         },
+        # 表の記法が題名に残っている → 平文（#7774）。
+        {
+            "page_id": "p4",
+            "page_json": json.dumps(
+                page("| 係 | 曜日 | | --- | --- |", [], "| 係 | 曜日 |\n| --- | --- |")
+            ),
+            "metadata_json": {},
+        },
     ]
     for row in rows:
         title = json.loads(row["page_json"])["unit"]["title"]
@@ -333,8 +358,9 @@ def test_backfill_retitles_saved_pages_without_touching_guidance(
     assert [(u["id"], json.loads(u["page"])["unit"]["title"]) for u in updates] == [
         ("p1", excerpt),
         ("p2", "第1条"),
+        ("p4", "係 / 曜日"),
     ]
     assert updates[0]["text"] == f"{excerpt}\n\n合成の案内\n本文"
     assert json.loads(updates[0]["page"])["navigation"] == stale["navigation"]
     module.backfill_unit_titles(connection)
-    assert len(updates) == 2
+    assert len(updates) == 3

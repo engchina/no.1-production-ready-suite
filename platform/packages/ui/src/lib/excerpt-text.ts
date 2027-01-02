@@ -6,7 +6,7 @@
  * 壊れた HTML（閉じていない・途中で切れた・`<table>` の無い `<tr>`）も例外を出さず、読める範囲で返す。
  */
 
-import { sourcePipeTable } from "./tabular-data";
+import { sourcePipeTable, splitMarkdownTables } from "./tabular-data";
 
 /** 表のセル。`header` は `<th>` か `<thead>` の中のセル。 */
 export interface ExcerptTableCell {
@@ -197,12 +197,38 @@ function looksLikeHtml(text: string): boolean {
   return /<\/?[a-zA-Z][a-zA-Z0-9]*\b[^<>]*>|&(#x?[0-9a-f]+|[a-z]+);/i.test(text);
 }
 
+/** 本文の中の Markdown の表（区切りの行の無い行の並びを含む）を、回答の本文と同じ見分け方で表の block に分ける（#7682）。 */
+function splitExcerptTables(text: string, parseText: (text: string) => ExcerptBlock[], parseCell: (text: string) => string): ExcerptBlock[] {
+  const segments = splitMarkdownTables(text, { headerlessRows: true });
+  if (segments.every((segment) => segment.kind === "text")) return parseText(text);
+  return segments.flatMap<ExcerptBlock>((segment) => {
+    if (segment.kind === "text") return parseText(segment.text.replace(/^(?:[ \t\r]*\n)+|\s+$/g, ""));
+    const width = Math.max(...segment.sourceRows.map((row) => row.length));
+    const rows = segment.sourceRows.map((row, index) =>
+      Array.from({ length: width }, (_, cell) => ({ text: parseCell(row[cell] ?? ""), header: index === 0 }))
+    );
+    return [{ kind: "table", caption: "", rows }];
+  });
+}
+
 /**
  * 抜粋を、本文（text）と表（table）の並びにする。HTML を含まない文字は 1 つの text のまま返す。
+ * `markdownTables` は表示のときだけ渡す（原文の位置を探す文字では、表の記号を原文のまま残す。#7682）。
  */
-export function parseExcerpt(raw: string, {trackSourceRanges = false, tableText = false}: {trackSourceRanges?:boolean; tableText?:boolean} = {}): ExcerptBlock[] {
+export function parseExcerpt(
+  raw: string,
+  { trackSourceRanges = false, tableText = false, markdownTables = false }: { trackSourceRanges?: boolean; tableText?: boolean; markdownTables?: boolean } = {}
+): ExcerptBlock[] {
   const source = raw ?? "";
   if (!source.trim()) return [];
+  if (markdownTables) {
+    // HTML の表のセルの縦線を表と読まないよう、HTML の表があれば先に分ける。無ければ、セルの中の `<br>` で行が切れないよう後にする。
+    return /<(?:table|t[rdh])\b/i.test(source)
+      ? parseExcerpt(source).flatMap<ExcerptBlock>((block) =>
+          block.kind === "text" ? splitExcerptTables(block.text, (text) => [{ kind: "text", text }], (text) => text) : [block]
+        )
+      : splitExcerptTables(source, (text) => parseExcerpt(text), excerptPlainText);
+  }
   if (tableText) {
     const rows=sourcePipeTable(source);
     if(rows) return [{kind:"table",caption:"",rows:rows.map((row,index)=>row.map(cell=>({text:cell.text,header:index===0,...(trackSourceRanges?{sourceRanges:[cell.range]}:{})})))}];
@@ -335,21 +361,28 @@ export function parseExcerpt(raw: string, {trackSourceRanges = false, tableText 
   return blocks;
 }
 
-/** 表を「セル | セル」の行のテキストにする（空のセルだけの行は除く）。 */
-function tableToText(block: Extract<ExcerptBlock, { kind: "table" }>): string {
+/** 表を、セルを `separator` でつないだ行のテキストにする（空のセルだけの行は除く）。 */
+function tableToText(block: Extract<ExcerptBlock, { kind: "table" }>, separator: string): string {
   const lines = block.rows
-    .map((row) => row.map((cell) => cell.text.replace(/\s*\n\s*/g, " ")).join(" | "))
-    .filter((line) => line.replace(/[|\s]/g, ""));
+    .filter((row) => row.some((cell) => cell.text.trim()))
+    .map((row) => row.map((cell) => cell.text.replace(/\s*\n\s*/g, " ")).join(separator));
   return [block.caption, ...lines].filter(Boolean).join("\n");
 }
 
 /**
  * 抜粋を読める文字にする（表は行ごとに「セル | セル」、`<br>` などは改行、タグは除く）。
- * 3 行に畳む表示・文字数で切る要約・コピーに使う。
+ * 原文の中の位置を探す文字に使うので、Markdown の表の記号は残す。画面に出す文字は {@link excerptDisplayText}。
  */
 export function excerptPlainText(raw: string): string {
   return parseExcerpt(raw)
-    .map((block) => (block.kind === "text" ? block.text : tableToText(block)))
+    .map((block) => (block.kind === "text" ? block.text : tableToText(block, " | ")))
+    .join("\n");
+}
+
+/** 3 行に畳む抜粋の文字（#7682）。HTML と Markdown の表を「セル / セル」の行にし、`|` と `---` を出さない。 */
+export function excerptDisplayText(raw: string): string {
+  return parseExcerpt(raw, { markdownTables: true })
+    .map((block) => (block.kind === "text" ? block.text : tableToText(block, " / ")))
     .join("\n");
 }
 

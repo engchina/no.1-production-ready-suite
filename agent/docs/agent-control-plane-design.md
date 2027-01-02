@@ -64,6 +64,11 @@ flowchart TD
   - 一覧（`nl2sql_list_profiles` / `rag_list_search_answer_profiles`）は呼び先に上限の件数を求め、範囲で絞ってから
     モデルが求めた件数に切る。推薦（`nl2sql_recommend_profile` / `rag_recommend_search_answer_profile`。#1850）は
     候補の `profile_ids` を範囲で埋め、推薦が範囲外なら `null`、候補も範囲で絞る。
+  - 会話の固定（#7716。[D-7716](./decisions/D-7716-thread-profile-fixed.md)）: 会話で最初に使ったプロファイルを Run の
+    metadata `thread_profiles`（接続 → ID）に残し、次の Run から範囲を「1 つ」に狭める（Agent の範囲は広げない）。固定は
+    `bind_thread_profile` が会話の全部の Run を見て決め、同時に動く質問でも 1 つになる。固定するまでは、同じ Run の
+    プロファイルを使う呼び出しを接続ごとに 1 つずつ動かす（固定しないと分かっている呼び出しは待たせない）。範囲の無い Agent では、RAG の claim に入れない。使えなくなったら
+    `agent_thread_profile_unavailable`、同時の質問に負けた結果は `agent_thread_profile_conflict` を返す。
   - RAG で範囲を設定したら `knowledge_base_ids` を使わない（schema から除き、渡されたら外す）。
   - 記録: step の `tool_call.data_scope`（接続・使える ID・使った ID・モデルが求めた ID・`filled` / `overridden` /
     `kept` / `rejected` / `filtered`・使わなかったナレッジベース）と、絞った件数（`tool_result.audit_metadata.data_scope`）。

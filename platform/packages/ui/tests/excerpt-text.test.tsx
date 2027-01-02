@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { EvidenceCard, ExcerptContent, excerptHasTable, excerptPlainText, parseExcerpt, type EvidenceListItem } from "../src";
+import { EvidenceCard, ExcerptContent, excerptDisplayText, excerptHasTable, excerptPlainText, parseExcerpt, type EvidenceListItem } from "../src";
 
 // #2387: 根拠の抜粋に入る HTML（文書の表・<br>）を、HTML として注入せずに読める形にする。内容はすべて合成。
 
@@ -91,6 +91,47 @@ describe("parseExcerpt / excerptPlainText", () => {
   });
 });
 
+// #7682: 文書の表は Markdown の表のこともある（区切りの行の無い行の並びも）。画面に出すときだけ表にする。
+describe("parseExcerpt の markdownTables / excerptDisplayText", () => {
+  const PIPES = "| 係 | 担当曜日 |\n| --- | --- |\n| 受付 | 月曜 |\n| 点検 | 火曜 |";
+  const cells = (text: string) =>
+    parseExcerpt(text, { markdownTables: true }).map((block) =>
+      block.kind === "text" ? block.text : block.rows.map((row) => row.map((cell) => cell.text))
+    );
+
+  it("前後に文のある表を、文と表に分ける", () => {
+    expect(cells(`3 章 連絡先\n\n${PIPES}\n\n後の文`)).toEqual([
+      "3 章 連絡先",
+      [["係", "担当曜日"], ["受付", "月曜"], ["点検", "火曜"]],
+      "後の文",
+    ]);
+    expect(excerptDisplayText(`前の文\n${PIPES}`)).toBe("前の文\n係 / 担当曜日\n受付 / 月曜\n点検 / 火曜");
+  });
+
+  it("区切りの行の無い行の並びも表にし、列の番号を足さず、列数の違う行のセルを捨てない", () => {
+    expect(cells("| 係 | 曜日 |\n| 受付 | 月曜 | 補足 |\n| 点検 |")).toEqual([
+      [["係", "曜日", ""], ["受付", "月曜", "補足"], ["点検", "", ""]],
+    ]);
+    expect(cells("| a | b |\n| --- | --- |\n| 1 | 2 | 3 |")).toEqual([[["a", "b", ""], ["1", "2", "3"]]]);
+  });
+
+  it("セルの中の <br>・実体参照は行を切らずに文字にし、HTML の表の中の縦線は表と読まない", () => {
+    expect(cells("| a | b |\n| --- | --- |\n| 1<br>2 | &lt;値&gt; |")).toEqual([[["a", "b"], ["1\n2", "<値>"]]]);
+    expect(cells("<table><tr><td>x</td></tr><tr><td>| p | q |\n| r | s |</td></tr></table>\n" + PIPES)).toEqual([
+      [["x"], ["| p | q |\n| r | s |"]],
+      [["係", "担当曜日"], ["受付", "月曜"], ["点検", "火曜"]],
+    ]);
+  });
+
+  it("縦線を含むだけの文・コードブロックは文のまま", () => {
+    for (const text of ["A|B の比較\n  次の行 a | b", "```\n| a | b |\n| c | d |\n```"]) expect(cells(text)).toEqual([text]);
+  });
+
+  it("原文の位置を探す文字は、表の記号を残す", () => {
+    expect(excerptPlainText(PIPES)).toBe(PIPES);
+  });
+});
+
 describe("ExcerptContent / 根拠のカード", () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -135,10 +176,18 @@ describe("ExcerptContent / 根拠のカード", () => {
     );
     expect(container.querySelectorAll("table")).toHaveLength(1);
     expect(Array.from(container.querySelectorAll("th")).map((cell) => cell.textContent)).toEqual(["項目", "記録"]);
-    expect(container.querySelector("p")?.textContent).toBe("x | y");
+    expect(container.querySelector("p")?.textContent).toBe("x / y");
   });
 
-  it("カードの 3 行の抜粋は表を「セル | セル」の行にする", () => {
+  it("文の後ろの Markdown の表を表で出し、縦線と区切りの行を出さない（#7682）", () => {
+    act(() => root.render(<ExcerptContent text={"連絡先は次のとおり。\n| 係 | 内線 |\n| --- | --- |\n| 受付 | 1201 |"} />));
+    expect(Array.from(container.querySelectorAll("th")).map((cell) => cell.textContent)).toEqual(["係", "内線"]);
+    expect(Array.from(container.querySelectorAll("tbody td")).map((cell) => cell.textContent)).toEqual(["受付", "1201"]);
+    expect(container.querySelector("p")?.textContent).toBe("連絡先は次のとおり。");
+    expect(container.textContent).not.toMatch(/\||---/);
+  });
+
+  it("カードの 3 行の抜粋は HTML と Markdown の表を「セル / セル」の行にする", () => {
     const item: EvidenceListItem = {
       key: "doc-a:1",
       fileName: "文書 A.pdf",
@@ -150,7 +199,9 @@ describe("ExcerptContent / 根拠のカード", () => {
     };
     act(() => root.render(<EvidenceCard item={item} index={0} />));
     const excerpt = container.querySelector('[data-testid="citation-text"]');
-    expect(excerpt?.textContent).toBe("項目 | 値\n受付&番号 | A B\n期限 | 30 日");
+    expect(excerpt?.textContent).toBe("項目 / 値\n受付&番号 / A B\n期限 / 30 日");
     expect(excerpt?.className).toContain("line-clamp-3");
+    act(() => root.render(<EvidenceCard item={{ ...item, text: "| 係 | 内線 |\n| --- | --- |\n| 受付 | 1201 |" }} index={0} />));
+    expect(container.querySelector('[data-testid="citation-text"]')?.textContent).toBe("係 / 内線\n受付 / 1201");
   });
 });

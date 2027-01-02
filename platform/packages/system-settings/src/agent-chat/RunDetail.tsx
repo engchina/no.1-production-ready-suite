@@ -56,7 +56,7 @@ import { useRunTraceProgress } from "./run-trace-progress";
 import { isCommandTool, JsonPreview, ToolCallArguments } from "./shared";
 import { approvalStatusView, artifactKindView, permissionView, policyDecisionView, runStatusView, stepStatusView } from "./status-labels";
 import { TaskSteps } from "./TaskSteps";
-import { deletedUserLabel } from "../users-roles/userDisplayName";
+import { actorDisplayName, deletedUserLabel } from "../users-roles/userDisplayName";
 import { toolProgressTable } from "./ToolProgressTable";
 import { type AgentCapabilities, MENU_PERMISSIONS, useAuth } from "./viewer";
 import { type RunEventSourceState } from "./run-event-stream";
@@ -364,7 +364,7 @@ export function RunDetail({
           </>
         }
         feedback={
-          capabilities.admin && run.status === "completed" && answers.length ? (
+          capabilities.admin && run.status === "completed" && answers.length && run.ratable !== false ? (
             <RunDetailSection title={t("run.reviewTitle")} testId="run-review-section">
               {/* 管理者の評価（#774）。Agent 管理の権限で、回答が出た Run に付ける（本人の評価とは別）。 */}
               <AnswerFeedback
@@ -409,6 +409,8 @@ function ApprovalsSection({ run }: { run: RunState }) {
   // 承認の要るツールの呼び出しごとに増えるので、入れ子のスクロールにせず 10 件を超えたら畳む。承認待ちは畳んでも出す（#4636）。
   const approvals = useCollapsedList(run.approvals, { pinned: (approval) => approval.status === "pending" });
   const listId = useId();
+  // 操作の応答の Run には名前が付かない。読み直すまで判断した人の行を出さない（今いる利用者を削除済みと出さない）。
+  const names = run.approval_decider_names;
   return (
     <RunDetailSection title={t("run.section.approvals")} testId="run-approvals-section">
       <ul id={listId} className="grid min-w-0 gap-action">
@@ -419,9 +421,12 @@ function ApprovalsSection({ run }: { run: RunState }) {
           >
             <div className="min-w-0 space-y-text">
               <p className="break-all text-sm font-medium text-fg">{approval.tool_call.name}</p>
-              {approval.decided_by && approval.decided_at ? (
+              {names && approval.decided_by && approval.decided_at ? (
                 <p className="text-xs text-fg-muted">
-                  {t("run.approvalDecidedBy", { name: approval.decided_by, date: formatDateTime(approval.decided_at) })}
+                  {t("run.approvalDecidedBy", {
+                    name: actorDisplayName(approval.decided_by, names[approval.id]) ?? "",
+                    date: formatDateTime(approval.decided_at),
+                  })}
                 </p>
               ) : null}
             </div>

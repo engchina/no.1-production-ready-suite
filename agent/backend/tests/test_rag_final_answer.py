@@ -27,6 +27,7 @@ from app.features.agent.runtime import (
     RunCreateRequest,
     RunState,
     RunStatus,
+    run_ratable,
     runtime_repository,
 )
 from app.features.agent.skills import (
@@ -213,6 +214,39 @@ def test_rag_only_skill_returns_the_rag_answer_without_another_model_turn(
     assert isinstance(evidence.content, dict)
     used = [item["used_in_answer"] for item in DEFAULT_OUTPUTS["rag_chat"]["evidence"]]
     assert [item["cited"] for item in evidence.content["items"]] == used
+
+
+@pytest.mark.parametrize(("questions", "only"), [(2, True), (6, False)])
+def test_rag_clarification_is_marked_only_when_the_card_asks_all_of_it(
+    monkeypatch: MonkeyPatch, mcp: FakeProductMcp, questions: int, only: bool
+) -> None:
+    """RAG の確認だけの返答には、問いが全部カードにあるときだけ印を付ける（#7678）。"""
+    asked = [
+        {
+            "condition_id": f"condition-{index}",
+            "label": f"条件 {index}",
+            "question": f"合成の条件 {index} はどれですか？",
+            "options": ["A", "B"],
+        }
+        for index in range(questions)
+    ]
+    output = deepcopy(DEFAULT_OUTPUTS["rag_chat"])
+    output.update(
+        answer="次を教えてください。", outcome="needs_clarification", clarifications=asked
+    )
+    mcp.outputs["rag_chat"] = output
+    _script(
+        monkeypatch, [function_call("rag__rag_chat", {"query": "合成の質問"}, call_id="call-1")]
+    )
+
+    run = _run([FINAL_SKILL])
+
+    [card] = run.confirmations
+    assert len(card.items) == min(questions, 5)
+    content = _answer(run)
+    assert content["text"] == "次を教えてください。"
+    assert content.get("confirmation_only", False) is only
+    assert not run_ratable(run)
 
 
 def test_rag_citation_lines_are_saved_with_the_evidence_they_point_to(

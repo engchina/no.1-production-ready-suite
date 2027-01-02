@@ -68,6 +68,8 @@ import {
   ApiErrorState,
   apiErrorMessage,
   ChatAttachmentProvider,
+  ChatComposerSettings,
+  chatModelSummary,
   chatAttachmentItems,
   chatAttachmentNoticeItem,
   type ChatAttachmentItem,
@@ -79,7 +81,7 @@ import {
 
 import {
   ChatHistoryTabs,
-  ChatShareButton,
+  useChatShare,
   isSharedChatRef,
   QuestionTemplatePicker,
   SharedChatContent,
@@ -129,7 +131,7 @@ import { t } from "./messages";
 import { ToolCallArguments } from "./shared";
 import { processFailureLabels, runFailure } from "./process-failure";
 import { CAPABILITY_PERMISSIONS, MENU_PERMISSIONS, useAuth, useCapabilities } from "./viewer";
-import { answerNoticeText, answerText, runFileArtifacts } from "./run-artifacts";
+import { answerNoticeText, answerText, isConfirmationOnly, runFileArtifacts } from "./run-artifacts";
 import { TaskSteps } from "./TaskSteps";
 import { toolProgressTable } from "./ToolProgressTable";
 import { runProgressSteps } from "./run-history";
@@ -950,6 +952,11 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
   }
 
   function startNewThread() {
+    // この会話で受け付けなかった質問は、新しい会話で送れるよう空の入力欄に戻す（D-7716）。
+    if (pending?.status === "failed" && !send.variables?.clarificationCancel) {
+      setDraft((current) => (current.trim() ? current : pending.content));
+      attachments.putBack(pendingAttachments.items);
+    }
     leaveThread();
     setThreadId(null);
     // 新しい会話はすぐ書き始められるよう、入力欄へフォーカスする（RAG と同じ）。
@@ -1155,13 +1162,56 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
 
   </>);
 
+  // lg 未満は上端の行を 1 段にするので、業務 Agent を変えられない間（D-7715）は会話名だけを出し、
+  // 業務 Agent は「設定」の先頭に移す（#7676）。一覧を読めないときの失敗と再試行は、上端の行に残す。
+  const agentInSettings =
+    !history.inline && !tryTarget && targetLocked && (agents.isLoading || usableAgents.length > 0);
+  // 業務 Agent の「試す」は、「AI 活用」の権限が無くても使える（#7350）。
+  const templatesAvailable = hasPermission(MENU_PERMISSIONS.questionTemplates);
+  const share = useChatShare({
+    api: chatSharingApi,
+    conversationId: currentThreadId,
+    turnId: lastRunId ?? null,
+    disabled: stoppable || branchSwitch.isPending,
+  });
+  // 出す設定が無ければ、lg 未満では「設定」を置かない。lg 以上は行を畳まないので、いつも渡す。
+  const composerSettings =
+    history.inline || agentInSettings || templatesAvailable || personalAvailable || modelSelection.options.length > 0 || modelSelection.unavailable
+      ? {
+          summary: chatModelSummary(modelSelection, defaultModelName),
+          attention: modelSelection.unavailable,
+          content: (
+            <>
+              {agentInSettings ? targetSelector : null}
+              <div className="flex flex-wrap items-start gap-x-block gap-y-action">
+                {templatesAvailable ? (
+                  <QuestionTemplatePicker
+                    api={questionTemplatesApi}
+                    product="agent"
+                    value={draft}
+                    onInsert={setDraft}
+                    textareaRef={composerRef}
+                    disabled={agentsLoading}
+                  />
+                ) : null}
+                <ChatModelSelect selection={modelSelection} defaultModelName={defaultModelName} disabled={stoppable} />
+                {personalAvailable ? (
+                  <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={stoppable} />
+                ) : null}
+              </div>
+            </>
+          ),
+        }
+      : null;
+  const removable = ownUnavailableThread && currentThreadId ? { id: currentThreadId, title: currentThreadTitle ?? "" } : null;
+
   // 業務 Agent の読み込み中も会話の領域を描く（寸法を予約し、読み込み後に現れて押し下げない。#1153）。
   const chatLayout =
     agentsLoading || selectedAgentId || conversationAgentUnavailable ? (
       // 骨格（履歴のパネル・シート、会話の領域の上端の行・会話の欄・入力欄の領域）は 3 製品共通の ChatLayout（#1161）。
       <ChatAttachmentProvider attachments={attachments.conversation}>
       <ChatLayout
-        targetSelector={tryTarget ? undefined : targetSelector}
+        targetSelector={tryTarget || agentInSettings ? undefined : targetSelector}
         embedded={Boolean(tryTarget)}
         history={history}
         historyTitle={t("chat.threads.title")}
@@ -1175,30 +1225,20 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
         conversationTitleLoading={Boolean(currentThreadId)}
         download={
           // 他の利用者の会話と「試す」では出さない（持ち主だけ。#7302）。空の会話・回答の作成中は押せない。
-          (readOnlyThread && !ownUnavailableThread) || tryTarget ? null : (
-            <ChatDownloadMenu
-              scope="conversation"
-              disabled={!currentThreadId || !lastRunId || stoppable || branchSwitch.isPending}
-              onDownload={(format) => agentApi.exportThread(currentThreadId ?? "", lastRunId ?? "", format)}
-            />
-          )
+          (readOnlyThread && !ownUnavailableThread) || tryTarget
+            ? null
+            : {
+                disabled: !currentThreadId || !lastRunId || stoppable || branchSwitch.isPending,
+                onDownload: (format) => agentApi.exportThread(currentThreadId ?? "", lastRunId ?? "", format),
+              }
         }
         remove={
           // 会話の履歴に並ばないので、履歴の行と同じ「削除」を上端の行に出す（D-7699）。
-          ownUnavailableThread && currentThreadId
-            ? historyActions.renderActions({ id: currentThreadId, title: currentThreadTitle ?? "" })
-            : undefined
+          removable && { button: historyActions.renderActions(removable), action: historyActions.deleteAction(removable) }
         }
         share={
           // 自分の会話だけ。押せない間は「ダウンロード」と同じ。
-          readOnlyThread || tryTarget || !hasPermission(CAPABILITY_PERMISSIONS.chatShare) ? null : (
-            <ChatShareButton
-              api={chatSharingApi}
-              conversationId={currentThreadId}
-              turnId={lastRunId ?? null}
-              disabled={stoppable || branchSwitch.isPending}
-            />
-          )
+          readOnlyThread || tryTarget || !hasPermission(CAPABILITY_PERMISSIONS.chatShare) ? null : share
         }
         newConversation={{
           label: t("chat.threads.new"),
@@ -1226,22 +1266,25 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
             {readOnlyThread ? (
               // 閲覧だけの会話（#3244）。入力欄の代わりに 3 製品共通の ChatReadOnlyNotice を出し、回答の作成中・
               // 承認待ちなら停止だけを置く。
-              <ChatReadOnlyNotice
-                // 業務 Agent が削除された・使えない会話（#3356）は、その理由と続け方を出す。
-                labels={
-                  conversationAgentUnavailable
-                    ? { title: t("chat.agentUnavailable.title"), message: t(ownUnavailableThread ? "chat.agentUnavailable.ownMessage" : "chat.agentUnavailable.message") }
-                    : undefined
-                }
-                testIdPrefix={conversationAgentUnavailable ? "chat-agent-unavailable" : undefined}
-                onStop={stoppable ? stop : undefined}
-                stopping={cancel.isPending}
-                footer={
-                  cancel.error ? (
-                    <ApiErrorBanner error={cancel.error} fallback={t("chat.stopFailed")} testId="chat-stop-error" />
-                  ) : null
-                }
-              />
+              <>
+                {agentInSettings ? <ChatComposerSettings content={targetSelector} /> : null}
+                <ChatReadOnlyNotice
+                  // 業務 Agent が削除された・使えない会話（#3356）は、その理由と続け方を出す。
+                  labels={
+                    conversationAgentUnavailable
+                      ? { title: t("chat.agentUnavailable.title"), message: t(ownUnavailableThread ? "chat.agentUnavailable.ownMessage" : "chat.agentUnavailable.message") }
+                      : undefined
+                  }
+                  testIdPrefix={conversationAgentUnavailable ? "chat-agent-unavailable" : undefined}
+                  onStop={stoppable ? stop : undefined}
+                  stopping={cancel.isPending}
+                  footer={
+                    cancel.error ? (
+                      <ApiErrorBanner error={cancel.error} fallback={t("chat.stopFailed")} testId="chat-stop-error" />
+                    ) : null
+                  }
+                />
+              </>
             ) : (
               <ChatComposer
                 id="chat-composer"
@@ -1252,36 +1295,19 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
                 onStop={stop}
                 running={stoppable}
                 submitBlocked={composerBlocked || threadLoading || threadFailed || modelSelection.unavailable}
+                settings={composerSettings}
                 options={
-                  <>
-                  <div className="flex flex-wrap items-start gap-x-block gap-y-action">
-                    {/* 業務 Agent の「試す」は、「AI 活用」の権限が無くても使える（#7350）。 */}
-                    {hasPermission(MENU_PERMISSIONS.questionTemplates) ? (
-                      <QuestionTemplatePicker
-                        api={questionTemplatesApi}
-                        product="agent"
-                        value={draft}
-                        onInsert={setDraft}
-                        textareaRef={composerRef}
-                        disabled={agentsLoading}
-                      />
-                    ) : null}
-                    <ChatModelSelect selection={modelSelection} defaultModelName={defaultModelName} disabled={stoppable} />
-                    {personalAvailable ? (
-                      <PersonalDocumentsSwitch checked={includePersonal} onChange={setIncludePersonal} disabled={stoppable} />
-                    ) : null}
-                  </div>
                   <SelectedFiles
                     selection={selectedFiles}
                     onChange={setSelectedFiles}
                     disabled={stoppable}
                     onEmpty={() => composerRef.current?.focus()}
                   />
-                  </>
                 }
                 disabled={agentsLoading}
                 label={t("chat.composer.label")}
                 placeholder={t("chat.composer.placeholder")}
+                narrowPlaceholder={t("chat.composer.narrowPlaceholder")}
                 sendLabel={t("chat.send")}
                 stopLabel={t("chat.stop")}
                 sendTestId="chat-send"
@@ -1597,6 +1623,7 @@ function RunChatTurn({
   onProgressTerminal: () => void;
 }) {
   const answer = answerText(run.artifacts);
+  const ratable = run.status === "completed" && Boolean(answer) && run.ratable !== false;
   const scopeSummary = runFileScope(run);
   // 「選んだファイル」の質問は、送り直しと違う文にする（D-7188）。
   const scopeLabel =
@@ -1656,7 +1683,8 @@ function RunChatTurn({
     [progressEvents, progressSteps, run]
   );
 
-  const originalBody = answer ? (
+  // 確認の問いだけの本文は、同じ問いのカードを出す間は重ねない。カードが消えた後は、何を聞いたかを本文で残す（#7678）。
+  const originalBody = answer && !(confirmation && isConfirmationOnly(run.artifacts)) ? (
 <ChatAnswerBody
             testId={`chat-answer-body-${run.id}`}
             actions={
@@ -1943,9 +1971,9 @@ function RunChatTurn({
           }
           feedback={
             <>
-            {run.status === "completed" && answer && hasRagAnswer(run) ? (
+            {ratable && hasRagAnswer(run) ? (
               <RagAnswerReview key={run.id} run={run} readOnly={!canRate} onSaved={onFeedbackSaved} fileScope={canRate ? fileScope : null} />
-            ) : canRate && run.status === "completed" && answer ? (
+            ) : canRate && ratable ? (
               <AnswerFeedback runId={run.id} current={run.feedback ?? null} onSaved={onFeedbackSaved} />
             ) : null}
             {canRate ? <UndeliveredFeedback run={run} onSaved={onFeedbackSaved} /> : null}
