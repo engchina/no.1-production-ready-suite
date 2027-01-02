@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import threading
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
@@ -514,6 +515,62 @@ def _extract_select_statement(text: str) -> str:
 def _quote_identifier(identifier: str) -> str:
     escaped = identifier.replace('"', '""')
     return f'"{escaped}"'
+
+
+def tabular_table_ddl(table_name: str, columns: Sequence[CsvImportColumn]) -> list[str]:
+    """取り込む表の DDL（プレビューと実行で共通。#7689）。
+
+    見出しと列名が違う列は、元の見出しを列のコメントに残す。Oracle の上限（4000 バイト）で切る。
+    """
+    table = _quote_identifier(table_name)
+    definitions = ", ".join(
+        f"{_quote_identifier(column.column_name)} {column.data_type}" for column in columns
+    )
+    statements = [f"CREATE TABLE {table} ({definitions})"]
+    for column in columns:
+        header = column.source_name.strip()
+        if header.upper() == column.column_name:
+            continue
+        comment = header.encode()[:4000].decode(errors="ignore").replace("'", "''")
+        statements.append(
+            f"COMMENT ON COLUMN {table}.{_quote_identifier(column.column_name)} IS '{comment}'"
+        )
+    return statements
+
+
+def match_tabular_columns(
+    columns: Sequence[CsvImportColumn], table_columns: Sequence[tuple[str, str]]
+) -> dict[str, CsvImportColumn]:
+    """取込先の表の列（名前・コメント）とファイルの列を突き合わせる（プレビューと実行で共通）。
+
+    見出しそのものの名前 → 列のコメント（元の見出し）→ 自動で付けた名前の順に合わせる。自動の
+    名前（`COLUMN_2` など）は位置から付くので最後にする。同じコメントの列が 2 つあれば使わない。
+    """
+    comments = Counter(comment.strip().upper() for _name, comment in table_columns)
+    matched: dict[str, CsvImportColumn] = {}
+    remaining = list(columns)
+
+    def match(
+        table_key: Callable[[str, str], str], file_key: Callable[[CsvImportColumn], str]
+    ) -> None:
+        for name, comment in table_columns:
+            key = table_key(name, comment)
+            hit = next((column for column in remaining if key and file_key(column) == key), None)
+            if name not in matched and hit is not None:
+                matched[name] = hit
+                remaining.remove(hit)
+
+    def header(column: CsvImportColumn) -> str:
+        return column.source_name.strip().upper()
+
+    def unique_comment(_name: str, comment: str) -> str:
+        key = comment.strip().upper()
+        return key if comments[key] == 1 else ""
+
+    match(lambda name, _comment: name.upper(), header)
+    match(unique_comment, header)
+    match(lambda name, _comment: name.upper(), lambda column: column.column_name.upper())
+    return matched
 
 
 def _quote_object_identity(identity: OracleObjectIdentity) -> str:
@@ -2336,10 +2393,7 @@ class OracleNl2SqlAdapter:
         normalized_mode = mode.strip().lower()
         if normalized_mode not in {"create", "replace", "append", "truncate"}:
             raise OracleAdapterError(f"未対応 import mode です: {mode}")
-        column_defs = ", ".join(
-            f"{_quote_identifier(column.column_name)} {column.data_type}" for column in columns
-        )
-        ddl = f"CREATE TABLE {quoted_table} ({column_defs})"
+        create_sql, *comment_sqls = tabular_table_ddl(safe_table, columns)
         bind_names = [f"c{index}" for index, _column in enumerate(columns)]
         insert_sql = (
             f"INSERT INTO {quoted_table} "  # nosec B608
@@ -2385,8 +2439,14 @@ class OracleNl2SqlAdapter:
             if normalized_mode in {"replace", "create"}:
                 if normalized_mode == "replace":
                     self._drop_best_effort(cursor, f"DROP TABLE {quoted_table} PURGE", {})
-                self._execute_plsql_like(cursor, ddl, {})
+                self._execute_plsql_like(cursor, create_sql, {})
                 created_table = True
+                try:
+                    for comment_sql in comment_sqls:
+                        self._execute_plsql_like(cursor, comment_sql, {})
+                except OracleAdapterError:
+                    cleanup_created_table()
+                    raise
             elif normalized_mode == "truncate":
                 # TRUNCATE は暗黙 commit されるため、後続 INSERT 失敗時に既存行を戻せない。
                 # DELETE と INSERT を同一 transaction に置き、全件成功時だけ commit する。
@@ -2431,7 +2491,7 @@ class OracleNl2SqlAdapter:
             "table_name": safe_table,
             "row_count": len(bind_rows),
             "mode": normalized_mode,
-            "ddl": ddl,
+            "ddl": ";\n".join([create_sql, *comment_sqls]),
             "insert_sql": insert_sql,
         }
 
@@ -2622,7 +2682,7 @@ class OracleNl2SqlAdapter:
     ) -> dict[str, Any]:
         """既存テーブルへ CSV 行を投入する(SQL Assist upload_csv_data の再マップ)。
 
-        CSV 列名とテーブル列名を大文字比較でマッチングし、行ごとに INSERT して
+        CSV の見出しをテーブルの列名・列のコメントと突き合わせ、行ごとに INSERT して
         エラー先頭 5 件を収集する。追記は成功 1 件以上で commit、全置換は全件成功時だけ
         DELETE と INSERT を commit する。
         """
@@ -2632,28 +2692,33 @@ class OracleNl2SqlAdapter:
         with self.connection() as conn, conn.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT column_name, data_type
-                FROM all_tab_columns
-                WHERE owner = :owner AND table_name = :table_name
-                ORDER BY column_id
+                SELECT c.column_name, c.data_type, m.comments
+                FROM all_tab_columns c
+                LEFT JOIN all_col_comments m
+                  ON m.owner = c.owner
+                 AND m.table_name = c.table_name
+                 AND m.column_name = c.column_name
+                WHERE c.owner = :owner AND c.table_name = :table_name
+                ORDER BY c.column_id
                 """,
                 {"owner": identity.owner, "table_name": safe_table},
             )
-            table_columns = [(str(row[0] or ""), str(row[1] or "")) for row in cursor.fetchall()]
+            table_columns = [
+                (str(row[0] or ""), str(row[1] or ""), str(row[2] or ""))
+                for row in cursor.fetchall()
+            ]
             if not table_columns:
                 raise OracleAdapterError(
                     f"{identity.qualified_name}: テーブルが見つからないか列がありません。"
                 )
-            csv_by_upper: dict[str, CsvImportColumn] = {}
-            for column in columns:
-                for key in (column.source_name.strip().upper(), column.column_name.upper()):
-                    if key and key not in csv_by_upper:
-                        csv_by_upper[key] = column
-            matched: list[tuple[str, str, CsvImportColumn]] = []
-            for name, data_type in table_columns:
-                csv_column = csv_by_upper.get(name.upper())
-                if csv_column is not None:
-                    matched.append((name, data_type, csv_column))
+            hits = match_tabular_columns(
+                columns, [(name, comment) for name, _type, comment in table_columns]
+            )
+            matched = [
+                (name, data_type, hits[name])
+                for name, data_type, _comment in table_columns
+                if name in hits
+            ]
             if not matched:
                 raise OracleAdapterError(
                     "CSV の列名がテーブルの列名と一致しません。ヘッダ行を確認してください。"

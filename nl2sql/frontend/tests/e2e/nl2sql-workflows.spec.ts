@@ -1281,10 +1281,10 @@ async function mockNl2SqlApi(page: Page): Promise<MockApiState> {
       sheet_name: state.importTabularPayload.sheet_name ?? "",
       mode: state.importTabularPayload.mode ?? "create",
       columns: [
-        { source_name: "ORDER_ID", column_name: "ORDER_ID", data_type: "NUMBER", nullable: false },
+        { source_name: "ORDER_ID", column_name: "ORDER_ID", default_column_name: "ORDER_ID", data_type: "NUMBER", nullable: false },
         {
           source_name: "ORDER_NAME",
-          column_name: "ORDER_NAME",
+          column_name: "ORDER_NAME", default_column_name: "ORDER_NAME",
           data_type: "VARCHAR2(4 CHAR)",
           nullable: true,
         },
@@ -14295,8 +14295,8 @@ test("Excel/CSV取込はSheet不一致をエラーで止め旧結果を残さな
         sheet_name: "Sheet1",
         mode: "create",
         columns: [
-          { source_name: "A", column_name: "A", data_type: "NUMBER", nullable: true },
-          { source_name: "B", column_name: "B", data_type: "NUMBER", nullable: true },
+          { source_name: "A", column_name: "A", default_column_name: "A", data_type: "NUMBER", nullable: true },
+          { source_name: "B", column_name: "B", default_column_name: "B", data_type: "NUMBER", nullable: true },
         ],
         row_count: 2,
         executed: !payload.preview,
@@ -14381,8 +14381,8 @@ test("Excel/CSV取込はDB構造再取得を待たず結果を実行枠下に表
       sheet_name: "",
       mode: payload.mode ?? "create",
       columns: [
-        { source_name: "ORDER_ID", column_name: "ORDER_ID", data_type: "NUMBER", nullable: false },
-        { source_name: "ORDER_NAME", column_name: "ORDER_NAME", data_type: "VARCHAR2(4 CHAR)", nullable: true },
+        { source_name: "ORDER_ID", column_name: "ORDER_ID", default_column_name: "ORDER_ID", data_type: "NUMBER", nullable: false },
+        { source_name: "ORDER_NAME", column_name: "ORDER_NAME", default_column_name: "ORDER_NAME", data_type: "VARCHAR2(4 CHAR)", nullable: true },
       ],
       row_count: 1,
       executed: true,
@@ -14477,7 +14477,7 @@ test("Excel/CSV取込後の差分同期不整合はDB構造再取得CTAを表示
       sheet_name: "",
       mode: payload.mode ?? "create",
       columns: [
-        { source_name: "ORDER_ID", column_name: "ORDER_ID", data_type: "NUMBER", nullable: false },
+        { source_name: "ORDER_ID", column_name: "ORDER_ID", default_column_name: "ORDER_ID", data_type: "NUMBER", nullable: false },
       ],
       row_count: 1,
       executed: true,
@@ -16895,7 +16895,7 @@ test("テーブル取込中は対象とファイルの変更を停止し失敗�
   await expect(consent).toHaveValue("ADMIN_EXECUTE");
   await page.unroute("**/api/nl2sql/db-admin/import-tabular");
   await page.route("**/api/nl2sql/db-admin/import-tabular", (route) => fulfillJson(route, {
-    columns: [{ source_name: "ID", column_name: "ID", data_type: "NUMBER", nullable: true }],
+    columns: [{ source_name: "ID", column_name: "ID", default_column_name: "ID", data_type: "NUMBER", nullable: true }],
     executed: true, table_name: "IMPORTED_ORDERS", owner: "APP", qualified_name: "APP.IMPORTED_ORDERS", row_count: 1, mode: "create", warnings: [],
     ddl: "CREATE TABLE IMPORTED_ORDERS (ID NUMBER)", insert_sql: "INSERT INTO IMPORTED_ORDERS VALUES (1)", sample_rows: [{ ID: 1 }],
   }));
@@ -18626,7 +18626,7 @@ test("Select AI Credential が無いと合成データの生成開始を止め�
 });
 
 
-test("新規テーブル取込は編集した型を再プレビューしてから実行する", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("新規テーブル取込は編集した列名と型を再プレビューしてから実行する", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const api = await mockNl2SqlApi(page);
   await mockTabularPreview(page);
   const submitted: Record<string, unknown>[] = [];
@@ -18644,9 +18644,21 @@ test("新規テーブル取込は編集した型を再プレビューしてか�
   await panel.getByTestId("table-import-preview-button").click();
   await expect(panel.getByTestId("table-import-result-panel")).toContainText('CREATE TABLE "TABLE_A"');
   await expect(execute).toBeEnabled();
-  await panel.getByLabel("ID", { exact: true }).fill("VARCHAR2(1000 CHAR)");
+  await panel.getByLabel("「ID」の型").fill("VARCHAR2(1000 CHAR)");
   await expect(execute).toBeDisabled();
-  await panel.getByTestId("table-import-preview-button").click();
+  // 列名にできない見出しの列は、名前を直してから取り込める（#7689）。
+  const preview = panel.getByTestId("table-import-preview-button");
+  const columnName = panel.getByLabel("「氏名」の列名");
+  await expect(columnName).toHaveValue("COLUMN_2");
+  await columnName.fill("氏名");
+  await expect(panel.getByText("英字で始まる英数字と _ の 128 文字以内で入力してください。")).toBeVisible();
+  await expect(preview).toBeDisabled();
+  await columnName.fill("id");
+  await expect(panel.getByText("ほかの列と同じ名前です。")).toHaveCount(2);
+  await columnName.fill("employee_name");
+  await preview.click();
+  await expect(columnName).toHaveValue("EMPLOYEE_NAME");
+  await expect(panel.getByTestId("table-import-result-panel")).toContainText("COMMENT ON COLUMN");
   await expect(panel.getByTestId("table-import-result-panel")).toContainText("VARCHAR2(1000 CHAR)");
   await expect(execute).toBeEnabled();
   expect(submitted).toHaveLength(2);
@@ -18656,7 +18668,8 @@ test("新規テーブル取込は編集した型を再プレビューしてか�
   await expectNoHorizontalScroll(page);
   await execute.click();
   await expect.poll(() => api.importTabularPayload?.preview).toBe(false);
-  expect(api.importTabularPayload?.column_types).toEqual({ ID: "VARCHAR2(1000 CHAR)" });
+  expect(api.importTabularPayload?.column_types).toEqual({ ID: "VARCHAR2(1000 CHAR)", COLUMN_2: "VARCHAR2(40 CHAR)" });
+  expect(api.importTabularPayload?.column_names).toEqual({ ID: "ID", COLUMN_2: "EMPLOYEE_NAME" });
 });
 
 test("SQL 生成の処理の経過は span の木で、段の中のモデルの呼び出しを入れ子で出し、Trace ID を処理の詳細に出す (#3226)", { tag: "@responsive" }, async ({ page }, testInfo) => {

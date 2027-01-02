@@ -1198,6 +1198,8 @@ export interface SyntheticDataResultsData {
 export interface CsvImportColumn {
   source_name: string;
   column_name: string;
+  /** 見出しから自動で付けた列名。`column_names`・`column_types` の key に使う。 */
+  default_column_name: string;
   data_type: string;
   nullable: boolean;
 }

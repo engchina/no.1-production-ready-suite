@@ -60,6 +60,7 @@ from app.features.nl2sql.oracle_adapter import (
     _domain_column_type,
     _flexible_date_value,
     _normalize_select_ai_object_list,
+    tabular_table_ddl,
 )
 from app.features.nl2sql.router import db_admin_import_tabular, db_admin_upload_csv
 from app.features.nl2sql.service import (
@@ -4336,9 +4337,9 @@ def test_import_tabular_infers_explicit_char_semantics_for_japanese() -> None:
     assert warnings == []
     assert rows == [{"ID": "1", "NAME": "株式会社架空"}]
     assert [column.data_type for column in columns] == ["NUMBER", "VARCHAR2(255 CHAR)"]
-    assert service._csv_import_ddl("TEST_TABLE", columns) == (
+    assert tabular_table_ddl("TEST_TABLE", columns) == [
         'CREATE TABLE "TEST_TABLE" ("ID" NUMBER, "NAME" VARCHAR2(255 CHAR))'
-    )
+    ]
 
 
 def test_import_tabular_rejects_text_over_varchar2_char_limit() -> None:
@@ -4634,7 +4635,7 @@ def test_upload_csv_truncate_insert_uses_delete_and_rolls_back_on_insert_errors(
     class _Cursor:
         def __init__(self) -> None:
             self.executed: list[str] = []
-            self._metadata = [("ID", "VARCHAR2")]
+            self._metadata = [("ID", "VARCHAR2", None)]
 
         def __enter__(self) -> _Cursor:
             return self

@@ -1006,6 +1006,8 @@ class DbAdminImportTabularRequest(AdminExecutionConfirmation):
     mode: str = "create"
     preview: bool = False
     column_types: dict[str, str] = Field(default_factory=dict)
+    column_names: dict[str, str] = Field(default_factory=dict)
+    """自動で付けた列名 → 利用者が直した列名。"""
 
     @field_validator("column_types")
     @classmethod
@@ -3216,6 +3218,8 @@ class CsvImportColumn(BaseModel):
 
     source_name: str
     column_name: str
+    default_column_name: str = ""
+    """見出しから自動で付けた列名。`column_names`・`column_types` の key に使う（#7689）。"""
     data_type: str
     nullable: bool = True
 
