@@ -478,7 +478,7 @@ test("新しい業務ガイドを入力して、保存・公開できる", { tag
   await expect(page.getByRole("button", { name: "パスワードの再設定（社内） を編集" })).toBeVisible();
 });
 
-test("資料を選び、頁かシートと行を入れて保存できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
+test("資料を選び、ページかシートと行を入れて保存できる", { tag: "@responsive" }, async ({ page }, testInfo) => {
   const api = await openSupportGuides(page, [publishedGuide()]);
   const editor = await openGuide(page);
   const step = editor.getByRole("listitem", { name: "手順 1" });
@@ -487,22 +487,22 @@ test("資料を選び、頁かシートと行を入れて保存できる", { tag
   expect(api.candidateQueries.at(-1)).toEqual({ limit: "100", offset: "0" });
   expect(api.documentRequests).toEqual([]);
 
-  await step.getByLabel("頁").fill("五頁");
+  await step.getByLabel("ページ").fill("五頁");
   await editor.getByRole("button", { name: "保存", exact: true }).click();
   await expect(step.getByText("「3-5, 8」の形で入れてください。")).toBeVisible();
-  await expect(step.getByLabel("頁")).toBeFocused();
-  // エラーが出ても、削除は頁の入力欄の行に置く（#7704）。
-  const pagesBox = (await step.getByLabel("頁").boundingBox())!;
+  await expect(step.getByLabel("ページ")).toBeFocused();
+  // エラーが出ても、削除はページの入力欄の行に置く（#7704）。
+  const pagesBox = (await step.getByLabel("ページ").boundingBox())!;
   const removeBox = (await step
     .getByTestId("support-guide-reference")
-    .filter({ has: page.getByLabel("頁") })
+    .filter({ has: page.getByLabel("ページ") })
     .getByRole("button")
     .boundingBox())!;
   expect(Math.abs(removeBox.y + removeBox.height / 2 - (pagesBox.y + pagesBox.height / 2))).toBeLessThanOrEqual(2);
   const referenceBox = (await step.getByTestId("support-guide-reference").first().boundingBox())!;
   expect(removeBox.x + removeBox.width).toBeLessThan(referenceBox.x + referenceBox.width);
 
-  await step.getByLabel("頁").fill("３〜５、8");
+  await step.getByLabel("ページ").fill("３〜５、8");
   // 直した欄のエラーは、保存し直さなくても消える。
   await expect(step.getByText("「3-5, 8」の形で入れてください。")).toHaveCount(0);
   await step.getByLabel("シートと行").fill("品目!2-10");

@@ -9,4 +9,5 @@
 - 方針で実行できない文: ALTER SYSTEM、ALTER DATABASE、SHUTDOWN / STARTUP、CREATE / ALTER / DROP USER、DROP TABLESPACE、ALTER SESSION、
 COMMIT / ROLLBACK、動的 SQL、外部への通信・ファイル・ジョブのパッケージ、NL2SQL_ / PLATFORM_ / RAG_ / AGENT_ で始まる表。
 
+- 実行は、DML も成功すると確定（commit）して元に戻せません。実行した後に ROLLBACK で戻す方法は書きません。
 - previous_attempts の SQL はすべて失敗しています。同じ SQL・同じ方針を繰り返さず、失敗の理由を踏まえた別の方針にしてください。別の方針がなければ、conclusion に理由と代わりの方法を書いてください。

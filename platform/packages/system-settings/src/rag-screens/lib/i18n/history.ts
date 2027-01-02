@@ -41,6 +41,7 @@ export const historyJa = {
   "history.graph.closeProof": "経路と原文を閉じる",
   "history.graph.expired": "閲覧範囲または公開内容が変わったため、検索時の経路と原文を表示できません。",
   "history.graph.failed": "経路と原文を取得できませんでした。しばらくしてから再試行してください。",
+  "history.graph.unbuilt": "Graph が未構築のナレッジベースは含みません。",
   "history.graph.note": "件数は検索時の記録です。原文や図は Graph 検索で確認してください。",
   "history.surface.wiki": "Wiki 検索",
   "history.status.success": "完了",

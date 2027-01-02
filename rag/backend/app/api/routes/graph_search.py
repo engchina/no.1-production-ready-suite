@@ -166,6 +166,7 @@ async def _explore(
         data=GraphDisplayResult(
             **dict(response.data),
             source_labels=response.data._source_labels,
+            unbuilt_kb_ids=response.data._unbuilt,
             total=response.data._total,
             next_limit=response.data._next_limit,
             files=response.data._files,
@@ -237,6 +238,7 @@ async def _retrieve(
             "paths": len(result.paths),
             "max_hops": max((len(path.edges) for path in result.paths), default=0),
             "partial": result.partial,
+            "unbuilt": bool(result._unbuilt),
             "truncated": result.truncated,
             "diagnostics": _diagnostics(result).model_dump(),
         }
@@ -253,6 +255,7 @@ async def _retrieve(
 
 def _details(graph: AuthorizedGraph, result: GraphSearchResult) -> GraphSearchResult:
     # 詳細は閲覧画面だけに添える。順位と回答には渡さない。
+    result._unbuilt = list(graph.unbuilt)
     if graph.partial or result.partial:
         return result
     if not getattr(graph, "labels", None):
@@ -500,6 +503,7 @@ async def kb_find(
         return GraphDisplayResult(
             **dict(result),
             source_labels=result._source_labels,
+            unbuilt_kb_ids=result._unbuilt,
             total=len(hits) + found.waiting,
             next_limit=min(limit + step, most) if found.waiting and limit < most else None,
             max_nodes=most,

@@ -16,6 +16,7 @@ from pr_backend_core.chat_progress import fold_chat_progress_events
 from pr_system_settings.audit_log.records import AuditLogEntry
 from trace_span_fake import TraceTable, trace_table  # noqa: F401 - fixture
 
+from app.features.nl2sql import db_admin_chat
 from app.features.nl2sql.db_admin_chat import (
     forbidden_statement_error,
     select_context_tables,
@@ -1143,3 +1144,12 @@ def trace_body_enabled() -> Iterator[None]:
 
     with call_content_policy(lambda: True):
         yield
+
+
+@pytest.mark.parametrize("name", ["SYSTEM_PROMPT", "ANALYSIS_SYSTEM_PROMPT"])
+def test_prompts_state_that_dml_is_committed_on_success(name: str) -> None:
+    """DML も実行と同時に確定することを渡す（後で ROLLBACK できると説明させない。#7687）。"""
+
+    prompt = getattr(db_admin_chat, name)
+    assert "DML も成功すると確定（commit）" in prompt
+    assert "元に戻せるか" not in prompt

@@ -158,7 +158,7 @@ test("言語資源の上書き（検索・回答の項目だけ）を検索・�
   await expect(cause).toHaveValue("なぜ\n原因");
   await cause.fill("なぜ\n原因\n理屈");
   await expect(section.getByText("上書き 1 項目")).toBeVisible();
-  await expect(section.getByText("全体の値から変更")).toBeVisible();
+  await expect(section.getByText("全体の既定から変更")).toBeVisible();
   await page.getByRole("textbox", { name: "説明", exact: true }).fill("全社共通の検索設定");
   await page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true }).click();
   await expect
@@ -203,7 +203,7 @@ for (const viewport of [
       "業務ガイドを使用する",
       // Wiki の検索の経路（#4941）。KB の構築とは別の指定。
       "Wiki を使用する",
-      "グラフ検索を使用する",
+      "Graph 検索を使用する",
     ]);
     await expect(settings.getByRole("heading", { name: "検索インデックス" })).toHaveCount(0);
     // 品質評価は検索・回答プロファイルで上書きしない(評価はグローバル設定だけで決まる。#301)。
@@ -214,7 +214,7 @@ for (const viewport of [
     // 回答エンジンの選択は削除した(#594)。
     await expect(settings.getByRole("combobox", { name: "回答エンジン" })).toHaveCount(0);
     // 継承 / 上書きを選ぶのは回答モデルの選択欄だけ（文書ごとの根拠上限は画面に出さない。#5443）。
-    await expect(settings.getByRole("button", { name: "グローバル既定を継承" })).toHaveCount(1);
+    await expect(settings.getByRole("button", { name: "全体の既定を継承" })).toHaveCount(1);
     await expect(settings.getByRole("button", { name: "検索・回答プロファイルで上書き" })).toHaveCount(1);
     await expect(settings.getByRole("button", { name: "使わない" })).toHaveCount(0);
     await expect(page.getByLabel("回答の役割・口調")).toHaveCount(0);
@@ -409,7 +409,7 @@ test("Wiki の使用は既定 OFF の単一スイッチで保存・再表示す�
   const save = page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(toggle).toHaveAccessibleDescription(/公開済み Wiki の関連する原文を回答の根拠に加えます/);
-  await expect(toggle).toHaveAccessibleDescription(/RAG 検索では使いません/);
+  await expect(toggle).toHaveAccessibleDescription(/「拡張あり」の RAG 検索・品質評価/);
   await page.getByRole("textbox", { name: "説明", exact: true }).fill("合成の設定の検証用");
   for (const enabled of [true, false]) {
     await toggle.click();
@@ -428,7 +428,7 @@ test("グラフ検索は既定 OFF の単一スイッチで保存・再表示す
   await mockDefaultSearchAnswerProfile(page, (value) => { body = value; });
   await page.goto("/search-answer-profiles?id=bv-default");
   const panel = page.getByTestId("search-answer-profile-graph-search");
-  const toggle = panel.getByRole("switch", { name: "グラフ検索を使用する" });
+  const toggle = panel.getByRole("switch", { name: "Graph 検索を使用する" });
   const save = page.getByRole("group", { name: "確定の操作" }).getByRole("button", { name: "保存", exact: true });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(toggle).toHaveAccessibleDescription(/2 段階までたどり/);
@@ -1990,7 +1990,7 @@ test("固定返信の保存済みBOMは保持し、NEL編集と個別の組み�
   await advanced.getByRole("tab", { name: "回答の表示", exact: true }).click();
   const generic = advanced.getByLabel("回答できないときの確認案内", { exact: true });
   await expect(generic).toHaveValue(unrelated.answer_labels.abstention_guidance);
-  const restore = advanced.getByRole("button", { name: "全体の値に戻す", exact: true });
+  const restore = advanced.getByRole("button", { name: "全体の既定に戻す", exact: true });
   await expect(restore).toHaveCount(1);
   await restore.click();
   await expect(generic).toHaveValue(globalLabels.abstention_guidance);

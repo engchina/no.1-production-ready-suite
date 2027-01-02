@@ -285,10 +285,15 @@ export function GraphResults({ names, files, searching, full, profileId, layers,
   const fill = full && view !== "graph";
   const column = fill ? "flex min-h-0 flex-1 flex-col" : "";
   const region = fill ? "min-h-36 flex-1 max-h-none md:max-h-none" : undefined;
+  // 画面に名前が無いものは出さない。
+  const unbuilt = (loaded.unbuilt_kb_ids ?? []).flatMap((id) => names?.get(id) ?? []);
+  const unbuiltNames = unbuilt.slice(0, 3).join("、");
   // 結果についての案内は 1 つの枠の項目にする（messaging.md §3.4.3）。
   const limits: (CombinedBannerItem | false)[] = [
     result.partial && { id: "partial", severity: "warning", title: t("graph.partial") },
     result.truncated && { id: "truncated", severity: "warning", title: t("graph.truncated") },
+    !!unbuilt.length && { id: "unbuilt", severity: "info", title: t("graph.unbuilt", {
+      names: unbuilt.length > 3 ? t("graph.unbuiltMore", { names: unbuiltNames, count: unbuilt.length - 3 }) : unbuiltNames }) },
   ];
   // 全部を出しきってちょうど上限になったときは案内しない。続きも枝も無ければ、空けても続きは出せない。
   const atLimit = filled && total !== shown;

@@ -490,8 +490,15 @@ export function GeneratedSqlSummary({
         leading={
           <div className="flex flex-wrap items-center gap-action">
             <StatusBadge
-              variant={result.safety.is_safe ? "success" : "danger"}
-              label={result.safety.is_safe ? t("nl2sql.safety.safe") : t("nl2sql.safety.blocked")}
+              // Select AI の SQL は安全確認を省略する（#1523）。確かめていない SQL に「安全」を付けない（#7686）。
+              variant={!result.safety.is_safe ? "danger" : result.safety.safety_checked === false ? "neutral" : "success"}
+              label={t(
+                !result.safety.is_safe
+                  ? "nl2sql.safety.blocked"
+                  : result.safety.safety_checked === false
+                    ? "nl2sql.safety.skipped"
+                    : "nl2sql.safety.safe"
+              )}
             />
           </div>
         }

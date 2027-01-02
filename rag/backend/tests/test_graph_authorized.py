@@ -113,8 +113,19 @@ def test_each_kb_keeps_its_identity_and_excludes_stale_or_missing_versions(db: M
     db.head.side_effect = [head, head, head, head, None, head, {**head, "generation": 2}]
     db.rows.side_effect = [[_row(1)], []] * 3
     graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=["a", "missing", "moved", "b"])
-    assert graph.partial
+    assert graph.partial and graph.unbuilt == ("missing",)
     assert [(n.knowledge_base_id, n.item_id) for n in graph.nodes] == [("a", 1), ("b", 1)]
+
+
+@pytest.mark.parametrize("keys", [["missing"], ["a", "missing"]], ids=["only", "mixed"])
+def test_kb_without_a_published_graph_is_not_a_failure(db: Mock, keys: list[str]) -> None:
+    """公開中の Graph が無いことは、読めなかったこと（`partial`）と分ける（#7672）。"""
+    head = db.head.return_value
+    db.head.side_effect = lambda _conn, kb: None if kb == "missing" else head
+    db.rows.side_effect = [[_row(1)], []]
+    graph = auth.load_authorized_graph(Mock(), knowledge_base_ids=keys)
+    assert not graph.partial and graph.unbuilt == ("missing",)
+    assert len(graph.nodes) == len(keys) - 1
 
 
 def test_inaccessible_profile_never_degrades_to_global_scope(
