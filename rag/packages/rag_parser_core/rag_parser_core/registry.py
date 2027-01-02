@@ -46,7 +46,7 @@ from rag_parser_core.extraction import (
     heading_level_from_prefix,
     numbered_heading,
 )
-from rag_parser_core.input_errors import is_invalid_input_error
+from rag_parser_core.input_errors import input_error_code
 from rag_parser_core.language.text import text_patterns
 from rag_parser_core.parsed_table import (
     HEADER_CELL_KEY,
@@ -97,7 +97,7 @@ from rag_parser_core.unstructured_compat import (
     disable_usage_reporting,
     ensure_pi_heif_absent_stub,
 )
-from rag_parser_core.unstructured_source_map import source_format
+from rag_parser_core.unstructured_source_map import group_text_paragraphs, source_format
 
 # 共有 contract 型・定数は result.py(軽量)へ移設済み。registry は実装専用とし、backend が
 # registry を読み込まずに型を参照できるようにする。本モジュール固有の定数のみ残す。
@@ -949,7 +949,7 @@ def _external_adapter_result(
         if backend == "xml_tree_json":
             return _xml_tree_json_adapter_result(source_bytes)
     except Exception as exc:
-        invalid_input = is_invalid_input_error(exc)
+        input_error = input_error_code(exc)
         logger.exception(
             "external parser adapter failed",
             extra={
@@ -958,11 +958,11 @@ def _external_adapter_result(
                 "source_bytes": len(source_bytes),
                 "source_sha256": (source_profile.content_sha256 if source_profile else None),
                 "source_modality": (source_profile.modality.value if source_profile else None),
-                "failure_kind": "invalid_input" if invalid_input else "adapter_error",
+                "failure_kind": input_error or "adapter_error",
             },
         )
-        if invalid_input:
-            return _adapter_fallback_result(backend, f"{backend}_adapter_invalid_input")
+        if input_error:
+            return _adapter_fallback_result(backend, f"{backend}_adapter_{input_error}")
         # 例外の型名を添える(例: ``docling_adapter_failed: ImportError``。#310)。利用者が
         # コンテナのログを開く前に失敗の種類(依存の import 失敗など)を切り分けられるようにする。
         # メッセージは内部情報を含みうるため型名だけにする。
@@ -2316,6 +2316,13 @@ def _unstructured_partition_kwargs(
     )
     extension = (source_profile.extension if source_profile is not None else "") or ""
     kwargs: dict[str, object] = {}
+    if (
+        source_format(extension, normalized_content_type) == "text"
+        or extension == ".eml"
+        or normalized_content_type == "message/rfc822"
+    ):
+        # テキストの本文(.eml のテキストの本文も同じ partition_text で読む)。#7662。
+        kwargs["paragraph_grouper"] = group_text_paragraphs
     if _unstructured_supports_page_breaks(normalized_content_type, extension):
         kwargs["include_page_breaks"] = True
     if _unstructured_supports_table_inference(normalized_content_type, extension):

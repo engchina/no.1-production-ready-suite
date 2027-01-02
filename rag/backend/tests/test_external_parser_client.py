@@ -10,6 +10,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 from PIL import Image
+from pypdf import PdfWriter
 
 from app.clients.external_parser import (
     ExternalParserCallError,
@@ -18,6 +19,7 @@ from app.clients.external_parser import (
     _dots_model_input_size,
     _RenderedPage,
 )
+from app.clients.parser_service import ParserServiceClient, ParserServiceUnavailableError
 from app.config import Settings
 from app.schemas.document import SourceModality, SourceProfile
 from tests.fixtures.synthetic_pdf import text_pdf
@@ -234,6 +236,26 @@ def test_openai_invalid_truncated_and_empty_results_fail_fast(
         )
 
     assert exc_info.value.warning_code == warning_code
+
+
+def test_password_protected_pdf_is_not_reported_as_unreadable() -> None:
+    """外部の解析エンジンでも、パスワードで保護された PDF は破損と別の理由にする(#7661)。"""
+    writer = PdfWriter(clone_from=io.BytesIO(_pdf(1)))
+    writer.encrypt("synthetic", algorithm="RC4-128")
+    data = io.BytesIO()
+    writer.write(data)
+    client = ParserServiceClient(
+        Settings(
+            rag_parser_dots_ocr_api_host="https://dots.example.com",
+            rag_parser_dots_ocr_model="dots-model",
+        )
+    )
+
+    with pytest.raises(ParserServiceUnavailableError) as exc_info:
+        client.runner("dots_ocr", data.getvalue(), _profile(), "application/pdf", fail_fast=True)
+
+    assert exc_info.value.reason == "adapter_password_protected"
+    assert "保護を外した PDF を登録し直してください" in str(exc_info.value)
 
 
 @pytest.mark.parametrize(("status", "sends"), [(400, 1), (503, 3)], ids=["not_retried", "retried"])

@@ -1,12 +1,15 @@
 """実際の Unstructured の要素から section_path を作る回帰（#4741）。版を上げたら確かめる。"""
 
 import io
+from email.message import EmailMessage
 
+import pytest
 from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
+from pypdf import PdfWriter
 from rag_parser_core.extraction import DocumentElement
-from rag_parser_core.registry import _unstructured_adapter_result
+from rag_parser_core.registry import _unstructured_adapter_result, run_external_adapter
 from rag_parser_core.source import SourceModality, SourceProfile
 
 PARAGRAPH = (
@@ -139,3 +142,71 @@ def test_word_auto_numbers_make_headings_and_keep_list_items() -> None:
         ("list", "2. 合成の承認", path),
         ("text", "続く本文です。", path),
     ]
+
+
+SPACED_BODY = "備品の貸出は 月曜日 に 受け付けます 担当は 青空係 です"
+SPACED_TEXT = (
+    f"第1章 総則\n合成の本文です。\n\n第2章 貸出の手続\n{SPACED_BODY}\n\n"
+    "第3章 返却\n合成の返却の本文です。"
+)
+
+
+def _eml(body: str) -> bytes:
+    message = EmailMessage()
+    message["From"] = "sender@example.test"
+    message["Subject"] = "synthetic"
+    message.set_content(body)
+    return message.as_bytes()
+
+
+@pytest.mark.parametrize(
+    ("data", "content_type", "extension", "modality"),
+    [
+        (SPACED_TEXT.encode(), "text/plain", ".txt", "text"),
+        (SPACED_TEXT.encode("cp932"), "text/plain", ".txt", "text"),
+        (SPACED_TEXT.replace("\n", "\r").encode(), "text/plain", ".txt", "text"),
+        (SPACED_TEXT.encode(), "text/x-rst", ".rst", "text"),
+        (_eml(SPACED_TEXT), "message/rfc822", ".eml", "email"),
+    ],
+)
+def test_japanese_lines_with_spaces_keep_the_heading_apart_from_the_body(
+    data: bytes, content_type: str, extension: str, modality: str
+) -> None:
+    """半角空白の多い日本語の行があっても、見出しの行を次の本文とつながない（#7662）。"""
+    elements = _elements(data, content_type, extension, modality)
+    assert [(element.kind, element.text, element.section_path) for element in elements[2:4]] == [
+        ("title", "第2章 貸出の手続", ["第2章 貸出の手続"]),
+        ("text", SPACED_BODY, ["第2章 貸出の手続"]),
+    ]
+    assert [element.text for element in elements if element.kind == "title"] == [
+        "第1章 総則",
+        "第2章 貸出の手続",
+        "第3章 返却",
+    ]
+
+
+def test_english_wrapped_lines_are_still_joined() -> None:
+    """英語だけの段落は、今までどおり折り返しを 1 つの文に戻す。"""
+    source = (
+        "The big red fox is walking\ndown the lane to the river.\n\n"
+        "At the end of the lane\nthe fox met a friendly bear today.\n\n"
+        "• The first synthetic item is\nwrapped here\n• second item"
+    )
+    assert [element.text for element in _elements(source.encode(), "text/plain", ".txt")] == [
+        "The big red fox is walking down the lane to the river.",
+        "At the end of the lane the fox met a friendly bear today.",
+        "The first synthetic item is wrapped here",
+        "second item",
+    ]
+
+
+def test_password_protected_pdf_is_not_reported_as_broken() -> None:
+    """パスワードで保護された PDF は、破損と別の code にする（#7661）。"""
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    writer.encrypt("synthetic", algorithm="RC4-128")
+    data = io.BytesIO()
+    writer.write(data)
+    result = run_external_adapter("unstructured", data.getvalue(), None, "application/pdf")
+    assert result.extraction is None
+    assert result.warnings == ("unstructured_adapter_password_protected",)

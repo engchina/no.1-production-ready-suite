@@ -380,6 +380,53 @@ def test_runner_fail_fast_classifies_invalid_input(
     assert "ファイルが破損しているか" in str(exc_info.value)
 
 
+@pytest.mark.parametrize(
+    ("backend", "warning", "reason", "shown"),
+    [
+        (
+            "docling",
+            "docling_adapter_password_protected",
+            "adapter_password_protected",
+            ("パスワードで保護されている", "保護を外した PDF を登録し直してください"),
+        ),
+        (
+            "unstructured",
+            "unstructured_adapter_password_protected",
+            "adapter_password_protected",
+            ("パスワードで保護されている", "保護を外した PDF を登録し直してください"),
+        ),
+        (
+            "xml_tree_json",
+            "xml_tree_json_unsupported_tree",
+            "xml_tree_json_unsupported_tree",
+            ("tag / attr / children", "この JSON はその形ではない", "「処理レシピ」"),
+        ),
+        (
+            "structured_records_jsonl",
+            "structured_records_invalid:unknown_schema@line1",
+            "structured_records_invalid",
+            ("構造化レコードの JSONL だけ", "「処理レシピ」"),
+        ),
+    ],
+)
+def test_runner_fail_fast_explains_input_the_user_can_fix(
+    monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+    warning: str,
+    reason: str,
+    shown: tuple[str, ...],
+) -> None:
+    """利用者が直せる入力の失敗は、解析サービスの応答の code から原因と直し方の文にする(#7661)。"""
+    error = _raise_for_parse_warning(monkeypatch, warning, backend=backend)
+
+    assert error.reason == reason
+    message = str(error)
+    for text in shown:
+        assert text in message
+    assert f"エラーコード: {warning}" in message
+    assert "ログ" not in message
+
+
 def test_source_unsupported_message_lists_supported_formats(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -423,14 +470,14 @@ def test_split_parser_warning(warning: str, expected: tuple[str, str | None]) ->
 
 
 def _raise_for_parse_warning(
-    monkeypatch: pytest.MonkeyPatch, warning: str
+    monkeypatch: pytest.MonkeyPatch, warning: str, *, backend: str = "docling"
 ) -> ParserServiceUnavailableError:
     response = ParseResponse(
         extraction=None,
-        parser_backend="docling",
-        parser_version="docling",
+        parser_backend=backend,
+        parser_version=backend,
         fallback_used=True,
-        template="docling_fallback",
+        template=f"{backend}_fallback",
         warnings=[warning],
     )
 
@@ -438,9 +485,13 @@ def _raise_for_parse_warning(
         return httpx.Response(200, json=response.model_dump(mode="json"))
 
     _install_transport(monkeypatch, httpx.MockTransport(handle))
-    client = ParserServiceClient(Settings(rag_parser_docling_service_url="http://127.0.0.1:18020"))
+    client = ParserServiceClient(
+        Settings().model_copy(
+            update={f"rag_parser_{backend}_service_url": "http://127.0.0.1:18020"}
+        )
+    )
     with pytest.raises(ParserServiceUnavailableError) as exc_info:
-        client.runner("docling", b"%PDF", _profile(), "application/pdf", fail_fast=True)
+        client.runner(backend, b"%PDF", _profile(), "application/pdf", fail_fast=True)
     return exc_info.value
 
 
