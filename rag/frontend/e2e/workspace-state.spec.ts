@@ -293,5 +293,15 @@ test.describe("作業状態の保持", () => {
     await expect(page).toHaveURL(/\/search$/);
     await openFromSidebar(page, "フィードバック");
     await expect(page).toHaveURL(/\/feedback\?period=7&sort=created_at&order=asc&size=50&page=1&rating=not_helpful$/);
+
+    // 詳細を開いたまま離れても、サイドナビからは一覧を開く。「戻る」では詳細に戻る（#7916）。
+    await page.goto("/feedback?period=7&sort=created_at&order=asc&size=50&page=1&rating=not_helpful&feedback=f-1");
+    await openFromSidebar(page, "RAG 検索");
+    await expect(page).toHaveURL(/\/search$/);
+    await openFromSidebar(page, "フィードバック");
+    await expect(page).toHaveURL(/\/feedback\?period=7&sort=created_at&order=asc&size=50&page=1&rating=not_helpful$/);
+    await page.goBack();
+    await page.goBack();
+    await expect(page).toHaveURL(/&feedback=f-1$/);
   });
 });

@@ -11,20 +11,26 @@ function isSearchString(value: unknown): value is string {
  * URL の検索パラメータで絞り込み・並べ替え・ページを持つ画面の作業状態を、
  * サイドナビなどでパラメータなしの URL へ戻ったときにも復元する（workspace-state.md）。
  * 再読込は URL がそのまま残るため、ここでは同じタブ内のページ往復だけを補う。
+ * `omit` は復元しないパラメータ（開いていた詳細。サイドナビからは一覧を開く。#7916）。
  */
 export function RememberedSearchParams({
   field,
+  omit,
   children,
 }: {
   field: WorkspaceField;
+  omit?: string;
   children: ReactNode;
 }) {
   const location = useLocation();
   const saved = location.search ? null : readWorkspace(field, "", isSearchString);
 
   useEffect(() => {
-    if (location.search) writeWorkspace(field, location.search);
-  }, [field, location.search]);
+    if (!location.search) return;
+    const params = new URLSearchParams(location.search);
+    if (omit) params.delete(omit);
+    writeWorkspace(field, `?${params.toString()}`);
+  }, [field, location.search, omit]);
 
   if (saved) {
     return <Navigate to={{ pathname: location.pathname, search: saved, hash: location.hash }} replace />;
