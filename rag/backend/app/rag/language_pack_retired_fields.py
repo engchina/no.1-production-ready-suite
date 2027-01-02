@@ -1,10 +1,12 @@
-"""言語資源の保存データから、廃止した項目を取り除く migration の処理(#4666・#4714・#4668・#4784)。
+"""言語資源の保存データを今の契約の全項目にそろえる migration の処理。
 
-公開版と下書きは全項目のスナップショットで、`build_pack` は余分な項目を拒否する。公開版の
-`content_hash` は全項目から計算するので、項目を消したら計算し直す必要があり、SQL だけでは書けない。
-`ingest_hash` は取込の項目(`ingest=True`)だけから計算する。取込の項目を消した版は `ingest_hash` も
-計算し直し、その版で作った索引・成果物に残した取込 hash も同じ値に書き換える(内容は変わらないので、
-取込済みの文書を「再処理を推奨」にしない)。
+廃止した項目を取り除き(#4666・#4714・#4668・#4784)、足りない項目に組み込みの値を入れる(#7674)。
+公開版と下書きは全項目のスナップショットで、`build_pack` は余分な項目も欠けた項目も拒否する。
+公開版の `content_hash` は全項目から計算するので、項目を変えたら計算し直す必要があり、SQL だけでは
+書けない。`ingest_hash` は取込の項目(`ingest=True`)だけから計算する。取込の項目を消した版は
+`ingest_hash` も計算し直し、その版で作った索引・成果物に残した取込 hash も同じ値に書き換える
+(内容は変わらないので、取込済みの文書を「再処理を推奨」にしない)。取込の項目を入れた版の索引には
+その項目の効果が入っていないので、書き換えない(「再処理を推奨」になる)。
 """
 
 from __future__ import annotations
@@ -13,7 +15,13 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from rag_parser_core.language import build_pack
+from rag_parser_core.language import (
+    DEFAULT_LOCALE,
+    FIELD_SPECS,
+    FieldSpec,
+    build_pack,
+    builtin_pack,
+)
 
 from app.clients import language_pack_release_store as release_store
 
@@ -398,8 +406,34 @@ def without_retired_fields(pack: Mapping[str, Any]) -> dict[str, Any] | None:
     return {k: v for k, v in {**pack, **stripped}.items() if k not in dropped}
 
 
-def _removes_ingest_fields(pack: Mapping[str, Any]) -> bool:
+def _missing_fields(pack: Mapping[str, Any]) -> list[FieldSpec]:
+    """今の契約の項目のうち、保存データに値が無いもの。節の形が違うものは欠けに数えない。"""
+    return [
+        spec
+        for spec in FIELD_SPECS
+        if isinstance(fields := pack.get(spec.section, {}), Mapping)
+        and fields.get(spec.key) is None
+    ]
+
+
+def _current_form(pack: Mapping[str, Any]) -> dict[str, Any] | None:
+    """廃止した項目を除き、足りない項目に組み込みの値を入れた写し。変わらなければ None。"""
+    stripped = without_retired_fields(pack)
+    missing = _missing_fields(pack)
+    if stripped is None and not missing:
+        return None
+    current = dict(pack if stripped is None else stripped)
+    builtin = builtin_pack(str(pack.get("locale") or DEFAULT_LOCALE)).to_dict()
+    for spec in missing:
+        fields = current.get(spec.section, {})
+        current[spec.section] = {**fields, spec.key: builtin[spec.section][spec.key]}
+    return current
+
+
+def _changes_ingest_fields(pack: Mapping[str, Any]) -> bool:
     if _RETIRED_INGEST_SECTIONS & pack.keys():
+        return True
+    if any(spec.ingest for spec in _missing_fields(pack)):
         return True
     return any(
         isinstance(fields := pack.get(section), Mapping) and retired & fields.keys()
@@ -408,12 +442,15 @@ def _removes_ingest_fields(pack: Mapping[str, Any]) -> bool:
 
 
 def _same_ingest_output(pack: Mapping[str, Any]) -> bool:
-    """消した取込の項目で取込の結果が変わらない版か。
+    """消した・入れた取込の項目で取込の結果が変わらない版か。
 
+    取込の項目を入れた版の索引には、その項目の効果が入っていない(#7674)。
     文字の正規化は NFKC に固定したので、NFKC 以外を公開していた版で作った索引は取込の結果が違う。
     その版の索引の取込 hash は付け替えず、「再処理を推奨」のままにする。ほかの消した取込の項目は
     どの処理も読まないので結果を変えない。
     """
+    if any(spec.ingest for spec in _missing_fields(pack)):
+        return False
     symbols = pack.get("symbols")
     return not isinstance(symbols, Mapping) or symbols.get("normalization", "NFKC") == "NFKC"
 
@@ -430,7 +467,7 @@ def _table_exists(connection: Any, table: str) -> bool:
     )
 
 
-def _strip_releases(connection: Any) -> None:
+def _update_releases(connection: Any) -> None:
     from app.clients.oracle import _execute, _fetch_all, _json_bind, _json_input_sizes, _json_loads
 
     table = release_store.RELEASE_TABLE
@@ -441,31 +478,28 @@ def _strip_releases(connection: Any) -> None:
         {},
     ):
         effective = _json_loads(row["effective_json"])
-        stripped = without_retired_fields(effective)
-        if stripped is None:
+        current = _current_form(effective)
+        if current is None:
             continue
         try:
-            # 読むときと同じく、項目を足す前に保存した版の欠けた項目は補って読む。hash は保存して
-            # いた項目だけから計算するので、読むときの照合と一致する(#5476・#5524)。
-            pack = build_pack(stripped, fill_missing=True)
+            pack = build_pack(current)
         except ValueError:
-            # 別の項目の欠けで今の契約では読めない版。本文も hash も書き換えず、そのまま残す
-            # (#5035。本文だけを変えると保存した content_hash と対応しなくなる。
-            # rag/docs/language-pack-current-contract.md: 既存公開版の内容と hash は書き換えない)。
+            # 値の誤りで今の契約では読めない版。本文も hash も書き換えず、そのまま残す
+            # (#5035。本文だけを変えると保存した content_hash と対応しなくなる)。
             logger.warning(
                 "language_pack_retired_fields_release_unreadable",
                 extra={"release_id": row["release_id"]},
             )
             continue
-        # 検索・回答の項目だけを消した版の取込 hash は変わらないので書かない。
-        ingest_hash = pack.ingest_hash if _removes_ingest_fields(effective) else row["ingest_hash"]
+        # 検索・回答の項目だけを変えた版の取込 hash は変わらないので書かない。
+        ingest_hash = pack.ingest_hash if _changes_ingest_fields(effective) else row["ingest_hash"]
         _execute(
             connection,
             f"UPDATE {table} SET effective_json=:effective, content_hash=:content_hash, "
             "ingest_hash=:ingest_hash WHERE release_id=:id",
             {
                 "id": row["release_id"],
-                "effective": _json_bind(stripped),
+                "effective": _json_bind(current),
                 "content_hash": pack.hash,
                 "ingest_hash": ingest_hash,
             },
@@ -512,19 +546,19 @@ def _repoint_ingest_hash(connection: Any, release_id: str, old: str, new: str) -
             )
 
 
-def _strip_draft(connection: Any) -> None:
+def _update_draft(connection: Any) -> None:
     from app.clients.oracle import _execute, _fetch_all, _json_bind, _json_input_sizes, _json_loads
 
     table = release_store.STATE_TABLE
     for row in _fetch_all(
         connection, f"SELECT singleton_id, draft_effective_json FROM {table} FOR UPDATE", {}
     ):
-        stripped = without_retired_fields(_json_loads(row["draft_effective_json"]))
-        if stripped is not None:
+        current = _current_form(_json_loads(row["draft_effective_json"]))
+        if current is not None:
             _execute(
                 connection,
                 f"UPDATE {table} SET draft_effective_json=:effective WHERE singleton_id=:id",
-                {"id": row["singleton_id"], "effective": _json_bind(stripped)},
+                {"id": row["singleton_id"], "effective": _json_bind(current)},
                 input_sizes=_json_input_sizes("effective"),
             )
 
@@ -557,10 +591,14 @@ def _strip_profiles(connection: Any) -> None:
 
 
 def remove_retired_language_pack_fields(connection: Any) -> None:
-    """公開版・下書き・プロファイルの上書きから廃止した項目を除く。表ごとに 1 transaction。"""
+    """公開版・下書きを今の契約の全項目にそろえ、プロファイルの上書きから廃止した項目を除く。
+
+    表ごとに 1 transaction。流し直しても同じ結果になる。項目を足した・廃止したときは、この処理を
+    呼ぶ migration を `oracle_schema.py` に足す。
+    """
     for table, strip in (
-        (release_store.RELEASE_TABLE, _strip_releases),
-        (release_store.STATE_TABLE, _strip_draft),
+        (release_store.RELEASE_TABLE, _update_releases),
+        (release_store.STATE_TABLE, _update_draft),
         (PROFILE_TABLE, _strip_profiles),
     ):
         if _table_exists(connection, table):

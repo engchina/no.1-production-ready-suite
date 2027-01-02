@@ -1,4 +1,4 @@
-"""書き込みは全項目を要求し、保存済みの読み取り(fill_missing)だけ欠けた項目を組み込みで補う。"""
+"""言語資源は書き込みも読み取りも全項目を要求し、hash を全項目から計算する。"""
 
 from copy import deepcopy
 
@@ -33,36 +33,12 @@ def test_retired_sections_are_not_silently_removed_from_saved_pack() -> None:
     assert saved == before
 
 
-@pytest.mark.parametrize("ingest", [True, False])
-def test_fill_missing_uses_builtin_value_and_hashes_only_saved_fields(ingest: bool) -> None:
-    """項目を足す前に保存したもの: 組み込みの値で補い、hash は保存していた項目だけ(#5476)。"""
-    added = next(spec for spec in FIELD_SPECS if spec.ingest is ingest)
+def test_same_content_always_has_the_same_hash() -> None:
+    """公開版・草稿・組み込みのどれから読んでも、hash は全項目から同じ計算で出る(D-7674)。"""
     builtin = builtin_pack()
-    saved = builtin.to_dict()
-    del saved[added.section][added.key]
-    before = deepcopy(saved)
-    pack = build_pack(saved, fill_missing=True)
-    assert pack.value(added.section, added.key) == builtin.value(added.section, added.key)
-    given = tuple(spec for spec in FIELD_SPECS if spec != added)
-    assert pack.hash == _digest(builtin.locale, builtin.sections, given)
+    pack = build_pack(deepcopy(builtin.to_dict()))
+    assert (pack.hash, pack.ingest_hash) == (builtin.hash, builtin.ingest_hash)
+    assert pack.hash == _digest(builtin.locale, builtin.sections, FIELD_SPECS)
     assert pack.ingest_hash == _digest(
-        builtin.locale, builtin.sections, tuple(spec for spec in given if spec.ingest)
+        builtin.locale, builtin.sections, tuple(spec for spec in FIELD_SPECS if spec.ingest)
     )
-    # 取込の項目でない項目を足しても ingest_hash は変わらない。
-    assert (pack.ingest_hash == builtin.ingest_hash) is not ingest
-    assert saved == before
-
-
-def test_fill_missing_still_rejects_invalid_and_unknown_values() -> None:
-    spec = next(item for item in FIELD_SPECS if item.kind.value == "pairs")
-    saved = builtin_pack().to_dict()
-    saved[spec.section][spec.key] = ["合成の誤った組"]
-    saved["answer_labels"]["unknown_key"] = "合成"
-    with pytest.raises(LanguagePackError) as raised:
-        build_pack(saved, fill_missing=True)
-    assert set(raised.value.errors) == {f"{spec.section}.{spec.key}", "answer_labels.unknown_key"}
-
-
-def test_complete_pack_hash_is_unchanged_by_fill_missing() -> None:
-    saved = builtin_pack().to_dict()
-    assert build_pack(saved, fill_missing=True).hash == builtin_pack().hash
