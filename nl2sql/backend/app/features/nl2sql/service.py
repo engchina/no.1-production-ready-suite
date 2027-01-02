@@ -446,6 +446,7 @@ from .oracle_adapter import (
 from .oracle_dialect import OracleConversion
 from .reverse_generation import ReverseStageError, generate_stage
 from .reverse_prompts import (
+    BUSINESS_QUESTION_PROMPT,
     QUESTION_TO_SQL_PROMPT,
     RECONSTRUCTION_SQL_PREFIX,
     STRUCTURE_TO_SQL_PROMPT,
@@ -11012,11 +11013,7 @@ class Nl2SqlService:
                 deadline=deadline,
                 prompt=logical_structure,
                 context=context,
-                system_prompt=stage_prompt(
-                    "business_question",
-                    "指定された JSON Schema に従い、question に自然言語の質問文を入れる。"
-                    "logical_structure プレースホルダーは入力本文を参照する。",
-                )
+                system_prompt=BUSINESS_QUESTION_PROMPT
                 + (
                     "\n\n## Step 4: 用語集に照らして質問を確定する\n"
                     "語彙の正規化は質問生成と同時に行う。terms_text は context の glossary、"
