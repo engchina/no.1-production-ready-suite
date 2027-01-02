@@ -198,6 +198,17 @@ describe("parseAnswerText", () => {
     });
   });
 
+  it("参考の原文の表の行は、平文にした後も 1 項目 1 行で、根拠の行の番号が変わらない（#7682）", () => {
+    const parse = (quotes: string[]) => parseAnswerText(
+      ["要約", "", "参考情報", "", ...quotes.flatMap((quote, index) => [`・「${quote}」`, `根拠：a.xlsx p.${index + 1}`])].join("\n")
+    );
+    const shown = ["受付 / 月曜", "係 / 担当曜日; 受付 / 月曜 / 1234", "係 | 担当曜日 / 受付 | 月曜"];
+    expect(parse(shown)?.[1]).toEqual({
+      kind: "section", title: "参考情報", ordered: false,
+      entries: shown.map((quote, index) => ({ kind: "item", text: `「${quote}」`, citations: [`根拠：a.xlsx p.${index + 1}`], citationLines: [index + 1] })),
+    });
+  });
+
   it("文言を変える前に保存した回答の見出しも節に分ける（参考の原文が手順の節に混ざらない）", () => {
     const blocks = parseAnswerText(
       "操作手順（申請）\n\n1. 申請します。\n\n資料の記載（今回への適用は未確認）\n\n・「原文」"
