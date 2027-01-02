@@ -3,11 +3,13 @@ import { expect, test, type Page, type Route } from "./fixtures/test";
 
 import {
   apiEnvelope,
+  expandSidebarSections,
   expectNoPageOverflow,
   mockAuthUser,
   mockDatabaseReady,
   mockLocalAuth,
   openSearchableMultiSelect,
+  openSidebarNav,
   searchableMultiSelectTrigger,
 } from "./_helpers";
 
@@ -319,7 +321,8 @@ test("60 件の送信が通信断で失敗したら、失敗を画面の中に 1
   await start.click();
 
   const failure = page.getByRole("alert").filter({ hasText: "ファイルをアップロードできませんでした" });
-  await expect(failure).toBeInViewport({ ratio: 1 });
+  // スクロールは整数の px で止まるので、端数の 1px 未満は許す。
+  await expect(failure).toBeInViewport({ ratio: 0.99 });
   await expect(failure.getByText("サーバーに接続できませんでした。", { exact: false })).toHaveCount(1);
   await expect(failure.getByText("対象のファイル（60 件）")).toBeVisible();
   await expect(start).toBeFocused();
@@ -353,6 +356,104 @@ test("失敗の理由が違うときは、理由ごとに件数とファイル�
   await expect(page.getByText("保存先に保存できませんでした。")).toHaveCount(1);
   await expect(page.getByText("対象のファイル（2 件）")).toBeVisible();
   for (const name of ["b.txt", "c.txt", "d.txt"]) await expect(page.getByText(name, { exact: true })).toBeVisible();
+});
+
+async function leaveTo(page: Page, name: string) {
+  const sidebar = await openSidebarNav(page);
+  await expandSidebarSections(sidebar, "ナレッジ構築");
+  await sidebar.getByRole("link", { name, exact: true }).click();
+}
+
+/** 応答を止めた一括アップロードを始める。返り値を呼ぶと応答を返す。 */
+async function startHeldBatch(page: Page, names: string[], result: { items: unknown[]; failed_items: unknown[] }) {
+  await mockLocalAuth(page);
+  await mockUploadPage(page);
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/documents/batch-upload", async (route) => {
+    await released;
+    await route.fulfill({
+      json: apiEnvelope({
+        ...result,
+        total_count: names.length,
+        uploaded_count: result.items.length,
+        failed_count: result.failed_items.length,
+      }),
+    });
+  });
+  await page.goto("/upload");
+  await page.locator('input[type="file"]').setInputFiles(names.map((name) => textFile(name, 8)));
+  await page.getByRole("button", { name: /^アップロードを開始/ }).click();
+  await expect(page.getByTestId("upload-sending")).toBeVisible();
+  return release;
+}
+
+const storageFailure = (file_name: string) => ({
+  file_name,
+  status_code: 503,
+  message: "保存先に保存できませんでした。",
+  source_profile: null,
+});
+
+test("送信中に画面を離れて終わったら件数を通知し、通知から失敗したファイルと理由を開ける（#7975）", { tag: "@responsive" }, async ({ page }) => {
+  const release = await startHeldBatch(page, ["a.txt", "b.txt", "c.txt"], {
+    items: [uploadResult("a.txt"), uploadResult("b.txt", "doc-a.txt")],
+    failed_items: [storageFailure("c.txt")],
+  });
+  await expect(page.getByTestId("upload-progress-note")).toContainText("ほかの画面へ移っても送信は続きます。");
+  await leaveTo(page, "ナレッジベース");
+  // 送信中に戻ると、続きの表示が出る。終わる前にもう一度離れる。
+  await leaveTo(page, "文書アップロード");
+  await expect(page.getByText("3 件のファイルをアップロードしています").first()).toBeVisible();
+  await leaveTo(page, "ナレッジベース");
+  await expect(page.getByText("ナレッジベース 001").first()).toBeVisible();
+  release();
+
+  const notice = page.getByRole("region", { name: "通知", exact: true }).getByRole("alert");
+  await expect(notice).toContainText("1 件をアップロードできませんでした。");
+  await expect(notice).toContainText("保存済み 2 件・重複の可能性 1 件・失敗 1 件");
+  await notice.getByRole("button", { name: "結果を見る" }).click();
+  await expect(page.getByRole("heading", { name: "アップロード結果" })).toBeVisible();
+  await expect(page.getByText("c.txt", { exact: true })).toBeVisible();
+  await expect(page.getByText("保存先に保存できませんでした。")).toBeVisible();
+  await expectNoPageOverflow(page);
+
+  // 結果を見て離れたら、次に開いたときは空の画面に戻る。
+  await leaveTo(page, "ナレッジベース");
+  await leaveTo(page, "文書アップロード");
+  await expect(page.locator('input[type="file"]')).toBeAttached();
+  await expect(page.getByRole("heading", { name: "アップロード結果" })).toHaveCount(0);
+});
+
+test("離れている間に全件が失敗したら、戻ったときに失敗が画面の中に見え、そのまま送り直せる（#7975）", async ({ page }) => {
+  const names = Array.from({ length: 30 }, (_, index) => `file-${index}.txt`);
+  const release = await startHeldBatch(page, names, { items: [], failed_items: names.map(storageFailure) });
+  await leaveTo(page, "ナレッジベース");
+  await expect(page.getByText("ナレッジベース 001").first()).toBeVisible();
+  release();
+  await page.getByRole("button", { name: "結果を見る" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "ファイルをアップロードできませんでした" })).toBeInViewport({ ratio: 0.99 });
+  await expect(page.getByRole("button", { name: "アップロードを開始（30 件）" })).toBeEnabled();
+});
+
+test("アップロードの画面にいる間に終わったら通知しない。送信中の再読み込みは確認する（#7975）", async ({ page }) => {
+  const release = await startHeldBatch(page, ["a.txt", "b.txt"], {
+    items: [uploadResult("a.txt"), uploadResult("b.txt")],
+    failed_items: [],
+  });
+  const dialog = page.waitForEvent("dialog");
+  const reload = page.evaluate(() => location.reload());
+  const confirmation = await dialog;
+  expect(confirmation.type()).toBe("beforeunload");
+  await confirmation.dismiss();
+  await reload;
+  await expect(page.getByTestId("upload-sending")).toBeVisible();
+
+  release();
+  await expect(page.getByRole("heading", { name: "アップロード結果" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "結果を見る" })).toHaveCount(0);
 });
 
 test("送信中は経過時間を示し、KB 一覧の読み込み中は Skeleton で領域を確保する", async ({ page }) => {

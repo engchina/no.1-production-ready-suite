@@ -21,11 +21,14 @@ export function UploadSendingState({
   fileCount,
   files = [],
   progress,
+  note,
 }: {
   fileCount: number;
   /** 送るファイル（送る順。上限を超えて送らないファイルは除く）。 */
   files?: readonly Pick<File, "name" | "size">[];
   progress: UploadProgress | null;
+  /** 送っている間の案内（画面を離れたときの扱いなど）。送り終えたら、保存を待っている案内に替わる。 */
+  note?: string;
 }) {
   // 押した「アップロードを開始」はこの表示と入れ替わって消えるので、フォーカスを受け取る（#7971）。
   const rootRef = useRef<HTMLDivElement>(null);
@@ -81,6 +84,10 @@ export function UploadSendingState({
           {percent >= 100 ? (
             <p className="text-xs text-fg-muted" data-testid="upload-progress-saving">
               <MessageText text={t("upload.progress.saving")} />
+            </p>
+          ) : note ? (
+            <p className="text-xs text-fg-muted" data-testid="upload-progress-note">
+              <MessageText text={note} />
             </p>
           ) : null}
           {files.length > 1 ? (

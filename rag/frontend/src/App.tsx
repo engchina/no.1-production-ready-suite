@@ -59,6 +59,7 @@ import { EntityIndexSettingsClient } from "@/components/settings/EntityIndexSett
 import { PipelineHubClient } from "@/components/settings/PipelineHubClient";
 import { UploadStorageSettingsClient } from "@/components/settings/UploadStorageSettingsClient";
 import { UploadWorkspace } from "@/components/upload/UploadWorkspace";
+import { UploadRunProvider } from "@/components/upload/upload-run";
 import { APP_ROUTES } from "@/lib/routes";
 import { auditLogApi, questionTemplatesApi, recordPageView } from "@/lib/security-api";
 import {
@@ -224,7 +225,12 @@ function RoutePermissionGuard({ children }: { children: ReactNode }) {
 function AuthorizedLayout() {
   const { user } = useAuth();
   // 利用者や権限・対象範囲が変わったら、画面の state ごと作り直す（cache は AuthProvider が破棄する）。
-  return <AppLayout key={user ? ragIdentityKey(user) : ""} />;
+  // 文書の送信は画面を離れても続くので、状態を画面の外に置く（#7975）。
+  return (
+    <UploadRunProvider key={user ? ragIdentityKey(user) : ""}>
+      <AppLayout />
+    </UploadRunProvider>
+  );
 }
 
 /** メニュー権限のほかに、画面を開ける権限（表示の記録に使う。#7272）。 */

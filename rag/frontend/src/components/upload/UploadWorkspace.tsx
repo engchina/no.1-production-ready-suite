@@ -28,20 +28,20 @@ import {
   RotateCcw,
   Upload,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Dropzone } from "@production-ready/system-settings/rag-screens/upload/Dropzone";
 import { UPLOAD_POLICY_ERROR_ID, UploadSelectionList } from "@production-ready/system-settings/rag-screens/upload/UploadSelectionList";
 import { UploadSendingState } from "@production-ready/system-settings/rag-screens/upload/UploadProgress";
 import { BatchUploadFailureList } from "@production-ready/system-settings/rag-screens/upload/BatchUploadFailureList";
+import { useUploadRun } from "@/components/upload/upload-run";
 import { KnowledgeBaseMultiSelect } from "@/components/knowledge-bases/KnowledgeBaseMultiSelect";
 import { useKnowledgeBaseSelectionHealth } from "@/components/knowledge-bases/KnowledgeBaseScopePicker";
 import { useAuth } from "@/components/security/AuthProvider";
 import { ErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import {
   DocumentClassificationFields,
-  EMPTY_CLASSIFICATION,
   classificationEffectiveToId,
   classificationSummary,
 } from "@production-ready/system-settings/rag-screens/documents/DocumentClassificationFields";
@@ -55,18 +55,12 @@ import {
 import {
   uploadErrorMessage,
   useKnowledgeBaseChoices,
-  useBatchUploadDocuments,
-  useUploadDocument,
   useUploadPolicy,
   useUploadStorageSettings,
 } from "@/lib/queries";
 import { DataLoadFailure } from "@production-ready/system-settings/rag-screens/DataLoadStates";
 import { t } from "@/lib/i18n";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
-import {
-  totalUploadBytes,
-  type UploadProgress,
-} from "@production-ready/system-settings/rag-screens/lib/upload-requests";
 import { canSubmitUpload, uploadKnowledgeBaseRequired } from "@/lib/upload-scope";
 import { mergeUploadSelection } from "@production-ready/system-settings/rag-screens/lib/upload-selection";
 import { APP_ROUTES } from "@/lib/routes";
@@ -74,48 +68,38 @@ import {
   parserProfileKey,
 } from "@production-ready/system-settings/rag-screens/lib/source-profile-labels";
 
+/** 1 件も保存できなかったときの失敗の表示。 */
+const UPLOAD_RESULT_ID = "upload-result";
+
 /** アップロード → 取込 → RAG 索引化を1画面で進めるワークスペース。 */
 export function UploadWorkspace() {
-  const [uploaded, setUploaded] = useState<UploadResult | null>(null);
-  const [batchItems, setBatchItems] = useState<UploadResult[]>([]);
-  const [batchFailedItems, setBatchFailedItems] = useState<BatchUploadFailedItem[]>([]);
-  const [knowledgeBaseIds, setKnowledgeBaseIds] = useState<string[]>([]);
-  // 送る前に選んだファイル（#701）。送り終えるまで残し、失敗したファイルは選び直せる。
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  const [sentFiles, setSentFiles] = useState<File[]>([]);
+  const run = useUploadRun();
+  const { selectedFiles, setSelectedFiles, knowledgeBaseIds, classification, isBusy, result, error } = run;
+  const failedItems = result?.failed_items ?? [];
+  // 1 件も保存できなかったときは、選択の画面に残って送り直せるようにする（#931）。
+  const uploaded = result !== null && result.items.length > 0;
   const { user, hasPermission } = useAuth();
   // KB が制限された利用者は、登録先の KB を選ばないとアップロードできない（#214）。
   const knowledgeBaseRequired = uploadKnowledgeBaseRequired(user);
   const [knowledgeBaseMissing, setKnowledgeBaseMissing] = useState(false);
-  // この回のすべてのファイルに設定する分類と有効期間（保存ボタンは無く、開始の時に一緒に送る。#5464）。
-  const [classification, setClassification] = useState<DocumentClassification>(EMPTY_CLASSIFICATION);
   const [classificationOpen, setClassificationOpen] = useState(false);
   const [periodError, setPeriodError] = useState<string | null>(null);
-  const [sendingCount, setSendingCount] = useState(0);
-  // 送信済み / 合計のバイト数（#306）。送信を始めるたびに 0 から数え直す。
-  const [sendProgress, setSendProgress] = useState<UploadProgress | null>(null);
-  // 送るファイル（送る順。上限を超えて送らないファイルは除く）。ファイルごとの進み具合に使う（#306）。
-  const [sendingFiles, setSendingFiles] = useState<File[]>([]);
-  const upload = useUploadDocument();
-  const batchUpload = useBatchUploadDocuments();
   const policy = useUploadPolicy();
   const allowedContentTypes = policy.data?.allowed_content_types;
   // 1 ファイルと合計の上限（#280）。取得できるまで「アップロードを開始」は押せない（#7275）。
   const maxUploadBytes = policy.data?.max_bytes ?? Number.POSITIVE_INFINITY;
-  const isBusy = upload.isPending || batchUpload.isPending;
-  const mutationError = upload.error ?? batchUpload.error;
+  const failed = error !== null || (!uploaded && failedItems.length > 0);
 
-  const reset = () => {
-    setSelectedFiles([]);
-    setUploaded(null);
-    setBatchItems([]);
-    setBatchFailedItems([]);
-    upload.reset();
-    batchUpload.reset();
-  };
+  // ほかの画面にいる間に全件が失敗していたら、戻ったときに失敗を見える位置に出す（#7975）。
+  const failedOnArrival = useRef(failed);
+  useEffect(() => {
+    if (!failedOnArrival.current) return;
+    const frame = requestAnimationFrame(() => document.getElementById(UPLOAD_RESULT_ID)?.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   const handleKnowledgeBaseChange = (ids: string[]) => {
-    setKnowledgeBaseIds(ids);
+    run.setKnowledgeBaseIds(ids);
     if (ids.length > 0) setKnowledgeBaseMissing(false);
   };
 
@@ -140,47 +124,7 @@ export function UploadWorkspace() {
       );
       return;
     }
-    setSentFiles(files);
-    setUploaded(null);
-    setBatchItems([]);
-    setBatchFailedItems([]);
-    upload.reset();
-    batchUpload.reset();
-    // 上限を超えて送らないファイルは数えない（hook の最初の通知と同じ合計）。一括アップロードは
-    // 選んだ順を保ったまとまりに分けて順に送るため、この順がそのまま送る順になる。
-    const sendable = files.filter((file) => file.size <= maxUploadBytes);
-    setSendingCount(files.length);
-    setSendingFiles(sendable);
-    setSendProgress({ sentBytes: 0, totalBytes: totalUploadBytes(sendable) });
-    // 上限を超える 1 ファイルは、一括アップロードの経路で送らずに失敗として示す。
-    if (files.length === 1 && files[0].size <= maxUploadBytes) {
-      upload.mutate(
-        { file: files[0], knowledgeBaseIds, classification, onProgress: setSendProgress },
-        {
-          onSuccess: (result) => {
-            setSelectedFiles([]);
-            setBatchItems([result]);
-            setBatchFailedItems([]);
-            setUploaded(result);
-          },
-        }
-      );
-      return;
-    }
-    batchUpload.mutate(
-      { files, knowledgeBaseIds, classification, maxUploadBytes, onProgress: setSendProgress },
-      {
-        onSuccess: (result) => {
-          setBatchFailedItems(result.failed_items);
-          // 1 件も保存できなかったときは、1 ファイルの失敗と同じく選択を残し、そのまま送り直せるようにする
-          // （結果の画面へ移らないので、選択を消すと選び直す手段が無くなる。#931）。
-          if (result.items.length === 0) return;
-          setSelectedFiles([]);
-          setBatchItems(result.items);
-          setUploaded(result.items[0]);
-        },
-      }
-    );
+    run.start(files, maxUploadBytes);
   };
 
   return (
@@ -201,7 +145,7 @@ export function UploadWorkspace() {
             <UploadClassificationPicker
               value={classification}
               onChange={(next) => {
-                setClassification(next);
+                run.setClassification(next);
                 setPeriodError(null);
               }}
               open={classificationOpen}
@@ -233,7 +177,7 @@ export function UploadWorkspace() {
                 allowedContentTypes={allowedContentTypes}
                 files={selectedFiles}
                 limits={policy.data}
-                restoreFocus={mutationError !== null || batchFailedItems.length > 0}
+                restoreFocus={failed}
                 onRemove={(file) =>
                   setSelectedFiles((current) => current.filter((item) => item !== file))
                 }
@@ -243,43 +187,45 @@ export function UploadWorkspace() {
             )}
             {isBusy ? (
               <UploadSendingState
-                fileCount={sendingCount}
-                files={sendingFiles}
-                progress={sendProgress}
+                fileCount={run.sentFiles.length}
+                files={run.sendingFiles}
+                progress={run.progress}
+                note={t("upload.leaveNote")}
               />
             ) : null}
             {/* 失敗が画面の外に出たら、見える位置まで最小限動かす（#7971。messaging.md §10.1）。 */}
-            <ActionResultRegion loading={isBusy} operationKey="upload" preserveHeight={false} testId="upload-result">
-              {mutationError ? (
-                <ErrorState message={uploadErrorMessage(mutationError)} />
-              ) : batchFailedItems.length > 0 ? (
-                // 選択の画面に失敗が残るのは、1 件も保存できなかったときだけ（#931）。
-                <BatchUploadFailureList failedItems={batchFailedItems} allFailed />
-              ) : null}
-            </ActionResultRegion>
+            <div id={UPLOAD_RESULT_ID} className="empty:hidden">
+              <ActionResultRegion loading={isBusy} operationKey="upload" preserveHeight={false} testId="upload-result">
+                {error ? (
+                  <ErrorState message={uploadErrorMessage(error)} />
+                ) : failedItems.length > 0 ? (
+                  <BatchUploadFailureList failedItems={failedItems} allFailed />
+                ) : null}
+              </ActionResultRegion>
+            </div>
           </>
         ) : (
           <>
             {/* アップロードの画面はアップロードだけを扱い、文書詳細を埋め込まない（#707）。取込は文書
                 インデックスか各文書の詳細から始める。 */}
-            <BatchUploadSummary items={batchItems} failedItems={batchFailedItems} />
+            <BatchUploadSummary items={result.items} failedItems={failedItems} />
             <p className="text-sm text-fg-muted">{t("upload.result.nextHint")}</p>
             <div className="flex flex-wrap items-center gap-action">
-              {batchFailedItems.length > 0 ? (
+              {failedItems.length > 0 ? (
                 <Button
                   variant="secondary"
                   icon={RotateCcw}
                   onClick={() => {
-                    const failedNames = new Set(batchFailedItems.map((item) => item.file_name));
-                    const failedFiles = sentFiles.filter((file) => failedNames.has(file.name));
-                    reset();
+                    const failedNames = new Set(failedItems.map((item) => item.file_name));
+                    const failedFiles = run.sentFiles.filter((file) => failedNames.has(file.name));
+                    run.reset();
                     setSelectedFiles(failedFiles);
                   }}
                 >
-                  {t("upload.reselectFailed", { count: batchFailedItems.length })}
+                  {t("upload.reselectFailed", { count: failedItems.length })}
                 </Button>
               ) : null}
-              <Button variant="secondary" icon={Upload} onClick={reset}>
+              <Button variant="secondary" icon={Upload} onClick={run.reset}>
                 {t("upload.uploadAnother")}
               </Button>
               <ButtonLink to={APP_ROUTES.fileList} linkComponent={Link} icon={List}>
