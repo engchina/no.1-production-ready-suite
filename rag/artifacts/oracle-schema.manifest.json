@@ -10,7 +10,7 @@
     },
     {
       "name": "language_pack_releases",
-      "sha256": "b83ce7716a8ed86eb3322bc58972806dab16f5ffe56a5b628681ed542287f0c4",
+      "sha256": "90d9973c6890e9558896d1344b57667c9f2e2716b0d39392ba6c6e1d55a40a3e",
       "statement_count": 5,
       "table_name": "rag_language_pack_releases"
     },
@@ -261,7 +261,7 @@
       "table_name": "rag_role_permissions"
     }
   ],
-  "sha256": "f0eeca87f03c6c16b2a92a265856226ef9a1bfc31255982c85d997175d972abe",
+  "sha256": "d44e2160c30810bdd8446d3694167126c8474e05e091d3348ed5b0f768f22ff6",
   "statement_count": 159,
   "vector_contract": "VECTOR(1536, FLOAT32)",
   "vector_index": {

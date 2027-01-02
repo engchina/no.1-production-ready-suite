@@ -38,7 +38,12 @@ class LanguagePackReleaseConflict(ValueError):
 
 
 def language_pack_release_statements() -> str:
-    """公開の監査履歴を残し、下書きと公開ポインタを別に持つ。"""
+    """公開の監査履歴を残し、下書きと公開ポインタを別に持つ。
+
+    変更説明（2,000 字まで）は ``change_note_text``。日本語では VARCHAR2 の上限の 4,000 バイトを
+    超えるので CLOB にする。``change_note`` は #7795 より前の列で、読み書きしない（列を消す
+    migration は承認が要る。D-619）。SQL を 1 行にして流す経路があるので、``--`` は書かない。
+    """
     return f"""
 CREATE TABLE {RELEASE_TABLE} (
     release_id VARCHAR2(64) PRIMARY KEY,
@@ -50,9 +55,7 @@ CREATE TABLE {RELEASE_TABLE} (
     published_by VARCHAR2(256),
     previous_id VARCHAR2(64),
     restored_from VARCHAR2(64),
-    -- #7795 より前の変更説明。読み書きしない(列を消す migration は承認が要る。D-619)。
     change_note VARCHAR2(2000),
-    -- 変更説明(2,000 字まで。日本語では VARCHAR2 の上限の 4,000 バイトを超えるので CLOB。#7795)。
     change_note_text CLOB,
     CONSTRAINT rag_lang_release_version_ck CHECK (version >= 1),
     CONSTRAINT rag_lang_release_previous_fk FOREIGN KEY (previous_id)

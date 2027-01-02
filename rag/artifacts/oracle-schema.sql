@@ -50,9 +50,7 @@ CREATE TABLE rag_language_pack_releases (
     published_by VARCHAR2(256),
     previous_id VARCHAR2(64),
     restored_from VARCHAR2(64),
-    -- #7795 より前の変更説明。読み書きしない(列を消す migration は承認が要る。D-619)。
     change_note VARCHAR2(2000),
-    -- 変更説明(2,000 字まで。日本語では VARCHAR2 の上限の 4,000 バイトを超えるので CLOB。#7795)。
     change_note_text CLOB,
     CONSTRAINT rag_lang_release_version_ck CHECK (version >= 1),
     CONSTRAINT rag_lang_release_previous_fk FOREIGN KEY (previous_id)

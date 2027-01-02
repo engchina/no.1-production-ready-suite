@@ -694,7 +694,7 @@ END;
             name="20261028_001_language_pack_releases",
             table_name="rag_language_pack_releases",
             # 適用済みの checksum を変えないよう、当時の形に固定する（#7795 で列を足した）。
-            sql=_CHANGE_NOTE_TEXT_COLUMN.sub("", language_pack_release_statements()),
+            sql=language_pack_release_statements().replace("    change_note_text CLOB,\n", ""),
         )
     )
     sections.append(
@@ -1764,10 +1764,6 @@ END;
     return sections
 
 
-# 言語資源の公開版の DDL のうち、#7795 で足した列とその説明。
-_CHANGE_NOTE_TEXT_COLUMN = re.compile(
-    r"    -- [^\n]*#7795[^\n]*\n(?:    change_note_text CLOB,\n)?"
-)
 # 入力の上限は文字数なのに、長さがバイト数だった列（#7795）。同じ数字の文字数に広げる。
 _CHARACTER_LENGTH_COLUMNS = (
     ("RAG_DOCUMENTS", "CATEGORY_NAME"),
