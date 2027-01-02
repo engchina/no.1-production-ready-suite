@@ -1,10 +1,10 @@
 ---
 title: "ユーザーへのメッセージの提示（Messaging）"
-version: 1.7.1
+version: 1.8.0
 status: approved
 owner: platform
 created: 2026-09-26
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # ユーザーへのメッセージの提示（Messaging）
@@ -147,7 +147,7 @@ toast.error(message, opts?)     // = danger。固定面がない場合だけ。�
 
 ### 3.2 FieldError
 
-- **配置**：必ずその入力欄の**直下**（`error-placement`）。
+- **配置**：必ずその入力欄の**直下**（`error-placement`）。例外は、幅の狭い数字の欄が並ぶ行（章節の編集の開始・終了のページ）で、文に欄の名前を入れて行の直下に全幅で出す（#7663。欄は赤い枠と `aria-describedby` で文と結ぶ）。
 - **検証のタイミング**：blur 時または送信時（`inline-validation`、キー入力ごとに出さない）。
 - **a11y**：`<input aria-invalid aria-describedby={errorId}>` ↔ `<p id={errorId} role="alert">`。送信に失敗したら**最初の不正な欄に自動でフォーカス**する（`focus-management`）。
 - 共有 UI の `TextField` / `SelectField` と `<FieldError id message />` を使う。

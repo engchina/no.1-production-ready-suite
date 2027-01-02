@@ -1,6 +1,7 @@
 import { failDatabaseReads } from "./fixtures/read-failure";
 import type { Page } from "@playwright/test";
 
+import { measureRowTitleOffset } from "../../../platform/packages/ui/e2e/layout-checks";
 import { dbUser } from "./fixtures/auth";
 import { expandSidebarSections, openSidebarNav } from "./fixtures/nav";
 import { MOCK_NOW, evaluationSummary, expect, test, type MockApi } from "./fixtures/mock-api";
@@ -1223,4 +1224,15 @@ test("D-7494: 表示中の評価を削除すると何も選ばない状態に戻
   await expect(page.getByTestId("evaluation-progress")).toHaveCount(0);
   await expect(page.getByTestId("evaluation-compare")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("evaluation-empty.png"), fullPage: true });
+});
+
+test("過去の評価の実行日時は、同じ行のほかの列と文字の大きさと縦の中心がそろう", async ({ page, mockApi }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  seedFinishedJobs(mockApi);
+  await page.goto("/evaluation");
+  const row = page.getByTestId("evaluation-job-row-eval-latest");
+  await expect(row).toBeVisible();
+  const offset = await measureRowTitleOffset(row);
+  expect(offset.fontSize).toBe(0);
+  expect(offset.center).toBeLessThanOrEqual(1);
 });

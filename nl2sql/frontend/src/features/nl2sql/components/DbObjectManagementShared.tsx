@@ -986,13 +986,14 @@ export function DbObjectListDetail({
                           narrowSummary.length > 0 ? (
                             <span
                               id={commentId}
-                              className="line-clamp-2 [overflow-wrap:anywhere] md:hidden"
+                              className="line-clamp-2 [overflow-wrap:anywhere]"
                               data-testid={`${idPrefix}-row-summary`}
                             >
                               {narrowSummary.join(" · ")}
                             </span>
                           ) : undefined
                         }
+                        wideFrom="md"
                         current={qualifiedName === selectedName}
                         aria-label={labels.showObject(qualifiedName)}
                         // 名前の下に畳んだ値（種類・コメント・行数）は、ボタンの読み上げ名の補足として読む。

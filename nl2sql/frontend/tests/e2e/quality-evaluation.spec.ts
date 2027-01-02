@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from "./_helpers/te
 import { mockDatabaseGateReady } from "./_helpers/database-gate";
 import { dropFiles } from "./_helpers/file-dropzone";
 import { chooseSelectFieldOption, expectSelectFieldValue } from "./_helpers/select-field";
-import { findClippedPlaceholders, jumpToPage, measureHorizontalOverflow } from "../../../../platform/packages/ui/e2e/layout-checks";
+import { findClippedPlaceholders, jumpToPage, measureHorizontalOverflow, measureRowTitleOffset } from "../../../../platform/packages/ui/e2e/layout-checks";
 import { FONT_MONO_FAMILY } from "../../../../platform/packages/ui/e2e/font-checks";
 
 const basePath = "/api/nl2sql/quality-evaluations";
@@ -1716,4 +1716,15 @@ test("Select AI Credential が無いと評価の開始を止めて事前条件�
   await expect(start).toBeEnabled();
   await start.click();
   await expect.poll(() => state.submittedBody()).toContain("repeat_count");
+});
+
+test("過去の評価の実行日時は、同じ行のほかの列と文字の大きさと縦の中心がそろう", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockQualityApi(page, { fixedStatus: "completed", recentJobs: repeatedJobs(3) });
+  await page.goto("/evaluation");
+  const row = page.getByTestId("quality-evaluation-recent-job-job-001");
+  await expect(row).toBeVisible();
+  const offset = await measureRowTitleOffset(row);
+  expect(offset.fontSize).toBe(0);
+  expect(offset.center).toBeLessThanOrEqual(1);
 });

@@ -18,11 +18,14 @@
  * （platform/packages/ui/e2e/name-text-fixture.ts。#6318・#6319）。
  * 同じくテストの終わりに、広い画面の主な一覧の表が画面の下端まで伸びることを確かめる
  * （platform/packages/ui/e2e/main-list-height-fixture.ts。#7055）。
+ * 同じくテストの終わりに、フォームの操作の行の状態・失敗の文が読める幅で出ていることを確かめる
+ * （platform/packages/ui/e2e/form-action-status-fixture.ts。#7663）。
  */
 import { test as base } from "@playwright/test";
 
 import { withEmptyStateSurfaceCheck } from "../../../../platform/packages/ui/e2e/empty-state-surface-fixture";
 import { withFieldsetBoxCheck } from "../../../../platform/packages/ui/e2e/fieldset-box-fixture";
+import { withFormActionStatusCheck } from "../../../../platform/packages/ui/e2e/form-action-status-fixture";
 import { withMainListHeightCheck } from "../../../../platform/packages/ui/e2e/main-list-height-fixture";
 import { withNarrowTableCheck } from "../../../../platform/packages/ui/e2e/narrow-table-fixture";
 import { withSentenceWrapCheck } from "../../../../platform/packages/ui/e2e/sentence-wrap-fixture";
@@ -37,7 +40,7 @@ export const test = withNameTextCheck(
   withMainListHeightCheck(
     withNarrowTableCheck(
       withToolbarLabelCheck(
-        withFileDropzoneTextCheck(withSentenceWrapCheck(withEmptyStateSurfaceCheck(withFieldsetBoxCheck(withViewportProject(withImpactCoverage(base))))))
+        withFileDropzoneTextCheck(withSentenceWrapCheck(withEmptyStateSurfaceCheck(withFieldsetBoxCheck(withFormActionStatusCheck(withViewportProject(withImpactCoverage(base)))))))
       )
     )
   )

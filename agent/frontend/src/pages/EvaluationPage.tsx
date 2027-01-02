@@ -1752,6 +1752,7 @@ function JobsTable({
       render: (item) => (
         <RowTitleButton
           title={formatDisplayDateTime(item.created_at, DISPLAY_DATE_TIME)}
+          titleSize="inherit"
           href={appPath(`${pathname}?${new URLSearchParams({ job: item.id }).toString()}`)}
           current={item.id === shownJobId}
           aria-label={t("evaluation.jobs.open", { time: formatDisplayDateTime(item.created_at, DISPLAY_DATE_TIME) })}

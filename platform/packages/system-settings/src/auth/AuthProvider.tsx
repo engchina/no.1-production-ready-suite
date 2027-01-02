@@ -22,6 +22,8 @@ export interface AuthContextValue<U extends BaseCurrentUser = BaseCurrentUser> {
   user: U | null;
   /** 直近の `me` の 401 以外の失敗（`status` が `error` のときの理由。成功すると null）。 */
   error: unknown;
+  /** 未認証になった理由がログアウトか（別のタブ・製品の知らせも含む）。期限切れなど、ほかの理由では false。 */
+  signedOut: boolean;
   hasPermission: HasPermission;
   /** ログイン直後など、context にまだ反映されていないユーザーの権限を判定する。 */
   permissionCheckFor: (user: U | null) => HasPermission;
@@ -118,6 +120,7 @@ export function AuthProvider<U extends BaseCurrentUser>({
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [user, setUser] = useState<U | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [signedOut, setSignedOut] = useState(false);
 
   // state は応答の callback の中だけで更新する（effect から同期的に setState しない）。
   const refresh = useCallback(
@@ -128,6 +131,7 @@ export function AuthProvider<U extends BaseCurrentUser>({
           applyIdentity(current);
           setUser(current);
           setError(null);
+          setSignedOut(false);
           setStatus("authenticated");
         },
         (cause: unknown) => {
@@ -167,6 +171,11 @@ export function AuthProvider<U extends BaseCurrentUser>({
     setStatus("unauthenticated");
   }, [applyIdentity]);
 
+  const markSignedOut = useCallback(() => {
+    setSignedOut(true);
+    markUnauthenticated();
+  }, [markUnauthenticated]);
+
   useEffect(() => {
     window.addEventListener(AUTH_UNAUTHORIZED_EVENT, markUnauthenticated);
     return () => window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, markUnauthenticated);
@@ -181,7 +190,7 @@ export function AuthProvider<U extends BaseCurrentUser>({
     const handleMessage = (event: MessageEvent) => {
       const type = authBroadcastType(event.data);
       // ログアウト（共有のセッションの失効）: この画面も未認証に戻し、ログイン画面へ移す。
-      if (type === "logout") markUnauthenticated();
+      if (type === "logout") markSignedOut();
       // ログイン（別の利用者かもしれない）: 共有の Cookie で利用者を確かめ直す。
       if (type === "login") void refresh();
     };
@@ -191,7 +200,7 @@ export function AuthProvider<U extends BaseCurrentUser>({
       opened.close();
       if (channel.current === opened) channel.current = null;
     };
-  }, [markUnauthenticated, refresh]);
+  }, [markSignedOut, refresh]);
 
   const login = useCallback(
     async (loginUserId: string, password: string) => {
@@ -199,6 +208,7 @@ export function AuthProvider<U extends BaseCurrentUser>({
       applyIdentity(current);
       setUser(current);
       setError(null);
+      setSignedOut(false);
       setStatus("authenticated");
       postAuthBroadcast(channel.current, "login");
       return current;
@@ -212,9 +222,9 @@ export function AuthProvider<U extends BaseCurrentUser>({
       // 共有のセッションを失効させた。ほかの製品・タブもログイン画面へ移す。
       postAuthBroadcast(channel.current, "logout");
     } finally {
-      markUnauthenticated();
+      markSignedOut();
     }
-  }, [markUnauthenticated]);
+  }, [markSignedOut]);
 
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
     const result = await optionsRef.current.api.changePassword(currentPassword, newPassword);
@@ -236,6 +246,7 @@ export function AuthProvider<U extends BaseCurrentUser>({
       status,
       user,
       error,
+      signedOut,
       login,
       logout,
       refresh: recheck,
@@ -243,7 +254,7 @@ export function AuthProvider<U extends BaseCurrentUser>({
       permissionCheckFor,
       hasPermission: permissionCheckFor(user),
     }),
-    [changePassword, error, login, logout, permissionCheckFor, recheck, status, user],
+    [changePassword, error, login, logout, permissionCheckFor, recheck, signedOut, status, user],
   );
 
   return (
