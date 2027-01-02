@@ -342,9 +342,11 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
       : (usableAgents.find((agent) => agent.id === (agentId || lastAgentId)) ?? oldestCreated(usableAgents));
   const selectedAgentId = selectedAgent?.id ?? "";
   // 決まった業務 Agent は残す。残さないと、最後の会話が変わる（会話の削除・ほかのタブの質問）と、開いている会話が閉じる。
+  // 会話が無いのに使えない業務 Agent が残っているときも置き換える。残すと、次の質問で作った会話が
+  // 「使えない会話」になり、選択欄も固定なので抜けられない（#7715）。
   useEffect(() => {
-    if (!agentId && selectedAgentId) setAgentId(selectedAgentId);
-  }, [agentId, selectedAgentId, setAgentId]);
+    if (selectedAgentId && (!agentId || (!threadId && agentId !== selectedAgentId))) setAgentId(selectedAgentId);
+  }, [agentId, selectedAgentId, setAgentId, threadId]);
   // 「試す」で別の業務 Agent を開いたら、前の業務 Agent の会話と書きかけの質問を持ち越さない。
   if (tryTarget && agentId !== tryTarget.agent.id) {
     setAgentId(tryTarget.agent.id);

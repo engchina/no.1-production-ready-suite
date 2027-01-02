@@ -63,5 +63,13 @@ test.describe("業務 Agent が使えない会話（#3356）", { tag: "@responsi
     await expect(page.getByRole("textbox", { name: "質問" })).toBeVisible();
     await expect(agentSelect).not.toContainText("業務 Agent を選択");
     await expect(agentSelect).toBeEnabled();
+
+    // 続けて質問しても、使えない業務 Agent の会話には戻らない（選択欄は固定されるので、戻ると抜けられない。#7715）。
+    await page.getByRole("textbox", { name: "質問" }).fill("合成の質問 D");
+    await page.getByTestId("chat-send").click();
+    await expect(log).toContainText("合成の質問 D");
+    await expect(agentSelect).toBeDisabled();
+    await expect(notice).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "質問" })).toBeVisible();
   });
 });
