@@ -1,6 +1,6 @@
 ---
 title: "NL2SQL の横断的な保守・セキュリティ契約"
-version: 1.1.0
+version: 2.0.0
 status: approved
 owner: nl2sql
 created: 2026-10-18

@@ -1,6 +1,6 @@
 ---
 title: "アプリケーション認証・RBAC・Deep Data Security 運用ガイド"
-version: 2.4.0
+version: 3.0.0
 status: approved
 owner: nl2sql
 created: 2026-07-21
