@@ -44,6 +44,7 @@ updated: 2026-12-30
 | 検索・回答プロファイル | 絞り込み・検索・並べ替え（#7461）・ページ・表示件数（#1891） | sessionStorage |
 | 検索・回答プロファイル | 編集対象 | URL の `?id=`（なし / `new` / `<id>`。[frontend-page-archetypes-spec.md §1.1](./frontend-page-archetypes-spec.md)）。#132 の `searchAnswerProfiles.view.editingId` は使わず、保存値に残っていても読み捨てる |
 | 文書インデックス | 状態の絞り込み・KB の絞り込み・検索・並べ替え（#7271）・ページ・表示件数（#1891） | sessionStorage |
+| 個人用の資料（RAG・Agent） | 検索・状態と持ち主の絞り込み・並べ替え・ページ・表示件数（`personalDocuments.view`。#7865） | sessionStorage |
 | 検索・回答プロファイル | 作成 / 編集の未保存の下書き | sessionStorage の `searchAnswerProfiles.draft:<?id= の値>`（`new` または検索・回答プロファイルの ID）。同じ対象のエディタを開き直すと復元する。編集を始めたときの基準も `<同じ key>:baseline` に残し、復元では利用者が変えた項目だけを最新の値に重ねる（同じ項目が両方で変わっていたら下書きを残す。#7235）。取り込んだ内容の版も `<同じ key>:version` に残し、同じ項目が両方で変わっていたら版を進めない（保存は 409 になる。D-7584）。開いたまま詳細を取り直したときも、同じ重ね方で取り込む。新規の下書きは一覧の「下書きを開く」から再開する。`変更を元に戻す`・保存の成功で消す |
 | ナレッジベース | 状態の絞り込み・検索・並べ替え（#7461）・ページ・表示件数（#1891） | sessionStorage |
 | ナレッジベースの所属文書 | 検索・ページ（ナレッジベースごと）・表示件数（別のナレッジベースでも保つ。#1891）（`knowledgeBases.documentsPage`） | sessionStorage |
