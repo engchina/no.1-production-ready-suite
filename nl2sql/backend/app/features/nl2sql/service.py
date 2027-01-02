@@ -3232,6 +3232,9 @@ def _normalize_db_admin_preview_results(results: QueryResults) -> QueryResults:
 def _write_workbook_cell(sheet: Any, *, row: int, column: int, value: Any) -> None:
     cell = sheet.cell(row=row, column=column)
     normalized = _normalize_db_admin_preview_value(value)
+    # Excel の数値は 15 桁まで。それより長い整数は下の桁が 0 になるので文字にする（#7949）。
+    if isinstance(normalized, int) and abs(normalized) >= 10**15:
+        normalized = str(normalized)
     cell.value = normalized
     if isinstance(normalized, str):
         cell.data_type = "s"

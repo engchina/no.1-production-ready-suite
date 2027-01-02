@@ -4862,12 +4862,25 @@ def test_flexible_date_value_parses_common_formats() -> None:
     assert _flexible_date_value("2026-01-31") == datetime(2026, 1, 31)
     assert _flexible_date_value("2026/01/31") == datetime(2026, 1, 31)
     assert _flexible_date_value("20260131") == datetime(2026, 1, 31)
+    assert _flexible_date_value("20260131.0") == datetime(2026, 1, 31)
     assert _flexible_date_value("2026-01-31 12:34:56") == datetime(2026, 1, 31, 12, 34, 56)
     assert _flexible_date_value("2026-01-31T12:34:56") == datetime(2026, 1, 31, 12, 34, 56)
     assert _flexible_date_value("2026-01-31 12:34:56.789") == datetime(2026, 1, 31, 12, 34, 56)
+    # TIMESTAMP の列は小数の秒を残す（#7949）
+    assert _flexible_date_value("2026-01-31 12:34:56.123456", keep_fraction=True) == datetime(
+        2026, 1, 31, 12, 34, 56, 123456
+    )
+    assert _flexible_date_value("2026-01-31 12:34:56.5", keep_fraction=True) == datetime(
+        2026, 1, 31, 12, 34, 56, 500000
+    )
+    # 秒なし
+    assert _flexible_date_value("2026-01-31 12:34") == datetime(2026, 1, 31, 12, 34)
+    assert _flexible_date_value("2026/01/31 12:34") == datetime(2026, 1, 31, 12, 34)
     assert _flexible_date_value("2026年01月31日") == datetime(2026, 1, 31)
     # Excel シリアル日付(1899-12-30 起点): 45658 = 2025-01-01
     assert _flexible_date_value("45658") == datetime(2025, 1, 1)
+    # シリアル日付の小数は時刻（#7949）
+    assert _flexible_date_value("45658.5208333333") == datetime(2025, 1, 1, 12, 30)
     assert _flexible_date_value("not-a-date") is None
     assert _flexible_date_value("") is None
 
