@@ -243,7 +243,7 @@ export function DocumentSectionsPanel({
                 aria-haspopup="dialog"
                 aria-controls="section-revision-history"
               >
-                {t("sections.revisions.open")}
+                {t("documents.revisions.open")}
               </Button>
               <Button type="button" variant="secondary" size="sm" icon={Pencil} onClick={startEdit}>
                 {t("sections.action.edit")}

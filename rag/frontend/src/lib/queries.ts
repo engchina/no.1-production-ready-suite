@@ -390,16 +390,16 @@ export function useDocumentSectionRevisions(
   });
 }
 
-export function useDocumentSectionRevisionDiff(
+export function documentSectionRevisionDiffQuery(
   id: string,
   revisionNo: number,
   options: { against: number | null; offset: number; limit: number },
 ) {
-  return useQuery({
+  return {
     queryKey: [...queryKeys.documentSectionRevisions(id), revisionNo, "diff", options],
     queryFn: () => api.diffDocumentSectionRevision(id, revisionNo, options),
     retry: retryUnlessNotFound,
-  });
+  };
 }
 
 export function useRestoreDocumentSectionRevision(id: string) {
@@ -704,13 +704,13 @@ export function useDocumentRecipeExtractionRevisions(
   });
 }
 
-export function useDocumentRecipeExtractionRevisionDiff(
+export function documentRecipeExtractionRevisionDiffQuery(
   id: string,
   recipeId: string,
   revisionNo: number,
   options: { against: number | null; offset: number; limit: number },
 ) {
-  return useQuery({
+  return {
     queryKey: [
       ...queryKeys.documentRecipeExtractionRevisions(id, recipeId),
       revisionNo,
@@ -719,7 +719,7 @@ export function useDocumentRecipeExtractionRevisionDiff(
     ],
     queryFn: () => api.diffDocumentRecipeExtractionRevision(id, recipeId, revisionNo, options),
     retry: retryUnlessNotFound,
-  });
+  };
 }
 
 export function useRestoreDocumentRecipeExtractionRevision() {
