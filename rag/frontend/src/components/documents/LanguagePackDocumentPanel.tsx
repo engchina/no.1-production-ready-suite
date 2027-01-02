@@ -11,6 +11,7 @@ import { ApiErrorState } from "@production-ready/system-settings/rag-screens/Sta
 import { LanguagePackComparison } from "@/components/settings/LanguagePackHistoryCard";
 import { formatDateTime } from "@production-ready/system-settings/rag-screens/lib/format";
 import { canStartFrom, phaseLabelKey } from "./DocumentWorkspace.logic";
+import { recipeIsActive } from "./DocumentRecipeManager.logic";
 import {
   languagePackDisplayVersion,
   languagePackNeedsAction,
@@ -61,7 +62,7 @@ export function languagePackBuildText(notice: LanguagePackBuildNotice): string {
  */
 export function LanguagePackRecipeSummary({ documentId, fileName, use, recipe, canManage }: { documentId: string; fileName: string; use?: LanguagePackDocumentUse | null; recipe: DocumentRecipeView; canManage: boolean }) {
   if (!use) return null;
-  const state = languagePackPanelState(use, recipe.recipe_id);
+  const state = languagePackPanelState(use, recipe);
   const status = languagePackRecipeSummaryStatus(use, state);
   const version = languagePackDisplayVersion(state);
   const needsAction = languagePackNeedsAction(status);
@@ -112,7 +113,7 @@ function LanguagePackDetails({ documentId, fileName, use, recipe, state, default
   // 比較元の版を現在の契約で読めない（409）ときは比較できないが、ファイル準備か抽出からの再処理で作り直せる。
   const unreadable = comparison.isError && isUnreadableReleaseError(comparison.error);
   const startPhase = selectablePhase(phase, unreadable, recipe.latest_start_phase);
-  const processing = target !== null || recipe.steps.some((step) => step.status === "RUNNING" || step.status === "QUEUED");
+  const processing = recipeIsActive(recipe);
   const canReprocess = reviewed && ((state.kind === "built" && (state.relation === "different" || unreadable)) || (state.kind === "unrecorded" && target === null));
   const enqueue = useMutation({ mutationFn: (start: IngestionJobPhase) => api.enqueueDocumentRecipeJob(documentId, recipe.recipe_id, start, use.current_release_id, recipe.config_revision), onSuccess: () => { void qc.invalidateQueries({ queryKey: ["documents", documentId] }); } });
   const execute = async () => {

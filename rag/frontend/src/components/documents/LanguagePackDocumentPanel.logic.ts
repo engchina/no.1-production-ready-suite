@@ -1,4 +1,6 @@
-import type { LanguagePackDocumentStatus, LanguagePackDocumentUse, LanguagePackDocumentUseStatus, LanguagePackRecipeUse, LanguagePackRelation } from "@/lib/api";
+import type { DocumentRecipeView, LanguagePackDocumentStatus, LanguagePackDocumentUse, LanguagePackDocumentUseStatus, LanguagePackRecipeUse, LanguagePackRelation } from "@/lib/api";
+
+import { recipeIsActive } from "./DocumentRecipeManager.logic";
 
 /** 構築中の job が固定した版。版の行が無ければ version は null（版の数から推定しない）。 */
 export interface LanguagePackBuildTarget {
@@ -37,11 +39,15 @@ export function isRecordedUse(use: LanguagePackRecipeUse): use is LanguagePackRe
   return Boolean(use.release_id) && Boolean(use.ingest_hash) && use.version !== null;
 }
 
-/** 文書レシピ 1 つの言語資源の状態を、索引の有無・使用版の記録・構築中の対象版から決める。 */
-export function languagePackPanelState(use: LanguagePackDocumentUse, recipeId: string): LanguagePackPanelState {
-  const entries = use.recipes.filter((item) => item.recipe_id === recipeId);
+/**
+ * 文書レシピ 1 つの言語資源の状態を、索引の有無・使用版の記録・構築中の対象版から決める。
+ * 構築中かどうかはレシピの工程と同じ応答で決める。文書の応答（use）はレシピと別の時点で届くので、
+ * 終わった job の対象版が残っていても、失敗と「構築中」を並べて出さない（#7665）。
+ */
+export function languagePackPanelState(use: LanguagePackDocumentUse, recipe: Pick<DocumentRecipeView, "recipe_id" | "steps">): LanguagePackPanelState {
+  const entries = use.recipes.filter((item) => item.recipe_id === recipe.recipe_id);
   const active = entries.find((item) => item.chunk_set_id !== null) ?? null;
-  const building = entries.find((item) => item.target_release_id);
+  const building = recipeIsActive(recipe) ? entries.find((item) => item.target_release_id) : undefined;
   const target: LanguagePackBuildTarget | null = building?.target_release_id
     ? { releaseId: building.target_release_id, version: building.target_version ?? null }
     : null;
@@ -104,9 +110,9 @@ export interface LanguagePackBuildNotice {
   keepsActive: boolean;
 }
 
-export function languagePackBuildNotice(use: LanguagePackDocumentUse | null | undefined, recipeId: string | null): LanguagePackBuildNotice | null {
-  if (!use || !recipeId) return null;
-  const state = languagePackPanelState(use, recipeId);
+export function languagePackBuildNotice(use: LanguagePackDocumentUse | null | undefined, recipe: Pick<DocumentRecipeView, "recipe_id" | "steps"> | null): LanguagePackBuildNotice | null {
+  if (!use || !recipe) return null;
+  const state = languagePackPanelState(use, recipe);
   if (!("target" in state) || !state.target) return null;
   return { version: state.target.version, keepsActive: state.kind !== "firstBuild" };
 }

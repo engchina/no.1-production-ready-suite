@@ -346,6 +346,7 @@ export function DocumentWorkspace({
    */
   showTitle?: boolean;
 }) {
+  const queryClient = useQueryClient();
   const query = useDocument(documentId);
   // 言語資源の「詳細」（差分・公開時の設定・再処理）は、言語資源の設定の権限を持つ利用者だけ（#4566）。
   const canManageLanguagePack = useAuth().hasPermission(MENU_PERMISSIONS.settingsLanguagePack);
@@ -355,14 +356,17 @@ export function DocumentWorkspace({
   const selectedRecipe = selectDocumentRecipe(recipesQuery.data, requestedRecipeId);
   const selectedRecipeId = selectedRecipe?.recipe_id ?? null;
   const hasSelectedRecipeExtraction = Boolean(selectedRecipe?.active_extraction_recipe_id);
+  const recipesFetching = recipesQuery.isFetching;
   useEffect(() => {
     if (!selectedRecipeId || requestedRecipeId === selectedRecipeId) return;
+    // URL のレシピが手元の一覧に無くても、取り直しが終わるまでは「無い」と決めない（#7658）。
+    if (requestedRecipeId && recipesFetching) return;
     // 新規作成直後の選択を、古い描画のURL補完で上書きしない。
     if (new URLSearchParams(window.location.search).get("recipe") !== requestedRecipeId) return;
     const next = new URLSearchParams(searchParams);
     next.set("recipe", selectedRecipeId);
     setSearchParams(next, { replace: true });
-  }, [requestedRecipeId, searchParams, selectedRecipeId, setSearchParams]);
+  }, [recipesFetching, requestedRecipeId, searchParams, selectedRecipeId, setSearchParams]);
   const selectRecipe = async (recipeId: string) => {
     // 抽出確認の未保存の修正は、そのレシピの抽出結果への修正。別のレシピへ持ち越さないよう、
     // 切り替える前に破棄を確認する（同じ解析の複製レシピは要素 ID が同じで、そのまま保存できてしまう。#944）。
@@ -810,7 +814,9 @@ export function DocumentWorkspace({
     if (!selectedRecipeId) return;
     const confirmed = await confirm({
       title: t(`flow.${mode}.${phase}.title` as I18nKey),
-      description: t(`flow.${mode}.${phase}.description` as I18nKey),
+      description:
+        t(`flow.${mode}.${phase}.description` as I18nKey) +
+        (mode === "reprocess" && selectedRecipe?.searchable ? t("flow.reprocess.keepsIndex") : ""),
       confirmLabel: t(mode === "retry" ? "flow.retry.confirm" : "flow.reprocess.confirm"),
       tone: "warning",
     });
@@ -1104,11 +1110,14 @@ export function DocumentWorkspace({
   }, [autoRefreshActive, refetchWorkspace]);
 
   // 処理が終わったら 1 回だけ取り直す。終わる前に始まった取得の古い内容を、最後の表示に残さない（#7582）。
+  // 定期の取り直しに入れていない章節・抽出の修正の履歴なども、この文書の query をまとめて取り直す（#7659）。
   const wasAutoRefreshing = useRef(false);
   useEffect(() => {
-    if (wasAutoRefreshing.current && !autoRefreshActive) refetchWorkspace();
+    if (wasAutoRefreshing.current && !autoRefreshActive) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.document(documentId) });
+    }
     wasAutoRefreshing.current = autoRefreshActive;
-  }, [autoRefreshActive, refetchWorkspace]);
+  }, [autoRefreshActive, documentId, queryClient]);
 
   // ジョブの実行中だけ 1 秒ごとに時計を進め、ジョブが変わったら刻み直す。
   const elapsedNowMs = useNowMs(
@@ -1401,7 +1410,7 @@ export function DocumentWorkspace({
   });
   // 選んだレシピを job が言語資源の版を固定して構築している間は、その案内を状態メッセージの枠の
   // 「実行中」に出す（別の Banner を重ねない。messaging §9。#4566）。
-  const languagePackBuild = languagePackBuildNotice(query.data?.language_pack, selectedRecipeId);
+  const languagePackBuild = languagePackBuildNotice(query.data?.language_pack, selectedRecipe);
   const statusMessageSlot = resolveStatusMessageSlot({
     errored: documentFailure.errored,
     processingVisible: processingWatchVisible || languagePackBuild !== null,
