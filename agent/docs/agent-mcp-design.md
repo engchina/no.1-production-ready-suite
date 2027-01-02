@@ -1,10 +1,10 @@
 ---
 title: "Agent の MCP 接続・外部への公開・A2A の設計"
-version: 1.0.2
+version: 1.0.3
 status: approved
 owner: agent
 created: 2026-12-07
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # Agent の MCP 接続・外部への公開・A2A の設計

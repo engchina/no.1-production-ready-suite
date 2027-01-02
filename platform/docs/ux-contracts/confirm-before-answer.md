@@ -1,10 +1,10 @@
 ---
 title: "回答前の確認（Confirm before answer。#1839）"
-version: 1.3.0
+version: 1.4.0
 status: approved
 owner: platform
 created: 2026-10-14
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # 回答前の確認（Confirm before answer。#1839）

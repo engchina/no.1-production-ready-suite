@@ -1,6 +1,6 @@
 ---
 title: "フロントエンド メッセージ機構（NL2SQL の差分）"
-version: 1.4.0
+version: 1.5.0
 status: approved
 owner: nl2sql
 created: 2026-07-11
