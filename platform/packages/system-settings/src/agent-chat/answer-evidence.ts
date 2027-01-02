@@ -27,17 +27,23 @@ export interface AnswerEvidenceEntry {
   attachment: boolean;
   /** 利用者が選んだ登録済みQ&Aの根拠か（#5136）。RAG の文書ではないので、原文のプレビューを開かない。 */
   approvedFaq: boolean;
-  /** 根拠の行からこの根拠を探すための形（RAG 検索の `resolveCitationLineTargets` に渡す。#7758）。 */
+  /** RAG 検索の回答の部品に渡す形（#7758）。 */
   source: RetrievedChunk;
 }
 
 /** RAG の回答の根拠の行と、その行が指す根拠（本文に出る順。#7758）。 */
-export interface AnswerEvidenceCitationLine {
+export interface RagAnswerLine {
   text: string;
-  /** 指す根拠。空は、今の権限で見られない根拠だけを指す行。 */
-  chunkIds: string[];
+  /** 指す根拠。空は今の権限で見られない根拠だけを指す行、null は保存していない根拠だけを指す行。 */
+  chunkIds: string[] | null;
   /** `chunkIds` のうち、位置が確定していない候補。 */
   unresolvedChunkIds: string[];
+}
+
+/** RAG の回答をそのまま出した回答（#5342）の書式の語と、根拠の行。 */
+export interface RagAnswer {
+  format: Record<string, unknown>;
+  lines: RagAnswerLine[];
 }
 
 export interface AnswerEvidenceMarker {
@@ -57,8 +63,8 @@ export interface AnswerEvidenceData {
   references: AnswerEvidenceReference[];
   /** 根拠に結び付いた出典の行（本文には出さず「参考情報」の根拠の行で示す）。 */
   citationLines: string[];
-  /** 根拠の行ごとの根拠（同じ文字の行は本文に出る回数だけ並ぶ）。 */
-  citationTargets: AnswerEvidenceCitationLine[];
+  /** RAG の回答をそのまま出した回答なら、RAG 検索と同じ部品で描くための記録（#7758）。Agent が書いた回答は null。 */
+  rag: RagAnswer | null;
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -141,8 +147,10 @@ export function answerEvidenceData(content: Record<string, unknown> | null | und
           file_name: fileName,
           text: text(item.excerpt),
           score: finite(item.score) ?? 0,
-          metadata: locator ?? {},
-        } as RetrievedChunk,
+          rerank_score: null,
+          category_name: null,
+          metadata: {},
+        },
         item: {
           key: chunkId,
           fileName,
@@ -176,19 +184,63 @@ export function answerEvidenceData(content: Record<string, unknown> | null | und
     const chunkIds = strings(item.chunk_ids);
     return quote && chunkIds.length ? [{ quote, chunkIds }] : [];
   });
-  const citationLines = strings(content?.citation_lines);
+  const format = record(content?.answer_format);
   return {
     entries,
     markers: pairs(content?.markers),
     references,
-    citationLines,
-    citationTargets: records(content?.passages)
-      .filter((item) => citationLines.includes(text(item.text)))
-      .map((item) => ({
+    citationLines: strings(content?.citation_lines),
+    rag: format && {
+      format,
+      lines: records(content?.passages).map((item) => ({
         text: text(item.text),
-        chunkIds: strings(item.chunk_ids),
+        chunkIds: Array.isArray(item.chunk_ids) ? strings(item.chunk_ids) : null,
         unresolvedChunkIds: strings(item.unresolved_chunk_ids),
       })),
+    },
+  };
+}
+
+/**
+ * RAG の回答の本文と根拠を、RAG 検索の `AnswerText` に渡す形にする（#7758）。
+ *
+ * 根拠の行は、RAG が決めて保存した組で結ぶ（同じ文字の行は出る順に対応する）。今の権限で見られない根拠だけを指す行は、
+ * 資料の名前を含むので除く（ダウンロードと同じ）。行の番号は、除いた後の本文で付け直す。
+ */
+export function ragAnswerView(
+  answer: string,
+  { format, lines }: RagAnswer,
+  entries: readonly AnswerEvidenceEntry[]
+): { text: string; citations: RetrievedChunk[] } {
+  const rest = [...lines];
+  const prefix = text(format.citation_prefix);
+  const exact = new Map<string, number[]>();
+  const unresolved = new Map<string, number[]>();
+  let ordinal = 0;
+  const kept = answer.split("\n").filter((raw) => {
+    const line = raw.trim();
+    if (!prefix || !line.startsWith(prefix)) return true;
+    const at = rest.findIndex((item) => item.text === line);
+    const found = at < 0 ? null : rest.splice(at, 1)[0];
+    if (found?.chunkIds?.length === 0) return false;
+    ordinal += 1;
+    for (const chunkId of found?.chunkIds ?? []) {
+      const numbers = found?.unresolvedChunkIds.includes(chunkId) ? unresolved : exact;
+      numbers.set(chunkId, [...(numbers.get(chunkId) ?? []), ordinal]);
+    }
+    return true;
+  });
+  return {
+    text: kept.join("\n"),
+    citations: entries.map(({ source, chunkId }) => ({
+      ...source,
+      metadata: {
+        answer_citation_provenance: "child",
+        answer_citation_lines: exact.get(chunkId) ?? [],
+        answer_citation_candidate_lines: unresolved.get(chunkId) ?? [],
+        answer_citation_candidate_open_lines: unresolved.get(chunkId) ?? [],
+      },
+    })),
   };
 }
 
@@ -197,7 +249,8 @@ export function runAnswerEvidence(artifacts: readonly Artifact[]): AnswerEvidenc
   for (const artifact of [...artifacts].reverse()) {
     if (artifact.kind === ANSWER_EVIDENCE_KIND) {
       const data = answerEvidenceData(artifact.content);
-      return data.entries.length ? data : null;
+      // 根拠が全部見られなくなった RAG の回答も、その根拠の行を本文から除くために返す（#7758）。
+      return data.entries.length || data.rag?.lines.some((line) => line.chunkIds?.length === 0) ? data : null;
     }
   }
   return null;

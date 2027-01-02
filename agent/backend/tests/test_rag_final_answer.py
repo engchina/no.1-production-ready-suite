@@ -226,6 +226,7 @@ def test_rag_citation_lines_are_saved_with_the_evidence_they_point_to(
         answer=f"段落 1。\n{line}\n段落 2。\n{line}\n段落 3。\n根拠：文書 B.pdf p.2",
         outcome="answered",
         status="completed",
+        answer_format={"citation_prefix": "根拠："},
         citation_lines=[
             {"text": line, "evidence_ids": [first], "unresolved_evidence_ids": []},
             {"text": line, "evidence_ids": [first], "unresolved_evidence_ids": [first]},
@@ -244,8 +245,11 @@ def test_rag_citation_lines_are_saved_with_the_evidence_they_point_to(
     assert evidence.content["passages"] == [
         {"text": line, "chunk_ids": [first], "unresolved_chunk_ids": []},
         {"text": line, "chunk_ids": [first], "unresolved_chunk_ids": [first]},
+        # 保存する根拠に無い行は、根拠なしで残す（見られない根拠の空の一覧と分ける）。
+        {"text": "根拠：文書 B.pdf p.2"},
     ]
-    assert evidence.content["citation_lines"] == [line]
+    assert evidence.content["citation_lines"] == [line, "根拠：文書 B.pdf p.2"]
+    assert evidence.content["answer_format"] == {"citation_prefix": "根拠："}
 
 
 @pytest.mark.parametrize(

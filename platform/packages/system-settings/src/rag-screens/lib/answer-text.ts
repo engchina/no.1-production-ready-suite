@@ -57,6 +57,7 @@ const CITATION = /^根拠：/;
 export const REASONING_LABEL = "当てはめ：";
 const BULLET = /^・/;
 const NUMBERED = /^\d+\.\s/;
+const FENCE = /^(?:```|~~~)/;
 
 export type AnswerFormat = Readonly<Record<string, string>>;
 
@@ -144,8 +145,19 @@ export function parseAnswerText(text: string, format?: AnswerFormat): AnswerText
     if (value) reasoning.entry.reasoning = value;
     reasoning = null;
   };
+  // 節の前の本文のコードの囲みの中か。中の空行・箇条書き・根拠の行の形の行では区切らない（#7758）。
+  let fenced = false;
   for (const [lineIndex, raw] of lines.entries()) {
     const line = raw.trim();
+    const fence = !section && FENCE.test(line);
+    if (fenced || (fence && lines.slice(lineIndex + 1).some((next) => FENCE.test(next.trim())))) {
+      if (paragraphCitations.length) flushParagraph();
+      if (fence) fenced = !fenced;
+      // 番号は backend と同じく、本文のすべての根拠の行で数える。
+      if (citation.test(line)) citationOrdinal += 1;
+      paragraph.push(raw.trimEnd());
+      continue;
+    }
     const item: Extract<AnswerTextEntry, { kind: "item" }> | null = continued;
     continued = null;
     if (item && !line && nextNonEmptyLine(lines, lineIndex + 1)?.startsWith("|")) {
@@ -206,7 +218,8 @@ export function parseAnswerText(text: string, format?: AnswerFormat): AnswerText
       continue;
     }
     if (paragraphCitations.length) flushParagraph();
-    paragraph.push(line);
+    // 入れ子の箇条書きの字下げを残す（節の中の文は、行の中の Markdown だけを描くので要らない）。
+    paragraph.push(section ? line : raw.trimEnd());
   }
   closeReasoning();
   flushParagraph();

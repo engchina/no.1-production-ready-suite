@@ -8,17 +8,19 @@ import {
   type AnswerSectionsBlock,
   type EvidenceSourceState,
 } from "@production-ready/ui";
+import { useMemo } from "react";
 
-import { citationLocation, parseCitationLine, type CitationTarget } from "../rag-screens/lib/answer-text";
-import { citationTargetLabel } from "../rag-screens/search/citation-label";
+import type { CitationTarget } from "../rag-screens/lib/answer-text";
+import { AnswerText } from "../rag-screens/search/AnswerText";
 import { AnswerBody } from "./ResultTables";
 import { RagSourcePreview } from "./RagSourcePreview";
 import {
   EVIDENCE_LABELS,
   citationLabel,
+  ragAnswerView,
   type AnswerEvidenceData,
 } from "./answer-evidence";
-import type { StructuredBlock, StructuredCitation } from "./answer-structure";
+import { answerStructureTitles, structureAnswer, type StructuredBlock } from "./answer-structure";
 
 /**
  * 回答の根拠の塊（#2328）。RAG 検索と同じ共有の `AnswerEvidence`（「AI に渡した N 件 ／ 回答で引用 M 件」の
@@ -115,10 +117,56 @@ function EvidenceSource({
 }
 
 /**
+ * 回答の本文（チャット・実行の詳細・共有した会話で同じ）。RAG の回答をそのまま出した回答は RAG 検索と同じ部品で描き、
+ * 本文の「根拠：」の行から原文を開く（#7758）。Agent が書いた回答は、根拠に結び付いた段落・節に組み立て（#2328）、
+ * 結び付けられなければ Markdown のまま描く。
+ */
+export function RunAnswerText({
+  runId,
+  text,
+  evidence,
+  headingLevel,
+  testId,
+}: {
+  runId: string;
+  text: string;
+  evidence: AnswerEvidenceData | null;
+  /** Markdown の最上位の見出しの段（置く場所の見出しの下。チャットは見出し「回答」h3 の下の 4。#3433）。 */
+  headingLevel?: 2 | 3 | 4;
+  testId: string;
+}) {
+  const view = useMemo(
+    () => (evidence?.rag ? ragAnswerView(text, evidence.rag, evidence.entries) : null),
+    [text, evidence]
+  );
+  const blocks = useMemo(
+    () => (view ? null : structureAnswer(text, evidence, answerStructureTitles())),
+    [text, evidence, view]
+  );
+  if (view && evidence) {
+    return (
+      <AnswerText
+        text={view.text}
+        citations={view.citations}
+        diagnostics={{ answer_format: evidence.rag?.format }}
+        renderSource={(source) => (
+          <EvidenceSource runId={runId} evidence={evidence} source={source} testId={`${testId}-citation-sheet`} />
+        )}
+        testId={testId}
+      />
+    );
+  }
+  if (!blocks) return <AnswerBody text={text} headingLevel={headingLevel} testId={testId} />;
+  return (
+    <StructuredAnswer runId={runId} blocks={blocks} evidence={evidence} markdownHeadingLevel={headingLevel} testId={testId} />
+  );
+}
+
+/**
  * 回答の本文の節（RAG の回答と同じ共有の `AnswerSections`。#2328）。段落・項目の下の「根拠：文書 p.N」を
  * 押すと、その根拠を右のサイドパネルで開く（RAG の根拠の行と同じ共通の `EvidenceSourceSheet`。#2360）。
  */
-export function StructuredAnswer({
+function StructuredAnswer({
   runId,
   blocks,
   evidence,
@@ -152,27 +200,13 @@ export function StructuredAnswer({
     }
     return refs;
   };
-  // 本文の根拠の行（RAG の回答。#7758）。表示は本文の行の文字のまま。
-  const lineCitations = (lines: readonly StructuredCitation[] = []): AnswerCitationRef[] =>
-    lines.flatMap(({ line, targets }, position) =>
-      targets.map((target, part) => {
-        const label = citationTargetLabel(line, targets, part);
-        return {
-          key: `${position}:${part}`,
-          label,
-          location: citationLocation(line, parseCitationLine(line)?.fileName),
-          ariaLabel: EVIDENCE_LABELS.citationOpen(label),
-          onOpen: () => source.open(target),
-        };
-      })
-    );
   const sections: AnswerSectionsBlock[] = blocks.map((block) => {
     if (block.kind === "paragraph") {
       return {
         kind: "paragraph",
         key: block.key,
         content: <MarkdownInlineText text={block.text} />,
-        citations: [...citations(block.chunkIds), ...lineCitations(block.citations)],
+        citations: citations(block.chunkIds),
         passageText: block.raw ?? block.text,
       };
     }
@@ -181,7 +215,7 @@ export function StructuredAnswer({
         kind: "content",
         key: block.key,
         content: <AnswerBody text={block.text} headingLevel={markdownHeadingLevel} />,
-        citations: [...citations(block.chunkIds), ...lineCitations(block.citations)],
+        citations: citations(block.chunkIds),
         passageText: block.raw ?? block.text,
       };
     }
@@ -198,7 +232,7 @@ export function StructuredAnswer({
         muted: entry.muted,
         // 画面の決まった説明の文は回答の言語の lang を付けない（#3349）。
         lang: entry.uiText ? null : undefined,
-        citations: [...citations(entry.chunkIds), ...lineCitations(entry.citations)],
+        citations: citations(entry.chunkIds),
         passageText: entry.raw ?? entry.text,
       })),
     };

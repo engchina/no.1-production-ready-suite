@@ -113,19 +113,18 @@ import {
   pendingClarificationKinds,
 } from "./answer-review";
 import { runAnswerEvidence } from "./answer-evidence";
-import { answerStructureTitles, structureAnswer } from "./answer-structure";
 import { chatSubmitProgressSteps } from "./chat-progress";
 import { RagAnswerReview, hasRagAnswer, type FileScopeActions } from "./RagAnswerReview";
 import { AnswerFeedback, UndeliveredFeedback } from "./AnswerFeedback";
 import { useAgentChatAttachments } from "./useAgentChatAttachments";
-import { AnswerEvidenceBlock, StructuredAnswer } from "./AnswerEvidenceView";
+import { AnswerEvidenceBlock, RunAnswerText } from "./AnswerEvidenceView";
 import { RunFileArtifacts } from "./FileArtifacts";
 import { SharedThread } from "./SharedThread";
 import { AnswerReviewPanel } from "./AnswerReview";
 import { ClarificationCancelActions, ClarificationCancelNote } from "./ClarificationCancel";
 import { ConfirmationRecordBubble, PendingConfirmationCard } from "./RunConfirmation";
 import { agentConfirmationRecords, pendingConfirmation, responseRecord } from "./confirmation";
-import { AnswerBody, OutputResultTable, ToolResultTable } from "./ResultTables";
+import { OutputResultTable, ToolResultTable } from "./ResultTables";
 import { t } from "./messages";
 import { ToolCallArguments } from "./shared";
 import { processFailureLabels, runFailure } from "./process-failure";
@@ -1607,13 +1606,6 @@ function RunChatTurn({
   const missingOutput = !outputTable && outputMissing(run);
   // 回答の確認事項（回答の対応のバッジと、確かめた条件・確認待ちの質問・業務ガイド。#1286・#2361）。作成中は出さない。
   const review = ACTIVE_STATUSES.has(run.status) ? null : answerReview(run.artifacts);
-  // 回答の本文の節（要約 →「資料により確認できた事項」と根拠の行 →「資料から確認できなかった事項」。RAG 検索と
-  // 同じ形。#2328）。段落に根拠を結び付けられないときは今までの Markdown の描き方にする。
-  const answerBlocks = useMemo(
-    () =>
-      answer && evidence ? structureAnswer(answer, evidence, answerStructureTitles()) : null,
-    [answer, evidence]
-  );
   // 確認の取り消し（#1441・#1445）。取り消した往復には補足の文を、利用者の答えを待っている最後の回答には操作を出す。
   const cancelledKinds = cancelledClarificationKinds(run);
   // 回答前の確認（#1839）。答えていない確認は最後の往復だけにカードで出し、答えた内容は利用者の側に残す。
@@ -1665,17 +1657,7 @@ function RunChatTurn({
               ) : undefined
             }
           >
-            {answerBlocks ? (
-              <StructuredAnswer
-                runId={run.id}
-                blocks={answerBlocks}
-                evidence={evidence}
-                markdownHeadingLevel={4}
-                testId={`chat-answer-${run.id}`}
-              />
-            ) : (
-              <AnswerBody text={answer} headingLevel={4} testId={`chat-answer-${run.id}`} />
-            )}
+            <RunAnswerText runId={run.id} text={answer} evidence={evidence} headingLevel={4} testId={`chat-answer-${run.id}`} />
           </ChatAnswerBody>
   ) : null;
   return (

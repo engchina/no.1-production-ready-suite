@@ -353,7 +353,8 @@ MCP_SERVER_NAME = "production-ready-rag"
 # 51: 業務ガイドの条件（guide.known_conditions・unknown_conditions）の state・handling・candidates、
 #     guide.applicability、guide.decision の handoff を削除した。条件の id は
 #     guide:<業務ガイドの id>:<確認の id> になる（#7229）。
-# 52: 回答のツールの出力に citation_lines（本文の根拠の行と、その行が指す根拠）を追加（#7758）。
+# 52: 回答のツールの出力に citation_lines（本文の根拠の行と、その行が指す根拠）と answer_format
+#     （本文の書式の語）を追加（#7758）。
 # （版を変えない追加）根拠の場所の source_line_start・source_line_end を、頁の無いテキストの原本
 #     （テキスト・Markdown など）の根拠にも入れた。出力の形は変えない（#5536）。
 # Graph の読み取り専用ツールの追加は既存の応答を変えない。
@@ -1902,7 +1903,9 @@ class AnswerCitationLine(BaseModel):
     """回答の根拠の行（「根拠：文書 p.N」）1 つと、その行が指す根拠。"""
 
     text: str = Field(description="answer の中の根拠の行（前後の空白を除く）。")
-    evidence_ids: list[str] = Field(description="行が指す根拠の evidence_id（evidence の中）。")
+    evidence_ids: list[str] = Field(
+        description="行が指す根拠の evidence_id（evidence の中。返していない根拠だけなら空）。"
+    )
     unresolved_evidence_ids: list[str] = Field(
         default_factory=list,
         description="evidence_ids のうち、行の内容を支える箇所と確定していない候補。",
@@ -1949,8 +1952,12 @@ class AnswerToolOutput(VersionedOutput):
     citation_lines: list[AnswerCitationLine] = Field(
         default_factory=list,
         description=(
-            "answer の根拠の行と、その行が指す根拠（answer に出る順。根拠の無い行は入れない）。"
+            "answer の根拠の行と、その行が指す根拠（answer に出る順に、すべての根拠の行）。"
         ),
+    )
+    answer_format: dict[str, str] = Field(
+        default_factory=dict,
+        description="answer の書式の語（節の見出し・根拠の行の先頭など。画面が節に分ける）。",
     )
     evidence_omitted: int = Field(description="evidence_limit を超えて返さなかった根拠の数。")
     evidence_text_omitted: int = Field(
@@ -2704,6 +2711,25 @@ def mcp_evidence(
     return [chunk for chunk in citations if id(chunk) in keep], len(rest)
 
 
+# 画面の `answer-text.ts` が読む書式の語（節の見出し `*_section` のほか）。
+_ANSWER_FORMAT_KEYS = frozenset(
+    {
+        "citation_prefix",
+        "item_bullet",
+        "page_location",
+        "sheet_location",
+        "section_location",
+        "line_location",
+        "line_range",
+        "operation_steps_heading",
+        "confirmation_steps_heading",
+        "steps_heading_template",
+        "subquestion_heading_template",
+        "table_source_column",
+    }
+)
+
+
 def _citation_lines(
     result: SearchResponse, returned: Sequence[RetrievedChunk]
 ) -> list[AnswerCitationLine]:
@@ -2740,15 +2766,25 @@ def _citation_lines(
             or pointing(ANSWER_CITATION_CANDIDATE_LINES_KEY, ordinal)[:1]
         )
         unresolved = [item for item in candidates if item not in exact]
-        if exact or unresolved:
-            lines.append(
-                AnswerCitationLine(
-                    text=text,
-                    evidence_ids=[*exact, *unresolved],
-                    unresolved_evidence_ids=unresolved,
-                )
+        # 返していない根拠だけの行も入れる（同じ文字の行が、別の行の根拠を指さないように）。
+        lines.append(
+            AnswerCitationLine(
+                text=text,
+                evidence_ids=[*exact, *unresolved],
+                unresolved_evidence_ids=unresolved,
             )
+        )
     return lines
+
+
+def _answer_format(result: SearchResponse) -> dict[str, str]:
+    """回答の書式の語のうち、画面が本文を節・項目・根拠の行に分けるもの（#7758）。"""
+    labels = _answer_diagnostics(result).get("answer_format")
+    return {
+        key: value
+        for key, value in (labels.items() if isinstance(labels, Mapping) else ())
+        if isinstance(value, str) and (key.endswith("_section") or key in _ANSWER_FORMAT_KEYS)
+    }
 
 
 def _answer_fields(result: SearchResponse, evidence_limit: int) -> dict[str, Any]:
@@ -4505,6 +4541,7 @@ def build_rag_mcp_server(http_request: Request) -> McpServer:
             **fields,
             **extra,
             citation_lines=_citation_lines(result, returned),
+            answer_format=_answer_format(result),
             older_versions=await _older_versions(arguments, request, citations),
             notice=result.notice if called_with_api_key(http_request) else None,
         )

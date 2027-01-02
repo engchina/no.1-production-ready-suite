@@ -743,7 +743,9 @@ def rag_answer_evidence(steps: Sequence[RunStep]) -> JsonObject:
     根拠は RAG が付けた `used_in_answer`（回答での使われ方は RAG の `answer_use`）。回答の文から
     根拠の印・段落を照合しない（RAG の回答の引用は RAG が決める）。本文の根拠の行と根拠の組も、
     RAG が返した `citation_lines` を写す（#7758。`unresolved_chunk_ids` は位置が確定していない
-    候補）。利用者が選んだ登録済みQ&Aの回答なら、その Q&A を回答で引用した根拠にする。
+    候補。`chunk_ids` が無いのは、根拠が保存したものに無い行）。`answer_format`（RAG の回答の書式の
+    語）は、画面が RAG 検索と同じ部品で描く印にもなる。利用者が選んだ登録済みQ&Aの回答なら、その
+    Q&A を回答で引用した根拠にする。
     """
     last: tuple[str, Mapping[str, Any]] | None = None
     for step in steps:
@@ -766,9 +768,9 @@ def rag_answer_evidence(steps: Sequence[RunStep]) -> JsonObject:
             answer_use = item.get("answer_use")
             view["answer_use"] = answer_use if used and answer_use in _ANSWER_USES else None
             items.append(view)
-    passages = _rag_citation_passages(
-        last[1] if last is not None else {}, {item["chunk_id"] for item in items}
-    )
+    output = last[1] if last is not None else {}
+    passages = _rag_citation_passages(output, {item["chunk_id"] for item in items})
+    answer_format = output.get("answer_format")
     for item in approved_faq_evidence(steps)[: max(MAX_ANSWER_EVIDENCE - len(items), 0)]:
         view = {key: item.get(key) for key in _COPIED_FIELDS if key in item}
         view["section_title"] = item.get("section", {}).get("title")
@@ -783,13 +785,14 @@ def rag_answer_evidence(steps: Sequence[RunStep]) -> JsonObject:
         "passages": passages,
         "references": [],
         "citation_lines": list(dict.fromkeys(passage["text"] for passage in passages)),
+        **({"answer_format": answer_format} if isinstance(answer_format, Mapping) else {}),
     }
 
 
 def _rag_citation_passages(
     output: Mapping[str, Any], chunk_ids: Collection[str]
 ) -> list[JsonObject]:
-    """RAG の回答の根拠の行と、その行が指す根拠（本文に出る順。保存する根拠にあるものだけ）。"""
+    """RAG の回答の根拠の行（本文に出る順）と、その行が指す根拠のうち保存するもの。"""
     lines = output.get("citation_lines")
     passages: list[JsonObject] = []
     for line in lines if isinstance(lines, list) else []:
@@ -800,8 +803,9 @@ def _rag_citation_passages(
             [item for item in value if item in chunk_ids] if isinstance(value, list) else []
             for value in (line.get("evidence_ids"), line.get("unresolved_evidence_ids"))
         )
-        if targets:
-            passages.append(
-                {"text": text, "chunk_ids": targets, "unresolved_chunk_ids": unresolved}
-            )
+        passages.append(
+            {"text": text, "chunk_ids": targets, "unresolved_chunk_ids": unresolved}
+            if targets
+            else {"text": text}
+        )
     return passages

@@ -48,6 +48,7 @@ _EVIDENCE_KEYS = (
     "binding",
     "references",
     "citation_lines",
+    "answer_format",
 )
 _FINISHED = frozenset({RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED})
 

@@ -186,7 +186,7 @@
                 "type": "string"
               },
               "evidence_ids": {
-                "description": "行が指す根拠の evidence_id（evidence の中）。",
+                "description": "行が指す根拠の evidence_id（evidence の中。返していない根拠だけなら空）。",
                 "items": {
                   "type": "string"
                 },
@@ -1547,12 +1547,20 @@
             "type": "array"
           },
           "citation_lines": {
-            "description": "answer の根拠の行と、その行が指す根拠（answer に出る順。根拠の無い行は入れない）。",
+            "description": "answer の根拠の行と、その行が指す根拠（answer に出る順に、すべての根拠の行）。",
             "items": {
               "$ref": "#/$defs/AnswerCitationLine"
             },
             "title": "Citation Lines",
             "type": "array"
+          },
+          "answer_format": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "answer の書式の語（節の見出し・根拠の行の先頭など。画面が節に分ける）。",
+            "title": "Answer Format",
+            "type": "object"
           },
           "evidence_omitted": {
             "description": "evidence_limit を超えて返さなかった根拠の数。",
@@ -6782,7 +6790,7 @@
                 "type": "string"
               },
               "evidence_ids": {
-                "description": "行が指す根拠の evidence_id（evidence の中）。",
+                "description": "行が指す根拠の evidence_id（evidence の中。返していない根拠だけなら空）。",
                 "items": {
                   "type": "string"
                 },
@@ -7963,12 +7971,20 @@
             "type": "array"
           },
           "citation_lines": {
-            "description": "answer の根拠の行と、その行が指す根拠（answer に出る順。根拠の無い行は入れない）。",
+            "description": "answer の根拠の行と、その行が指す根拠（answer に出る順に、すべての根拠の行）。",
             "items": {
               "$ref": "#/$defs/AnswerCitationLine"
             },
             "title": "Citation Lines",
             "type": "array"
+          },
+          "answer_format": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "answer の書式の語（節の見出し・根拠の行の先頭など。画面が節に分ける）。",
+            "title": "Answer Format",
+            "type": "object"
           },
           "evidence_omitted": {
             "description": "evidence_limit を超えて返さなかった根拠の数。",

@@ -186,8 +186,8 @@ def _with_marks(
     """
     passages = [item for item in evidence.get("passages") or [] if isinstance(item, Mapping)]
     hidden = set(evidence.get("citation_lines") or []) & (
-        {item.get("text") for item in passages}
-        - {item.get("text") for item in passages if item.get("chunk_ids")}
+        {item.get("text") for item in passages if item.get("chunk_ids") == []}
+        - {item.get("text") for item in passages if item.get("chunk_ids") != []}
     )
     text = "\n".join(line for line in text.split("\n") if line.strip() not in hidden)
     used: set[str] = set()

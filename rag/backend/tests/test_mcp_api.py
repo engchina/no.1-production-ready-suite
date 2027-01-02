@@ -1562,7 +1562,15 @@ def test_answer_citation_lines_point_to_returned_evidence(
             citations=citations,
             trace_id="trace-lines",
             elapsed_ms=1.0,
-            diagnostics=SearchDiagnostics(answer={"answer_format": {"citation_prefix": "根拠："}}),
+            diagnostics=SearchDiagnostics(
+                answer={
+                    "answer_format": {
+                        "citation_prefix": "根拠：",
+                        "gaps_section": "確認できなかった事項",
+                        "neutral_summary": "画面が読まない語",
+                    }
+                }
+            ),
         )
 
     monkeypatch.setattr(search_route, "_run_search_with_timeout", fake_run)
@@ -1575,7 +1583,14 @@ def test_answer_citation_lines_point_to_returned_evidence(
         {"text": line, "evidence_ids": ["c1"], "unresolved_evidence_ids": []},
         {"text": line, "evidence_ids": ["c2", "c3"], "unresolved_evidence_ids": ["c3"]},
         {"text": line, "evidence_ids": ["c4"], "unresolved_evidence_ids": ["c4"]},
+        # 返していない・確定していない根拠だけの行も、順番がずれないように入れる。
+        {"text": line, "evidence_ids": [], "unresolved_evidence_ids": []},
+        {"text": line, "evidence_ids": [], "unresolved_evidence_ids": []},
     ]
+    assert body["answer_format"] == {
+        "citation_prefix": "根拠：",
+        "gaps_section": "確認できなかった事項",
+    }
 
 
 def test_search_orders_used_then_anchors_then_context(

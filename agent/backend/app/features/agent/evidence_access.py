@@ -206,6 +206,7 @@ def withhold_evidence_items(
             pruned[key] = [
                 {
                     **entry,
+                    # 組の無い項目（保存していない根拠の行）には足さない。空は「見られない」の意味。
                     **{
                         ids: visible_chunks(entry[ids])
                         for ids in ("chunk_ids", "unresolved_chunk_ids")

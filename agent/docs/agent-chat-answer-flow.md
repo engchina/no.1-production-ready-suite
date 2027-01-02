@@ -82,6 +82,6 @@ RAG から Agent へは呼ばない・案内しない。RAG の回答のツー�
 
 ## 6.8 画面の出し方
 
-回答の本文は、ツールが返した根拠に段落を結び付けられるとき、RAG と同じ「参考情報」の節（根拠の原文と「根拠：文書 p.N」）を付けて出し、本文の根拠の ID の印は文字で出さず根拠の行にする（`platform/packages/system-settings/src/agent-chat/answer-structure.ts`。#2328・#2707。[agent-mcp-design.md](./agent-mcp-design.md) §4.1「回答の根拠」）。RAG の回答をそのまま出した回答は「参考情報」を足さず、本文の「根拠：」の行を同じ位置の押せる行にして、その行の原文を開く（#7758）。結び付けられないときは Markdown のまま描く。回答の上の処理の経過にツールの段（MCP のツールの表示名 `title` があれば表示名。開くと内部名・引数・結果。#2294 / #2324）、回答の下に RAG のチャットと同じ共通の並び（`AnswerFooter`: 回答の注意書き → 根拠の塊〔「AI に渡した N 件 ／ 回答で引用 M 件」。成果物 `answer_evidence`。#2328〕→ 評価。#2707）で畳んで出し（実行の詳細は根拠の塊を別の Section「回答の根拠」に置く）、承認待ちはその場で承認・却下する（`agent.approvals.decide` を持つ利用者だけ）。
+回答の本文は、ツールが返した根拠に段落を結び付けられるとき、RAG と同じ「参考情報」の節（根拠の原文と「根拠：文書 p.N」）を付けて出し、本文の根拠の ID の印は文字で出さず根拠の行にする（`platform/packages/system-settings/src/agent-chat/answer-structure.ts`。#2328・#2707。[agent-mcp-design.md](./agent-mcp-design.md) §4.1「回答の根拠」）。RAG の回答をそのまま出した回答は「参考情報」を足さず、RAG 検索と同じ部品（`AnswerText`）で描き、本文の「根拠：」の行からその行の原文を開く（#7758）。結び付けられないときは Markdown のまま描く。回答の上の処理の経過にツールの段（MCP のツールの表示名 `title` があれば表示名。開くと内部名・引数・結果。#2294 / #2324）、回答の下に RAG のチャットと同じ共通の並び（`AnswerFooter`: 回答の注意書き → 根拠の塊〔「AI に渡した N 件 ／ 回答で引用 M 件」。成果物 `answer_evidence`。#2328〕→ 評価。#2707）で畳んで出し（実行の詳細は根拠の塊を別の Section「回答の根拠」に置く）、承認待ちはその場で承認・却下する（`agent.approvals.decide` を持つ利用者だけ）。
 
 画面の構成（ナビ・ページの型）は [agent-control-plane-design.md](./agent-control-plane-design.md) §7 と [frontend-page-archetypes-spec.md](./frontend-page-archetypes-spec.md)。

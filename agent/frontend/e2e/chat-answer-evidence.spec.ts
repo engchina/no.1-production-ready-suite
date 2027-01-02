@@ -1126,6 +1126,7 @@ function ragAnswerArtifacts() {
         ],
         references: [],
         citation_lines: [RAG_LINE_A, RAG_LINE_B, RAG_LINE_HIDDEN],
+        answer_format: { citation_prefix: "根拠：", item_bullet: "・", rules_section: "資料により確認できた事項" },
       },
     },
     { id: "artifact-answer", kind: "answer", name: "回答", created_at: MOCK_NOW, content: { text: RAG_ANSWER } },
