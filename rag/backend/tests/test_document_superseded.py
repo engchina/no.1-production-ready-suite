@@ -27,6 +27,7 @@ from app.schemas.document import (
     DocumentSupersededByRequest,
     FileStatus,
 )
+from app.schemas.language_pack_release import LanguagePackDocumentUse
 from app.schemas.search import RetrievedChunk, normalize_search_filters
 from tests.support import AsgiTestClient
 
@@ -296,6 +297,17 @@ class FakeSupersessionOracle:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str | None]] = []
 
+    async def get_document(self, document_id: str) -> DocumentDetail | None:
+        """取得の応答だけが持つ内容（言語資源の状態）を付けて返す。"""
+        detail = self._detail(document_id, self.calls[-1][1] if self.calls else None)
+        return detail.model_copy(
+            update={
+                "language_pack": LanguagePackDocumentUse(
+                    current_release_id="release-1", current_version=1
+                )
+            }
+        )
+
     async def set_document_superseded_by(
         self, document_id: str, superseded_by_document_id: str | None
     ) -> DocumentDetail:
@@ -306,6 +318,10 @@ class FakeSupersessionOracle:
             raise DocumentSupersessionError("文書自身を新しい版にはできません。")
         if superseded_by_document_id == "doc-cycle":
             raise DocumentSupersessionError("版の置き換えが循環します。")
+        return self._detail(document_id, superseded_by_document_id)
+
+    @staticmethod
+    def _detail(document_id: str, superseded_by_document_id: str | None) -> DocumentDetail:
         return DocumentDetail(
             id=document_id,
             file_name="manual-v1.pdf",
@@ -329,6 +345,9 @@ def test_put_superseded_by_sets_and_clears(monkeypatch: pytest.MonkeyPatch) -> N
     assert data["is_superseded"] is True
     assert data["superseded_by_document_id"] == "doc-2"
     assert data["superseded_by_file_name"] == "manual-v2.pdf"
+    # 画面は保存の応答で詳細を置き換えるので、取得の応答と同じ内容を返す（#7862）。
+    assert data["language_pack"]["current_version"] == 1
+    assert data == client.get("/api/documents/doc-1").json()["data"]
 
     cleared = client.put(
         "/api/documents/doc-1/superseded-by", json={"superseded_by_document_id": None}
