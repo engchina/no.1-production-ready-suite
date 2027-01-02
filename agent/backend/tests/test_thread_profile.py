@@ -622,6 +622,8 @@ def test_profile_removed_from_the_agent_scope_is_not_used(
     # 指示でも、残りのプロファイルを使うとは伝えない。
     instructions = str(model.calls[0].system_instructions)
     assert "bv-other" not in instructions and "「新しい会話」を始めるよう" in instructions
+    schemas = [str(getattr(tool, "params_json_schema", "")) for tool in model.calls[0].tools]
+    assert schemas and not any("bv-other" in schema for schema in schemas)
     assert "「新しい会話」" in json.dumps(model.calls[-1].input, ensure_ascii=False, default=str)
 
 

@@ -457,6 +457,11 @@ def _active_scope(
     return connection, mcp_base_tool_name(function_name), scope
 
 
+def _thread_profile_out_of_scope(scope: AgentDataScope) -> bool:
+    """会話の固定が業務 Agent の範囲から外れたか（残りのプロファイルを案内しない。D-7716）。"""
+    return bool(scope._thread_profile) and scope._thread_profile not in scope.profile_ids
+
+
 def _profile_list(scope: AgentDataScope) -> str:
     return "、".join(scope.profile_ids)
 
@@ -464,7 +469,9 @@ def _profile_list(scope: AgentDataScope) -> str:
 def scoped_input_schema(
     function_name: str, schema: JsonObject, scopes: AgentDataScopes | None
 ) -> JsonObject:
-    """モデルに見せるツールの schema（範囲が 1 つならプロファイルの引数を除く）。
+    """モデルに見せるツールの schema（プロファイルの引数は、範囲が 1 つなら除く）。
+
+    会話の固定が範囲から外れたときも除く（残りの ID を案内しない。D-7716）。
 
     範囲が複数なら、引数の説明に使える ID と既定を足す。RAG で範囲を設定したら
     ``knowledge_base_ids`` を除く。範囲が無いツールは元のまま返す。
@@ -481,7 +488,7 @@ def scoped_input_schema(
     updated_properties: dict[str, Any] = updated["properties"]
     argument = _PROFILE_ARGUMENTS.get(connection, {}).get(tool)
     if argument is not None and argument in updated_properties:
-        if len(scope.profile_ids) == 1:
+        if len(scope.profile_ids) == 1 or _thread_profile_out_of_scope(scope):
             removed.add(argument)
         else:
             prop = updated_properties[argument]
@@ -621,7 +628,7 @@ def _enforce_profile(enforcement: ScopeEnforcement, argument: str) -> None:
     note["argument"] = argument
     if requested_id:
         note["requested_profile_id"] = requested_id
-    if scope._thread_profile and scope._thread_profile not in scope.profile_ids:
+    if _thread_profile_out_of_scope(scope):
         note["action"] = "rejected"
         enforcement.error = thread_profile_unavailable_message(enforcement.connection)
         enforcement.thread_unavailable = True
@@ -697,7 +704,7 @@ def scope_instructions(scopes: AgentDataScopes | None, exposed: list[str]) -> st
             continue
         noun = _PROFILE_NOUNS[connection]
         label = _PRODUCT_LABELS[connection]
-        if scope._thread_profile and scope._thread_profile not in scope.profile_ids:
+        if _thread_profile_out_of_scope(scope):
             # 会話の固定が範囲から外れた。残りのプロファイルに決まっているとは伝えない（D-7716）。
             lines.append(f"- {label}: {thread_profile_unavailable_message(connection)}")
             continue
