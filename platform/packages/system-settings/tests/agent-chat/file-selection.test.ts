@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { RunState } from "../../src/agent-chat/api";
 import { productPath, setChatHost } from "../../src/agent-chat/base-path";
 import { isFileSelection, prepareNewChat, runSelection, selectionScope } from "../../src/agent-chat/file-selection";
-import { runToolResults, runToolResultTables } from "../../src/agent-chat/run-tables";
+import { runToolResults, runToolResultTables, toolResultSql } from "../../src/agent-chat/run-tables";
 import { readWorkspaceValue, writeWorkspaceValue } from "../../src/agent-chat/workspace-state";
 import { handOverSql, takeHandedSql } from "../../src/sql-handoff";
 
@@ -65,7 +65,9 @@ it("実行に失敗した SQL も結果に残し、表の一覧には入れな�
     id: "s", status: "completed", tool_call: { name: "nl2sql_query", arguments: {} },
     tool_result: { success: true, output: { status: "error", generated_sql: "SELECT 1" } },
   }]);
-  expect(runToolResults(failed)).toMatchObject([{ data: null, sql: { text: "SELECT 1", executed: false, failed: true } }]);
+  expect(runToolResults(failed)).toMatchObject([{ data: null, sql: { text: "SELECT 1", checked: true, executed: false, failed: true } }]);
+  // Select AI の SQL は安全検査をしない（#1523）。検査済みと扱わない（#7686）。
+  expect(toolResultSql({ status: "done", generated_sql: "SELECT 1", is_safe: true, safety_check: "skipped" })).toMatchObject({ safe: true, checked: false });
   expect(runToolResultTables(failed)).toEqual([]);
 });
 

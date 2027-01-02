@@ -18591,6 +18591,10 @@ test("Select AI の SQL は安全性の確認の工程を「省略」と出す�
 
   const progress = page.getByTestId("nl2sql-job-progress");
   await expect(progress).toHaveAttribute("data-job-status", "done");
+  // 確かめていない SQL に「安全」を付けない（#7686）。
+  const sqlActions = page.getByTestId("generated-sql-content-actions");
+  await expect(sqlActions.getByText("安全確認を省略", { exact: true })).toBeVisible();
+  await expect(sqlActions.getByText("安全", { exact: true })).toHaveCount(0);
   await page.getByTestId("nl2sql-job-summary").click();
   const safetyStep = page.getByTestId("nl2sql-job-step-safety_check");
   await expect(safetyStep).toHaveAttribute("data-status", "skipped");

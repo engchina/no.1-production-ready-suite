@@ -1,10 +1,10 @@
 ---
 title: "SQL 生成のジョブ"
-version: 2.0.0
+version: 2.1.0
 status: approved
 owner: nl2sql
 created: 2026-12-28
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # SQL 生成のジョブ
@@ -26,6 +26,8 @@ SQL 生成の画面（`/query`）・MCP の `nl2sql_query`・品質評価が共�
 | Select AI が生成した SQL | しない（SELECT だけか・危険な関数・bind の placeholder・未承認の関数・他製品のシステムの表・業務プロファイルの表と列の範囲・LLM の解析の補強のすべて） | 「省略」（`skipped`。`SafetyReport.safety_checked=false`） |
 | 利用者が編集・入力した SQL の実行、SQL の解析の画面、SQL の論理構造からの再生成 | すべて行う（画面から受け取った SQL は、誰が作ったかを信頼できない） | — |
 
+- 安全確認とは別に、Select AI の返答から SQL を取り出すときに、1 つの照会（SELECT / WITH）として構文解析できるかだけを確かめる（`_extract_select_statement`。#7686）。できない返答（列が無いという説明・更新系の文・INSERT … SELECT の一部）は実行せずにジョブを失敗にし、返答の文を「詳細」と MCP の `error_message` に出す。英語の文でも照会として読めるものと、sqlglot が読めない Oracle の構文（`MODEL` 句・`PREDICTION(… USING *)` など）は区別できない（前者は Oracle のエラー、後者は「SQL を作れませんでした」になる）。
+- 画面は、安全確認を省略した SQL に「安全」を付けず「安全確認を省略」と出す。
 - 重複計数の検査（[D-6480](decisions/D-6480-fanout-check.md)）は安全確認とは別の層で、生成した SQL すべてに通す。一対多の結合のあとで一の側の値を重複して数える SQL は、理由を付けて 1 回だけ生成し直し、それでも違反なら実行しない（`SQL_BLOCKED`。工程 `safety_check` は失敗。SQL と理由は回答に出す）。強制されない一意制約だけで決まる形は警告、キーが分からない形は「未検査」として工程の詳細に出し、止めない。
 - **制約: 業務プロファイルの列の制限（許可した列）は、生成した SQL には効かない。** Select AI の profile の `object_list` は表の単位で、列の制限を表せない。業務プロファイルの表の範囲も、Select AI に渡す `object_list` で生成の対象を絞るだけで、生成した SQL を照合しない。列・行の単位で業務データを守るときは、DB 側の DeepSec の Data Grant を使う（非 system_admin の実行は DeepSec の context 付きの接続）。
 - 変えないもの: 実行の接続（読み取り専用。system_admin と非 system_admin で別の接続。#904）、行数の制限、空の条件の質問の遮断（`_apply_empty_filter_generation_guard`。質問の側の確認）、実行履歴の監査。

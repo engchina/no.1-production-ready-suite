@@ -16,7 +16,7 @@ async function setupGraphSearch(page: Page) {
     indexed_document_count: 3, searchable_chunk_count: 6, error_document_count: 0, created_at: now, updated_at: now,
     archived_at: null, retrieval_config: {}, adapter_config: { version: 1, ingestion: {}, query: {} } };
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const scenario = { sourceName: "", largeCircle: false, multiSource: false, many: false, manyKinds: false, empty: false, error: false, credential: false, partial: false, truncated: false, kbs };
+  const scenario = { sourceName: "", largeCircle: false, multiSource: false, many: false, manyKinds: false, empty: false, error: false, credential: false, partial: false, truncated: false, unbuilt: [] as string[], kbs };
   await page.route("**/api/search/file-scope", (route) => route.fulfill({ json: apiEnvelope({ selection_limit: 50 }) }));
   await page.route("**/api/search-answer-profiles**", (route) => route.fulfill({ json: apiEnvelope({
     items: profiles, total: 2, offset: 0, limit: 50, has_next: false,
@@ -97,7 +97,7 @@ async function setupGraphSearch(page: Page) {
       { id, name: id === "doc-A" ? "合成の手引き.md" : null, count: id === "doc-A" ? 6 : 2 })) : [];
     return ok({ source_labels, files, max_nodes: 1000, total: more ? nodes.length - (body.limit ? 1 : 0) : body.mode === "browse" ? nodes.length : null, next_limit: more && !body.limit ? 200 : null, nodes: scenario.empty ? [] : nodes, edges: scenario.empty ? [] : edges, evidence: scenario.empty ? [] : evidence,
       paths: scenario.empty ? [] : scenario.many ? Array.from({ length: 50 }, (_, i) =>
-        ({ nodes: ["n0", "n1", "n2"], edges: ["e0", "extra-" + i] })) : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: scenario.truncated,
+        ({ nodes: ["n0", "n1", "n2"], edges: ["e0", "extra-" + i] })) : [{ nodes: ["n0", "n1", "n2"], edges: ["e0", "e1"] }], partial: scenario.partial, truncated: scenario.truncated, unbuilt_kb_ids: scenario.unbuilt,
       sources: body.mode === "question" && !scenario.empty ? evidence.map((ref) => ref.id) : [],
       strategy: path.endsWith("search") ? body.mode === "browse" ? "browse" : "graph" : "traversal" });
   });
@@ -1463,6 +1463,25 @@ test("経路の一時障害は経路だけを再試行し、失効時は端点�
   await retry.click();
   await expect(page.getByTestId("semantic-graph-canvas")).toBeVisible();
   expect(calls.at(-1)).toEqual(calls[0]);
+});
+
+test("Graph が未構築のナレッジベースは、失敗の警告ではなく案内で名前を出す（#7672）", { tag: "@responsive" }, async ({ page }) => {
+  const { scenario } = await setupGraphSearch(page);
+  scenario.kbs.push(...["C", "D", "E"].map((key) => ({ id: "kb-" + key, name: "ナレッジベース " + key })));
+  // 画面に名前の無いものは、案内に出さない。
+  scenario.unbuilt = ["kb-B", "kb-unknown"];
+  await page.goto("/graph-search");
+  await selectSearchAnswerProfile(page, "検索設定 A");
+  await page.getByRole("button", { name: "全体を表示", exact: true }).click();
+  await expect(page.getByText("Graph が未構築のナレッジベースは含みません: ナレッジベース B", { exact: true })).toBeVisible();
+  await expect(page.getByText("一部のナレッジベースの結果を取得できませんでした。")).toHaveCount(0);
+  await expectNoPageOverflow(page);
+  // 取得の失敗が重なったら、警告と案内の両方を 1 つの枠に出す。多い名前は件数にまとめる。
+  Object.assign(scenario, { partial: true, unbuilt: ["kb-B", "kb-C", "kb-D", "kb-E"] });
+  await page.getByRole("button", { name: "全体を表示", exact: true }).click();
+  await expect(page.getByText("一部のナレッジベースの結果を取得できませんでした。")).toBeVisible();
+  await expect(page.getByText("Graph が未構築のナレッジベースは含みません: ナレッジベース B、ナレッジベース C、ナレッジベース D ほか 1 件", { exact: true })).toBeVisible();
+  await expectNoPageOverflow(page);
 });
 
 test("検索結果の案内は間隔を空けた 1 つの枠にまとめ、検索中は前の結果の案内を残さない（#7059）", { tag: "@responsive" }, async ({ page }) => {

@@ -2817,10 +2817,10 @@ def _guide_step_lines(trace: dict[str, Any]) -> list[str]:
     for step in trace.get("steps") or ():
         searches = step.get("searches") or []
         if not searches:
-            referenced = f"、参照の頁の根拠 {step['referenced_count']} 件" if step.get("referenced_count") else ""
+            referenced = f"、参照のページの根拠 {step['referenced_count']} 件" if step.get("referenced_count") else ""
             lines.append(f"{step['id']}「{step['title']}」: 検索しない（{cut}で打ち切り）{referenced}")
             continue
-        note = "、参照の頁に絞った検索あり" if any(s["kind"] == "reference" for s in searches) else ""
+        note = "、参照のページに絞った検索あり" if any(s["kind"] == "reference" for s in searches) else ""
         lines.append(f"{step['id']}「{step['title']}」: 根拠 {step['evidence_count']} 件{note}")
     return lines
 
@@ -3844,7 +3844,7 @@ def _expand_evidence(
     guide_acquisitions: list[dict[str, Any]] = []
     if guide_plan is not None:
         with _execution_step(
-            "業務ガイドの手順ごとの検索", "業務ガイドの手順ごとに検索し、手順が参照する資料の頁の根拠を回答の材料に加えます。"
+            "業務ガイドの手順ごとの検索", "業務ガイドの手順ごとに検索し、手順が参照する資料のページの根拠を回答の材料に加えます。"
         ) as guide_step:
             guide_step.input(
                 lambda: {

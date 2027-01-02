@@ -64,7 +64,7 @@ class SupportGuideQuestion(_Strict):
 
 
 class SupportGuidePageRange(_Strict):
-    """参照する資料の頁の範囲（両端を含む）。``page_end`` を省けば 1 頁。"""
+    """参照する資料のページの範囲（両端を含む）。``page_end`` を省けば 1 ページ。"""
 
     page_start: int = Field(ge=1, le=MAX_PAGE_NUMBER)
     page_end: int | None = Field(default=None, ge=1, le=MAX_PAGE_NUMBER)
@@ -74,7 +74,7 @@ class SupportGuidePageRange(_Strict):
         if self.page_end is None:
             self.page_end = self.page_start
         if self.page_start > self.page_end:
-            raise ValueError("頁の範囲の終わりは始まり以降の頁にしてください。")
+            raise ValueError("ページの範囲の終わりは始まり以降のページにしてください。")
         return self
 
 
@@ -99,7 +99,7 @@ class SupportGuideSheetRange(_Strict):
 
 
 class SupportGuideReference(_Strict):
-    """手順が見る資料。頁もシートも空なら、その資料の全体を検索する。"""
+    """手順が見る資料。ページもシートも空なら、その資料の全体を検索する。"""
 
     document_id: str = Field(min_length=1, max_length=64)
     title: str = Field(
@@ -111,13 +111,13 @@ class SupportGuideReference(_Strict):
     sheet_ranges: list[SupportGuideSheetRange] = Field(
         default_factory=list,
         max_length=MAX_REFERENCE_PAGE_RANGES,
-        description="表計算の資料のシートと行の範囲。頁の範囲とは同時に書かない。",
+        description="表計算の資料のシートと行の範囲。ページの範囲とは同時に書かない。",
     )
 
     @model_validator(mode="after")
     def _one_location_kind(self) -> SupportGuideReference:
         if self.page_ranges and self.sheet_ranges:
-            raise ValueError("1 つの資料には、頁かシートの行のどちらかだけを書いてください。")
+            raise ValueError("1 つの資料には、ページかシートの行のどちらかだけを書いてください。")
         return self
 
 

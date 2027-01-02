@@ -94,8 +94,8 @@ export function ToolResultTable({
           sql={sql.text}
           badges={
             sql.failed && sql.safe
-              ? <StatusBadge variant="danger" label={t("chat.sql.failed")} />
-              : <SqlSafetyBadge safe={sql.safe} executed={sql.executed} />
+              ? <StatusBadge variant="danger" label={t(sql.checked ? "chat.sql.failed" : "chat.sql.failedUnchecked")} />
+              : <SqlSafetyBadge safe={sql.safe} checked={sql.checked} executed={sql.executed} />
           }
           actions={sql.safe ? <OpenDirectSqlLink sql={sql.text} /> : null}
           testId={testId ? `${testId}-sql` : undefined}

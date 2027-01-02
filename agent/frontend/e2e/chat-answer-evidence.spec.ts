@@ -182,7 +182,7 @@ for (const viewport of VIEWPORTS) {
     await expect(citationLinks).toHaveText(["根拠：文書 0.pdf p.3", "根拠：文書 0.pdf p.5"]);
 
     // 根拠の行を押すと、その根拠を右のサイドパネル（RAG と同じ共通の部品。#2360）で開く。上部は根拠の要約
-    // （番号・文書名・引用の印・Evidence・スコア）と、既定で閉じた「抜粋と頁・章節」（#2502）、その下に RAG と同じ
+    // （番号・文書名・引用の印・Evidence・スコア）と、既定で閉じた「抜粋とページ・章節」（#2502）、その下に RAG と同じ
     // 原文のプレビュー（#2389）。
     const citationLink = citationLinks.first();
     await citationLink.click();
@@ -192,9 +192,9 @@ for (const viewport of VIEWPORTS) {
     await expect(summary).toContainText("回答で引用");
     await expect(summary.getByTestId("evidence-route-badges")).toContainText("Evidence");
     await expect(summary.getByTestId("citation-score-panel")).toBeVisible();
-    // プレビューに場所を空けるため、抜粋と頁・章節のチップは既定で閉じる（RAG と同じ。#2502）。
+    // プレビューに場所を空けるため、抜粋とページ・章節のチップは既定で閉じる（RAG と同じ。#2502）。
     const excerptToggle = summary.getByTestId("evidence-excerpt-toggle");
-    await expect(excerptToggle).toHaveText("抜粋と頁・章節");
+    await expect(excerptToggle).toHaveText("抜粋とページ・章節");
     await expect(summary.getByTestId("evidence-excerpt-details")).not.toHaveAttribute("open", "");
     await expect(summary.getByTestId("citation-text")).toBeHidden();
     await expect(summary.getByTestId("evidence-chips")).toBeHidden();
@@ -676,7 +676,7 @@ test("今の版へ引き継いだ根拠は、原文の上に案内を出す", { 
   }
 });
 
-// #2512: 抜粋の長い根拠で「抜粋と頁・章節」を開いても、原文のプレビューを画面の外へ押し出さない。抜粋は要約の中の
+// #2512: 抜粋の長い根拠で「抜粋とページ・章節」を開いても、原文のプレビューを画面の外へ押し出さない。抜粋は要約の中の
 // 高さに上限のある領域でスクロールし（Tab で届き、下端のフェードで続きを示す）、テキストの原文は引用した箇所へ
 // 移って強調する。内容はすべて合成のデータ。
 const LONG_LINES = Array.from({ length: 80 }, (_, index) => `合成の項目 ${index + 1} の本文です。`);
@@ -708,7 +708,7 @@ for (const viewport of VIEWPORTS) {
     const summary = sheet.getByTestId("evidence-source-summary");
     const toggle = summary.getByTestId("evidence-excerpt-toggle");
     await toggle.click();
-    const scroll = summary.getByRole("region", { name: "抜粋と頁・章節" });
+    const scroll = summary.getByRole("region", { name: "抜粋とページ・章節" });
     await expect(scroll.getByTestId("citation-text")).toContainText(LONG_LINES[49]);
     // 抜粋は上限の高さの中でスクロールし、続きがあることを下端のフェードで示す。
     await expect(scroll).toHaveAttribute("data-overflowing", "true");

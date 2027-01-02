@@ -18,14 +18,15 @@ for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 812 });
     await mockDatabaseGateReady(page);
     await mockAgentChat(page, {
-      answer: step({ status: "error", generated_sql: SQL, is_safe: true }),
+      answer: step({ status: "error", generated_sql: SQL, is_safe: true, safety_check: "skipped" }),
     });
     await page.goto("/chat");
     await page.getByRole("textbox", { name: "質問", exact: true }).fill("合成の質問");
     await page.getByTestId("chat-send").click();
     const conversation = page.getByTestId("chat-conversation");
     await expect(conversation.getByText(SQL)).toBeVisible();
-    await expect(conversation.getByText("安全検査済み・実行に失敗")).toBeVisible();
+    // Select AI の SQL は安全検査をしないので、「安全検査済み」と出さない（#7686）。
+    await expect(conversation.getByText("安全確認を省略・実行に失敗")).toBeVisible();
     // 会話が始まったら業務 Agent を変えられない（D-7715）。
     await expect(page.locator("#chat-agent")).toBeDisabled();
     await page.screenshot({ path: testInfo.outputPath(`agent-chat-${width}.png`), fullPage: true });
