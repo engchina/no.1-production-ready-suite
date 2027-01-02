@@ -440,6 +440,8 @@ def test_approval_decider_and_version_publisher_are_shown_by_display_name(
     gone_detail = client.get(f"/api/approvals/{gone.id}", headers=admin).json()["data"]
     assert gone_detail["approval"]["decided_by"] == "deleted.user"
     assert "deleted.user" not in gone_detail["user_display_names"]
+    gone_run = client.get(f"/api/runs/{gone_detail['run']['id']}", headers=admin).json()["data"]
+    assert gone.id not in gone_run["approval_decider_names"]
 
     published = client.post(
         f"/api/agents/{AGENT_A}/publish", json={}, headers=edit_headers(AGENT_A, admin)
@@ -497,6 +499,8 @@ def test_deleted_users_are_named_and_not_mixed_with_the_next_owner_of_the_login(
     }
     run = client.get(f"/api/runs/{scope_data.run_a2.id}", headers=admin).json()["data"]
     assert run["cancellation"]["actor_display_name"] == "前の担当（削除済み）"
+    run = client.get(f"/api/runs/{scope_data.run_a1.id}", headers=admin).json()["data"]
+    assert run["approval_decider_names"] == {approval_id: "前の担当（削除済み）"}
     assert user_display_names([old.user_uuid, new.user_uuid]) == {
         old.user_uuid: "前の担当（削除済み）",
         new.user_uuid: "次の担当",

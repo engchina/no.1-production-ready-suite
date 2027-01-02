@@ -1204,6 +1204,9 @@ class RunViewer(BaseModel):
     withheld_evidence_count: int = 0
     # 取り消した人と入口（取り消した Run だけ。`run.cancelled` のイベントから作る。#3348）。
     cancellation: RunCancellationView | None = None
+    # 承認を判断した人の表示名（承認の ID → 表示名。自動の処理と、名前の残っていない利用者は
+    # 入らない。#7753）。
+    approval_decider_names: dict[str, str] = Field(default_factory=dict)
 
 
 def files_delivered(status: RunStatus) -> bool:

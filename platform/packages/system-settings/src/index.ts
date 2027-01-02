@@ -352,6 +352,7 @@ export {
 } from "./users-roles/RoleNameBadges";
 // ユーザーの表示（サイドナビ以外は表示名。ログイン ID・UUID は出さない。#1696）
 export {
+  actorDisplayName,
   deletedUserLabel,
   userDisplayName,
   type UserNameReference,

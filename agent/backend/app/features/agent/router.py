@@ -3853,11 +3853,25 @@ async def _evidence_checked_views(
         request, runs, [artifact for items in loaded.values() for artifact in items], excluded
     )
     cancellations = await _run_cancellations(request, runs)
+    deciders = {
+        item.id: (item.decided_by, item.decided_at)
+        for run in runs
+        for item in run.approvals
+        if item.decided_by
+    }
+    found = (
+        await run_in_threadpool(login_display_names, list(deciders.values())) if deciders else {}
+    )
     views: list[RunView] = []
     for run in runs:
         viewer = _run_viewer(request, run, names)
         viewer.withheld_evidence_count = withheld_count(run, unreadable, loaded[run.id])
         viewer.cancellation = cancellations.get(run.id)
+        viewer.approval_decider_names = {
+            item.id: found[deciders[item.id]]
+            for item in run.approvals
+            if deciders.get(item.id) in found
+        }
         views.append(RunView.of(withhold_run(delivered_run(run), unreadable), viewer))
     return views, [item for item in excluded if item.document_id not in unreadable]
 
