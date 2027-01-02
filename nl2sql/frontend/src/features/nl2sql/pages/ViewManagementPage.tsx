@@ -45,7 +45,6 @@ import {
   DbObjectManagementPanelShell,
   DbObjectStepIndicator,
   DropDbObjectDialog,
-  dbAdminExecuteFailureMessage,
   formatDbObjectName,
   compareDbObjectSortValues,
   dbObjectSortValue,
@@ -54,7 +53,7 @@ import {
   type DbObjectOwnerPrefix,
   type DbObjectSortState,
 } from "../components/DbObjectManagementShared";
-import { StatementRunnerCard, downloadBlob } from "../components/DbAdminShared";
+import { StatementRunnerCard, downloadBlob, type DbAdminOperationFailure } from "../components/DbAdminShared";
 import type {
   DbAdminExecuteData,
   DbAdminJoinWhereData,
@@ -292,7 +291,7 @@ export function ViewManagementPage() {
   const [viewSort, setViewSort] = useWorkspaceState<DbObjectSortState>("viewSort", { key: "name", direction: "asc" });
   const [dropTargetName, setDropTargetName] = useState("");
   const [dropConfirmation, setDropConfirmation] = useState("");
-  const [dropError, setDropError] = useState("");
+  const [dropFailure, setDropFailure] = useState<DbAdminOperationFailure | null>(null);
   useResetExecutionConsent(() => { setDropConfirmation(""); setDropTargetName(""); }, "");
   const [joinWhere, setJoinWhere] = useState<DbAdminJoinWhereData | null>(null);
   const joinWhereRequest = useRef(0);
@@ -511,7 +510,7 @@ export function ViewManagementPage() {
   const openDropDialog = (name: string) => {
     setDropTargetName(name);
     setDropConfirmation("");
-    setDropError("");
+    setDropFailure(null);
   };
 
   const dropView = async () => {
@@ -519,7 +518,7 @@ export function ViewManagementPage() {
     const target = parseDbAdminObjectTarget(dropTargetName);
     setLoading("drop");
     setMessage("");
-    setDropError("");
+    setDropFailure(null);
     try {
       const result = await apiPost<DbAdminExecuteData>("/api/nl2sql/db-admin/drop-view", {
         view_name: target.name,
@@ -531,16 +530,16 @@ export function ViewManagementPage() {
         const dropped = dropTargetName;
         setDropTargetName("");
         setDropConfirmation("");
-        setDropError("");
+        setDropFailure(null);
         toast.success(t("viewMgmt.drop.success", { name: dropped }));
         // 削除した対象を選んでいたら選択を外す（詳細の空の状態・1 ペインは一覧へ）。
         selection.removed(dropped);
         await reloadAfterMutation(result);
         return;
       }
-      setDropError(dbAdminExecuteFailureMessage(result, t("viewMgmt.error.drop")));
+      setDropFailure({ result });
     } catch (err) {
-      setDropError(apiErrorMessage(err, t("viewMgmt.error.drop")));
+      setDropFailure({ error: err });
     } finally {
       setLoading("");
     }
@@ -791,6 +790,9 @@ export function ViewManagementPage() {
               onLoadMore={() => void viewObjectsQuery.fetchNextPage()}
               onRetryLoadMore={() => void viewObjectsQuery.fetchNextPage()}
               onRetry={() => void refreshObjects()}
+              onFetchSchema={
+                firstViewPage?.catalog_version === 0 ? (origin) => void schemaSync.refreshFrom(origin) : undefined
+              }
               detailLabel={t("viewMgmt.detail.label")}
               detail={(pager) => (
                   <DbObjectDetailPanel
@@ -876,7 +878,8 @@ export function ViewManagementPage() {
           objectName={dropTargetName}
           confirmation={dropConfirmation}
           loading={loading === "drop"}
-          error={dropError}
+          failure={dropFailure}
+          operation={t("viewMgmt.error.drop")}
           labels={{
             title: t("viewMgmt.dropDialog.title"),
             subtitle: t("viewMgmt.dropDialog.subtitle"),
@@ -889,12 +892,12 @@ export function ViewManagementPage() {
           }}
           onConfirmationChange={(value) => {
             setDropConfirmation(value);
-            if (dropError) setDropError("");
+            if (dropFailure) setDropFailure(null);
           }}
           onExecute={() => void dropView()}
           onClose={() => {
             setDropTargetName("");
-            setDropError("");
+            setDropFailure(null);
           }}
         />
       )}
