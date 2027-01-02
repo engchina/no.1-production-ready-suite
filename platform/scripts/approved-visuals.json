@@ -50,10 +50,6 @@
       "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/navigation-dark-mobile-375-linux.png": "fcad32b0771c335226bf030714044fb02b2410b4d4959bda9f3676d2613ef2d6",
       "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/navigation-light-desktop-linux.png": "9bdb4f1bfbe76548863130ce9f2600e4e691eb19ac19e87a773f3d1289436f62",
       "nl2sql/frontend/tests/e2e/a11y.nightly.spec.ts-snapshots/navigation-light-mobile-375-linux.png": "fe9dcfca4b20a8ac247457faa8776813d8fe186b0f7187d9977cda0366b4ae88",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-dark-desktop-linux.png": "60e1683ebf1c29533fad54e37b48540e52d65511afbdf507f645a9a865689cf2",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-dark-mobile-375-linux.png": "c214bff38a296be43ae18cc59438a8bff100e7338d3a3f492bb0fa0be06ea143",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-desktop-linux.png": "57ef36f1e7c14fad44a6d9b6dade8fce1dede1d60b6a96ad7d26d63cd8f5df58",
-      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-mobile-375-linux.png": "6da98da4908585c861b4e53dc91003305326ca6dccd1b143014ce533a7b562aa",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-desktop-linux.png": "b96f820547861aa2c0404a7edb1ae0c12a7bb6d1316283971cd6f03ecee1c2bc",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-dark-mobile-375-linux.png": "cdba29f06471610e5c4f611109222821d52b37c7115661c10e8dad1f7d2aa867",
       "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/ontology-light-desktop-linux.png": "de86a151c41332a388d74611809d67f92d0709cd5a744200ecf811212506f3ea",
@@ -108,6 +104,17 @@
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/list-dark-desktop-linux.png": "f01d9103343411929750bab1390808f7434246c5aa5ef4a26ef53d9d59353207",
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/list-dark-mobile-linux.png": "f3cd0a9daa41e02a7b622c956f180fe6a7d81327c6be3600e9c23838b4ceb262",
       "rag/frontend/e2e/a11y.nightly.spec.ts-snapshots/list-light-desktop-linux.png": "749288f390924a195c25a935601e682438e04fb59c9b28f0a6859a8de526cf96"
+    }
+  },
+  {
+    "issue": 7691,
+    "date": "2027-01-02",
+    "scope": "オントロジーの図の凡例を画布の上の行に出す（物理 ER。明暗。desktop と mobile）",
+    "files": {
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-dark-desktop-linux.png": "d98cad2bf0955d001cdb742bd5e7afaef98fdbacf64fc97b59b759efded62976",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-dark-mobile-375-linux.png": "879c5d942341f687f58cbdc43aa93f753240abdb8429f03b6d61c65a4ac4d27f",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-desktop-linux.png": "8230b7fdfeec7214af6b0e6b5f1205948457ca7b52c510cd949aa6669c9f9c60",
+      "nl2sql/frontend/tests/e2e/nl2sql-ontology-graph.spec.ts-snapshots/er-light-mobile-375-linux.png": "5ffd0ba365ea0a27d31bf069b23222a5a88a50e3568ae5b28b946344898e3b2e"
     }
   }
 ]

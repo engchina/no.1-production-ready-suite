@@ -36,6 +36,7 @@ import {
   useReturnFocusToRow,
   useSecurityEditorSelection,
 } from "../users-roles/shared";
+import { deletedUserLabel } from "../users-roles/userDisplayName";
 import { QUESTION_TEMPLATE_MESSAGES as m } from "./messages";
 import { QuestionTemplateEditor } from "./QuestionTemplateEditor";
 import {
@@ -70,6 +71,11 @@ const productNames = (products: readonly QuestionTemplateProduct[]) =>
 
 function options<T extends string>(labels: Record<T, string>, order: readonly T[]) {
   return [{ value: "all" as const, label: m.all }, ...order.map((value) => ({ value, label: labels[value] }))];
+}
+
+/** 個人のテンプレートの利用者（共通のテンプレートは null、削除済みは「（削除済みのユーザー）」）。 */
+function ownerName(item: QuestionTemplate): string | null {
+  return item.owner_name === "" ? deletedUserLabel() : item.owner_name;
 }
 
 /** ファイル名に使えない文字を除いた、保存するファイルの名前。 */
@@ -317,8 +323,8 @@ export function QuestionTemplatesPage({ api }: QuestionTemplatesPageProps) {
             header: m.owner,
             narrow: "summary",
             className: "align-top break-words text-fg",
-            render: (item) => item.owner_name || m.none,
-            renderSummary: (item) => item.owner_name,
+            render: (item) => ownerName(item) ?? m.none,
+            renderSummary: ownerName,
           } satisfies DataTableColumn<QuestionTemplate>,
         ]
       : []),

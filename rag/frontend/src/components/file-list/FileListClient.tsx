@@ -737,7 +737,7 @@ export function FileListClient() {
                 {`${t("fileList.bulkQueue")} (${formatNumber(bulkIngestCount)})`}
               </Button>
         {/* 言語資源の版を指定した一括再処理は、言語資源の設定の権限を持つ利用者だけ（使えない操作を出さない。#4566）。 */}
-        {canManageLanguagePack ? <LanguagePackBulkReprocess key={`${selectionScope}:${Array.from(selection.selected).join(",")}`} disabled={bulkBusy || listStale || selectedCount === 0} expectedReleaseId={languageReleaseId ?? items.find((item) => item.language_pack)?.language_pack?.current_release_id} loadDocumentIds={loadSelectedIds} /> : null}
+        {canManageLanguagePack ? <LanguagePackBulkReprocess key={`${selectionScope}:${matchingAll}:${Array.from(selection.selected).join(",")}`} count={matchingActive ? matchingTotal : selectedCount} disabled={bulkBusy || listStale || selectedCount === 0} expectedReleaseId={languageReleaseId ?? items.find((item) => item.language_pack)?.language_pack?.current_release_id} loadDocumentIds={loadSelectedIds} /> : null}
               <BulkCategoryChange
                 count={matchingActive ? matchingTotal : selectedCount}
                 disabled={bulkBusy || listStale || selectedCount === 0}
@@ -894,7 +894,7 @@ export function FileListClient() {
             scrollAriaLabel={t("fileList.scrollLabel")}
             scrollTestId="file-list-scroll-region"
             // 狭い画面は選択・ファイル名・状態・操作だけを列で出し、ほかはファイル名の下の補足に畳む（#6297）。
-            tableClassName="w-full text-sm md:min-w-[70rem]"
+            tableClassName="w-full text-sm"
             paginationAriaLabel={t("fileList.paginationLabel")}
             paginationTestId="file-list-pagination"
           />
@@ -1084,7 +1084,7 @@ function documentColumns({
           checked={isSelected(doc)}
           onChange={() => onToggle(doc)}
           disabled={selectionDisabled}
-          aria-label={t("fileList.selectRowAria")}
+          aria-label={`${t("fileList.selectRowAria")} ${doc.file_name}`}
           className="cursor-pointer accent-accent-emphasis disabled:cursor-not-allowed"
         />
       ),
@@ -1094,7 +1094,8 @@ function documentColumns({
       header: t("fileList.col.fileName"),
       sortable: true,
       rowHeader: true,
-      className: "md:max-w-[18.57rem]",
+      // 折り返す名前は見出しの幅まで縮むので、20 文字が 2 行に入る幅を下限にする（#7668）。
+      className: "md:min-w-[13rem] md:max-w-[18.57rem]",
       render: (doc) => (
         <Link
           to={`${APP_ROUTES.documents}/${doc.id}`}
@@ -1119,7 +1120,7 @@ function documentColumns({
       header: t("fileList.col.classification"),
       sortable: true,
       narrow: "summary",
-      className: "max-w-[17.14rem] text-fg-muted",
+      className: "max-w-[17.14rem] text-fg-muted md:min-w-[6rem]",
       render: (doc) => documentCategoryText(doc) || "—",
       renderSummary: (doc) => documentCategoryText(doc) || null,
     },
@@ -1127,6 +1128,7 @@ function documentColumns({
       key: "category",
       header: t("fileList.col.category"),
       narrow: "summary",
+      wideFrom: "3xl",
       className: "text-fg-muted",
       render: (doc) => documentFileTypeLabel(doc),
     },
@@ -1180,6 +1182,7 @@ function documentColumns({
       header: t("fileList.col.size"),
       sortable: true,
       narrow: "summary",
+      wideFrom: "3xl",
       summaryLabel: true,
       align: "right",
       className: "tnum text-fg-muted",
@@ -1190,6 +1193,7 @@ function documentColumns({
       header: t("fileList.col.uploadedAt"),
       sortable: true,
       narrow: "summary",
+      wideFrom: "3xl",
       summaryLabel: true,
       className: "tnum text-fg-muted",
       render: (doc) => formatDateTime(doc.uploaded_at),

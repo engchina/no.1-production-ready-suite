@@ -10,7 +10,8 @@ export async function expectGrowingList(page: Page, testInfo: TestInfo, id: stri
   await expect(area).toBeVisible();
   const before = await area.evaluate((node) => node.clientHeight);
   // 1 ページの 100 行（行の最小の高さ 40px。#6150）が表の領域に収まりきらず、中のスクロールが残る高さにする。
-  await page.setViewportSize({ width, height: 1200 });
+  // 補足つきの 2 行の行（64px）は 900px でも 10 行分の高さを確保するので、その分だけ高くして伸びを見る（#7668）。
+  await page.setViewportSize({ width, height: 1300 });
   if (mobile) {
     await expect.poll(() => area.evaluate((node) => node.clientHeight)).toBe(before);
   } else {

@@ -14,7 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from pr_backend_core.api import ListSort
 
-from pr_system_settings.auth.domain import Principal, UserIdentity
+from pr_system_settings.auth.domain import Principal
 from pr_system_settings.auth.errors import SecurityApiError
 from pr_system_settings.auth.migrations import PLATFORM_AUTH_DDL
 from pr_system_settings.auth.service import AuthService
@@ -48,8 +48,8 @@ class _Api:
         self.store = InMemoryRunHistoryStore()
         service = SimpleNamespace(
             run_history=self.store,
-            display_identities=lambda uuids: {
-                uuid: UserIdentity(uuid, uuid, f"利用者 {uuid}") for uuid in uuids if uuid != "gone"
+            display_names=lambda uuids: {
+                uuid: f"利用者 {uuid}" for uuid in uuids if uuid and uuid != "gone"
             },
         )
 

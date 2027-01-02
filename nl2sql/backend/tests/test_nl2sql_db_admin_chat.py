@@ -778,8 +778,9 @@ def test_statement_executor_reads_queries_and_stops_at_the_first_error() -> None
 
     reads: list[str] = []
 
-    def reader(cursor: Any) -> tuple[int, str]:
-        reads.append(cursor.executed[-1])
+    def reader(cursor: Any, sql: str) -> tuple[int, str]:
+        cursor.execute(sql)
+        reads.append(sql)
         return 1, "rows"
 
     ok_connection = _ScriptConnection(_ScriptCursor())

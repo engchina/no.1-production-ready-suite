@@ -59,6 +59,7 @@ from .api_keys import (
     parse_api_key_id,
     token_matches,
 )
+from .deleted_users import deleted_user_name, name_at, shown_name
 from .domain import (
     CONFIGURED_SYSTEM_ADMIN_USER_UUID,
     FIXED_ADMIN_LOGIN_USER_ID,
@@ -282,10 +283,8 @@ class AuthService:
             store.audit_log_store()
             if isinstance(store, OracleAuthStore)
             else InMemoryAuditLogStore(),
-            retention_days=lambda: int(
-                getattr(self.settings, "audit_log_retention_days", AUDIT_LOG_DEFAULT_RETENTION_DAYS)
-            ),
-            daily=self.delete_expired_import_users,
+            retention_days=self._audit_log_retention_days,
+            daily=self._daily_cleanup,
         )
         # 質問テンプレート（3 製品で共有。#7273）。
         self.question_templates: QuestionTemplateStore = (
@@ -572,27 +571,77 @@ class AuthService:
             identities[CONFIGURED_SYSTEM_ADMIN_USER_UUID] = self._configured_admin_identity()
         return identities
 
-    def display_identities_by_login(self, login_user_ids: list[str]) -> dict[str, UserIdentity]:
-        """画面に出す利用者の名前（ログイン ID → identity）。引けない利用者は省く（#1696）。
+    def display_names(self, user_uuids: Iterable[str]) -> dict[str, str]:
+        """画面に出す利用者の名前（UUID → 名前）。削除済みの利用者は「名前（削除済み）」（D-7684）。
 
-        ログイン ID だけを記録した項目（Agent の承認の判断者など）の表示名を引く。
+        名前が残っていない利用者は省き、画面は「（削除済みのユーザー）」と出す。今いる利用者だけを
+        引くとき（共有の相手・削除済みの判定）は `display_identities` を使う。権限の判定は
+        呼び出し側が行う（#1696）。
         """
-        identities: dict[str, UserIdentity] = {}
-        for login_user_id in dict.fromkeys(login_user_ids):
-            normalized = (login_user_id or "").strip()
-            if not normalized:
+        wanted = [uuid for uuid in dict.fromkeys(user_uuids) if uuid]
+        names = {
+            uuid: shown_name(identity.display_name, identity.login_user_id)
+            for uuid, identity in self.display_identities(wanted).items()
+        }
+        return names | self.deleted_user_names(uuid for uuid in wanted if uuid not in names)
+
+    def deleted_user_names(self, user_uuids: Iterable[str]) -> dict[str, str]:
+        """削除済みの利用者の「名前（削除済み）」（UUID → 名前）。名前が残っていない人は省く。"""
+        wanted = [uuid for uuid in user_uuids if uuid]
+        if not wanted:
+            return {}
+        return {
+            uuid: deleted_user_name(user)
+            for uuid, user in self.store.get_deleted_users(wanted).items()
+        }
+
+    def display_names_by_login(
+        self, records: Iterable[tuple[str, datetime | None]]
+    ) -> dict[tuple[str, datetime | None], str]:
+        """ログイン ID だけを記録した項目の名前（（ログイン ID, 記録の日時）→ 名前）。
+
+        同じログイン ID で作り直した別の人と混ぜないように、記録の日時に使っていた人を選ぶ。
+        名前が分からない記録は省く。
+        """
+        wanted = [record for record in dict.fromkeys(records) if record[0].strip()]
+        logins = {record: record[0].strip().casefold() for record in wanted}
+        names: dict[tuple[str, datetime | None], str] = {}
+        stored = {login for login in logins.values() if login != FIXED_ADMIN_LOGIN_USER_ID}
+        current, deleted = self.store.login_owners(sorted(stored)) if stored else ({}, [])
+        for record, login in logins.items():
+            if login == FIXED_ADMIN_LOGIN_USER_ID:
+                names[record] = self._configured_admin_identity().display_name
                 continue
-            if normalized == FIXED_ADMIN_LOGIN_USER_ID:
-                identities[login_user_id] = self._configured_admin_identity()
-                continue
-            user = self.store.get_user_by_login_user_id(normalized.casefold())
-            if user is not None:
-                identities[login_user_id] = UserIdentity(
-                    user_uuid=user.user_uuid,
-                    login_user_id=user.login_user_id,
-                    display_name=user.display_name,
-                )
-        return identities
+            same_login = [user for user in deleted if user.login_user_id.casefold() == login]
+            if name := name_at(record[1], current.get(login), same_login):
+                names[record] = name
+        return names
+
+    def _audit_log_retention_days(self) -> int:
+        return int(
+            getattr(self.settings, "audit_log_retention_days", AUDIT_LOG_DEFAULT_RETENTION_DAYS)
+        )
+
+    def _daily_cleanup(self) -> None:
+        """監査ログの保存期間の掃除と一緒に、1 日 1 回動かす（例外を出さない）。"""
+        self.delete_expired_import_users()
+        self.purge_deleted_users()
+
+    def purge_deleted_users(self) -> None:
+        """監査ログと同じ保存期間を過ぎた、削除済みの利用者の名前を消す（D-7684）。"""
+        days = self._audit_log_retention_days()
+        if days <= 0:  # 無期限
+            return
+        try:
+            deleted = self.store.purge_deleted_users(_now() - timedelta(days=days))
+        except Exception:
+            # 次の日にもう一度試す。
+            logger.warning("security_deleted_users_not_purged", exc_info=True)
+            return
+        if deleted:
+            logger.info(
+                "security_deleted_users_purged", extra={"rows": deleted, "retention_days": days}
+            )
 
     @staticmethod
     def _configured_admin_identity() -> UserIdentity:

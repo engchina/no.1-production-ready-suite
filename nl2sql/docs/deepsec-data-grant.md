@@ -1,10 +1,10 @@
 ---
 title: "Deep Data Security の設定と Data Grant"
-version: 1.0.0
+version: 2.0.0
 status: approved
 owner: nl2sql
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2027-01-02
 ---
 
 # Deep Data Security の設定と Data Grant
@@ -17,9 +17,12 @@ updated: 2026-12-07
 
 通常ユーザーの SELECT SQL 実行は DeepSec data plane を通り、Oracle / DeepSec runtime failure は
 HTTP 502 の実行エラーとして画面に表示する。これはアプリケーションのメニュー権限不足ではない。
+通常ユーザーに出す文は、権限・Deep Data Security・DATA USER に触れない中立の文だけにし、読む権限の無い表は
+存在しない表と同じ文にする（[D-7707](./decisions/D-7707-permission-limits-not-shown.md)）。原因は backend の warning
+（`oracle_data_plane_select_failed` の `oracle_error_codes`、`oracle_deepsec_data_user_login_failed`）で確かめる。
 `NL2SQL_DEEPSEC_CTX_PKG` の context クリアロジックを更新した後は、Deep Data Security 画面で
 V001.2「アプリケーションコンテキスト」を再適用する。古い package を DB に残したままでは通常ユーザーの
-SELECT 実行で `DeepSec context を消去できないため接続を破棄しました。` が継続する。
+SELECT 実行が `データベースに接続できません。管理者に連絡してください。` で失敗し続ける。
 `CLEAR_APP_USER` は `DBMS_SESSION.CLEAR_CONTEXT` ではなく、trusted package 内で
 `DBMS_SESSION.SET_CONTEXT(..., NULL)` により `LOGIN_USER_ID` と legacy `APP_USER_ID` を空に戻す。
 `PLS-00905: object ... NL2SQL_DEEPSEC_CTX_PKG is invalid` が出る場合も V001.2 を再適用し、適用結果が
@@ -54,7 +57,8 @@ Data Grant の `GRANT ANY DATA ROLE`（DATA ROLE を END USER に付ける）・
 統合 stack の配備は、アプリ用の DB ユーザーに `PDB_DBA` とこの 3 つを付ける（[terraform/README.md「アプリ用の DB ユーザー」](../../terraform/README.md#アプリ用の-db-ユーザー16681675)。#1668・#1675）。
 `ORA-01017` が通常ユーザーの SELECT 実行時だけ発生する場合は、application RBAC ではなく
 DATA USER password の漂移を疑い、Deep Data Security 画面で password を保存し直すか、
-`Oracle へ同期` を再実行する。
+`Oracle へ同期` を再実行する。Oracle は DATA USER が無いときも同じ `ORA-01017` を返すので、構成を解除した後は
+`基盤構成を適用` を実行する。
 
 共通設定:
 
@@ -181,7 +185,7 @@ direct logon と対象 object 参照に必要な DB role を有効化する。�
 
 `Data Grant を検証` は fake row count ではなく、適用済み role policy について metadata を照合する。
 具体的には foundation object、保存済み Data Grant 名、対象 owner/object、grantee、Data Grants Only の状態、
-対象 object 上の enabled VPD/RLS policy を確認し、不一致は運用エラーとして表示する。DeepSec が正しく
+対象 object 上の enabled VPD/RLS policy を確認し、項目ごとの合否と説明で表示する（件数・名前は「詳細」）。DeepSec が正しく
 許可していても、旧 VPD/RLS policy が同じ object に残っていると Oracle は追加で行を絞り込むため、
 `SQL_ASSIST_VPD_%` のような legacy policy は無効化または削除してから DeepSec を適用する。
 

@@ -36,7 +36,8 @@ export type DocumentPreviewKind = "pdf" | "image" | "text" | "unsupported";
  * PDF のページの一覧の状態（製品が自分の API で取って渡す。#2389）。
  * - `loading`: 取得中（Skeleton）。
  * - `ready`: ページの画像のビューア。0 ページなら `fallback` と同じ扱い。
- * - `fallback`: ページの画像を描けない（描けないファイル・古い backend）。`iframeUrl` があればブラウザの PDF 表示。
+ * - `fallback`: ページの画像を描けないファイル（パスワード付き・破損など）。案内とダウンロードを出す。ブラウザ内蔵の PDF 表示は
+ *   フォーカスとスクロールを奪うので開かない（#7660）。
  * - `error`: 理由を出す失敗（ファイルが保存先に無い・権限が無い・期限切れなど）。`onRetry` で取り直す。
  */
 export type DocumentPreviewPagesState =
@@ -75,8 +76,6 @@ export interface DocumentPreviewProps extends DocumentPreviewFocus {
   imageUrl?: string | null;
   /** `pdf`: ページの一覧の状態。 */
   pages?: DocumentPreviewPagesState;
-  /** `pdf`: ページの画像を描けないときに開くブラウザの PDF 表示の URL。 */
-  iframeUrl?: string | null;
   /**
    * `text`: 本文を読む。失敗は throw する（`ApiErrorState` が理由と対処を出す）。`textKey` が変わると読み直す。
    */
@@ -97,7 +96,7 @@ export interface DocumentPreviewProps extends DocumentPreviewFocus {
   textLang?: string | null;
   /** `unsupported` の案内（既定は {@link DocumentPreviewLabels.unsupported}）。 */
   unsupportedMessage?: string;
-  /** `unsupported` で出すダウンロードの URL。無ければボタンを出さない。 */
+  /** `unsupported` と、ページの画像を描けない `pdf` で出すダウンロードの URL。無ければボタンを出さない。 */
   downloadUrl?: string | null;
   /** 強調する領域（要素の表示領域など）。省略時は focusBbox 1 つを強調する。 */
   highlights?: PreviewHighlight[] | null;
@@ -121,7 +120,6 @@ export function DocumentPreview({
   fileName,
   imageUrl = null,
   pages = { status: "fallback" },
-  iframeUrl = null,
   loadText,
   loadTextRange,
   onTextRangeChange,
@@ -181,7 +179,7 @@ export function DocumentPreview({
       );
     }
     if (pages.status === "error") {
-      // 理由のある失敗（ファイルが保存先に無いなど。#1210）は、iframe に本文を出さず理由と対処を出す。
+      // 理由のある失敗（ファイルが保存先に無い・通信の失敗など。#1210・#7660）は、理由と対処を出す。
       return (
         <ApiErrorState error={pages.error} fallback={labels.fetchError} onRetry={pages.onRetry} retryLabel={labels.retry} />
       );
@@ -202,18 +200,7 @@ export function DocumentPreview({
         />
       );
     }
-    if (iframeUrl) {
-      return (
-        <PreviewFrame className={className} sizing={sizing} labels={labels} {...focus}>
-          <iframe
-            src={iframeUrl}
-            title={fileName}
-            className={cn("w-full rounded-md border border-border bg-surface", sizing === "bounded" ? [INFORMATION_CARD_LIST_SCROLL_CLASS, "h-[var(--information-card-list-height)]"] : "h-full min-h-80")}
-          />
-        </PreviewFrame>
-      );
-    }
-    return <UnsupportedPreview fileName={fileName} url={downloadUrl} message={labels.fetchError} labels={labels} />;
+    return <UnsupportedPreview fileName={fileName} url={downloadUrl} message={labels.unrenderable} labels={labels} />;
   }
 
   if (kind === "text" && (loadText || loadTextRange)) {
@@ -245,12 +232,12 @@ export function DocumentPreview({
 }
 
 /**
- * ページの寸法が分からない表示（読み込み中・iframe の PDF・テキスト）の `page` の高さ（#559）。
+ * ページの寸法が分からない表示（読み込み中・テキスト）の `page` の高さ（#559）。
  * A4 縦（210 : 297）の縦横比で幅から高さを決め、上限はページ画像のビューアと同じ 2 画面分にする。
  */
 const PAGE_SIZED_FRAME_CLASS = "aspect-[210/297] max-h-[calc(200dvh-10rem)]";
 
-/** ページ画像で表示できないとき（iframe の PDF・テキスト）に、位置の案内を上に添える。 */
+/** ページ画像で表示できないとき（テキスト）に、位置の案内を上に添える。 */
 function PreviewFrame({
   children,
   focusBbox,
@@ -277,7 +264,7 @@ function PreviewFrame({
         <BboxPreviewOverlay overlayRect={overlayRect} focusPage={focusPage} focusPageSize={focusPageSize} labels={labels} />
       ) : null}
       {sizing === "page" ? (
-        // A4 縦の縦横比で領域を取り、中身（iframe・テキスト）はその中いっぱいに置く（テキストは中でスクロールする）。
+        // A4 縦の縦横比で領域を取り、中身（テキスト）はその中いっぱいに置く（テキストは中でスクロールする）。
         <div className={cn("relative w-full flex-auto", PAGE_SIZED_FRAME_CLASS)}>
           <div className="absolute inset-0 flex flex-col">{children}</div>
         </div>

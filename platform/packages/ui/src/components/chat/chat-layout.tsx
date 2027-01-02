@@ -76,6 +76,8 @@ export interface ChatLayoutProps {
   download?: ReactNode;
   /** 会話の「共有」（`ChatShareButton`。「ダウンロード」の左。権限の無い人・閲覧だけの会話では渡さない。D-7303）。 */
   share?: ReactNode;
+  /** 会話の履歴に並ばない会話の「削除」（「ダウンロード」の右。D-7699）。 */
+  remove?: ReactNode;
   /** 上端の行の右端の「新しい会話」。 */
   newConversation: ChatLayoutNewConversation;
   /** 履歴の開閉を押せない間（対象の一覧の読み込み中など。#1153）。 */
@@ -122,6 +124,7 @@ export function ChatLayout({
   conversationTitleLoading = false,
   download,
   share,
+  remove,
   newConversation,
   historyToggleDisabled = false,
   logLabel,
@@ -145,6 +148,7 @@ export function ChatLayout({
   // 期間の補足（#2340）。testid は履歴のパネル・シートの testid + `-caption`。
   const captionTestId = `${ids.history}-caption`;
   const captionId = `${history.id}-caption`;
+  const splitActions = Boolean(share || remove);
   // md 以上の通知（右下）を、下端に固定された入力欄の上に出す（#2103）。
   const composerRef = useRef<HTMLDivElement>(null);
   useToastClearance(composerRef);
@@ -210,7 +214,7 @@ export function ChatLayout({
         )}
       >
         {/* 上端の行: 履歴の開閉（左端）・今の会話の名前・共有・ダウンロード・新しい会話（右端）。履歴を閉じていても使える。 */}
-        <div className={cn("@container/chat-toolbar flex shrink-0 items-center gap-action border-b border-border px-frame py-action", share && "flex-wrap")} data-chat-toolbar="">
+        <div className={cn("@container/chat-toolbar flex shrink-0 items-center gap-action border-b border-border px-frame py-action", splitActions && "flex-wrap")} data-chat-toolbar="">
           <Button
             ref={history.toggleRef}
             type="button"
@@ -235,23 +239,24 @@ export function ChatLayout({
             ) : null}
             {targetSelector ? <div className="min-w-0 flex-1 @2xl/chat-toolbar:ml-auto @2xl/chat-toolbar:max-w-[28rem]" data-chat-target-selector="">{targetSelector}</div> : null}
           </div>
-          {/* 「共有」が増えると対象の選択欄の文字が切れるので、狭い行（375px）では操作のボタンを 2 行目に分ける（#7303）。 */}
-          <div className={cn("flex items-center gap-action", share && "basis-full justify-end @md/chat-toolbar:basis-auto")}>
+          {/* 「共有」「削除」が増えると対象の選択欄の文字が切れるので、狭い行（375px）では操作のボタンを 2 行目に分ける（#7303）。 */}
+          <div className={cn("flex items-center gap-action", splitActions && "basis-full justify-end @md/chat-toolbar:basis-auto")}>
             {share}
             {download}
+            {remove}
             <Button
               type="button"
               variant="secondary"
               size="sm"
               icon={MessageSquarePlus}
               // 文言を読み上げだけにした幅で、名前をホバーとフォーカスで出す（buttons.md §9）。
-              aria-label={share || download ? newConversation.label : undefined}
-              tooltip={share || download ? newConversation.label : undefined}
+              aria-label={splitActions || download ? newConversation.label : undefined}
+              tooltip={splitActions || download ? newConversation.label : undefined}
               disabled={newConversation.disabled}
               onClick={newConversation.onClick}
             >
               {/* 「ダウンロード」と並ぶ狭い行では、対象の選択欄の幅を残すため、文言を読み上げだけにする（#7302）。 */}
-              <span className={share ? "sr-only @3xl/chat-toolbar:not-sr-only" : download ? "sr-only @md/chat-toolbar:not-sr-only" : undefined}>{newConversation.label}</span>
+              <span className={splitActions ? "sr-only @3xl/chat-toolbar:not-sr-only" : download ? "sr-only @md/chat-toolbar:not-sr-only" : undefined}>{newConversation.label}</span>
             </Button>
           </div>
         </div>

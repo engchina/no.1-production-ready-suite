@@ -206,10 +206,8 @@ def build_question_templates_router(
         if not can_view_all_users_data(principal):
             return {}
         owners = {row.owner_user_uuid for row in templates if row.owner_user_uuid is not None}
-        identities = get_service().display_identities(sorted(owners))
-        return {
-            owner: identities[owner].display_name if owner in identities else "" for owner in owners
-        }
+        names = get_service().display_names(sorted(owners))
+        return {owner: names.get(owner, "") for owner in owners}
 
     def items(
         principal: Principal, templates: Sequence[QuestionTemplate]

@@ -47,6 +47,7 @@ import { chatHost, hostPath, isChatHost } from "./base-path";
 import { ChatRunPage } from "./ChatRunPage";
 import { t } from "./messages";
 import { QueryView } from "./QueryView";
+import { deletedUserLabel } from "../users-roles/userDisplayName";
 import { agentRunHistoryLabels } from "./run-history";
 import { useViewSwitchFocus } from "./view-switch-focus";
 import { isNullableString, isOneOf, isString, useWorkspaceState } from "./workspace-state";
@@ -275,7 +276,7 @@ function RunHistoryList({
     status: run.status,
     kind: kindLabel(run.kind),
     models: run.models,
-    executor: { name: run.executor_display_name || t("run.userUnknown"), isSelf: run.executed_by_me },
+    executor: { name: run.executor_display_name || deletedUserLabel(), isSelf: run.executed_by_me },
     startedAt: run.started_at,
     durationMs: run.elapsed_ms,
     usage: runListUsage(run.total_tokens, run.usage_measurement),

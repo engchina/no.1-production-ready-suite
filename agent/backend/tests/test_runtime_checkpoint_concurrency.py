@@ -23,6 +23,7 @@ from pytest import MonkeyPatch
 
 from app.features.agent import runtime
 from app.features.agent.runtime import (
+    AgentInUseError,
     AgentProfile,
     AgentProfilePatch,
     AgentRuntimeCheckpointCorruptError,
@@ -419,6 +420,24 @@ def test_publish_keeps_the_version_of_a_run_created_by_another_process(
     agent = publisher.publish_agent("agent_versions")
     assert _version_numbers(agent) == [3]
     assert _stored_versions(table) == [3]
+
+
+def test_delete_sees_the_runs_of_another_process() -> None:
+    """別のプロセスの終わっていない Run があれば消さず、終わった後は消す（#7699）。"""
+    table = CheckpointTable()
+    manager = _published_agent(table)
+    other = _process(table)
+    run = other.create_builtin_run(RunCreateRequest(goal="合成の質問", agent_id="agent_versions"))
+
+    with pytest.raises(AgentInUseError, match="終わっていない実行が 1 件"):
+        manager.delete_agent("agent_versions", refuse_active_runs=True)
+    assert "agent_versions" in {item.id for item in table.snapshot().agents}
+
+    assert other.begin_builtin_run(run.id) is not None
+    other.complete_builtin_run(run.id, "合成の回答")
+    manager.delete_agent("agent_versions", refuse_active_runs=True)
+    assert "agent_versions" not in {item.id for item in table.snapshot().agents}
+    assert run.id in {item.id for item in table.snapshot().runs}
 
 
 def test_edit_and_publish_are_refused_when_another_process_saved_first() -> None:

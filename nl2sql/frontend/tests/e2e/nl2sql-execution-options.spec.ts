@@ -319,7 +319,7 @@ test("unified execute button runs SQL and renders execution artifacts", async ({
   await expect(page.getByLabel("公開版オントロジーを使う")).toBeChecked();
   await expect(page.getByLabel("処理手順を表示")).toBeChecked();
   // Show Prompt は追加の Select AI 呼び出しを伴うため既定 off。
-  const showPromptOption = page.getByLabel("Show Prompt を表示");
+  const showPromptOption = page.getByLabel("プロンプトを表示");
   await expect(showPromptOption).not.toBeChecked();
   await expect(executionOptionsDisclosure).not.toContainText("条件あり");
   await glossaryOption.check();
@@ -428,7 +428,7 @@ test("unified execute button runs SQL and renders execution artifacts", async ({
   await expect(page.getByLabel("用語・同義語を使う")).not.toBeChecked();
   await expect(page.getByLabel("Schema を使う")).toHaveCount(0);
   await expect(page.getByLabel("処理手順を表示")).toBeChecked();
-  await expect(page.getByLabel("Show Prompt を表示")).not.toBeChecked();
+  await expect(page.getByLabel("プロンプトを表示")).not.toBeChecked();
   await expectNoHorizontalOverflow(page);
 });
 

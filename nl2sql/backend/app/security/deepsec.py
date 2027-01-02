@@ -334,6 +334,11 @@ def _oracle_error_hint(detail: str) -> str:
     )
 
 
+def _check_values(*values: tuple[str, str]) -> list[dict[str, str]]:
+    """検証の項目の「詳細」に畳んで出す値（空の値は出さない）。"""
+    return [{"label": label, "value": value} for label, value in values if value]
+
+
 def _sql_literal(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
@@ -1163,6 +1168,9 @@ class DeepSecService:
                 and (not recorded or recorded.get("checksum") == step.checksum)
             ):
                 state = {**state, "status": "APPLIED", "error_message": ""}
+            elif recorded.get("status") == "APPLIED" and not state:
+                # 適用した後に SQL が変わった。「まだ適用していない」と区別する（#7693）。
+                state = {"status": "OUTDATED", "executed_at": recorded.get("executed_at")}
             steps.append(
                 {
                     "step_no": step.step_no,
@@ -2541,6 +2549,7 @@ class DeepSecService:
                     "key": "foundation",
                     "passed": bool(status.get("configured")),
                     "detail": str(status.get("message") or ""),
+                    "values": [],
                 }
             )
             missing_predicate_grants = [
@@ -2553,13 +2562,12 @@ class DeepSecService:
                     "key": "predicate_table_grants",
                     "passed": not missing_predicate_grants,
                     "detail": (
-                        "Data Grant predicate 用 app table SELECT grants are applied."
+                        "行の条件の判定に使う表を読む権限があります。"
                         if not missing_predicate_grants
-                        else (
-                            "Missing SELECT grants for Data Grant predicate tables: "
-                            + ", ".join(missing_predicate_grants)
-                        )
+                        else "行の条件の判定に使う表を読む権限がありません。"
+                        "「基盤構成を適用」を実行してください。"
                     ),
+                    "values": _check_values(("権限の無い表", ", ".join(missing_predicate_grants))),
                 }
             )
             with self.pools.control_read_connection() as conn, conn.cursor() as cursor:
@@ -2569,6 +2577,7 @@ class DeepSecService:
                             "key": "managed_data_grants",
                             "passed": True,
                             "detail": "適用済みの実データ Data Grant はありません。",
+                            "values": [],
                         }
                     )
                 expected_grantee = _managed_data_grant_grantee(self.settings)
@@ -2642,35 +2651,51 @@ class DeepSecService:
                             "key": f"vpd_policy:{entitlement.entitlement_id}",
                             "passed": not vpd_policy_rows,
                             "detail": (
-                                f"{target}: enabled VPD/RLS policies are not present."
+                                f"{target}: 有効な VPD / RLS ポリシーはありません。"
                                 if not vpd_policy_rows
-                                else (
-                                    f"{target}: enabled VPD/RLS policies can further filter "
-                                    "DeepSec rows: " + ", ".join(vpd_policy_details)
-                                )
+                                else f"{target}: 有効な VPD / RLS ポリシーがあり、"
+                                "Data Grant で許可した行がさらに絞り込まれることがあります。"
                             ),
+                            "values": _check_values(("ポリシー", ", ".join(vpd_policy_details))),
                         }
+                    )
+                    grant_passed = (
+                        bool(expected_rows)
+                        and use_only
+                        and not legacy_direct_rows
+                        and uses_runtime_context
+                        and (not needs_login_user_id_context or uses_login_user_id_context)
+                        and not uses_legacy_context
                     )
                     checks.append(
                         {
                             "key": f"data_grant:{entitlement.entitlement_id}",
-                            "passed": (
-                                bool(expected_rows)
-                                and use_only
-                                and not legacy_direct_rows
-                                and uses_runtime_context
-                                and (not needs_login_user_id_context or uses_login_user_id_context)
-                                and not uses_legacy_context
-                            ),
+                            "passed": grant_passed,
                             "detail": (
-                                f"{grant_name} -> {target}: rows={len(rows)}, "
-                                f"data_role_rows={len(expected_rows)}, "
-                                f"direct_end_user_rows={len(legacy_direct_rows)}, "
-                                f"use_data_grants_only={use_only}, "
-                                f"uses_runtime_context={uses_runtime_context}, "
-                                f"needs_login_user_id_context={needs_login_user_id_context}, "
-                                f"uses_login_user_id_context={uses_login_user_id_context}, "
-                                f"uses_legacy_context={uses_legacy_context}"
+                                f"{target}: 保存した設定のとおりに適用されています。"
+                                if grant_passed
+                                else f"{target}: 保存した設定と Oracle の状態が合いません。"
+                                "データ権限を適用し直してください。"
+                            ),
+                            "values": _check_values(
+                                ("Data Grant", grant_name),
+                                ("DATA ROLE への付与", f"{len(expected_rows)} 件"),
+                                ("END USER への直接の付与", f"{len(legacy_direct_rows)} 件"),
+                                ("Data Grant だけで読む設定", "有効" if use_only else "無効"),
+                                (
+                                    "行の条件の利用者の判定",
+                                    "あり" if uses_runtime_context else "なし",
+                                ),
+                                (
+                                    "行の条件のログイン ID",
+                                    ("あり" if uses_login_user_id_context else "なし")
+                                    if needs_login_user_id_context
+                                    else "使わない",
+                                ),
+                                (
+                                    "古い形式の行の条件",
+                                    "あり" if uses_legacy_context else "なし",
+                                ),
                             ),
                         }
                     )

@@ -11,6 +11,7 @@ import httpx
 import pytest
 from openpyxl import Workbook, load_workbook  # type: ignore[import-untyped]
 from pr_backend_core.api import ListSort
+from pr_system_settings.auth.domain import USER_NAME_UNAVAILABLE_LABEL
 
 import app.features.nl2sql.quality_evaluation_service as quality_evaluation_service_module
 import app.features.nl2sql.router as nl2sql_router_module
@@ -950,7 +951,8 @@ async def test_list_route_sorts_and_shows_actor_names_without_ids(
     assert [item["job_id"] for item in items] == ["a", "c", "b", "running", "empty"]
     assert {item["job_id"]: item["actor_display_name"] for item in items} == {
         "a": "合成の利用者",
-        "b": None,
+        # 削除済みの利用者は空文字、実行者の記録が無い評価は None（#7684）。
+        "b": "",
         "c": None,
         "running": None,
         "empty": None,
@@ -966,11 +968,12 @@ def test_user_display_names_failure_does_not_break_the_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class Broken:
-        def display_identities(self, _user_uuids: list[str]) -> dict[str, Any]:
+        def display_names(self, _user_uuids: list[str]) -> dict[str, Any]:
             raise RuntimeError("合成の失敗")
 
     monkeypatch.setattr("app.security.user_names.get_security_service", Broken)
-    assert user_display_names(["user-1"]) == {}
+    # 今いる利用者を「削除済み」と出さない（#7684）。
+    assert user_display_names(["user-1"]) == {"user-1": USER_NAME_UNAVAILABLE_LABEL}
 
 
 def test_quality_evaluation_delete_missing_job_raises_not_found() -> None:

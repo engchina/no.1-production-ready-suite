@@ -51,6 +51,10 @@ class UsageTotals(BaseModel):
         self.output_tokens += fact.output_tokens or 0
         self.total_tokens += fact.total_tokens or 0
 
+    def merge(self, other: UsageTotals) -> None:
+        for name in UsageTotals.model_fields:
+            setattr(self, name, getattr(self, name) + getattr(other, name))
+
 
 class AgentUsage(UsageTotals):
     agent_id: str
@@ -58,9 +62,11 @@ class AgentUsage(UsageTotals):
 
 
 class UserUsage(UsageTotals):
-    # 作成者のない Run（#233 より前）は None。
+    # 作成者のない Run（#233 より前）と、名前の残っていない削除済みの利用者の行は None。
     user_uuid: str | None
     display_name: str
+    # 名前の残っていない削除済みの利用者を 1 つにまとめた行か（#7684）。
+    deleted: bool = False
 
 
 class ModelUsage(UsageTotals):
@@ -114,7 +120,7 @@ def build_usage_report(
 ) -> UsageReport:
     """期間（今日を含む `days` 日）と直前の同じ長さの期間の利用量を集計する。
 
-    `user_names` は作成者の user_uuid の一覧を受け取り、表示名を返す（見つからない人は省く）。
+    `user_names` は作成者の user_uuid の一覧を受け取り、表示名を返す（削除済みの人は省く）。
     """
     first_day, since, previous_since = usage_period(days, now, tz)
     totals = UsageTotals()
@@ -183,12 +189,22 @@ def finish_usage_report(
     by_day: Mapping[date, DailyUsage],
     user_names: Callable[[list[str]], Mapping[str, str]],
 ) -> UsageReport:
-    """集計した値に利用者の表示名を入れ、並べて報告にする（Python と SQL の集計で共通）。"""
-    users = list(by_user)
-    names = user_names([item.user_uuid for item in users if item.user_uuid])
-    for item in users:
-        if item.user_uuid:
-            item.display_name = names.get(item.user_uuid, "")
+    """集計した値に利用者の表示名を入れ、並べて報告にする（Python と SQL の集計で共通）。
+
+    名前の残っていない削除済みの利用者は、画面で区別できないので 1 行にまとめる（#7684）。
+    """
+    rows = list(by_user)
+    names = user_names([item.user_uuid for item in rows if item.user_uuid])
+    users: list[UserUsage] = []
+    deleted = UserUsage(user_uuid=None, display_name="", deleted=True)
+    for item in rows:
+        if item.user_uuid and item.user_uuid not in names:
+            deleted.merge(item)
+            continue
+        item.display_name = names[item.user_uuid] if item.user_uuid else ""
+        users.append(item)
+    if deleted.runs:
+        users.append(deleted)
 
     return UsageReport(
         days=days,

@@ -679,6 +679,7 @@ def test_preserved_platform_tables_are_not_managed() -> None:
         "PLATFORM_CHAT_SHARES",
         "PLATFORM_CHAT_SHARE_USERS",
         "PLATFORM_ANSWER_STYLES",
+        "PLATFORM_DELETED_USERS",
         "PLATFORM_TRACE_BODIES",
         "PLATFORM_TRACE_BODY_PARTS",
         "PLATFORM_TRACE_BODY_OWNERS",

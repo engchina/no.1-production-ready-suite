@@ -180,8 +180,8 @@ test("desktop の閲覧領域は共通上限で止まり、境界で主ページ
   await page.setViewportSize({ width: 1280, height: 640 });
   await page.goto("/documents/doc-1");
 
-  // iframe と右の一覧は共通の高い標準を使い、短い内容は引き伸ばさない。
-  const previewFrame = page.locator('iframe[title="policy.pdf"]');
+  // ページ画像の表示領域と右の一覧は共通の高い標準を使い、短い内容は引き伸ばさない。
+  const previewFrame = page.getByTestId("preview-viewport");
   await expect(previewFrame).toBeVisible();
   const standardHeight = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize) * 42);
   expect((await previewFrame.boundingBox())!.height).toBeCloseTo(standardHeight, 0);
@@ -502,17 +502,55 @@ test("狭い画面幅(375px)でも文書 workspace がページを横スクロ�
   await expectNoPageOverflow(page);
 });
 
-test("PDF 原本プレビューは左サイドバーを初期表示しない", async ({ page }) => {
+test("描けない PDF は案内だけを出し、フォーカスとスクロールを動かさない（#7660）", { tag: "@responsive" }, async ({ page }) => {
   await mockDocumentWorkspace(page, { pdfPreview: true });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/preview-pages(?:\?|$)/, async (route) => {
+    await held;
+    await fulfillDocumentInspection(route, {
+      status: 422,
+      json: { data: null, error_messages: ["このファイルはページ画像のプレビューに対応していません。"], warning_messages: [] },
+    });
+  });
 
   await page.goto("/documents/doc-1");
+  const pane = page.getByTestId("document-preview-pane");
+  await expect(pane.getByTestId("preview-loading")).toBeVisible();
+  const position = () =>
+    page.evaluate(() => ({
+      focused: document.activeElement?.tagName,
+      scroll: [window.scrollY, document.querySelector("main")?.scrollTop],
+    }));
+  const before = await position();
+  release();
 
-  const pdfFrame = page.locator('iframe[title="policy.pdf"]');
-  await expect(pdfFrame).toHaveAttribute(
-    "src",
-    /\/api\/documents\/doc-1\/recipes\/recipe-1\/content#pagemode=none&navpanes=0$/
-  );
+  await expect(pane.getByText("このファイルはプレビューできません。ダウンロードして確認してください。")).toBeVisible();
+  await expect(pane.getByRole("link", { name: "ダウンロード", exact: true })).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  expect(await position()).toEqual(before);
   await expectNoHorizontalOverflow(page);
+});
+
+test("ページの一覧の一時的な失敗は、理由と再試行を出す（#7660）", { tag: "@responsive" }, async ({ page }) => {
+  await mockDocumentWorkspace(page, { pdfPreview: true });
+  let fail = true;
+  await page.route(/\/preview-pages(?:\?|$)/, (route) =>
+    fail
+      ? fulfillDocumentInspection(route, {
+          status: 503,
+          json: { data: null, error_messages: ["保存先に接続できません。"], warning_messages: [] },
+        })
+      : route.fallback()
+  );
+
+  await page.goto("/documents/doc-1");
+  const pane = page.getByTestId("document-preview-pane");
+  await expect(pane.getByText("保存先に接続できません。")).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  fail = false;
+  await pane.getByRole("button", { name: "再試行" }).click();
+  await expect(page.getByTestId("preview-page-status")).toHaveText("1 / 2");
 });
 
 test("原本プレビューで処理前/処理後を切り替え、ファイル準備から再処理できる", async ({
@@ -552,6 +590,30 @@ test("原本プレビューで処理前/処理後を切り替え、ファイル�
   });
   await expectNoPageOverflow(page);
 });
+
+for (const { name, searchable } of [
+  { name: "検索用索引があるレシピ", searchable: true },
+  { name: "検索用索引がまだ無いレシピ", searchable: false },
+]) {
+  test(`工程からの再処理の確認は、作り直す工程と今の索引の扱いを示す: ${name}（#7666）`, async ({ page }) => {
+    await mockDocumentWorkspace(page, { documentStatus: searchable ? "INDEXED" : "CHUNKED", preparedArtifact: true });
+    await page.goto("/documents/doc-1");
+    for (const [item, description] of [
+      ["ファイル準備から再処理", "ファイル準備から作り直します。"],
+      ["抽出から再処理", "抽出から作り直します。"],
+      ["Chunk から再処理", "Chunk から作り直します。"],
+      ...(searchable ? [["Embedding / 索引を再処理", "Embedding / 索引を作り直します。"]] : []),
+    ]) {
+      await (await openRecipeActionMenu(page)).getByRole("menuitem", { name: item }).click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toContainText(description);
+      await expect(dialog).not.toContainText("削除");
+      await expect(dialog.getByText("成功するまで現在の検索用索引を保持します。")).toHaveCount(searchable ? 1 : 0);
+      await dialog.getByRole("button", { name: "キャンセル" }).click();
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+}
 
 test("処理前/処理後は共有の Tabs で、選択が読み上げられ矢印キーで切り替わる", async ({
   page,
@@ -951,7 +1013,6 @@ test("PDF はページ画像で表示し、要素の表示領域を要素ごと�
 
   const viewer = page.getByTestId("preview-viewer");
   await expect(viewer).toBeVisible();
-  await expect(page.locator('iframe[title="policy.pdf"]')).toHaveCount(0);
   await expect(page.getByTestId("preview-page-status")).toHaveText("1 / 2");
   await expect(viewer.getByRole("img", { name: "policy.pdf p.1" })).toHaveAttribute(
     "src",
@@ -1647,6 +1708,48 @@ test("処理が終わる前に始まった遅い取得の古い内容を、最�
   release();
   await expect(page.getByRole("heading", { name: "処理が終わった後の文書.pdf", level: 1 })).toBeVisible();
 });
+
+for (const { name, before } of [
+  { name: "初めての取込", before: [] as string[] },
+  { name: "再処理", before: ["前の版の章"] },
+]) {
+  test(`取込が終わると、読み込み直さなくても章節を新しい内容に替える: ${name}（#7659）`, async ({ page }) => {
+    await page.clock.install();
+    await mockDocumentWorkspace(page, {
+      documentStatus: "INGESTING",
+      latestJobStatus: "RUNNING",
+      latestJobStartedAt: new Date().toISOString(),
+    });
+    let titles = before;
+    await page.route("**/api/documents/doc-1/sections**", (route) => route.fulfill({
+      json: {
+        data: {
+          ...emptyDocumentSections("doc-1"),
+          page_count: 1,
+          extraction_section_count: titles.length,
+          sections: titles.map((title, index) => ({
+            id: `nav-${index}`, title, level: 1, page_start: 1, page_end: 1, origin: "extraction", source_section_id: `nav-${index}`, edited: false,
+          })),
+        },
+        error_messages: [],
+        warning_messages: [],
+      },
+    }));
+    await page.goto("/documents/doc-1");
+    await expect(page.getByText("解析（抽出）中")).toBeVisible();
+    await page.getByRole("tab", { name: "章節", exact: true }).click();
+    const panel = page.getByTestId("document-inspector-pane").getByRole("tabpanel");
+    if (before.length > 0) await expect(panel.getByText("前の版の章")).toBeVisible();
+
+    titles = ["新しい版の第一章", "新しい版の第二章"];
+    await mockDocumentWorkspace(page, { documentStatus: "INDEXED", latestJobStatus: "SUCCEEDED" });
+    await page.clock.runFor(4_000);
+    await expect(page.getByText("解析（抽出）中")).toHaveCount(0);
+    await expect(panel.getByText("新しい版の第一章")).toBeVisible();
+    await expect(panel.getByText("新しい版の第二章")).toBeVisible();
+    await expect(panel.getByText("前の版の章")).toHaveCount(0);
+  });
+}
 
 test(
   "新しい版があって適用しなかった取込 job は失敗ではなく理由を表示する（#4167）",
@@ -2551,7 +2654,7 @@ async function mockDocumentWorkspace(
     chunksError?: boolean;
     imagePreview?: boolean;
     pdfPreview?: boolean;
-    /** PDF をページ画像で表示する API（preview-pages）を返す（#349）。無ければ iframe に戻る。 */
+    /** PDF をページ画像で表示する API（preview-pages）を返す（#349）。`pdfPreview` でも返す。 */
     pdfPages?: boolean;
     /** Chunk「交通費は1000円」に要素の表示領域（要素ごとの bbox・2 ページ）を持たせる（#349）。 */
     layoutRegions?: boolean;
@@ -2923,7 +3026,7 @@ async function mockDocumentWorkspace(
     });
     }
   );
-  if (options.pdfPages) {
+  if (options.pdfPages || options.pdfPreview) {
     await page.route(
       /\/api\/documents\/doc-1(?:\/recipes\/recipe-1)?\/preview-pages(?:\?|$)/,
       async (route) => {
@@ -4042,6 +4145,74 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+for (const { mode, copyFrom } of [
+  { mode: "選択中のレシピを複製", copyFrom: "recipe-1" },
+  { mode: "全体既定から作成", copyFrom: null },
+]) {
+  test(`レシピがある文書で追加すると、一覧の取り直しが遅くても新しいレシピを選んだままにする: ${mode}（#7658）`, async ({ page }) => {
+    await mockDocumentWorkspace(page);
+    await page.goto("/documents/doc-1");
+    await expect(page.getByRole("button", { name: /^レシピ1/u })).toHaveAttribute("aria-pressed", "true");
+    const existing = (await page.evaluate(async () => (await fetch("/api/documents/doc-1/recipes")).json())).data[0];
+    const added = { ...existing, recipe_id: "recipe-2", slot_no: 2, status: "UPLOADED", searchable: false, steps: [] };
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let copied: unknown;
+    await page.route("**/api/documents/doc-1/recipes", async (route) => {
+      if (route.request().method() === "POST") {
+        copied = route.request().postDataJSON();
+        await route.fulfill({ json: { data: added, error_messages: [], warning_messages: [] } });
+        return;
+      }
+      await held;
+      await route.fulfill({ json: { data: [existing, added], error_messages: [], warning_messages: [] } });
+    });
+
+    await page.getByRole("button", { name: "レシピを追加", exact: true }).click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.getByRole("radio", { name: mode }).check();
+    await dialog.getByRole("button", { name: "追加する", exact: true }).click();
+
+    // 一覧の応答が来る前から、新しいレシピを選んで見せる。
+    const addedCard = page.getByRole("button", { name: /^レシピ2/u });
+    await expect(addedCard).toHaveAttribute("aria-pressed", "true");
+    expect(copied).toEqual({ copy_from_recipe_id: copyFrom });
+    release();
+    await expect(page).toHaveURL(/recipe=recipe-2/u);
+    await expect(addedCard).toHaveAttribute("aria-pressed", "true");
+  });
+}
+
+test("URL のレシピが手元の古い一覧に無いときは、取り直しが終わるまで先頭のレシピへ書き換えない（#7658）", async ({ page }) => {
+  await mockDocumentWorkspace(page);
+  await page.goto("/documents/doc-1");
+  await expect(page).toHaveURL(/recipe=recipe-1/u);
+  const existing = (await page.evaluate(async () => (await fetch("/api/documents/doc-1/recipes")).json())).data[0];
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let recipeRequests = 0;
+  await page.route("**/api/documents/doc-1/recipes", async (route) => {
+    recipeRequests += 1;
+    await held;
+    await route.fulfill({
+      json: { data: [existing, { ...existing, recipe_id: "recipe-2", slot_no: 2 }], error_messages: [], warning_messages: [] },
+    });
+  });
+  // 別の画面へ移り、ほかで作ったレシピの URL へ戻る。一覧の cache は残っている。
+  const openInApp = (path: string) => page.evaluate((target) => {
+    window.history.pushState({}, "", target);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, path);
+  await openInApp("/upload");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("文書アップロード");
+  await openInApp("/documents/doc-1?recipe=recipe-2");
+  await expect.poll(() => recipeRequests).toBeGreaterThan(0);
+  await expect(page.getByRole("button", { name: /^レシピ1/u })).toBeVisible();
+  release();
+  await expect(page.getByRole("button", { name: /^レシピ2/u })).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/recipe=recipe-2/u);
+});
+
 for (const extension of ["txt", "md", "markdown"]) {
   test(`原本の保存座標を強調する (${extension})`, {tag:"@responsive"}, async ({page}, testInfo) => {
     await mockDocumentWorkspace(page, {documentStatus:"REVIEW"});
@@ -4169,7 +4340,7 @@ test("要約・抽出情報は PDF の文書全体の件数を示し、要約の
   const section = page.getByTestId("document-derived-chunks");
   await expect(section.getByRole("article")).toBeFocused();
   await expect(page.getByTestId("chunk-counts")).toHaveText("文書全体 5 件 ・ 原文に対応 3 件 ・ 要約・抽出情報 1 件 ・ 位置未確認 1 件");
-  await expect(page.locator('iframe[title="policy.pdf"]')).toHaveAttribute("src", /#pagemode=none&navpanes=0$/);
+  await expect(page.getByTestId("preview-page-status")).toHaveText("1 / 2");
   await page.getByRole("tab", {name: /チャンク/}).click();
   await page.getByTestId("document-chunk-list").getByRole("button").first().click();
   await page.getByRole("tab", {name: /要約/}).click();

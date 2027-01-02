@@ -29,7 +29,10 @@ import { MessageText } from "../ui/message-text";
  * 回答の本文の表（`AnswerBody`）も同じ表示にする（3 製品で表の出し方を 1 つにする。#4822）。
  */
 
-/** 結果の列。`type` が `number` の列（または NULL を除く値がすべて数値の列）は右寄せにする。 */
+/**
+ * 結果の列。`type` が `number` の列（または NULL を除く値がすべて数値の列）は右寄せにする。
+ * `DATE`・`TIMESTAMP`（`WITH TIME ZONE` など）の列は、ISO 8601 の値を読みやすい形にする（`readableResultDates`）。
+ */
 export interface ResultTableColumn {
   name: string;
   type?: string;
@@ -213,6 +216,36 @@ export function isNumericResultColumn(
   return seen;
 }
 
+const DATE_COLUMN_TYPE = /^(date|timestamp)/i;
+const ISO_DATE_TIME = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(\.\d+)?([+-]\d{2}:\d{2}|Z)?$/;
+
+/**
+ * 日付・日時の型の列の ISO 8601 の値を、画面と CSV の形にする（D-7694）: `2026-11-05` / `2026-11-05 13:45:00`。
+ * 列の全部の値が 0 時なら日付だけにし、秒未満は値があるときだけ、時差は書かれたまま残す（時間帯は変換しない）。
+ * 型の無い列の値は、日付の形の文字でも変えない。
+ */
+export function readableResultDates(
+  columns: readonly ResultTableColumn[],
+  rows: readonly (readonly unknown[])[]
+): readonly (readonly unknown[])[] {
+  const dateOnly = new Map<number, boolean>();
+  columns.forEach(({ type }, index) => {
+    if (!type || !DATE_COLUMN_TYPE.test(type)) return;
+    dateOnly.set(index, rows.every((row) => {
+      const match = typeof row[index] === "string" ? ISO_DATE_TIME.exec(row[index]) : null;
+      return !match || (match[2] === "00:00:00" && !Number(match[3] ?? 0) && !match[4]);
+    }));
+  });
+  if (dateOnly.size === 0) return rows;
+  return rows.map((row) => row.map((value, index) => {
+    const onlyDate = dateOnly.get(index);
+    const match = onlyDate !== undefined && typeof value === "string" ? ISO_DATE_TIME.exec(value) : null;
+    if (!match) return value;
+    const [, date, time, fraction = "", offset = ""] = match;
+    return onlyDate ? date : `${date} ${time}${fraction.replace(/\.?0+$/, "")}${offset}`;
+  }));
+}
+
 const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/;
 
 function csvField(value: unknown): string {
@@ -372,7 +405,7 @@ export function resultSummaryText({
 export function ResultTable({
   renderCell,
   columns,
-  rows,
+  rows: sourceRows,
   truncated = false,
   totalRowCount,
   rowLimit,
@@ -397,6 +430,8 @@ export function ResultTable({
   const [pageSize, setPageSize] = useState<number>(
     pageSizeOptions.includes(DEFAULT_PAGE_SIZE) ? DEFAULT_PAGE_SIZE : (pageSizeOptions[0] ?? DEFAULT_PAGE_SIZE),
   );
+  // プレビュー・すべての行・CSV で同じ形にする。列の形は、取得したすべての行で決める。
+  const rows = useMemo(() => readableResultDates(columns, sourceRows), [columns, sourceRows]);
   const viewAllRef = useRef<HTMLButtonElement>(null);
   const indexedRows = useMemo<IndexedRow[]>(() => rows.map((values, index) => ({ index, values })), [rows]);
   const previewColumns = useMemo(

@@ -42,6 +42,7 @@ from app.features.nl2sql.models import (
     Nl2SqlProfile,
     ProfileSelectAiProfileRequest,
     QueryResults,
+    ResultColumnMetadata,
     SampleDataMutationRequest,
     SampleDataStep,
     SchemaCatalog,
@@ -60,6 +61,7 @@ from app.features.nl2sql.oracle_adapter import (
     _domain_column_type,
     _flexible_date_value,
     _normalize_select_ai_object_list,
+    tabular_table_ddl,
 )
 from app.features.nl2sql.router import db_admin_import_tabular, db_admin_upload_csv
 from app.features.nl2sql.service import (
@@ -70,6 +72,7 @@ from app.features.nl2sql.service import (
     SelectAiDbProfileListRefreshSync,
     _admin_statement_type,
     _db_admin_error,
+    _job_failure_error_code,
     _normalize_oracle_sql_text,
     _schema_refresh_targets_for_statements,
     _split_sql_statements,
@@ -1537,9 +1540,7 @@ def test_admin_sql_deepsec_select_error_fails_closed_without_control_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     adapter = _FakeAdminSqlAdapter(
-        select_error=OracleAdapterError(
-            "DeepSec データ接続には認証済み application user が必要です。"
-        )
+        select_error=OracleAdapterError("データベースに接続できません。管理者に連絡してください。")
     )
     service = _OracleRuntimeService(adapter)
     monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
@@ -1555,7 +1556,7 @@ def test_admin_sql_deepsec_select_error_fails_closed_without_control_fallback(
     assert result.execution_context == "deepsec_data_plane"
     assert result.vpd_context_enforced is True
     assert result.statements[0].status == "error"
-    assert "認証済み application user" in result.statements[0].error_message
+    assert "データベースに接続できません" in result.statements[0].error_message
 
 
 def test_admin_sql_mixed_select_and_dml_stays_blocked_control_plane() -> None:
@@ -2780,6 +2781,49 @@ def test_oracle_adapter_execute_select_normalizes_driver_error(
         adapter.execute_select('SELECT * FROM "MISSING_TABLE"', 100)
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        *(
+            (raw, "SELECT の実行に失敗しました。表またはビューが見つかりません: ORA-00942")
+            for raw in (
+                'ORA-00942: table or view "APP"."T1" does not exist\nHelp: https://example.com/',
+                "ORA-01031: insufficient privileges",
+                'ORA-41900: missing READ or SELECT privilege on "APP"."T1"',
+            )
+        ),
+        ('ORA-00904: "C1": invalid identifier', "SELECT の実行に失敗しました: ORA-00904"),
+        ("synthetic failure", "SELECT の実行に失敗しました。"),
+    ],
+)
+def test_data_plane_select_error_does_not_reveal_permissions(
+    monkeypatch: pytest.MonkeyPatch, raw: str, expected: str
+) -> None:
+    """読む権限が無い表は存在しない表と同じ文・コードにし、Oracle の原文を出さない（D-7707）。"""
+
+    @contextmanager
+    def failing_connection(**_kwargs: object) -> Iterator[None]:
+        raise RuntimeError(raw)
+        yield
+
+    adapter = OracleNl2SqlAdapter(get_settings())
+    monkeypatch.setattr(get_settings(), "oracle_deepsec_enabled", True)
+    monkeypatch.setattr(adapter, "user_data_connection", failing_connection)
+
+    with actor_scope("business-user-id"), pytest.raises(OracleAdapterError) as failure:
+        adapter.execute_select("SELECT C1 FROM T1", 100)
+    assert str(failure.value) == expected
+    job_code = _job_failure_error_code(failure.value, fallback="SQL_FAILED")
+    assert job_code == (expected[-9:] if "ORA-" in expected else "SQL_FAILED")
+
+    # system_admin は Deep Data Security の対象ではないので、今までどおり原文を受け取る。
+    with (
+        actor_scope("admin-id", is_system_admin=True),
+        pytest.raises(OracleAdapterError, match=raw[:9]),
+    ):
+        adapter.execute_select("SELECT C1 FROM T1", 100)
+
+
 def test_oracle_adapter_lists_quoted_catalog_objects(monkeypatch: pytest.MonkeyPatch) -> None:
     class _Cursor:
         def __enter__(self) -> _Cursor:
@@ -3138,7 +3182,7 @@ def test_oracle_adapter_deepsec_select_without_actor_fails_closed() -> None:
     settings = get_settings().model_copy(update={"oracle_deepsec_enabled": True})
     adapter = OracleNl2SqlAdapter(settings)
 
-    with pytest.raises(OracleAdapterError, match="認証済み application user"):
+    with pytest.raises(OracleAdapterError, match="^データベースに接続できません"):
         adapter.execute_select("SELECT ID FROM T1", 100)
 
 
@@ -3363,6 +3407,54 @@ def test_preview_data_normalizes_special_values_for_api_and_xlsx() -> None:
 
     assert workbook["data"]["C2"].value == "=1+1"
     assert workbook["data"]["C2"].data_type == "s"
+
+
+def test_preview_xlsx_writes_date_columns_as_excel_dates() -> None:
+    """日付の列は Excel の日付にし、時差つき・1900 年より前・型の無い列は文字（D-7694）。"""
+    types = {
+        "D": "DATE",
+        "TS": "TIMESTAMP",
+        "TZ": "TIMESTAMP WITH TIME ZONE",
+        "OLD": "DATE",
+        "TEXT": "",
+    }
+    rows = [
+        {
+            "D": "2026-11-05T00:00:00",
+            "TS": "2026-11-05T13:45:00.500000",
+            "TZ": "2026-11-05T13:45:00.500000+09:00",
+            "OLD": "1899-12-31T10:00:00",
+            "TEXT": "2026-11-05T00:00:00",
+        },
+        dict.fromkeys(types),
+    ]
+    results = QueryResults(
+        column_metadata=[
+            ResultColumnMetadata(name=name, data_type=data_type)
+            for name, data_type in types.items()
+        ],
+        columns=list(types),
+        rows=rows,
+        total=2,
+    )
+    service = _OracleRuntimeService(_FakeAdminSqlAdapter(select_result=results))
+    request = DbAdminDataPreviewRequest(object_name="INVOICES", limit=10)
+
+    assert service.preview_db_admin_data(request).results.rows == rows  # API の値は ISO のまま
+    _filename, content = service.export_db_admin_preview_xlsx(request)
+    openpyxl = importlib.import_module("openpyxl")
+    cells = openpyxl.load_workbook(io.BytesIO(content))["data"][2]
+
+    assert [(cell.data_type, cell.number_format) for cell in cells[:2]] == [
+        ("d", "yyyy-mm-dd"),
+        ("d", "yyyy-mm-dd hh:mm:ss.000"),
+    ]
+    assert cells[1].value == datetime(2026, 11, 5, 13, 45, 0, 500000)
+    assert [(cell.data_type, cell.value) for cell in cells[2:]] == [
+        ("s", "2026-11-05 13:45:00.5+09:00"),
+        ("s", "1899-12-31 10:00:00"),
+        ("s", "2026-11-05T00:00:00"),
+    ]
 
 
 def test_cross_schema_management_resolves_duplicate_object_names() -> None:
@@ -4336,9 +4428,9 @@ def test_import_tabular_infers_explicit_char_semantics_for_japanese() -> None:
     assert warnings == []
     assert rows == [{"ID": "1", "NAME": "株式会社架空"}]
     assert [column.data_type for column in columns] == ["NUMBER", "VARCHAR2(255 CHAR)"]
-    assert service._csv_import_ddl("TEST_TABLE", columns) == (
+    assert tabular_table_ddl("TEST_TABLE", columns) == [
         'CREATE TABLE "TEST_TABLE" ("ID" NUMBER, "NAME" VARCHAR2(255 CHAR))'
-    )
+    ]
 
 
 def test_import_tabular_rejects_text_over_varchar2_char_limit() -> None:
@@ -4634,7 +4726,7 @@ def test_upload_csv_truncate_insert_uses_delete_and_rolls_back_on_insert_errors(
     class _Cursor:
         def __init__(self) -> None:
             self.executed: list[str] = []
-            self._metadata = [("ID", "VARCHAR2")]
+            self._metadata = [("ID", "VARCHAR2", None)]
 
         def __enter__(self) -> _Cursor:
             return self

@@ -119,8 +119,6 @@ export function RagSourcePreview({
       fileName={data.file_name || fileName}
       imageUrl={data.content_url}
       pages={pages}
-      // ページの画像を描けない PDF は、原文の URL をブラウザの PDF 表示で開く。
-      iframeUrl={data.content_url}
       // 期限の前に取り直しても、本文は読み直さない（同じ根拠の同じ本文）。
       textKey={`${documentId}:${chunkId}`}
       unsupportedMessage={t("evidence.previewUnsupported")}

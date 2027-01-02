@@ -234,12 +234,11 @@ def _number_value(value: Any) -> int | float | None:
     return number
 
 
-def _date_value(value: Any) -> date | datetime | None:
+def _date_value(value: Any) -> date | datetime | str | None:
     parsed = iso_date_value(value)
-    if parsed is not None and parsed.year < MIN_DATE_YEAR:
-        raise ValueProblem(
-            "not_date", f"{MIN_DATE_YEAR} 年より前の日付は Excel の日付にできません。"
-        )
+    if isinstance(parsed, date) and parsed.year < MIN_DATE_YEAR:
+        # Excel の日付にできないので、文字で入れる（D-7694）。
+        return str(parsed)
     return parsed
 
 

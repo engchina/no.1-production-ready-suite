@@ -20,6 +20,7 @@ import {
 } from "@production-ready/ui";
 import { History, Trash2 } from "lucide-react";
 
+import { deletedUserLabel } from "@production-ready/system-settings";
 import { ApiErrorState, EmptyState } from "@production-ready/system-settings/rag-screens/StateViews";
 import type { EvaluationJobSummary } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -252,7 +253,7 @@ export function EvaluationHistory({
                     narrow: "hidden",
                     wideFrom: "lg",
                     className: "break-words",
-                    render: (job) => job.actor_display_name ?? "—",
+                    render: (job) => job.actor_display_name === "" ? deletedUserLabel() : (job.actor_display_name ?? "—"),
                   },
                   {
                     key: "actions",

@@ -386,7 +386,8 @@ def nl2sql_clarification(output: object, arguments: object, *, tool_name: str) -
     """`nl2sql_query` が返した SQL の生成前の確認の項目を、確かめ中の問いにする
     （#1441。無ければ None）。
 
-    1 回の結果は 1 問だけ（NL2SQL が 1 問ずつ返す）。表・列の物理名は候補の名前のまま持つ。
+    1 回の結果は 1 問だけ（NL2SQL が 1 問ずつ返す）。候補の名前と説明（使う表は
+    業務の名前と物理名）は NL2SQL が返したまま持つ（#7696）。
     """
     if not isinstance(output, dict) or output.get("status") != NL2SQL_NEEDS_CLARIFICATION:
         return None
@@ -400,7 +401,11 @@ def nl2sql_clarification(output: object, arguments: object, *, tool_name: str) -
     if not session_id or not item_id or not text:
         return None
     candidates = [
-        {"id": candidate_id, "label": label}
+        {
+            "id": candidate_id,
+            "label": label,
+            "description": _text(item.get("description"), 300),
+        }
         for item in _records(question.get("candidates"))[:10]
         if (candidate_id := _text(item.get("id"), 128)) and (label := _text(item.get("label"), 200))
     ]
@@ -426,7 +431,8 @@ NL2SQL_ASK_INSTRUCTION = (
     "データベースから答える前に、SQL を正しく作るための確認が要ります（SQL は"
     "まだ作っていません）。"
     "questions の問いを 1 つだけ、候補があれば候補の名前を添えて、利用者にそのまま確かめてください"
-    "（表・列は物理名のまま。推測で選ばない・ほかのツールで補わない・SQL や結果を作らない）。"
+    "（候補の名前と、表・列の物理名は書き換えない。推測で選ばない・ほかのツールで補わない・"
+    "SQL や結果を作らない）。"
     "利用者が答えたら、nl2sql_query に同じ question と profile_id、requirement_session_id と "
     "answer（item_id と、答えに当たる候補の id の selected_candidate_ids。候補に無い答えは "
     "free_text に利用者の言葉のまま。どちらか一方だけ）を渡して呼び直してください。"
@@ -2355,7 +2361,9 @@ def support_task_instructions(
         )
         for item in nl2sql_pending[:MAX_PENDING_CLARIFICATIONS]:
             candidates = [
-                f"「{_text(candidate.get('label'), 200)}」（id={_text(candidate.get('id'), 128)}）"
+                f"「{_text(candidate.get('label'), 200)}」（id={_text(candidate.get('id'), 128)}"
+                + (f"、説明=「{note}」" if (note := _text(candidate.get("description"))) else "")
+                + "）"
                 for candidate in _records(item.get("candidates"))
             ]
             choices = f" 候補: {' / '.join(candidates)}" if candidates else ""

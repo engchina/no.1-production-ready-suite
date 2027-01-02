@@ -130,6 +130,15 @@ it("組み込みも名前の順に並び、読めないときも選べる", asyn
   expect(names()).toEqual(["穴埋め"]);
 });
 
+it("削除済みの利用者のテンプレートは、利用者が無い共通のテンプレートと分ける（#7684）", async () => {
+  await render(
+    <QuestionTemplatesPage api={asApi(api([SHARED, { ...OTHERS, owner_name: "" }], { includes_others: true }))} />
+  );
+  const rows = [...document.querySelectorAll("tbody tr")].map((row) => row.textContent ?? "");
+  expect(rows.find((row) => row.includes("合成の個人"))).toContain("（削除済みのユーザー）");
+  expect(rows.find((row) => row.includes("合成の共通"))).not.toContain("（削除済みのユーザー）");
+});
+
 it("入力中の文は、確かめるまで置き換えない", async () => {
   await render(<Composer client={api([SHARED])} initial="入力中の文" />);
   const textarea = host.querySelector("textarea")!;

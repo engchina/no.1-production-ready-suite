@@ -361,7 +361,11 @@ test("版の公開者は表示名で出し、ログイン ID・削除済みの�
   agent.versions = [
     { version: 1, name: "経理の Agent", description: "", instructions: "v1", skill_ids: [], model_id: "", note: "", published_at: MOCK_NOW, published_by: "system_admin" },
     { version: 2, name: "経理の Agent", description: "", instructions: "v2", skill_ids: [], model_id: "", note: "", published_at: MOCK_NOW, published_by: "gone.user" },
+    { version: 3, name: "経理の Agent", description: "", instructions: "v3", skill_ids: [], model_id: "", note: "", published_at: MOCK_NOW, published_by: "reviewer.user" },
+    { version: 4, name: "経理の Agent", description: "", instructions: "v4", skill_ids: [], model_id: "", note: "", published_at: MOCK_NOW, published_by: "reviewer.user" },
   ];
+  // v3 の公開の後に削除され、同じログイン ID で別の人（確認 花子）が登録された（#7684）。
+  mockApi.state.userDisplayNames["agent-770:3"] = "前任 太郎（削除済み）";
   agent.published_version = 2;
   agent.unpublished_changes = false;
   await page.goto("/agents?id=agent-770");
@@ -369,6 +373,8 @@ test("版の公開者は表示名で出し、ログイン ID・削除済みの�
   const versions = page.getByRole("table", { name: "版の履歴" });
   await expect(versions.getByRole("row").filter({ hasText: "v1" })).toContainText("システム管理者");
   await expect(versions.getByRole("row").filter({ hasText: "v2" })).toContainText("（削除済みのユーザー）");
+  await expect(versions.getByRole("row").filter({ hasText: "v3" })).toContainText("前任 太郎（削除済み）");
+  await expect(versions.getByRole("row").filter({ hasText: "v4" })).toContainText("確認 花子");
   await expect(versions).not.toContainText("system_admin");
   await expect(versions).not.toContainText("gone.user");
   await versions.screenshot({ path: testInfo.outputPath("agent-versions-published-by.png") });

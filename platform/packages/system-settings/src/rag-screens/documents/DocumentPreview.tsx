@@ -45,15 +45,6 @@ function kindOf(fileName: string, sourceProfile?: SourceProfile | null): Kind {
   return "unsupported";
 }
 
-export function pdfPreviewUrl(url: string, focusPage?: number | null): string {
-  const [baseUrl, existingHash = ""] = url.split("#", 2);
-  const params = new URLSearchParams(existingHash);
-  if (focusPage) params.set("page", String(focusPage));
-  params.set("pagemode", "none");
-  params.set("navpanes", "0");
-  return `${baseUrl}#${params.toString()}`;
-}
-
 export function isPreparedPdfArtifact(
   artifact:
     | Pick<DocumentPreprocessArtifact, "object_storage_path" | "content_type" | "file_name">
@@ -72,7 +63,7 @@ export function isPreparedPdfArtifact(
  * ここは RAG の文書の API（原本・処理後のファイル・ページの一覧と画像）をつなぐ。
  *
  * 画像と PDF（Office は変換済み PDF）はページ画像のビューアで表示し、回転・拡大縮小・フィット・パン・ページ送りと
- * bbox の強調を付ける（#349）。PDF のページ画像を描けないときは、ブラウザの PDF 表示（iframe）と位置の案内に戻す。
+ * bbox の強調を付ける（#349）。ページ画像を描けない PDF は案内だけを出す（#7660）。
  * 高さは `sizing` で決める（`fill` は親に合わせる・`page` は 1 ページ全体が幅に合わせて入る。#559）。
  */
 export function DocumentPreview({
@@ -177,7 +168,7 @@ export function DocumentPreview({
   const structured = preparedArtifact?.content_type?.split(";",1)[0]?.trim().toLowerCase() === "application/vnd.production-ready.structured-records+jsonl";
   if(structured && recipeId && extractionRevision) return <EvidenceReader readingKey={`${documentId}:${recipeId}:${extractionRevision}:${focusElementId ?? ""}:${focusElementIdsKey}`} loadWindow={loadRecordWindow} purpose="selection"/>;
 
-  // やり直しても開けないので、再試行の案内や iframe の表示に戻さない。
+  // やり直しても開けないので、再試行の案内に戻さない。
   if (versionStale) return <SourceVersionStaleNotice />;
 
   return (
@@ -188,7 +179,6 @@ export function DocumentPreview({
       fileName={fileName}
       imageUrl={url}
       pages={pages}
-      iframeUrl={pdfPreviewUrl(pdfUrl, focusPage)}
       loadTextRange={loadTextRange}
       textKey={`${url}:${focusElementId ?? ""}:${focusElementIdsKey}:${focusSectionId ?? ""}`}
       focusText={focusText}
@@ -236,22 +226,15 @@ function useDocumentPdfPages(
   );
   const versionStale = isSourceVersionStale(pagesQuery.error);
   if (pagesQuery.isPending) return { pages: { status: "loading" }, versionStale };
-  if (isMissingFileError(pagesQuery.error)) {
-    // ファイルが保存先に無いときは、iframe に 404 の本文を出さず、理由と対処を出す（#1210）。
+  // 描けないファイル（パスワード付き・破損など）は backend が 422 を返す。再試行しても変わらない。
+  if (pagesQuery.error instanceof ApiError && pagesQuery.error.status === 422) {
+    return { pages: { status: "fallback" }, versionStale };
+  }
+  if (pagesQuery.isError) {
     return {
       pages: { status: "error", error: pagesQuery.error, onRetry: () => void pagesQuery.refetch() },
       versionStale,
     };
   }
-  // ほかの失敗（描けないファイル・古い backend）は iframe の表示に戻す。
-  if (pagesQuery.isError) return { pages: { status: "fallback" }, versionStale };
   return { pages: { status: "ready", pages }, versionStale };
-}
-
-/** 文書のファイルが保存先に無い（backend の `error_code`。#1210）。 */
-const DOCUMENT_FILE_MISSING_CODE = "RAG_DOCUMENT_FILE_MISSING";
-
-/** ページの一覧の失敗のうち、ファイルが保存先に無いことによる失敗か。ほかの失敗は iframe の表示に戻す。 */
-function isMissingFileError(error: unknown): error is ApiError {
-  return error instanceof ApiError && error.errorCode === DOCUMENT_FILE_MISSING_CODE;
 }

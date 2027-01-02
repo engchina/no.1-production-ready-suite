@@ -1057,7 +1057,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId("evaluation-job-row-eval-latest").getByRole("cell").nth(4)).toHaveText("3 件");
     }
     await expect(page.getByTestId("evaluation-job-row-eval-latest")).toContainText("ローカル利用者");
-    // 名前を引けない実行者は「—」（UUID は出さない）。
+    // 実行者の記録が無い評価は「—」（UUID は出さない）。
     await expect(page.getByTestId("evaluation-job-row-eval-previous")).toContainText("—");
     await expect(page.getByTestId("evaluation-job-row-eval-previous")).not.toContainText("deleted-user");
     await expectNoPageHorizontalOverflow(page);

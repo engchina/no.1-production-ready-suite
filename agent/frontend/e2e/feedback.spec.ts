@@ -686,6 +686,21 @@ test("評価の詳細 URL を開くと保存した見方に関わらず評価の
   await expect(page.getByRole("tab", { name: "確かめるべき実行", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
+test("削除済みの利用者と評価者は、作成者の記録が無い実行と分けて出す (#7684)", async ({ page, mockApi }) => {
+  seedReport(mockApi);
+  const report = mockApi.state.feedbackReport as { items: unknown[] };
+  report.items = [
+    item("run-deleted", { display_name: "", admin_review: rating("helpful") }),
+    item("run-none", { display_name: "", user_uuid: null }),
+  ];
+  await page.goto("/feedback?feedback=run-deleted");
+  const user = page.locator("dt", { hasText: /^利用者$/ }).locator("xpath=following-sibling::dd[1]");
+  await expect(user).toHaveText("（削除済みのユーザー）");
+  await expect(page.getByTestId("feedback-detail-admin")).toContainText("（削除済みのユーザー）");
+  await page.goto("/feedback?feedback=run-none");
+  await expect(user).toHaveText("作成者の記録なし");
+});
+
 test("評価の詳細から最初のクリックでシグナルへ切り替わる", { tag: "@responsive" }, async ({ page, mockApi }) => {
   seedReport(mockApi);
   await page.goto("/feedback?feedback=run-a");

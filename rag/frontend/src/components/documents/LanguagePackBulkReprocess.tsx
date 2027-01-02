@@ -7,13 +7,14 @@ import { OperationErrorBanner } from "@/components/OperationErrorBanner";
 import { ApiErrorState } from "@production-ready/system-settings/rag-screens/StateViews";
 import { api, type IngestionJobPhase, type LanguagePackReleaseComparison } from "@/lib/api";
 import { t } from "@/lib/i18n";
+import { formatNumber } from "@production-ready/system-settings/rag-screens/lib/format";
 import { listCountLabels } from "@production-ready/system-settings/rag-screens/lib/pagination-labels";
 import { useSelection } from "@/lib/useSelection";
 import { LanguagePackComparison } from "@/components/settings/LanguagePackHistoryCard";
 import { canStartFrom, phaseLabelKey } from "./DocumentWorkspace.logic";
 import { ALL_START_PHASES, isUnreadableReleaseError, startPhaseForUnreadable } from "./LanguagePackUnreadable.logic";
 
-export function LanguagePackBulkReprocess({ disabled, expectedReleaseId, loadDocumentIds }: { disabled: boolean; expectedReleaseId?: string; loadDocumentIds: () => Promise<string[]> }) {
+export function LanguagePackBulkReprocess({ count, disabled, expectedReleaseId, loadDocumentIds }: { /** 選択中の文書の数（開くボタンに添える）。 */ count: number; disabled: boolean; expectedReleaseId?: string; loadDocumentIds: () => Promise<string[]> }) {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const selection = useSelection<string>();
@@ -68,7 +69,7 @@ export function LanguagePackBulkReprocess({ disabled, expectedReleaseId, loadDoc
     if (ok) execute.mutate();
   };
   return <>
-    <Button variant="secondary" size="sm" icon={ListRestart} disabled={disabled || !expectedReleaseId || execute.isPending} aria-haspopup="dialog" aria-expanded={open} onClick={() => { setOpen(true); if (!prepare.data) { execute.reset(); prepare.mutate(); } }}>{t("settings.language.release.prepareTargets")}</Button>
+    <Button variant="secondary" size="sm" icon={ListRestart} disabled={disabled || !expectedReleaseId || execute.isPending} aria-haspopup="dialog" aria-expanded={open} onClick={() => { setOpen(true); if (!prepare.data) { execute.reset(); prepare.mutate(); } }}>{`${t("settings.language.release.prepareTargets")} (${formatNumber(count)})`}</Button>
     <SideSheet open={open} onClose={() => setOpen(false)} side="right" size="wide" initialFocus="dialog" title={t("settings.language.release.prepareTargets")} closeLabel={t("common.dismiss")} bodyClassName="flex min-h-0 flex-col overflow-hidden" data-testid="language-pack-bulk-reprocess">
     <div className="min-h-0 flex-1 space-y-block overflow-y-auto">
     {prepare.isPending ? <TimedLoadingState label={t("settings.language.release.loadingTargets")} operationKey="language-reprocessing-targets"><Skeleton className="h-32 w-full" /></TimedLoadingState> : null}

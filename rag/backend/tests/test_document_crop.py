@@ -15,7 +15,7 @@ from app.clients.oracle import OracleClient
 from app.config import Settings
 from app.main import app
 from app.rag import document_crop
-from tests.fixtures.synthetic_pdf import SyntheticPdf, blank_pdf, encrypted_pdf, png
+from tests.fixtures.synthetic_pdf import A4, SyntheticPdf, blank_pdf, encrypted_pdf, png
 from tests.support import AsgiTestClient
 
 client = AsgiTestClient(app)
@@ -254,17 +254,22 @@ def test_preview_pages_rejects_files_that_are_not_pages(monkeypatch: pytest.Monk
 
 @pytest.mark.parametrize(
     "data",
-    [encrypted_pdf(), b"%PDF-1.7\nbroken"],
-    ids=["encrypted", "broken"],
+    [
+        encrypted_pdf(),
+        b"%PDF-1.7\nbroken",
+        # 文書は開けるが、先頭の頁の object が頁ではない。
+        blank_pdf(A4, A4).replace(b"/Type /Page\n", b"/Type /None\n", 1),
+    ],
+    ids=["encrypted", "broken", "broken-page"],
 )
 def test_preview_and_crop_reject_encrypted_and_broken_pdfs(
     monkeypatch: pytest.MonkeyPatch, data: bytes
 ) -> None:
-    """暗号化・破損した PDF は PDFium で開けず、422（ValueError）になる（#3343）。"""
+    """暗号化・破損した PDF と頁の壊れた PDF は開けず、422（ValueError）になる（#3343・#7660）。"""
     _install_preview(monkeypatch, data)
     assert client.get("/api/documents/doc-1/preview-pages").status_code == 422
     assert client.get("/api/documents/doc-1/preview-pages/1").status_code == 422
-    with pytest.raises(ValueError, match="切り出し"):
+    with pytest.raises(ValueError, match="切り出し|ページを開けません"):
         document_crop.crop_png(data, 1, (0, 0, 10, 10), (100, 100))
 
 

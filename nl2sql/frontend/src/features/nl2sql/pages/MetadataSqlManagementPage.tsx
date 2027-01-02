@@ -856,7 +856,6 @@ function MetadataTargetGrid({
         loadingMore={loadingNextPage}
         loadMoreError={loadMoreError || undefined}
         onLoadMore={loadMoreError ? onRetryLoadMore : onLoadMore}
-        fixedHeight
         labels={{
           resultCount: ({ visible, total, selected }) =>
             t("objectSelector.resultCountWithSelected", { visible, total, selected }),
