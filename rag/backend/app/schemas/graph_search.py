@@ -92,6 +92,7 @@ class GraphNameRequest(BaseModel):
 class GraphSearchResult(BaseModel):
     # 画面の応答に変換するまでは署名・履歴・ツールに含めない。
     _source_labels: dict[str, SourceLabel] = {}
+    _unbuilt: list[str] = []
     # 公開応答には含めない。実行履歴専用の集計。
     _seed_count: int | None = None
     _stops: set[GraphStop] = set()
@@ -114,6 +115,8 @@ class GraphSearchResult(BaseModel):
 
 class GraphDisplayResult(GraphSearchResult):
     source_labels: dict[str, SourceLabel] = Field(default_factory=dict)
+    # 検索の範囲のうち、公開中の Graph が無い KB。失敗（`partial`）とは分けて知らせる（#7672）。
+    unbuilt_kb_ids: list[str] = Field(default_factory=list)
     total: int | None = None
     # 続きを出すときに渡す `limit`。無ければ、全部を出したか上限に達している。
     next_limit: int | None = None
