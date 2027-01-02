@@ -808,30 +808,185 @@ def test_published_context_survives_statistics_and_profile_edits_outside_scope(
         assert render()
 
 
+def _set_constraints(rt: OntologyApiRuntime, names: dict[str, str]) -> None:
+    """受注と顧客の表に、制約の中身は同じで名前だけを変えられる制約を置く。
+
+    一覧の並びは名前の順（Oracle の採取と同じ）なので、名前が変わると並びも変わる。
+    """
+    from app.features.nl2sql.models import SchemaConstraintDetail
+
+    orders, customers = rt.legacy_service.catalog.tables
+    rows: dict[str, dict[str, Any]] = {
+        "orders_pk": {"constraint_type": "P", "columns": ["ID"]},
+        "orders_not_null": {"constraint_type": "C", "columns": ["AMOUNT"]},
+        "orders_unique": {"constraint_type": "U", "columns": ["CUSTOMER_ID", "AMOUNT"]},
+        "orders_fk": {
+            "constraint_type": "R",
+            "columns": ["CUSTOMER_ID"],
+            "referenced_owner": "APP",
+            "referenced_table": "CUSTOMERS",
+            "referenced_columns": ["ID"],
+        },
+    }
+    orders.constraint_details = sorted(
+        (
+            SchemaConstraintDetail(constraint_name=names[key], table_name="ORDERS", **row)
+            for key, row in rows.items()
+        ),
+        key=lambda detail: detail.constraint_name,
+    )
+    customers.constraint_details = [
+        SchemaConstraintDetail(
+            constraint_name=names["customers_pk"],
+            constraint_type="P",
+            table_name="CUSTOMERS",
+            columns=["ID"],
+        )
+    ]
+
+
+_CONSTRAINT_NAMES = {
+    "orders_pk": "SYS_C0011",
+    "orders_not_null": "SYS_C0012",
+    "orders_unique": "SYS_C0013",
+    "orders_fk": "SYS_C0014",
+    "customers_pk": "SYS_C0015",
+}
+
+
+def _published_with_constraints() -> tuple[
+    OntologyApiRuntime, MarkdownOntologyWorkspace, dict[str, Any], str
+]:
+    rt, svc, _parser, _ = prepared_workspace()
+    _set_constraints(rt, _CONSTRAINT_NAMES)
+    etag = rt.ontology_markdown_state("sales").draft_etag
+    preparation = svc.prepare("sales", etag, "named-constraints", None)
+    svc.run_preparation("sales", preparation["id"])
+    preparation = svc.preparation("sales", preparation["id"])
+    assert preparation["status"] == "ready", preparation["error_message_ja"]
+    return rt, svc, preparation, _publish(svc, preparation, "named-constraints")
+
+
+def _publish(svc: MarkdownOntologyWorkspace, preparation: dict[str, Any], key: str) -> str:
+    return svc.publish(
+        "sales",
+        MarkdownConfirmRequest(
+            preparation_id=preparation["id"],
+            draft_etag=preparation["draft_etag"],
+            expected_head=preparation["expected_head"],
+            confirmed=True,
+        ),
+        key,
+        None,
+    ).id
+
+
 @pytest.mark.usefixtures("local_ontology_ranking")
-def test_publication_with_legacy_full_scope_fingerprint_stays_usable() -> None:
-    """指紋の対象を絞る前(Profile 全体・schema context 全体)の公開版も参照できる。"""
+@pytest.mark.parametrize("change", ["constraint_names", "profile_name"])
+def test_renames_keep_the_publication_usable(change: str) -> None:
+    """名前だけの変更では公開版を止めない（#7703）。
+
+    表を同じ形で作り直すと Oracle が付ける制約名が変わり、一覧の並びも変わる。
+    """
+    rt, _svc, _preparation, release = _published_with_constraints()
+    if change == "constraint_names":
+        _set_constraints(
+            rt,
+            {
+                "orders_pk": "SYS_C0094",
+                "orders_not_null": "SYS_C0093",
+                "orders_unique": "SYS_C0092",
+                "orders_fk": "SYS_C0091",
+                "customers_pk": "SYS_C0090",
+            },
+        )
+    else:
+        rt.legacy_service.profile = rt.legacy_service.profile.model_copy(
+            update={"name": "変更後の名前"}
+        )
+    assert "APP.ORDERS" in published_context(rt, "sales", release, question="受注")
+
+
+@pytest.mark.usefixtures("local_ontology_ranking")
+@pytest.mark.parametrize(
+    "change",
+    [
+        "column_added",
+        "column_order",
+        "data_type",
+        "nullable",
+        "primary_key_columns",
+        "unique_column_order",
+        "constraint_removed",
+        "foreign_key_columns",
+        "foreign_key_target",
+        "foreign_key_disabled",
+        "target_table",
+    ],
+)
+def test_structure_changes_still_stop_the_publication(change: str) -> None:
+    """列・型・キー・対象の表が変わったら、今までどおり止める（#1827・#7703）。"""
+    from app.features.nl2sql.models import SchemaColumn
+
+    rt, _svc, _preparation, release = _published_with_constraints()
+    orders = rt.legacy_service.catalog.tables[0]
+    by_type = {detail.constraint_type: detail for detail in orders.constraint_details}
+    if change == "column_added":
+        orders.columns.append(
+            SchemaColumn(column_name="NOTE", logical_name="備考", data_type="VARCHAR2")
+        )
+    elif change == "column_order":
+        orders.columns.reverse()
+    elif change == "data_type":
+        orders.columns[2].data_type = "VARCHAR2"
+    elif change == "nullable":
+        orders.columns[2].nullable = not orders.columns[2].nullable
+    elif change == "primary_key_columns":
+        by_type["P"].columns = ["ID", "CUSTOMER_ID"]
+    elif change == "unique_column_order":
+        by_type["U"].columns = ["AMOUNT", "CUSTOMER_ID"]
+    elif change == "constraint_removed":
+        orders.constraint_details.remove(by_type["U"])
+    elif change == "foreign_key_columns":
+        by_type["R"].referenced_columns = ["NAME"]
+    elif change == "foreign_key_target":
+        by_type["R"].referenced_table = "ORDERS"
+    elif change == "foreign_key_disabled":
+        by_type["R"].status = "DISABLED"
+    else:
+        rt.legacy_service.profile = rt.legacy_service.profile.model_copy(
+            update={"allowed_tables": ["APP.ORDERS"]}
+        )
+    with pytest.raises(OntologyGateBlockedError) as blocked:
+        published_context(rt, "sales", release, question="受注")
+    assert blocked.value.code == "BUSINESS_SCOPE_CHANGED"
+
+
+@pytest.mark.usefixtures("local_ontology_ranking")
+def test_republishing_the_same_draft_replaces_an_old_fingerprint() -> None:
+    """前の計算の指紋の公開版は止まり、同じ下書きを 1 回公開し直すと使える（#7703）。"""
     from app.features.nl2sql.ontology_definition_service import definition_fingerprint
     from app.features.nl2sql.ontology_markdown_workspace import SNAPSHOT
 
-    rt, svc, _parser, preparation = prepared_workspace()
-    job = svc.publish(
-        "sales",
-        MarkdownConfirmRequest(
-            preparation_id=preparation["id"], draft_etag=preparation["draft_etag"], confirmed=True
-        ),
-        "publish-legacy",
-        None,
+    rt, svc, _preparation, release = _published_with_constraints()
+    snapshot = svc._read("sales", release, SNAPSHOT)
+    # 制約名と業務プロファイルの名前を含めて計算した値（更新の前の公開版）。
+    snapshot["schema_hash"] = definition_fingerprint(
+        str(rt.prepare_build_schema_context("sales").schema_context)
     )
-    snapshot = svc.snapshot("sales", job.id)
-    assert snapshot is not None
-    schema = str(rt.prepare_build_schema_context("sales").schema_context)
-    snapshot["profile_hash"] = definition_fingerprint(
-        rt._strict_profile("sales").model_dump(mode="json")
-    )
-    snapshot["schema_hash"] = definition_fingerprint(schema)
-    svc._write("sales", job.id, SNAPSHOT, snapshot)
-    assert "APP.ORDERS" in published_context(rt, "sales", job.revision_id, question="受注")
+    svc._write("sales", release, SNAPSHOT, snapshot)
+    with pytest.raises(OntologyGateBlockedError) as blocked:
+        published_context(rt, "sales", release, question="受注")
+    assert blocked.value.code == "BUSINESS_SCOPE_CHANGED"
+
+    etag = rt.ontology_markdown_state("sales").draft_etag
+    preparation = svc.prepare("sales", etag, "again", None)
+    svc.run_preparation("sales", preparation["id"])
+    preparation = svc.preparation("sales", preparation["id"])
+    assert preparation["status"] == "ready" and preparation["differences"] == []
+    republished = _publish(svc, preparation, "again")
+    assert republished != release
+    assert "APP.ORDERS" in published_context(rt, "sales", republished, question="受注")
 
 
 @pytest.mark.parametrize(

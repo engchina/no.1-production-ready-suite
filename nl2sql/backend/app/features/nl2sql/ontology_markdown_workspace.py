@@ -32,10 +32,17 @@ from .ontology_store import OntologyVersionConflict, stable_ontology_id
 
 # 公開版を無効にするのは、定義の検証結果が変わりうる変更(対象 object・列・型・制約・関係)だけ。
 # 統計(row_count)・コメント・業務名や Profile の用語集・etag の更新では SQL 生成を止めない。
-_SCHEMA_SCOPE_VOLATILE_KEYS = frozenset({"row_count", "comment", "logical_name"})
+# 名前だけの変更でも止めない(#7703)。表を同じ形で作り直すと、Oracle が付ける制約名(`SYS_C…`)は
+# 変わる。制約名は constraint_name と、関係の id・description_ja に入る。name は Profile の名前、
+# ほかの id は Profile の ID とビューの依存(両端の object は別に残る)。
+_SCHEMA_SCOPE_VOLATILE_KEYS = frozenset(
+    {"row_count", "comment", "logical_name", "constraint_name", "id", "description_ja", "name"}
+)
 
 
 def _schema_scope_value(value: Any) -> Any:
+    """公開版と比べる schema context の中身。制約と関係は名前でなく中身で並べる。"""
+
     if isinstance(value, dict):
         return {
             key: _schema_scope_value(item)
@@ -43,7 +50,11 @@ def _schema_scope_value(value: Any) -> Any:
             if key not in _SCHEMA_SCOPE_VOLATILE_KEYS
         }
     if isinstance(value, list):
-        return [_schema_scope_value(item) for item in value]
+        items = [_schema_scope_value(item) for item in value]
+        # 制約の列(文字列の並び)は順序に意味がある。表の列と結合の条件は ordinal が順序を持つ。
+        if items and isinstance(items[0], dict):
+            items.sort(key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True))
+        return items
     return value
 
 
@@ -302,19 +313,9 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         )
 
     def scope_is_current(self, profile_id: str, profile_hash: str, schema_hash: str) -> str:
-        """保存時の指紋が現在の scope と一致すれば schema context を返す(不一致は空文字)。
-
-        指紋の対象を絞る前(Profile 全体・schema context 全体)に作った準備・公開版も照合する。
-        """
+        """保存時の指紋が現在の scope と一致すれば schema context を返す(不一致は空文字)。"""
         current_profile, current_schema, schema = self._scope(profile_id)
-        if (profile_hash, schema_hash) == (current_profile, current_schema):
-            return schema
-        profile = self.runtime._strict_profile(profile_id)
-        legacy = (
-            definition_fingerprint(profile.model_dump(mode="json")),
-            definition_fingerprint(schema),
-        )
-        return schema if (profile_hash, schema_hash) == legacy else ""
+        return schema if (profile_hash, schema_hash) == (current_profile, current_schema) else ""
 
     def _write(
         self, profile_id: str, identity: str, kind: str, value: dict[str, Any]
