@@ -36,6 +36,7 @@ from charset_normalizer import from_bytes
 from dotenv import dotenv_values
 from pr_backend_core.api import (
     DEFAULT_PAGE_LIMIT,
+    InvalidCursorError,
     ListSort,
     decode_offset_cursor,
     empty_page,
@@ -3243,6 +3244,9 @@ def _normalize_db_admin_preview_results(results: QueryResults) -> QueryResults:
 def _write_workbook_cell(sheet: Any, *, row: int, column: int, value: Any) -> None:
     cell = sheet.cell(row=row, column=column)
     normalized = _normalize_db_admin_preview_value(value)
+    # Excel の数値は 15 桁まで。それより長い整数は下の桁が 0 になるので文字にする（#7949）。
+    if isinstance(normalized, int) and abs(normalized) >= 10**15:
+        normalized = str(normalized)
     cell.value = normalized
     if isinstance(normalized, str):
         cell.data_type = "s"
@@ -6295,6 +6299,8 @@ class Nl2SqlService:
         row_state: str = "",
         include_counts: bool = True,
         scope: set[str] | None = None,
+        sort_key: str = "name",
+        direction: str = "asc",
     ) -> SchemaObjectPage:
         allowed_names: set[str] | None = None
         if profile_id:
@@ -6323,6 +6329,8 @@ class Nl2SqlService:
                     allowed_names=allowed_names,
                     row_state=row_state,
                     include_counts=include_counts,
+                    sort_key=sort_key,
+                    direction=direction,
                 )
             )
         try:
@@ -6338,8 +6346,12 @@ class Nl2SqlService:
                     allowed_names=allowed_names,
                     row_state=row_state,
                     include_counts=include_counts,
+                    sort_key=sort_key,
+                    direction=direction,
                 )
             )
+        except InvalidCursorError:
+            raise
         except Exception as exc:
             self._raise_incremental_repository_failure(
                 operation="schema_object_search",
@@ -14346,6 +14358,8 @@ class Nl2SqlService:
         owner_prefix: str = "",
         query_scope: str = "all",
         include_counts: bool = True,
+        sort_key: str = "name",
+        direction: str = "asc",
     ) -> DbAdminObjectPage:
         """管理画面用 read model。全量 Catalog/CLOB を経由しない。"""
 
@@ -14367,6 +14381,8 @@ class Nl2SqlService:
             profile_id=None,
             row_state=row_state,
             include_counts=include_counts,
+            sort_key=sort_key,
+            direction=direction,
         )
         items = [
             self._db_admin_summary_from_schema_object(item)

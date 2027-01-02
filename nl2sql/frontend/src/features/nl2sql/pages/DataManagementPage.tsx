@@ -91,14 +91,10 @@ import {
   DbObjectSelectorToolbar,
   DbObjectStepIndicator,
   DbSingleObjectPickerList,
-  compareDbObjectSortValues,
-  dbObjectSortValue,
   formatDbObjectName,
   parseDbAdminObjectTarget,
   rowCountLabel,
-  sortDbObjectPickerItems,
   type DbObjectPickerSortState,
-  type DbObjectSortKey,
   type DbObjectSortState,
   type DbObjectTab,
   type DbObjectPickerItem,
@@ -271,13 +267,22 @@ export function DataManagementPage() {
   // 検索語・所有者の接頭辞は SearchField が確定した値（入力が止まって 300ms・Enter・消去。IME の変換中は
   // 確定しない）なので、ここでは遅延させずにそのまま問い合わせに使う（#535）。
   const baseObjectsQuery = useDbAdminObjects("", "all", "all");
-  const csvTablesQuery = useDbAdminObjects(csvTableSearch, "table", "all");
+  const csvTablesQuery = useDbAdminObjects(
+    csvTableSearch,
+    "table",
+    "all",
+    "",
+    "all",
+    // 表だけの一覧なので、種別の並べ替えは名前の順になる。
+    csvTableSort.key === "kind" ? undefined : { key: csvTableSort.key, direction: csvTableSort.direction }
+  );
   const previewObjectsQuery = useDbAdminObjects(
     previewObjectSearch,
     previewObjectKindFilter,
     "all",
     previewObjectOwnerPrefix,
-    "name_comment"
+    "name_comment",
+    previewObjectSort
   );
   const sharedSchemaRefresh = useSchemaRefreshCoordinator();
   const selectAiProfilesQuery = useQuery({
@@ -340,23 +345,18 @@ export function DataManagementPage() {
       )
     : undefined;
 
-  // 一覧の行（名前とコメントの 2 段 + 行数・種類）。並べ替えは名前・行数の列見出し（#2315）。
-  const sortedPreviewObjects = useMemo(() => {
-    const filtered = filterPreviewObjects(
-      previewObjectItems,
-      previewObjectSearch,
-      previewObjectOwnerPrefix,
-      previewObjectKindFilter
-    );
-    const sortKey: DbObjectSortKey = previewObjectSort.key === "row_count" ? "row_count" : "name";
-    return [...filtered].sort((left, right) => {
-      return compareDbObjectSortValues(
-        dbObjectSortValue(left, sortKey),
-        dbObjectSortValue(right, sortKey),
-        previewObjectSort.direction
-      );
-    });
-  }, [previewObjectItems, previewObjectKindFilter, previewObjectOwnerPrefix, previewObjectSearch, previewObjectSort]);
+  // 一覧の行（名前とコメントの 2 段 + 行数・種類）。並べ替えは名前・行数の列見出し（#2315）で、
+  // サーバーが全件を並べる（#7816）。
+  const previewObjectRows = useMemo(
+    () =>
+      filterPreviewObjects(
+        previewObjectItems,
+        previewObjectSearch,
+        previewObjectOwnerPrefix,
+        previewObjectKindFilter
+      ),
+    [previewObjectItems, previewObjectKindFilter, previewObjectOwnerPrefix, previewObjectSearch]
+  );
   const selectedPreviewObjectItem = useMemo(
     () => previewObjectItems.find((item) => formatDbObjectName(item) === previewObject),
     [previewObject, previewObjectItems]
@@ -368,21 +368,16 @@ export function DataManagementPage() {
     Boolean(previewObject) && !previewLoadingObject && parsedPreviewRowLimit !== null;
   const csvTablePickerItems = useMemo(
     () =>
-      sortDbObjectPickerItems(
-        csvTableItems.map<DbObjectPickerItem>((item) => ({
-          key: formatDbObjectName(item),
-          name: formatDbObjectName(item),
-          kind: "table",
-          owner: item.owner,
-          comment: item.comment,
-          kindLabel: t("dataMgmt.preview.kindFilterTable"),
-          kindVariant: "neutral",
-          rowCount: item.row_count,
-          rowCountLabel: rowCountLabel(item.row_count),
-        })),
-        csvTableSort
-      ),
-    [csvTableItems, csvTableSort]
+      csvTableItems.map<DbObjectPickerItem>((item) => ({
+        key: formatDbObjectName(item),
+        name: formatDbObjectName(item),
+        owner: item.owner,
+        comment: item.comment,
+        kindLabel: t("dataMgmt.preview.kindFilterTable"),
+        kindVariant: "neutral",
+        rowCountLabel: rowCountLabel(item.row_count),
+      })),
+    [csvTableItems]
   );
 
   const selectedSyntheticProfile = useMemo(
@@ -1073,7 +1068,7 @@ export function DataManagementPage() {
               idPrefix="data-management-preview"
               headingId="data-preview-list-heading"
               icon={Table2}
-              items={sortedPreviewObjects}
+              items={previewObjectRows}
               selectedName={previewObject}
               loading={previewObjectsQuery.isPending && !previewObjectsQuery.data}
               error={previewObjectErrorMessage}

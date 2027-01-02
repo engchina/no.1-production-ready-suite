@@ -306,7 +306,7 @@ async def test_ensure_default_search_answer_profile_preserves_settings_and_fixes
     assert detail.description == DEFAULT_SEARCH_ANSWER_PROFILE_DESCRIPTION
     assert len(connection.calls) == 1
     assert "UPDATE rag_search_answer_profiles" in connection.calls[0].statement
-    assert "description = :description" in connection.calls[0].statement
+    assert "description_text = :description" in connection.calls[0].statement
     assert (
         connection.calls[0].parameters["description"] == DEFAULT_SEARCH_ANSWER_PROFILE_DESCRIPTION
     )
@@ -3361,8 +3361,12 @@ async def test_feedback_details_are_committed_with_the_vote() -> None:
 
 @pytest.mark.anyio
 async def test_feedback_dashboard_filters_tenant_and_aggregates_latest_votes() -> None:
-    """一覧・件数・集計は同じ latest CTE と tenant/filter を使う。"""
-    pool = FakeOraclePool(execute_results=[[], [{"total": 2}], [], []])
+    """一覧・集計は同じ latest CTE と tenant/filter を使い、件数は集計の合計にする（#7854）。"""
+    current = [
+        {"target_type": "citation", "rating": "helpful", "item_count": 2},
+        {"target_type": "citation", "rating": "not_helpful", "item_count": 1},
+    ]
+    pool = FakeOraclePool(execute_results=[[], current, []])
     client = OracleClient(
         settings=Settings.model_construct(), pool=pool, db_call_runner=_run_inline
     )
@@ -3374,7 +3378,7 @@ async def test_feedback_dashboard_filters_tenant_and_aggregates_latest_votes() -
             rating="not_helpful",
             reason="not_relevant",
             period_days=30,
-            search_query="規程",
+            search_query="規程　①",
             sort=None,
             limit=20,
             offset=0,
@@ -3383,17 +3387,18 @@ async def test_feedback_dashboard_filters_tenant_and_aggregates_latest_votes() -
         reset_audit_request_context(token)
 
     assert rows == []
-    assert total == 2
-    assert groups == []
+    assert total == 3
+    assert groups == current
     assert previous_groups == []
-    assert len(pool.connection.calls) == 4
+    assert len(pool.connection.calls) == 3
     for call in pool.connection.calls:
         assert "latest_feedback" in call.statement
         assert "f.tenant_id_hash = :tenant_id_hash" in call.statement
         assert call.parameters["tenant_id_hash"] == "a" * 64
         assert call.parameters["search_answer_profile_id"] == "bv-1"
         assert call.parameters["period_days"] == 30
-        assert call.parameters["feedback_query"] == "{規程}"
+        assert call.parameters["feedback_query"] == "規程1"
+        assert "CONTAINS(" not in call.statement
 
 
 @pytest.mark.parametrize(
@@ -3416,7 +3421,7 @@ async def test_feedback_dashboard_filters_tenant_and_aggregates_latest_votes() -
     ],
 )
 async def test_feedback_list_sorts_before_paging(sort: ListSort | None, order: str) -> None:
-    pool = FakeOraclePool(execute_results=[[], [{"total": 0}], []])
+    pool = FakeOraclePool(execute_results=[[], []])
     client = OracleClient(
         settings=Settings.model_construct(), pool=pool, db_call_runner=_run_inline
     )

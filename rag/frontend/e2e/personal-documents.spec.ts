@@ -16,7 +16,7 @@ export const personalRow = (index: number, status: string, extra: Record<string,
   knowledge_bases: [], source_profile: null, personal: true, owned: true, owner_display_name: "", owner_deleted: false, queue_wait: null, ...extra,
 });
 
-const page1 = (items: unknown[], limit = 100) => apiEnvelope({ items, total: items.length, limit, offset: 0, has_next: false });
+const page1 = (items: unknown[], limit: number) => apiEnvelope({ items, total: items.length, limit, offset: 0, has_next: false });
 
 /** 個人用の資料の API。登録すると一覧に入り、取り込み中になる。 */
 export async function mockPersonal(page: Page, rows: Row[], options: { maxFiles?: number; maxBytes?: number; searchable?: number; admin?: boolean; permissions?: string[]; duplicateOf?: string } = {}) {
@@ -48,7 +48,10 @@ export async function mockPersonal(page: Page, rows: Row[], options: { maxFiles?
       lists.push(url.searchParams);
       const q = url.searchParams.get("q") ?? "";
       const deleted = url.searchParams.get("owner") === "deleted";
-      return route.fulfill({ json: page1(rows.filter((item) => item.file_name.includes(q) && (!deleted || item.owner_deleted))) });
+      const found = rows.filter((item) => item.file_name.includes(q) && (!deleted || item.owner_deleted));
+      const limit = Number(url.searchParams.get("limit") ?? 100);
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      return route.fulfill({ json: apiEnvelope({ items: found.slice(offset, offset + limit), total: found.length, limit, offset, has_next: offset + limit < found.length }) });
     }
     const id = path.split("/")[1];
     const index = rows.findIndex((item) => item.id === id);
@@ -275,4 +278,29 @@ test("検索できる資料が無い人・権限の無い人には、切り替�
   await page.reload();
   await expect(page.getByTestId("search-generate-answer")).toBeVisible();
   await expect(page.getByRole("switch", { name: LABEL })).toHaveCount(0);
+});
+
+test("資料を開いて戻っても、再読込しても、一覧の条件とページが残る（#7865）", { tag: "@responsive" }, async ({ page }) => {
+  const rows = Array.from({ length: 120 }, (_, index) => personalRow(index + 1, "INDEXED", { file_name: `メモ ${index + 1}.txt` }));
+  const { lists } = await mockPersonal(page, rows);
+  await page.goto("/personal-documents");
+  const search = page.getByRole("searchbox");
+  await search.fill("メモ");
+  await expect.poll(() => lists.some((params) => params.get("q") === "メモ")).toBe(true);
+  await page.getByRole("button", { name: "次へ" }).click();
+  const link = page.getByRole("link", { name: "メモ 110.txt", exact: true });
+  await expect(link).toBeVisible();
+  const expectKept = async () => {
+    await expect(search).toHaveValue("メモ");
+    await expect(link).toBeVisible();
+  };
+  await link.click();
+  await expect(page).not.toHaveURL(/\/personal-documents$/);
+  await page.goBack();
+  await expectKept();
+  await page.getByRole("link", { name: "メモ 110.txt", exact: true }).click();
+  await page.getByRole("button", { name: /一覧へ戻る/ }).first().click();
+  await expectKept();
+  await page.reload();
+  await expectKept();
 });

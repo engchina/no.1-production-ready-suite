@@ -9,6 +9,7 @@ import {
   ListToolbar,
   PageBody,
   PageHeader,
+  restoreMovedRowFocus,
   RowActionMenu,
   SearchField,
   TextField,
@@ -128,6 +129,8 @@ export function DocumentCategoriesClient() {
   const [levelBeforeSearch, setLevelBeforeSearch] = useState<number | null>(null);
   // 追加した分類の行へフォーカスを移す。一覧の読み直しの後に描かれるので、行が出るまで待つ。
   const pendingFocus = useRef<string | null>(null);
+  // 並べ替えた分類。並びが変わった後に、その行のメニューへフォーカスを戻す（#7838）。
+  const movedId = useRef<string | null>(null);
   const create = useDocumentCategoryMutation(api.createDocumentCategory);
   const rename = useDocumentCategoryMutation(({ id, name }: { id: string; name: string }) =>
     api.renameDocumentCategory(id, name),
@@ -204,6 +207,15 @@ export function DocumentCategoriesClient() {
     pendingFocus.current = null;
   });
 
+  useEffect(() => {
+    if (!movedId.current) return;
+    const trigger = document.querySelector<HTMLButtonElement>(
+      `[data-testid="document-category-actions-${CSS.escape(movedId.current)}-trigger"]`,
+    );
+    movedId.current = null;
+    restoreMovedRowFocus({ current: trigger });
+  }, [tree]);
+
   const onDelete = async (node: DocumentCategory) => {
     const confirmed = await confirm({
       title: t("documentCategories.delete.title", { name: node.name }),
@@ -223,11 +235,18 @@ export function DocumentCategoriesClient() {
     });
   };
 
-  const onMove = (node: DocumentCategory, direction: "up" | "down") =>
+  const onMove = (node: DocumentCategory, direction: "up" | "down") => {
+    movedId.current = node.id;
     move.mutate(
       { id: node.id, direction },
-      { onError: (error) => toast.error(failureMessage(error, t("documentCategories.error.move"))) },
+      {
+        onError: (error) => {
+          movedId.current = null;
+          toast.error(failureMessage(error, t("documentCategories.error.move")));
+        },
+      },
     );
+  };
 
   const rowActions = (node: DocumentCategory, index: number, siblingCount: number): EntityAction[] => [
     {

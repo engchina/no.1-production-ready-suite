@@ -124,7 +124,7 @@ export function App() {
         <Route
           path={APP_ROUTES.feedback}
           element={
-            <RememberedSearchParams field="feedback.search">
+            <RememberedSearchParams field="feedback.search" omit="feedback">
               <FeedbackClient />
             </RememberedSearchParams>
           }

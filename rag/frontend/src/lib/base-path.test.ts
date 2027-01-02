@@ -114,8 +114,8 @@ describe("配信の base（Issue 1316）", () => {
       vi.stubEnv("BASE_URL", base);
       vi.resetModules();
       const editorRoute = await import("./editor-route");
-      expect(editorRoute.editorItemHref("/search-answer-profiles", "tab=a", "sap-1")).toBe(
-        `${prefix}/search-answer-profiles?tab=a&id=sap-1`
+      expect(editorRoute.editorItemHref("/search-answer-profiles", "q=a", "sap-1")).toBe(
+        `${prefix}/search-answer-profiles?q=a&id=sap-1`
       );
     }
   });

@@ -313,6 +313,8 @@ class FakeOracle:
                     "page_id": page.unit.unit_id,
                     "unit_id": page.unit.unit_id,
                     "document_id": page.unit.document_id,
+                    "chunk_set_id": page.unit.chunk_set_id,
+                    "source_hash": page.unit.source_hash,
                     "file_name": DOC_NAMES[page.unit.document_id],
                     "title": page.unit.title,
                     "section_path": json.dumps(page.unit.section_path),
@@ -366,6 +368,8 @@ class FakeOracle:
                 {
                     "unit_id": page.unit.unit_id,
                     "document_id": page.unit.document_id,
+                    "chunk_set_id": page.unit.chunk_set_id,
+                    "source_hash": page.unit.source_hash,
                     "file_name": DOC_NAMES[page.unit.document_id],
                     "title": page.unit.title,
                     "total_count": len(found),
@@ -812,3 +816,26 @@ async def test_neighborhood_links_a_reference_without_a_section_to_the_document(
         ("doc-b", "document", "synthetic-b.pdf"),
     ]
     assert [(c["source_id"], c["target_id"]) for c in found["connections"]] == [(U["a4"], "doc-b")]
+
+
+async def test_neighborhood_shows_an_original_shared_by_two_recipes_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """レシピだけが違う同じ原文は 1 つの節点にし、関係はその節点へ結ぶ（#7857）。"""
+    first, second = PAGES["a1"].unit, PAGES["a2"].unit
+    other = {"chunk_set_id": "set-other"}
+    twin_first = first.model_copy(update={**other, "unit_id": fingerprint("twin-1")})
+    twin_second = second.model_copy(update={**other, "unit_id": fingerprint("twin-2")})
+    monkeypatch.setitem(PAGES, "twin-1", _page(twin_first, [(twin_second.unit_id, "exception")]))
+    monkeypatch.setitem(PAGES, "twin-2", _page(twin_second))
+    monkeypatch.setattr(sys.modules[__name__], "REFERENCES", [])
+    store = WikiGraphStore(cast(Any, FakeOracle()))
+    # 別の版の同じ原文が、当たり同士（a1）でも、当たりと隣（a2）でも重ならない。
+    found = await store.neighborhood(KB, [first.unit_id, twin_first.unit_id])
+    ids = [node["id"] for node in found["nodes"]]
+    assert ids.count(first.unit_id) == ids.count(second.unit_id) == 1
+    assert not {twin_first.unit_id, twin_second.unit_id} & set(ids)
+    assert {(c["source_id"], c["target_id"]) for c in found["connections"]} >= {
+        (first.unit_id, second.unit_id)
+    }
+    assert all({c["source_id"], c["target_id"]} <= set(ids) for c in found["connections"])

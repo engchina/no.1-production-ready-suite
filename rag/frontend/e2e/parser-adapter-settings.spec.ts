@@ -639,6 +639,47 @@ async function mockSectionRules(page: Page) {
   return Object.assign(state, { envelope });
 }
 
+test("章節の抽出規則は、足した行・動かした行・誤りの欄へフォーカスが移る（#7866・#7838）", { tag: "@responsive" }, async ({ page }) => {
+  await mockParserAdaptersWithPostParse(page, {
+    vision_enabled: false,
+    field_extraction_enabled: false,
+    navigation_summary_enabled: false,
+  });
+  await mockExtractionFields(page);
+  const state = await mockSectionRules(page);
+  state.mode = "custom";
+  state.rules = Array.from({ length: 10 }, (_, index) => ({ name: `規則 ${index + 1}`, pattern: "^[0-9]+", level: 1, enabled: true }));
+  await page.goto("/settings/parser-adapters#post-parse-section-rules");
+  const editor = page.getByTestId("section-rules-editor");
+  const names = editor.getByRole("textbox", { name: "名前" });
+  await expect(names).toHaveCount(10);
+
+  await editor.getByRole("button", { name: "規則を追加" }).click();
+  await expect(names.nth(10)).toBeFocused();
+  await expect(names.nth(10)).toBeInViewport({ ratio: 0.9 });
+  // 名前を 1 文字ずつ入れても、欄が作り直されない。
+  await page.keyboard.type("abc");
+  await expect(names.nth(10)).toHaveValue("abc");
+
+  // 枠の外の誤りの欄へ移る。畳んでいても開いて見せる。
+  await editor.getByText("独自規則の詳細を編集する", { exact: true }).click();
+  await expect(names.nth(10)).toBeHidden();
+  await editor.getByRole("button", { name: "保存", exact: true }).click();
+  const pattern = editor.getByRole("textbox", { name: "正規表現" }).nth(10);
+  await expect(pattern).toBeFocused();
+  await expect(pattern).toBeInViewport({ ratio: 0.9 });
+  expect(state.patches).toHaveLength(0);
+
+  // 動かした規則のメニューにフォーカスが残り、枠の中に見える。
+  for (const index of [1, 2, 3, 4]) {
+    await editor.getByTestId(`section-rule-actions-${index}-trigger`).click();
+    await page.getByRole("menuitem", { name: "下へ" }).click();
+    await expect(names.nth(index + 1)).toHaveValue("規則 2");
+    await expect(editor.getByTestId(`section-rule-actions-${index + 1}-trigger`)).toBeFocused();
+    await expect(editor.getByTestId(`section-rule-actions-${index + 1}-trigger`)).toBeInViewport({ ratio: 0.9 });
+  }
+});
+
 test("章節の抽出規則を独自の規則にして保存できる", { tag: "@responsive" }, async ({ page }) => {
   await mockParserAdaptersWithPostParse(page, {
     vision_enabled: false,

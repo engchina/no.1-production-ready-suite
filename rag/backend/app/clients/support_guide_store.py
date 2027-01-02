@@ -65,7 +65,7 @@ CREATE TABLE {GUIDES_TABLE} (
     guide_id                  VARCHAR2(64) PRIMARY KEY,
     search_answer_profile_id  VARCHAR2(64) NOT NULL,
     status                    VARCHAR2(16) DEFAULT 'active' NOT NULL,
-    title                     VARCHAR2(400) NOT NULL,
+    title                     VARCHAR2(400 CHAR) NOT NULL,
     draft_json                JSON NOT NULL,
     draft_sha256              CHAR(64) NOT NULL,
     draft_revision            NUMBER(19) DEFAULT 1 NOT NULL,
@@ -93,7 +93,7 @@ def oracle_support_guide_revision_schema_sql() -> str:
 CREATE TABLE {REVISIONS_TABLE} (
     guide_id        VARCHAR2(64) NOT NULL,
     revision        NUMBER(19) NOT NULL,
-    title           VARCHAR2(400) NOT NULL,
+    title           VARCHAR2(400 CHAR) NOT NULL,
     content_json    JSON NOT NULL,
     content_sha256  CHAR(64) NOT NULL,
     published_at    TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,

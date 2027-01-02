@@ -33,8 +33,8 @@ USER_IMPORT_MAX_BYTES: Final = 5 * 1024 * 1024
 
 # 列名の並びは、ログインユーザー ID・表示名・所属部門・所属グループ。
 DEFAULT_USER_IMPORT_COLUMNS: Final = "職員番号,氏名,所属部門,所属グループ"
-# DB の列の幅（bytes）。日本語は 1 文字 3 bytes。
-_MAX_BYTES: Final = (64, 256, 512, 512)
+# 値の文字数の上限（DB の列の長さ。画面からの登録と同じ。#7795）。
+_MAX_CHARS: Final = (64, 256, 512, 512)
 
 type UserImportKind = Literal["add", "update", "disable", "enable"]
 
@@ -163,8 +163,8 @@ def _value_problem(index: int, value: str) -> str:
         if value.casefold() == FIXED_ADMIN_LOGIN_USER_ID:
             return "system_admin は構成管理者専用のログインユーザー ID です。"
         return "" if is_valid_login_user_id(value) else LOGIN_USER_ID_RULE
-    if len(value.encode("utf-8")) > _MAX_BYTES[index]:
-        return f"長すぎます。日本語で {_MAX_BYTES[index] // 3} 文字以内にしてください。"
+    if len(value) > _MAX_CHARS[index]:
+        return f"長すぎます。{_MAX_CHARS[index]} 文字以内にしてください。"
     return ""
 
 
