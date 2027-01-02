@@ -40,10 +40,11 @@ export const AGENT_CHAT_MESSAGES = {
   "chat.subtitle": "回答の出典と使用ツールを確認できます。",
   "chat.agent.label": "業務 Agent",
   "chat.agent.placeholder": "業務 Agent を選択",
+  "chat.agent.lockedHint": "変えるには「新しい会話」を押してください。",
   "chat.agent.loading": "業務 Agent を読み込んでいます",
   "chat.agentUnavailable.title": "この会話の業務 Agent は削除されたか、使えません",
   "chat.agentUnavailable.message":
-    "会話は閲覧だけできます。続けて質問するときは、業務 Agent を選ぶか新しい会話を始めてください。",
+    "会話は閲覧だけできます。続けて質問するときは、新しい会話を始めてください。",
   // 選んだ業務 Agent が削除されたスキルを選んでいる（#5342）。送信は止めず、失敗しうることを送信の前に示す。
   "chat.agentSkillUnavailable.title": "この業務 Agent は削除されたスキルを選んでいます",
   "chat.agentSkillUnavailable.message":

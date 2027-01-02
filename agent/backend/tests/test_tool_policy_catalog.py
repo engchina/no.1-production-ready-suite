@@ -22,6 +22,7 @@ from app.features.agent.tools import (
     ToolPolicyDecision,
     list_mcp_connection_tools,
     mcp_tool_definition,
+    tool_registry,
 )
 
 
@@ -61,6 +62,13 @@ def test_lists_mcp_connection_tools_with_the_default_decision(
     assert tools["echo"]["server_id"] == "control-plane"
     assert tools["echo"]["default_decision"] == "allow"
     assert tools["echo"]["default_reason"] == "read_only"
+    # 表示名（`title`）も返す。説明はモデルに渡す全文のまま（#7681）。
+    definitions = {item.name: item for item in tool_registry.definitions()}
+    titled = [name for name, item in definitions.items() if item.title]
+    assert titled
+    for name, definition in definitions.items():
+        assert tools[name]["title"] == definition.title
+        assert tools[name]["description"] == definition.description
     # NL2SQL の標準の接続: nl2sql_query は readOnlyHint=false でも既定で自動実行（#1832）。
     query = tools["nl2sql__nl2sql_query"]
     assert (query["server_id"], query["default_decision"], query["available"]) == (
@@ -148,6 +156,7 @@ def test_unreachable_connection_reports_the_reason_and_keeps_saved_policies(
     stale = _tools(data)["crm1814__delete_customer"]
     assert stale == {
         "name": "crm1814__delete_customer",
+        "title": None,
         "description": "",
         "server_id": "crm1814",
         "server_label": "CRM",
