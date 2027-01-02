@@ -420,20 +420,24 @@ function SchemaTableItem({
       data-testid="nl2sql-schema-table-item"
     >
       {/* 開閉と挿入のボタンは同じ size（sm）で、行の高さはボタンに任せ、間を gap-text 空ける（#5522）。挿入のボタンは名前を
-          切らずに折り返して高さを伸ばす（`wrap`）ので、開閉のボタンは先頭の行にそろえる（items-start。#6321）。 */}
-      <div className="flex w-full min-w-0 items-start gap-text">
+          切らずに折り返して高さを伸ばす（`wrap`。#6321）ので、開閉のボタンも行の高さまで伸ばし、
+          印は先頭の行に置く（#7691）。 */}
+      <div className="flex w-full min-w-0 items-stretch gap-text">
         {/* chevron=展開/折りたたみ、表名クリック=挿入（列行と同じ「クリック=挿入」で一貫）。 */}
         <Button
           variant="ghost"
           size="sm"
           iconOnly
+          wrap
           type="button"
-          className="shrink-0"
+          className="aspect-auto w-[var(--button-height-sm)] shrink-0 items-start justify-center"
           aria-expanded={expanded}
           aria-label={t("nl2sql.schema.toggleTable", { name: table.logical_name })}
           onClick={() => onToggleExpanded(schemaTableQualifiedName(table))}
         >
-          <DisclosureChevron expanded={expanded} size={16} />
+          <span className="flex h-5 items-center">
+            <DisclosureChevron expanded={expanded} size={16} />
+          </span>
         </Button>
         {/* 論理名と修飾名は名前として読む値なので末尾を省略しない（#6321）。名前の長さで札の形が変わらないよう、常に
             論理名の下に修飾名を置く（#7691）。入らなければ論理名は折り返し、修飾名は区切りの位置でだけ折る（DbObjectName の既定
