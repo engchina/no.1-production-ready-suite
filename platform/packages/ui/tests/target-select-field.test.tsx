@@ -51,6 +51,18 @@ describe("targetOptions（#7501）", () => {
     expect(options[0].description).toBeUndefined();
   });
 
+  it("同じ名前の対象が 2 つ以上あるときだけ、名前に ID を添える（#7989）", () => {
+    expect(targetOptions(TARGETS).map((option) => option.label)).toEqual([
+      "標準",
+      "対象 1（a）",
+      "対象 1（b）",
+      "対象 2",
+      "対象 10",
+    ]);
+    const notation = [{ id: "x", name: "ABC 窓口" }, { id: "y", name: "abc窓口" }];
+    expect(targetOptions(notation).map((option) => option.label).sort()).toEqual(["ABC 窓口（x）", "abc窓口（y）"]);
+  });
+
   it("名前と説明のどちらの文字でも絞り込める", () => {
     const values = (query: string) => filterSearchableOptions(targetOptions(TARGETS), query).map((option) => option.value);
     expect(values("売上")).toEqual(["t10"]);

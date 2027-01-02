@@ -5,7 +5,9 @@
 文書の詳細・RAG 検索の分類の選択肢と、管理の画面（作成・名前の変更・並べ替え・削除）に使う。
 
 - 名前は保存と同じ正規化（``normalize_category_value``）を通す。同じ親の下で同じ名前の分類は
-  持てない。先頭の番号だけが違う名前（``10_A`` と ``20_A``）は別の分類（D-7071）。
+  持てない。大文字と小文字・全角と半角・空白の違いだけなら同じ名前とみなす（``match_key``。
+  ナレッジベース・検索・回答プロファイルと同じ。#7989）。先頭の番号だけが違う名前（``10_A`` と
+  ``20_A``）は別の分類（D-7071）。今ある重なった名前は、そのまま使える。
 - 名前を変えたら、その分類を使っている文書の分類の値も同じ transaction で変える（使っているかは、
   祖先と自分の名前の完全一致で比べる。検索の絞り込みと同じ）。
 - 子を持つ分類・文書が使っている分類は削除できない（件数を返す）。
@@ -17,6 +19,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from uuid import uuid4
+
+from pr_backend_core.text_match import match_key
 
 from app.clients.oracle import (
     OracleClient,
@@ -178,7 +182,15 @@ def _siblings(
 def _ensure_unique(
     siblings: Sequence[Mapping[str, object]], name: str, *, exclude: str | None = None
 ) -> None:
-    if any(row["name"] == name and str(row["category_id"]) != exclude for row in siblings):
+    """表記の違いを区別せずに、同じ名前の分類があれば断る（#7989）。
+
+    ponytail: 表記だけが違う 2 つを同時に登録すると両方が通る（一意索引は名前の完全一致）。
+    起きるなら、索引を ``match_key`` の値の列に替える。
+    """
+    key = match_key(name)
+    if any(
+        match_key(row["name"]) == key and str(row["category_id"]) != exclude for row in siblings
+    ):
         raise CategoryConflictError(name)
 
 

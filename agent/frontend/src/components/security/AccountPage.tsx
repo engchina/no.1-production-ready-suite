@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { AccountPage, mcpEndpoints } from "@production-ready/system-settings";
+import { targetOptions } from "@production-ready/ui";
 
 import { DataLoadFailure } from "@/components/DataLoadStates";
 import { useAuth } from "@/components/security/AuthProvider";
@@ -24,7 +25,8 @@ export function AccountRoute() {
   );
   const agents = useQuery({ queryKey: ["agents"], queryFn: agentApi.listAgents, enabled: canReadAgents });
   const agentScopeOptions = agents.data
-    ? agents.data.agents.map((agent) => ({ id: agent.id, name: agent.name }))
+    ? // 同じ名前の業務 Agent は ID を添えて見分ける（ほかの選択欄と同じ。#7989）。
+      targetOptions(agents.data.agents).map(({ value, label }) => ({ id: value, name: label }))
     : undefined;
   return (
     <AccountPage

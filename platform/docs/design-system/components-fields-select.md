@@ -223,6 +223,7 @@ import { FilterSelect, targetOptions, TargetSelectField, type SelectTarget } fro
 
 - 並びは既定の対象（`isDefault`）が先頭、ほかは名前の順（`sortByName`）。渡した一覧は並べ替えないので、画面が最初に選ぶ対象は変わらない。
 - 候補は名前の下に説明（1 行。空なら出さない）、右端に `meta`（RAG の「参照 KB N 件」）。名前と説明のどちらの文字でも絞り込める。`FilterSelect` は `meta` を出さない。
+- 同じ名前（大文字と小文字・空白などの違いだけも含む）の対象が 2 つ以上あるときだけ、名前に ID を添える（「名前（ID）」）。業務 Agent は同じ名前を断らない（断ると、見えない業務 Agent があることが分かる）ので、選択肢と選んだ後の欄で見分ける（#7989）。
 - 製品の対象への変換は 1 か所ずつ: RAG `searchAnswerProfileTarget`、NL2SQL `profileTarget`（分類は名前に添える）、Agent とチャット `agentTarget`（`@production-ready/system-settings/agent-chat`）。
 - Select AI の DB プロファイル・ナレッジベース・モデル・版は対象ではない（`SearchableSelectField` / `SelectField` のまま）。
 - 単体テストは `packages/ui/tests/target-select-field.test.tsx`。

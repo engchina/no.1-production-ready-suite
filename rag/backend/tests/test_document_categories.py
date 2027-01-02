@@ -73,7 +73,7 @@ def test_build_category_tree_orders_and_counts_documents_by_name() -> None:
     assert tree[1].document_count == 0
 
 
-def test_only_the_exact_same_name_conflicts() -> None:
+def test_names_that_differ_only_in_leading_number_do_not_conflict() -> None:
     """先頭の番号だけが違う名前は別の分類（D-7071）。"""
     siblings = [_row("a", "10_業務A", 1, None, 1)]
 
@@ -82,6 +82,17 @@ def test_only_the_exact_same_name_conflicts() -> None:
     _ensure_unique(siblings, "10_業務A", exclude="a")
     with pytest.raises(CategoryConflictError):
         _ensure_unique(siblings, "10_業務A")
+
+
+@pytest.mark.parametrize("name", ["abc 部門", " ABC部門 ", "ＡＢＣ部門"])
+def test_names_that_differ_only_in_notation_conflict(name: str) -> None:
+    """ナレッジベース・検索・回答プロファイルと同じ決まり（#7989）。"""
+    siblings = [_row("a", "ABC 部門", 1, None, 1), _row("b", "abc 部門", 1, None, 2)]
+
+    with pytest.raises(CategoryConflictError):
+        _ensure_unique(siblings[:1], name)
+    # 自分の名前の大文字と小文字だけを変えるのは、重なりではない。
+    _ensure_unique(siblings[:1], name, exclude="a")
 
 
 def test_document_count_separates_names_with_other_numbers() -> None:

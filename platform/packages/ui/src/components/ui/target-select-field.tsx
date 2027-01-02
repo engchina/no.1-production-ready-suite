@@ -1,4 +1,5 @@
 import { sortByName } from "../../lib/name-collation";
+import { normalizeForMatch } from "../../lib/text-match";
 
 import type { SearchableSelectOption } from "./searchable-options";
 import { SearchableSelectField, type SearchableSelectFieldProps } from "./searchable-select-field";
@@ -17,13 +18,16 @@ export interface SelectTarget {
 /**
  * 対象の一覧を選択肢にする（#7501）。並びは既定の対象が先頭、ほかは名前の順。名前の下に説明を出し、どちらの文字でも探せる。
  * 一覧の絞り込み（`FilterSelect` の `searchable`・`width="md"`）は、これを「すべて」の後ろに並べる。
+ * 同じ名前（表記の違いだけも含む）の対象が 2 つ以上あれば、選んだ後の欄でも見分けられるよう、名前に ID を添える（#7989）。
  */
 export function targetOptions(targets: readonly SelectTarget[]): SearchableSelectOption[] {
   const sorted = sortByName(targets, (target) => target.name, (target) => target.id);
+  const counts = new Map<string, number>();
+  for (const { name } of targets) counts.set(normalizeForMatch(name), (counts.get(normalizeForMatch(name)) ?? 0) + 1);
   return [...sorted.filter((target) => target.isDefault), ...sorted.filter((target) => !target.isDefault)].map(
     (target) => ({
       value: target.id,
-      label: target.name,
+      label: counts.get(normalizeForMatch(target.name)) === 1 ? target.name : `${target.name}（${target.id}）`,
       description: target.description?.trim() || undefined,
       meta: target.meta,
     })
