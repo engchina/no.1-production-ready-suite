@@ -72,7 +72,7 @@ RAG から Agent へは呼ばない・案内しない。RAG の回答のツー�
 
 この 5 つは、モデルが自分で回答を書いた通常の経路のもの。RAG の回答をそのまま最終の回答にした Run（`rag_answer`。#5342）と、出力の契約（`output_contract`）を持つ Run は、モデルの回答の整形にあたる 1 と 2 を当てず、3〜5 だけを行う（`rag_answer` の「回答の根拠」は、引用を RAG の `used_in_answer` から作る）。根拠・データのツールを呼ばずに作った回答を拒答にする設定（#1835）の Run は、拒答の文に回答の対応と注意書きだけを付ける。
 
-回答の対応は、RAG の回答の記録と同じ 6 つの値（`answered` / `conditional` / `needs_clarification` / `needs_environment_data` / `needs_human` / `insufficient_evidence`）で、モデルを呼ばずに Run の step（ツールの引数と結果）と実行の成否から決定的に決める（回答の語の形では決めない。#4714。決め方の順と `basis` の値は `answer_outcome.py` の docstring が正本）。決められなければ `outcome` を付けずに回答を保存する。業務支援の評価（#1289 の D）はこれで採点する（`rag/evaluation/business-support/README.md`）。モデルに対応を申告させる（構造化出力）方式は、回答の形が Agent ごとに変わり、申告と本文の食い違いの扱いも要るため採らない。品質評価のケースの結果は回答の対応（`answer_outcome`・`answer_basis`）と、拒答が根拠・データのツールで調べる前か後か（`refusal_stage` の `before_tools` / `after_tools`）を持ち、集計は `refused_before_tools` / `refused_after_tools` で数える（調べた結果として根拠が無かった拒答と、調べずに拒答したものを分ける）。
+回答の対応は、RAG の回答の記録と同じ 6 つの値（`answered` / `conditional` / `needs_clarification` / `needs_environment_data` / `needs_human` / `insufficient_evidence`）で、モデルを呼ばずに Run の step（ツールの引数と結果）と実行の成否から決定的に決める（回答の語の形では決めない。#4714。決め方の順と `basis` の値は `answer_outcome.py` の docstring が正本）。決められなければ `outcome` を付けずに回答を保存する。利用者がツールの承認を却下して終わった Run（一部の却下を含む）も付けない（#7713。資料から答えられないのではない）。業務支援の評価（#1289 の D）はこれで採点する（`rag/evaluation/business-support/README.md`）。モデルに対応を申告させる（構造化出力）方式は、回答の形が Agent ごとに変わり、申告と本文の食い違いの扱いも要るため採らない。品質評価のケースの結果は回答の対応（`answer_outcome`・`answer_basis`）と、拒答が根拠・データのツールで調べる前か後か（`refusal_stage` の `before_tools` / `after_tools`）を持ち、集計は `refused_before_tools` / `refused_after_tools` で数える（調べた結果として根拠が無かった拒答と、調べずに拒答したものを分ける）。
 
 ## 6.7 根拠・データのツールを呼ばない回答・ツールの失敗・差し戻し
 
