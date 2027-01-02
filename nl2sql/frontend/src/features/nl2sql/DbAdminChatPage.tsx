@@ -1164,12 +1164,8 @@ function DbAdminChatStatement({
             ? {
                 id: "mutation",
                 severity: "warning",
-                children: (
-                  <div className="space-y-text">
-                    <p><MessageText text={t("dbAdminChat.warning.mutation")} /></p>
-                    {statement.implicit_commit ? <p>{t("dbAdminChat.warning.implicitCommit")}</p> : null}
-                  </div>
-                ),
+                // 1 文の実行は DDL も DML も確定して戻せないので、DDL だけの注意は「すべて実行」にだけ出す（#7687）。
+                children: <MessageText text={t("dbAdminChat.warning.mutation")} />,
               }
             : null,
           copyError ? { id: "copy-error", severity: "danger", children: copyError } : null,

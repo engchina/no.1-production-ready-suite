@@ -28,6 +28,7 @@ from app.rag import graph_lookup as lookup
 from app.rag.graph_lookup import Found, Named, Overview
 from app.rag.graph_search import _id
 from app.schemas.file_scope import FileCount
+from app.schemas.graph_search import SourceLabel
 from app.schemas.search import RetrievedChunk
 from app.security.permissions import GRAPH_ACTIONS, MENU_GRAPH_SEARCH, ROUTE_PERMISSIONS
 
@@ -129,7 +130,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def test_every_original_has_its_file_name_when_a_knowledge_base_is_unreadable(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """未構築の KB があって一部だけの結果でも、原文の見出しを欠かさない（#7171）。
+    """読めない KB があって一部だけの結果でも、原文の見出しを欠かさない（#7171）。
 
     integration: component
     """
@@ -141,6 +142,36 @@ def test_every_original_has_its_file_name_when_a_knowledge_base_is_unreadable(
     data = client.post("/graph/search", json={"profile_id": "p", "question": "質問"}).json()["data"]
     assert data["partial"] and len(data["sources"]) == 2
     assert set(data["source_labels"]) == set(data["sources"])
+
+
+@pytest.mark.parametrize("mode", ["question", "browse"])
+def test_unbuilt_knowledge_base_is_told_apart_from_a_failure(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """未構築の KB が混ざっても失敗にせず、構築済みの KB の出典の名前を残す（#7672）。
+
+    integration: component
+    """
+    source = _node("a").evidence[0]
+    label = SourceLabel(file_name="合成.md", chunk_index=0)
+    graph = AuthorizedGraph(
+        (_node("a"),),
+        (),
+        False,
+        unbuilt=("b",),
+        labels={("a", "build", source.document_id, source.chunk_set_id, source.chunk_id): label},
+    )
+    monkeypatch.setattr(api, "load_authorized_graph", lambda *_args, **_kwargs: graph)
+    store = AsyncMock()
+    monkeypatch.setattr(api, "RunHistoryStore", lambda _oracle: store)
+    body = {"profile_id": "p", "mode": mode, "question": "質問" if mode == "question" else ""}
+    data = client.post("/graph/search", json=body).json()["data"]
+    assert not data["partial"] and data["unbuilt_kb_ids"] == ["b"]
+    [evidence] = data["nodes"][0]["evidence_ids"]
+    assert data["source_labels"][evidence]["file_name"] == "合成.md"
+    if mode == "question":
+        conditions = store.save_run.await_args.args[0]["stages"]["conditions"]
+        assert conditions["unbuilt"] and not conditions["partial"]
 
 
 def test_unread_routes_are_reported(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -634,6 +665,7 @@ def test_graph_run_filter_and_aggregate_detail(
     assert data["graph_search"] == {
         "requested_strategy": None,
         "fallback_reason": None,
+        "unbuilt": False,
         "files": 0,
         "filters": {},
         **metrics,

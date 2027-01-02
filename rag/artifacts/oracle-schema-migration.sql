@@ -5955,3 +5955,9 @@ BEGIN
     END LOOP;
 END;
 /
+
+-- migration: 20270102_7674_language_pack_all_fields
+BEGIN
+    NULL;
+END;
+/

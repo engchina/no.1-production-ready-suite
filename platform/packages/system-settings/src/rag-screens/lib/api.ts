@@ -1442,6 +1442,8 @@ export interface RunDetail extends RunSummary {
     requested_strategy?: GraphRecordedStrategy | null;
     fallback_reason?: GraphFallbackReason | null;
     evidence: number; paths: number; max_hops: number; partial: boolean; truncated: boolean;
+    /** 公開中の Graph が無いナレッジベースを含んだ（#7672）。 */
+    unbuilt?: boolean;
     /** 検索を絞ったファイルの数（0 は絞っていない。#7187）。 */
     files?: number;
     /** 検索を絞った文書の分類（#7271）。 */

@@ -29,6 +29,7 @@ import {
   SaveErrorBanner,
   useEditableForm,
 } from "@production-ready/ui";
+import { ToolDescription } from "@/components/tools/ToolDescription";
 import { useAuth } from "@/components/security/AuthProvider";
 import { agentApi, type ToolPolicyConnection, type ToolPolicySettings, type ToolPolicyTool } from "@/lib/api";
 import { PagedDataTable, QueryState } from "@/components/ListViews";
@@ -215,7 +216,7 @@ export function ToolPolicySettingsPage() {
   const [toolQuery, setToolQuery] = useListSearch("toolPolicy");
   const allTools = useMemo(() => tools.data?.tools ?? [], [tools.data?.tools]);
   const visibleTools = allTools.filter((tool) =>
-    matchesSearch(toolQuery, [tool.name, tool.description, connectionLabel(tool)])
+    matchesSearch(toolQuery, [tool.name, tool.title, tool.description, connectionLabel(tool)])
   );
   const failedConnections = (tools.data?.connections ?? []).filter((connection) => connection.error);
 
@@ -246,9 +247,8 @@ export function ToolPolicySettingsPage() {
       render: (tool) => (
         <div className="min-w-0 space-y-text">
           <p className="break-all text-sm font-medium text-fg">{tool.name}</p>
-          {tool.description ? (
-            <p className="text-xs leading-5 text-fg-muted [overflow-wrap:anywhere]">{tool.description}</p>
-          ) : null}
+          {tool.title ? <p className="text-xs leading-5 text-fg [overflow-wrap:anywhere]">{tool.title}</p> : null}
+          <ToolDescription name={tool.name} text={tool.description} />
           {tool.available ? null : (
             <StatusBadge variant="neutral" label={t("settings.toolPolicy.unavailable")} icon={false} />
           )}

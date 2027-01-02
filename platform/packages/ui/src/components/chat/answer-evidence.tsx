@@ -175,7 +175,7 @@ export function evidenceLabels(overrides: Partial<EvidenceLabels> = {}): Evidenc
     sourceClose: "閉じる",
     sourceSummary: "根拠の要約",
     sourcePreview: "原文のプレビュー",
-    excerptDetails: "抜粋と頁・章節",
+    excerptDetails: "抜粋とページ・章節",
     excerptTable: "抜粋の表",
     ...overrides,
   };
@@ -322,7 +322,7 @@ function EvidenceLeadingActions({ children }: { children?: ReactNode }) {
 
 /**
  * 根拠 1 件の中身（カードとサイドパネルの要約で同じ描画。#2360）。`excerpt` は抜粋の出し方:
- * `card` は 3 行まで、`collapsed` は抜粋の全文と頁・章節のチップを「抜粋と頁・章節」の開閉に入れて既定で閉じる
+ * `card` は 3 行まで、`collapsed` は抜粋の全文と頁・章節のチップを「抜粋とページ・章節」の開閉に入れて既定で閉じる
  * （原文のプレビューに場所を空ける。#2502）、`full` は全文。
  */
 function EvidenceSummaryBody({
@@ -413,7 +413,7 @@ function EvidenceSummaryBody({
 }
 
 /**
- * パネルの「抜粋と頁・章節」の中身の入れ物（#2512）。開いたときだけ描かれ、高さの上限（sm 以上はパネルの約 3 割・
+ * パネルの「抜粋とページ・章節」の中身の入れ物（#2512）。開いたときだけ描かれ、高さの上限（sm 以上はパネルの約 3 割・
  * sm 未満は約 2 割。要約の全体でパネルの 4 割ほど）を超えた分はこの中でスクロールする（下の原文のプレビューを
  * 押し出さない）。あふれている間は、Tab で届き（矢印キーで動かせる）、下端のフェードで続きがあることを示す。
  */
@@ -763,7 +763,7 @@ export interface EvidenceSourceSheetProps {
   kind?: "answer" | "search";
   /**
    * 要約の下に置く、製品の原文のプレビュー（RAG のページ画像のビューアなど）。渡すと抜粋と頁・章節のチップを
-   * 「抜粋と頁・章節」の開閉に入れて既定で閉じ（開くたびに閉じた状態から。#2502）、プレビューにパネルの残りの高さを
+   * 「抜粋とページ・章節」の開閉に入れて既定で閉じ（開くたびに閉じた状態から。#2502）、プレビューにパネルの残りの高さを
    * 渡す。無ければ抜粋の全文を出す。
    */
   children?: ReactNode;

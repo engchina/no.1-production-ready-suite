@@ -86,7 +86,7 @@ rerank が無効・失敗・有効な点が 1 件も無いときは、並べ替�
 ## 検索拡張の根拠の合わせ方（#5097・#5162）
 
 交差参照の参照先（`RAG_REFERENCE_EXPANSION_*`）・実体・別名による検索拡張（`RAG_ENTITY_EXPANSION_*`）・
-目次からの章節の選択（`RAG_OUTLINE_SELECTION_*`）・Graph で見つけた原文（プロファイルの「グラフ検索を使用する」。#7742）は、
+目次からの章節の選択（`RAG_OUTLINE_SELECTION_*`）・Graph で見つけた原文（プロファイルの「Graph 検索を使用する」。#7742）は、
 検索ごとに Rerank・関連度下限・文書ごとの上限・`top_k` の切りの後に、切った起点（rerank の後の順）から chunk を
 集める（#5389。`AnswerDependencies.search_expansions` → backend の `AnswerEngine._expanded_search`）。集めるところ
 までが拡張ごとの処理で、集めた chunk の扱いは同じ 1 つの規則（`rag_engine/retrieval/expansion_merge.py`）にする。

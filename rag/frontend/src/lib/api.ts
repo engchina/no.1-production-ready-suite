@@ -1666,7 +1666,7 @@ export interface PipelineSettingsData {
   auto_parse_after_preprocess_enabled: boolean;
   auto_chunk_after_extract_enabled: boolean;
   auto_index_after_chunk_enabled: boolean;
-  /** レシピで何も上書きしないときの実効値（レシピの「グローバル設定に従う」と同じ）。 */
+  /** レシピで何も上書きしないときの実効値（レシピの「全体の既定に従う」と同じ）。 */
   recipe_defaults: DocumentProcessingConfig;
   /** 検索インデックス画面と同じ、保存済みの検索精度。文書レシピでは上書きしない。 */
   vector_index_profile: VectorIndexProfileName;

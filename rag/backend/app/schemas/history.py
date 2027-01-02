@@ -91,6 +91,8 @@ class RunGraphSearch(BaseModel):
     max_hops: int
     truncated: bool
     partial: bool
+    # 公開中の Graph が無い KB を含んだ（#7672 より前の記録は `partial` に含む）。
+    unbuilt: bool = False
     # 検索を絞ったファイルの数（0 は絞っていない。#7187 より前の記録も 0）。
     files: int = 0
     # 検索を絞った文書の分類（#7271）。

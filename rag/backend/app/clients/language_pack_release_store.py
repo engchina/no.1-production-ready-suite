@@ -128,8 +128,7 @@ def _release(row: dict[str, object]) -> LanguagePackRelease:
         raise LanguagePackSnapshotError(
             f"言語資源の保存内容と公開版の照合に失敗しました（{', '.join(mismatched)}）。"
         )
-    # 欠けた項目を補った全項目の内容を渡す(hash は保存時の値のまま。#5476)。
-    return release.model_copy(update={"effective": pack.to_dict()})
+    return release
 
 
 # 最後に照合した公開版。公開版の行は書き換えず、変更は新しい ID で足すので、ID が同じ間は使い回す。

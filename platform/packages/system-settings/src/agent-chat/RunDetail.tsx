@@ -675,7 +675,7 @@ function StructuredArtifactSummary({ artifact }: { artifact: Artifact }) {
         // SQL は NL2SQL の画面と同じ共有の部品（安全検査・実行の状態・コピー。#2346）。
         <ChatSqlBlock
           sql={sql}
-          badges={<SqlSafetyBadge safe={artifact.content.is_safe !== false} executed={artifact.content.status === "done"} />}
+          badges={<SqlSafetyBadge safe={artifact.content.is_safe !== false} checked={artifact.content.safety_check !== "skipped"} executed={artifact.content.status === "done"} />}
           testId={`run-artifact-sql-${artifact.id}`}
         />
       ) : null}
@@ -741,7 +741,7 @@ function StructuredResultCard({ run, table }: { run: RunState; table: RunToolTab
         <div>
           <ChatSqlBlock
             sql={sql.text}
-            badges={<SqlSafetyBadge safe={sql.safe} executed={sql.executed} />}
+            badges={<SqlSafetyBadge safe={sql.safe} checked={sql.checked} executed={sql.executed} />}
             testId="run-structured-sql"
           />
         </div>

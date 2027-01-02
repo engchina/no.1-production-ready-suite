@@ -23,6 +23,8 @@ export type Result = {
   }[];
   paths: { nodes: string[]; edges: string[] }[];
   partial: boolean; truncated: boolean;
+  /** 検索の範囲のうち、公開中の Graph が無いナレッジベース（#7672）。 */
+  unbuilt_kb_ids?: string[];
   /** 件数で切る前の数（全体の表示はエンティティ、隣は起点を除く数、名前の検索は当たり）。 */
   total?: number | null;
   /** 続きを出すときに渡す `limit`。無ければ、全部を出したか上限に達している。 */

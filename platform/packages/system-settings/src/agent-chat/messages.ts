@@ -40,10 +40,11 @@ export const AGENT_CHAT_MESSAGES = {
   "chat.subtitle": "回答の出典と使用ツールを確認できます。",
   "chat.agent.label": "業務 Agent",
   "chat.agent.placeholder": "業務 Agent を選択",
+  "chat.agent.lockedHint": "変えるには「新しい会話」を押してください。",
   "chat.agent.loading": "業務 Agent を読み込んでいます",
   "chat.agentUnavailable.title": "この会話の業務 Agent は削除されたか、使えません",
   "chat.agentUnavailable.message":
-    "会話は閲覧だけできます。続けて質問するときは、業務 Agent を選ぶか新しい会話を始めてください。",
+    "会話は閲覧だけできます。続けて質問するときは、新しい会話を始めてください。",
   // 選んだ業務 Agent が削除されたスキルを選んでいる（#5342）。送信は止めず、失敗しうることを送信の前に示す。
   "chat.agentSkillUnavailable.title": "この業務 Agent は削除されたスキルを選んでいます",
   "chat.agentSkillUnavailable.message":
@@ -385,6 +386,7 @@ export const AGENT_CHAT_MESSAGES = {
   "chat.feedback.undelivered": "評価は保存しましたが、{products} の「フィードバック」に送れませんでした。",
   "chat.feedback.redeliver": "もう一度送る",
   "chat.sql.failed": "安全検査済み・実行に失敗",
+  "chat.sql.failedUnchecked": "安全確認を省略・実行に失敗",
   "chat.sql.openDirectSql": "SELECT SQL を実行で開く",
   // ほかの製品でチャットを開いたとき（#7352）。
   "chat.viewer.loading": "チャットを準備しています",

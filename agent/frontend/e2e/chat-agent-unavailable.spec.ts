@@ -45,11 +45,13 @@ test.describe("業務 Agent が使えない会話（#3356）", { tag: "@responsi
     // 既定の業務 Agent へ黙って切り替えない。入力欄の代わりに案内を出す。
     const notice = page.getByTestId("chat-agent-unavailable-notice");
     await expect(notice).toContainText("この会話の業務 Agent は削除されたか、使えません");
-    await expect(notice).toContainText("業務 Agent を選ぶか新しい会話を始めてください");
+    // 会話の業務 Agent は選び直せないので、新しい会話だけを案内する（D-7715）。
+    await expect(notice).toContainText("続けて質問するときは、新しい会話を始めてください。");
     await expect(page.getByRole("textbox", { name: "質問" })).toHaveCount(0);
     await expect(page.getByTestId("chat-send")).toHaveCount(0);
     const agentSelect = page.locator("#chat-agent");
     await expect(agentSelect).toContainText("業務 Agent を選択");
+    await expect(agentSelect).toBeDisabled();
     // 閲覧だけの会話なので、回答の評価は出さない（#3244）。
     await expect(page.getByRole("group", { name: "この回答で質問は解決しましたか？" })).toHaveCount(0);
     await expectNoPageHorizontalOverflow(page);
@@ -60,5 +62,14 @@ test.describe("業務 Agent が使えない会話（#3356）", { tag: "@responsi
     await expect(notice).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "質問" })).toBeVisible();
     await expect(agentSelect).not.toContainText("業務 Agent を選択");
+    await expect(agentSelect).toBeEnabled();
+
+    // 続けて質問しても、使えない業務 Agent の会話には戻らない（選択欄は固定されるので、戻ると抜けられない。#7715）。
+    await page.getByRole("textbox", { name: "質問" }).fill("合成の質問 D");
+    await page.getByTestId("chat-send").click();
+    await expect(log).toContainText("「合成の質問 D」への回答です。");
+    await expect(agentSelect).toBeDisabled();
+    await expect(notice).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "質問" })).toBeVisible();
   });
 });

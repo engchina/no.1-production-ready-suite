@@ -879,6 +879,8 @@ function createState() {
       { id: "from-excel-1", question: "Excel の質問 1", expected: "Excel の要点 1", expected_tools: ["rag_search"] },
       { id: "from-excel-2", question: "Excel の質問 2", expected: "Excel の要点 2", expected_tools: [] },
     ] as Json[],
+    // Excel の誤り（行・列・内容。あればケースは返さない。#7704）。
+    parsedCaseErrors: [] as Json[],
     // 利用状況（`GET /api/usage`。#772）。期間（日数）ごとの応答。無い期間は Run の無い集計を返す。
     usageReports: {} as Record<string, Json>,
     tracePolicy: d.tracePolicy as Json,
@@ -1484,6 +1486,7 @@ function toolPolicyTools(state: MockApiState): Json {
   };
   const tools: Json[] = (state.tools as Json[]).map((tool) => ({
     name: tool.name,
+    title: tool.title ?? null,
     description: tool.description,
     server_id: "control-plane",
     server_label: "",
@@ -2390,7 +2393,10 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
         }),
     };
   }
-  if (method === "POST" && at("evaluation-sets", "parse-xlsx")) return { cases: state.parsedCases };
+  if (method === "POST" && at("evaluation-sets", "parse-xlsx")) {
+    const errors = state.parsedCaseErrors;
+    return { cases: errors.length ? [] : state.parsedCases, errors, error_count: errors.length };
+  }
   // 業種テンプレートの評価ケースで評価セットを作る（#810）。
   if (method === "POST" && at("evaluation-sets", "from-template")) {
     const agent = findOr404(state.agents, "id", String(body.agent_id), "agent");
@@ -3133,7 +3139,7 @@ function handle(state: MockApiState, method: string, path: string, query: URLSea
           };
         }
         return {
-          tools: MOCK_MCP_TOOLS.map((tool) => ({
+          tools: (state.mcpConnectionTools[third] ?? MOCK_MCP_TOOLS).map((tool) => ({
             ...tool,
             server_id: third,
             function_name: `${third}__${tool.name}`,

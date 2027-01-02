@@ -170,10 +170,7 @@ def _check() -> int:
 
 
 def _language_pack_contract_problem() -> str | None:
-    """今の公開版と下書きを実行時と同じ読み取りで読み、読めないときだけ値を含まない 1 行を返す。
-
-    欠けた項目は読み取りで組み込みの値を補うので、不適合にしない(#5476)。
-    """
+    """今の公開版と下書きを実行時と同じ読み取りで読み、読めないときだけ値を含まない 1 行を返す。"""
     from app.clients.language_pack_release_store import LanguagePackReleaseStore
     from app.clients.oracle import OracleClient
 

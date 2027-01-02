@@ -416,10 +416,24 @@ class EvaluationSetFromTemplateRequest(BaseModel):
     agent_id: str = Field(min_length=1, max_length=200)
 
 
-class EvaluationCasesData(BaseModel):
-    """Excel から読んだケース（保存はしない。画面が評価セットのフォームに入れる）。"""
+class EvaluationImportIssue(BaseModel):
+    """Excel の誤り 1 件（#7704）。列は Excel の見出し。"""
 
-    cases: list[EvaluationCase]
+    row: int
+    column: str
+    message: str
+
+
+class EvaluationCasesData(BaseModel):
+    """Excel から読んだケース（保存はしない。画面が評価セットのフォームに入れる）。
+
+    誤りが 1 つでもあれば `cases` は空（3 製品で同じ。D-7500）。`error_count` は誤りの総数で、
+    `errors` は先頭の一部。
+    """
+
+    cases: list[EvaluationCase] = Field(default_factory=list)
+    errors: list[EvaluationImportIssue] = Field(default_factory=list)
+    error_count: int = 0
 
 
 # ---- 判定と結果 -------------------------------------------------------------------------
