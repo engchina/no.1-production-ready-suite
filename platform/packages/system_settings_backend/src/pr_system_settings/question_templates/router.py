@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import re
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -17,6 +16,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pr_backend_core import ApiResponse
 from pr_backend_core.api import ListSort, OffsetParams, offset_params, sort_params
+from pr_backend_core.input_text import check_name_chars, check_text_chars
 from pr_backend_core.observability.audit_target import set_audit_target
 from pr_backend_core.schemas import Page
 from pr_backend_core.timezones import UtcDatetime, configured_timezone
@@ -50,15 +50,10 @@ from .records import (
 
 MAX_PAGE_SIZE = 100
 ExportFormat = Literal["docx", "csv"]
-# Word（XML）に書けない文字も断る。本文だけは改行とタブを使える。
-_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\ufffe\uffff]")
 
 
-def _text(value: str, *, multiline: bool = False) -> str:
-    normalized = value.replace("\r\n", "\n").replace("\r", "\n")
-    if _CONTROL_CHAR_RE.search(normalized) or (not multiline and re.search(r"[\n\t]", normalized)):
-        raise ValueError("制御文字は使えません。")
-    return normalized if multiline else normalized.strip()
+def _normalized_newlines(value: str) -> str:
+    return value.replace("\r\n", "\n").replace("\r", "\n")
 
 
 class QuestionTemplateContent(BaseModel):
@@ -69,22 +64,26 @@ class QuestionTemplateContent(BaseModel):
     body: str = Field(min_length=1)
     products: list[QuestionTemplateProduct] = Field(min_length=1, max_length=len(PRODUCT_ORDER))
 
-    @field_validator("name", "description")
-    @classmethod
-    def _single_line(cls, value: str) -> str:
-        return _text(value)
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
+    _text_chars = field_validator("description", "body", mode="before")(check_text_chars)
 
     @field_validator("name")
     @classmethod
-    def _name_required(cls, value: str) -> str:
-        if not value:
+    def _name(cls, value: str) -> str:
+        name = value.strip()
+        if not name:
             raise ValueError("名前を入力してください。")
-        return value
+        return name
+
+    @field_validator("description")
+    @classmethod
+    def _description(cls, value: str) -> str:
+        return _normalized_newlines(value).strip()
 
     @field_validator("body")
     @classmethod
     def _body(cls, value: str) -> str:
-        body = _text(value, multiline=True)
+        body = _normalized_newlines(value)
         if not body.strip():
             raise ValueError("本文を入力してください。")
         if len(body) > BODY_MAX_CHARS:

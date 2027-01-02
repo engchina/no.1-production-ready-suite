@@ -70,6 +70,7 @@ from pr_backend_core.bounded_calls import (
     BoundedCallFailed,
     ErrorKind,
 )
+from pr_backend_core.input_text import check_name_chars, check_text_chars
 from pr_backend_core.name_order import natural_name_key
 from pr_backend_core.text_match import match_key
 from pr_evaluation_scoring import (
@@ -353,6 +354,13 @@ class EvaluationSetInput(BaseModel):
     @classmethod
     def _cases(cls, cases: list[EvaluationCase]) -> list[EvaluationCase]:
         return number_cases(cases)
+
+
+class EvaluationSetRequest(EvaluationSetInput):
+    """API の入力。名前・説明の文字は、保存済みの評価セットを読むときには調べない（#7988）。"""
+
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
+    _description_chars = field_validator("description", mode="before")(check_text_chars)
 
 
 class EvaluationSet(EvaluationSetInput):

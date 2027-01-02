@@ -19,6 +19,7 @@ from pr_backend_core.api.edit_version import edit_etag
 from pr_backend_core.chat_history_search import ChatHistoryMatch
 from pr_backend_core.chat_history_window import ChatHistoryPage
 from pr_backend_core.chat_progress import ChatProgressEvent
+from pr_backend_core.input_text import check_name_chars, check_text_chars
 from pr_backend_core.observability.model_usage import (
     RunModelUsage,
     UsageMeasurement,
@@ -617,6 +618,8 @@ class ProfileUpsertRequest(BaseModel):
         default=CLARIFICATION_DEFAULT_MAX_ROUNDS, ge=1, le=CLARIFICATION_MAX_ROUNDS_LIMIT
     )
 
+    _text_chars = field_validator("category", "description", mode="before")(check_text_chars)
+
     @field_validator("name", mode="before")
     @classmethod
     def normalize_name(cls, value: object) -> object:
@@ -660,6 +663,8 @@ class ProfilePatchRequest(BaseModel):
     clarification_max_rounds: int | None = Field(
         default=None, ge=1, le=CLARIFICATION_MAX_ROUNDS_LIMIT
     )
+
+    _text_chars = field_validator("category", "description", mode="before")(check_text_chars)
 
     @field_validator("name", mode="before")
     @classmethod
@@ -1990,7 +1995,7 @@ class DbAdminChatUpdateRequest(BaseModel):
     @field_validator("title", mode="before")
     @classmethod
     def _strip_title(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
+        return check_name_chars(value.strip()) if isinstance(value, str) else value
 
 
 class TraceProgressData(BaseModel):

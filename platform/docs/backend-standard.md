@@ -353,6 +353,7 @@ FastAPI / Pydantic の検証エラー（`RequestValidationError`）は、3 製�
 - `error_code` は `REQUEST_VALIDATION_FAILED`、`problem` は NL2SQL の problem 契約と同じ形（`title` / `status` / `detail` / `code` / `request_id` / `retryable` / `field_errors`）。
 - `problem.field_errors[]` は欄ごとに `pointer`（JSON Pointer）・`code`（Pydantic の type）・`message`（位置を含まない文）・`location`・`raw_location`（`body.cases.0.query`）・`raw_message`（Pydantic の原文）を持つ。画面は `message` を欄の横に、`raw_*` を「詳細」（`ApiErrorBanner`）に出す。入力値（`input`）は応答に含めない。
 - MCP のツールの引数の誤り（`MCP_TOOL_ARGUMENTS_INVALID`）の `details.errors[]` も同じ整形（`loc` / `message` / `type` / `raw_message`）にする。
+- **名前・説明に使えない文字**は `pr_backend_core.input_text` で断る（#7988）。名前など 1 行の欄は `field_validator("name", mode="before")(check_name_chars)`（改行・制御文字・見えない文字・壊れた文字）、説明など複数行の欄は `check_text_chars`（改行とタブ以外の制御文字・壊れた文字）。**入力のモデルにだけ付け、応答や保存済みのデータを読むモデルには付けない**（今あるデータが読めなくなる。入力と保存が同じ型なら、入力だけの子の型を作る）。
 
 ## 依存方法（dev は path source）
 

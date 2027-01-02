@@ -6,6 +6,7 @@ KB は文書 membership の範囲、文書レシピは加工設定を持つ。
 
 from enum import StrEnum
 
+from pr_backend_core.input_text import check_name_chars, check_text_chars
 from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, Field, field_validator
 
@@ -99,6 +100,9 @@ class SearchAnswerProfileCreateRequest(BaseModel):
     description: str = Field(..., max_length=2000)
     config: SearchAnswerProfileConfig = Field(default_factory=SearchAnswerProfileConfig)
 
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
+    _description_chars = field_validator("description", mode="before")(check_text_chars)
+
     @field_validator("name")
     @classmethod
     def normalize_name(cls, value: str) -> str:
@@ -120,6 +124,9 @@ class SearchAnswerProfileUpdateRequest(BaseModel):
         default=None,
         description="指定時は設定一式を置換する。",
     )
+
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
+    _description_chars = field_validator("description", mode="before")(check_text_chars)
 
     @field_validator("name")
     @classmethod

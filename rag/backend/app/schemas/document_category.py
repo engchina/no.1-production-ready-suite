@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pr_backend_core.input_text import check_name_chars
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.search import CategoryFilters
 
@@ -29,11 +30,15 @@ class DocumentCategoryCreate(BaseModel):
     parent_id: str | None = Field(default=None, max_length=64)
     name: str = Field(min_length=1, max_length=400)
 
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
+
 
 class DocumentCategoryUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=400)
+
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
 
 
 class DocumentCategoryMove(BaseModel):

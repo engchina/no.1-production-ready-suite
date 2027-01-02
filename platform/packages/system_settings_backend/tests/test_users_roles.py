@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from pr_system_settings.users_roles import (
     AssignedRoleData,
@@ -105,3 +105,35 @@ def test_temporary_password_satisfies_policy() -> None:
         assert len(password) == 20
         assert password[0].isalpha()  # CSV で数式として読まれない（#7233）。
         validate_password(password, login_user_id="alice", min_length=12, max_length=128)
+
+
+_USER = {"login_user_id": "a", "role_ids": ["r"]}
+_ROLE = {"role_code": "ROLE_A"}
+
+
+@pytest.mark.parametrize(
+    ("model", "values", "message"),
+    [
+        (UserCreateRequest, _USER, "表示名を入力してください。"),
+        (UserUpdateRequest, {**_USER, "version": 1, "status": "ACTIVE"}, "表示名を入力"),
+        (RoleCreateRequest, _ROLE, "ロール名を入力してください。"),
+        (RoleUpdateRequest, {"version": 1}, "ロール名を入力してください。"),
+    ],
+)
+def test_display_name_rejects_blank_and_unusable_chars(
+    model: type[BaseModel], values: dict[str, object], message: str
+) -> None:
+    """空白だけの名前は DB の NOT NULL のエラー（500）になっていた（#7988）。"""
+    with pytest.raises(ValidationError, match=message):
+        model.model_validate({**values, "display_name": " \u3000"})
+    for char in ("\n", "\u200b", "\u202e", "\ud83d"):
+        with pytest.raises(ValidationError, match="名前に使えない文字"):
+            model.model_validate({**values, "display_name": f"部門{char}A"})
+    model.model_validate({**values, "display_name": "部門 👨\u200d👩\u200d👧"})
+
+
+def test_role_description_keeps_line_breaks_but_rejects_control_chars() -> None:
+    role = RoleUpdateRequest(version=1, display_name="ロール", description="1 行目\n2 行目")
+    assert role.description == "1 行目\n2 行目"
+    with pytest.raises(ValidationError, match="使えない文字（制御文字など）"):
+        RoleUpdateRequest(version=1, display_name="ロール", description="説明\x00")

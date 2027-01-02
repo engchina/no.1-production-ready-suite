@@ -21,7 +21,6 @@ AI の回答の末尾に毎回同じ位置で出す固定の文（誤りの可�
 from __future__ import annotations
 
 import logging
-import re
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -37,6 +36,7 @@ from pr_backend_core.api.edit_version import (
     ensure_edit_version,
     require_if_match,
 )
+from pr_backend_core.input_text import check_text_chars
 from pr_backend_core.schemas import ApiResponse
 from pydantic import BaseModel, Field, field_validator
 
@@ -80,8 +80,6 @@ DEFAULT_ANSWER_NOTICE_TEXT = compose_answer_notice(
 )
 # 回答に付ける文の cache の秒数（3 製品・複数の worker の間で、保存がこの秒数のうちに行き渡る）。
 CACHE_SECONDS = 10.0
-# 改行・タブ以外の制御文字は保存しない（画面・コピー・書き出しで崩れる）。
-_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
 def _now() -> datetime:
@@ -391,9 +389,7 @@ class AnswerNoticeSettingsUpdate(BaseModel):
     def _contact(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        normalized = normalize_notice_contact(value)
-        if _CONTROL_CHAR_RE.search(normalized):
-            raise ValueError("制御文字は使えません。")
+        normalized = check_text_chars(normalize_notice_contact(value))
         if len(normalized) > ANSWER_NOTICE_CONTACT_MAX_CHARS:
             raise ValueError(f"窓口は {ANSWER_NOTICE_CONTACT_MAX_CHARS} 字以内で入力してください。")
         if not normalized or normalized == DEFAULT_ANSWER_NOTICE_CONTACT:
@@ -405,9 +401,7 @@ class AnswerNoticeSettingsUpdate(BaseModel):
     def _text(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        normalized = normalize_notice_text(value)
-        if _CONTROL_CHAR_RE.search(normalized):
-            raise ValueError("改行とタブ以外の制御文字は使えません。")
+        normalized = check_text_chars(normalize_notice_text(value))
         if len(normalized) > ANSWER_NOTICE_MAX_CHARS:
             raise ValueError(f"本文は {ANSWER_NOTICE_MAX_CHARS} 字以内で入力してください。")
         if not normalized or normalized == DEFAULT_ANSWER_NOTICE_BODY:

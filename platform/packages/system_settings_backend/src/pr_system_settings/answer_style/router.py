@@ -6,21 +6,19 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Request
 from pr_backend_core import ApiResponse
 from pr_backend_core.answer_style import ANSWER_STYLE_MAX_CHARS
+from pr_backend_core.input_text import check_text_chars
 from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..auth.domain import Principal
 from ..auth.errors import SecurityApiError
 from ..auth.service import AuthService
-
-_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
 class AnswerStyleData(BaseModel):
@@ -44,9 +42,7 @@ class AnswerStyleTextUpdate(BaseModel):
     @field_validator("text")
     @classmethod
     def _text(cls, value: str) -> str:
-        text = value.replace("\r\n", "\n").replace("\r", "\n").strip()
-        if _CONTROL_CHAR_RE.search(text):
-            raise ValueError("改行とタブ以外の制御文字は使えません。")
+        text = check_text_chars(value.replace("\r\n", "\n").replace("\r", "\n").strip())
         if not text:
             raise ValueError("プロファイルを入力してください。")
         if len(text) > ANSWER_STYLE_MAX_CHARS:

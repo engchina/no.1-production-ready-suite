@@ -63,7 +63,8 @@ _MESSAGES: dict[str, str] = {
     "none_required": "この項目は指定できません。",
     "string_type": "文字列で入力してください。",
     "string_sub_type": "文字列で入力してください。",
-    "string_unicode": "文字列で入力してください。",
+    # JSON では、壊れた文字（片方だけのサロゲート）だけがここに来る（#7988）。
+    "string_unicode": "使えない文字が含まれています。入力し直してください。",
     "string_too_short": "{min_length} 文字以上で入力してください。",
     "string_too_long": "{max_length} 文字以内で入力してください。",
     "string_pattern_mismatch": "入力形式を確認してください。",

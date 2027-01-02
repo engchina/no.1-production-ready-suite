@@ -10,8 +10,9 @@ from __future__ import annotations
 import unicodedata
 from typing import Any, Literal
 
+from pr_backend_core.input_text import check_name_chars
 from pr_backend_core.timezones import UtcDatetime
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.document import FileStatus
 from app.schemas.search import RetrievedChunk
@@ -196,10 +197,18 @@ class SupportGuideDetail(SupportGuideSummary):
     max_published_revisions: int = 5
 
 
+def _check_title_chars(draft: SupportGuideContent) -> SupportGuideContent:
+    """名前の文字を、入力のときだけ調べる（保存済みの版は同じ型で読むため。#7988）。"""
+    check_name_chars(draft.title)
+    return draft
+
+
 class SupportGuideCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     draft: SupportGuideContent
+
+    _title_chars = field_validator("draft")(_check_title_chars)
 
 
 class SupportGuideDraftUpdate(BaseModel):
@@ -207,6 +216,8 @@ class SupportGuideDraftUpdate(BaseModel):
 
     draft: SupportGuideContent
     base_revision: int = Field(ge=1, description="読み込んだときの draft_revision。")
+
+    _title_chars = field_validator("draft")(_check_title_chars)
 
 
 class SupportGuidePublishRequest(BaseModel):

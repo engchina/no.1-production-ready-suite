@@ -36,6 +36,7 @@ from typing import Any, Literal, Protocol
 from urllib.parse import urlsplit
 
 from fastapi import Request
+from pr_backend_core.input_text import check_name_chars
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .errors import SecurityMigrationRequired, missing_security_migration_object
@@ -408,6 +409,8 @@ class ApiKeyCreateRequest(BaseModel):
     expires_in_days: ApiKeyExpiryDays | None = 90
     # 製品 → 使える対象の ID（#1874）。省いた製品はすべての対象。今は agent（業務 Agent）だけ。
     resource_scopes: dict[ApiKeyProduct, list[str]] = Field(default_factory=dict)
+
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
 
     @field_validator("name")
     @classmethod

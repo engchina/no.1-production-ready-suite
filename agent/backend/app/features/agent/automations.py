@@ -30,6 +30,7 @@ from enum import StrEnum
 from uuid import uuid4
 
 from pr_backend_core.api.edit_version import edit_etag, ensure_edit_version
+from pr_backend_core.input_text import check_name_chars
 from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
 from app.features.agent import builtin_runtime
@@ -150,6 +151,12 @@ class AutomationInput(BaseModel):
         if not value.strip():
             raise ValueError("空白だけにはできません。")
         return value.strip()
+
+
+class AutomationRequest(AutomationInput):
+    """API の入力。名前の文字は、保存済みの定義を読むときには調べない（#7988）。"""
+
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
 
 
 class Automation(AutomationInput):

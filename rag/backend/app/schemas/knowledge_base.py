@@ -2,6 +2,7 @@
 
 from enum import StrEnum
 
+from pr_backend_core.input_text import check_name_chars, check_text_chars
 from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, Field, field_validator
 
@@ -85,6 +86,9 @@ class KnowledgeBaseCreateRequest(BaseModel):
         json_schema_extra={"deprecated": True},
     )
 
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
+    _description_chars = field_validator("description", mode="before")(check_text_chars)
+
     @field_validator("name")
     @classmethod
     def normalize_name(cls, value: str) -> str:
@@ -117,6 +121,9 @@ class KnowledgeBaseUpdateRequest(BaseModel):
         ),
         json_schema_extra={"deprecated": True},
     )
+
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
+    _description_chars = field_validator("description", mode="before")(check_text_chars)
 
     @field_validator("name")
     @classmethod

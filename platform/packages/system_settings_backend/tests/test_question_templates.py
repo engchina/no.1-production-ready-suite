@@ -238,6 +238,8 @@ def test_word_and_csv_without_rows(api: _Api) -> None:
     [
         {"name": "  "},
         {"name": "改行\n入り"},
+        {"name": "見えない\u200b文字"},
+        {"description": "制御\x07文字"},
         {"body": " \n"},
         {"body": "制御\x07文字"},
         {"body": "あ" * 4001},

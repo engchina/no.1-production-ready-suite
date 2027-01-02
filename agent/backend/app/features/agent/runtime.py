@@ -34,6 +34,7 @@ from pr_backend_core.chat_history import ChatHistoryTurn
 from pr_backend_core.chat_history_search import ChatHistoryMatch, chat_history_match
 from pr_backend_core.chat_history_window import ChatHistoryPage
 from pr_backend_core.chat_progress import ChatProgressStepDetails
+from pr_backend_core.input_text import check_name_chars, check_text_chars
 from pr_backend_core.observability.mcp_trace import operation_trace_parent
 from pr_backend_core.observability.tracing import (
     SpanUpdate,
@@ -612,6 +613,10 @@ class AgentProfileCreate(AgentProfile):
     保存・応答は `AgentProfile`（保存済みの旧い項目は読むときに無視する）。
     """
 
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
+    _description_chars = field_validator("description", mode="before")(check_text_chars)
+    _instructions_chars = field_validator("instructions", mode="before")(check_text_chars)
+
     @model_validator(mode="before")
     @classmethod
     def _reject_direct_tool_fields(cls, value: Any) -> Any:
@@ -632,6 +637,10 @@ class AgentProfilePatch(BaseModel):
     output_fields: list[AgentOutputField] | None = None
     output_contract: ReportOutputContract | None = None
     enabled: bool | None = None
+
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
+    _description_chars = field_validator("description", mode="before")(check_text_chars)
+    _instructions_chars = field_validator("instructions", mode="before")(check_text_chars)
 
     @model_validator(mode="before")
     @classmethod
@@ -1100,7 +1109,7 @@ class ThreadUpdateRequest(BaseModel):
     @field_validator("title", mode="before")
     @classmethod
     def _strip_title(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
+        return check_name_chars(value.strip()) if isinstance(value, str) else value
 
 
 class ThreadSummary(BaseModel):

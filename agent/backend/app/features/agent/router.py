@@ -58,6 +58,7 @@ from pr_backend_core.chat_history_window import (
 )
 from pr_backend_core.chat_progress import CHAT_PROGRESS_SSE_HEADERS
 from pr_backend_core.file_review import FileReviewView, selection_limit_message
+from pr_backend_core.input_text import check_name_chars, check_text_chars
 from pr_backend_core.llm_request_params_httpx import asend_dropping_parameters
 from pr_backend_core.logging import safe_exception_fields
 from pr_backend_core.observability.audit_target import set_audit_target
@@ -148,7 +149,7 @@ from app.features.agent.automations import (
     Automation,
     AutomationDetail,
     AutomationFired,
-    AutomationInput,
+    AutomationRequest,
     AutomationsData,
     AutomationToolCheck,
     AutomationView,
@@ -223,6 +224,7 @@ from app.features.agent.evaluation import (
     EvaluationSetFromTemplateRequest,
     EvaluationSetFullError,
     EvaluationSetInput,
+    EvaluationSetRequest,
     EvaluationSetsData,
     EvaluationSetView,
     EvaluationSummary,
@@ -560,6 +562,8 @@ class McpConnectionPatch(BaseModel):
     # ツールの注釈（readOnlyHint）を既定の判定に使うか（#1832。標準の接続は常に使う）。
     trust_tool_annotations: bool | None = None
 
+    _label_chars = field_validator("label", mode="before")(check_name_chars)
+
     @field_validator("timeout_seconds")
     @classmethod
     def _validate_timeout(cls, value: float | None) -> float | None:
@@ -620,6 +624,10 @@ class AgentSkillCreate(BaseModel):
     enabled: bool = True
     tags: list[str] = Field(default_factory=list)
 
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
+    _description_chars = field_validator("description", mode="before")(check_text_chars)
+    _instructions_chars = field_validator("instructions", mode="before")(check_text_chars)
+
 
 class AgentSkillPatch(BaseModel):
     name: str | None = None
@@ -628,6 +636,10 @@ class AgentSkillPatch(BaseModel):
     mcp_requirements: list[SkillMcpRequirement] | None = None
     enabled: bool | None = None
     tags: list[str] | None = None
+
+    _name_chars = field_validator("name", mode="before")(check_name_chars)
+    _description_chars = field_validator("description", mode="before")(check_text_chars)
+    _instructions_chars = field_validator("instructions", mode="before")(check_text_chars)
 
 
 class ToolPolicySettings(BaseModel):
@@ -3000,7 +3012,7 @@ async def automation_approval_tools(
 
 @router.post("/automations", response_model=ApiResponse[AutomationView])
 async def create_automation(
-    payload: AutomationInput,
+    payload: AutomationRequest,
     request: Request,
     _: None = Depends(require_admin),
 ) -> ApiResponse[AutomationView]:
@@ -3031,7 +3043,7 @@ async def get_automation(automation_id: str, request: Request) -> ApiResponse[Au
 @router.put("/automations/{automation_id}", response_model=ApiResponse[AutomationView])
 async def update_automation(
     automation_id: str,
-    payload: AutomationInput,
+    payload: AutomationRequest,
     request: Request,
     if_match: IfMatchHeader = None,
     _: None = Depends(require_admin),
@@ -3287,7 +3299,7 @@ async def parse_evaluation_cases(
 
 @router.post("/evaluation-sets", response_model=ApiResponse[EvaluationSetView])
 async def create_evaluation_set(
-    payload: EvaluationSetInput, request: Request
+    payload: EvaluationSetRequest, request: Request
 ) -> ApiResponse[EvaluationSetView]:
     _require_evaluable_agent(request, payload.agent_id)
     _require_case_sources(payload.cases, payload.agent_id)
@@ -3305,7 +3317,7 @@ async def get_evaluation_set(set_id: str, request: Request) -> ApiResponse[Evalu
 
 @router.put("/evaluation-sets/{set_id}", response_model=ApiResponse[EvaluationSetView])
 async def update_evaluation_set(
-    set_id: str, payload: EvaluationSetInput, request: Request, if_match: IfMatchHeader = None
+    set_id: str, payload: EvaluationSetRequest, request: Request, if_match: IfMatchHeader = None
 ) -> ApiResponse[EvaluationSetView]:
     """評価セットを編集する。編集を始めたときの版を求める（#7588）。"""
     expected_etag = require_if_match(if_match)

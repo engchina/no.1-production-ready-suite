@@ -16,6 +16,7 @@ import string
 from datetime import datetime
 from typing import Literal
 
+from pr_backend_core.input_text import check_name_chars, check_text_chars
 from pr_backend_core.timezones import UtcDatetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -75,12 +76,28 @@ def _require_role_ids(value: list[str]) -> list[str]:
     return normalized
 
 
+def _check_user_display_name(value: object) -> object:
+    """表示名の空白だけを、DB のエラー（500）にせずここで断る（#7988）。"""
+    if isinstance(value, str) and not value.strip():
+        raise ValueError("表示名を入力してください。")
+    return check_name_chars(value)
+
+
+def _check_role_display_name(value: object) -> object:
+    """ロール名の空白だけを、DB のエラー（500）にせずここで断る（#7988）。"""
+    if isinstance(value, str) and not value.strip():
+        raise ValueError("ロール名を入力してください。")
+    return check_name_chars(value)
+
+
 class UserCreateRequest(BaseModel):
     login_user_id: str = Field(min_length=1, max_length=64)
     display_name: str = Field(min_length=1, max_length=256)
     # 省略時も既定値を検証して「ロールを選択してください。」を返す（validate_default）。
     role_ids: list[str] = Field(default_factory=list, validate_default=True)
     temporary_password: str | None = Field(default=None, max_length=256)
+
+    _display_name = field_validator("display_name", mode="before")(_check_user_display_name)
 
     @field_validator("role_ids")
     @classmethod
@@ -102,6 +119,8 @@ class UserUpdateRequest(BaseModel):
     status: str
     # 省略時も既定値を検証して「ロールを選択してください。」を返す（validate_default）。
     role_ids: list[str] = Field(default_factory=list, validate_default=True)
+
+    _display_name = field_validator("display_name", mode="before")(_check_user_display_name)
 
     @field_validator("role_ids")
     @classmethod
@@ -135,6 +154,9 @@ class RoleCreateRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=256)
     description: str = Field(default="", max_length=1000)
 
+    _display_name = field_validator("display_name", mode="before")(_check_role_display_name)
+    _description_chars = field_validator("description", mode="before")(check_text_chars)
+
     @field_validator("role_code")
     @classmethod
     def normalize_role_code(cls, value: str) -> str:
@@ -156,6 +178,9 @@ class RoleUpdateRequest(BaseModel):
     version: int = Field(ge=1)
     display_name: str = Field(min_length=1, max_length=256)
     description: str = Field(default="", max_length=1000)
+
+    _display_name = field_validator("display_name", mode="before")(_check_role_display_name)
+    _description_chars = field_validator("description", mode="before")(check_text_chars)
 
 
 # ---- response ----
