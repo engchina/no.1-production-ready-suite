@@ -1,10 +1,10 @@
 ---
 title: "共有 UI の部品の参照: 根拠・原文のプレビュー"
-version: 1.2.0
+version: 1.3.0
 status: approved
 owner: platform
 created: 2026-12-07
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # 共有 UI の部品の参照: 根拠・原文のプレビュー

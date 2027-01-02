@@ -1,6 +1,6 @@
 ---
 title: "回答フロー・親子階層・解析の仕様と設定"
-version: 2.1.0
+version: 2.1.1
 status: approved
 owner: rag
 created: 2026-09-25

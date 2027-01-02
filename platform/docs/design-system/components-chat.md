@@ -1,6 +1,6 @@
 ---
 title: "共有 UI の部品の参照: チャット"
-version: 3.3.0
+version: 3.4.0
 status: approved
 owner: platform
 created: 2026-12-07
