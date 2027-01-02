@@ -302,6 +302,13 @@ export type EvaluationTarget = "published" | "draft";
 /** 評価した版（版の番号か "draft"。#810 より前の評価は null）。 */
 export type EvaluatedAgentVersion = number | "draft" | null;
 
+/** Excel から読んだ評価ケース。`error_count` は誤りの総数で、`errors` は先頭の一部。 */
+export interface EvaluationCasesData {
+  cases: (Required<EvaluationCase> & EvaluationCaseLabels)[];
+  errors: { row: number; column: string; message: string }[];
+  error_count: number;
+}
+
 /** 評価セット（業務 Agent ごとに保存する評価ケースの集まり。#776）。 */
 export interface EvaluationSetInput {
   agent_id: string;
@@ -1420,14 +1427,11 @@ export const agentApi = {
     }),
   deleteEvaluationSet: (setId: string) =>
     request<null>(`/api/evaluation-sets/${encodeURIComponent(setId)}`, { method: "DELETE" }),
-  /** Excel の評価ケースを読む（保存しない）。 */
+  /** Excel の評価ケースを読む（保存しない）。行の誤りは `errors` で返り、そのとき `cases` は空。 */
   parseEvaluationCasesXlsx: (file: File) => {
     const body = new FormData();
     body.append("file", file);
-    return request<{ cases: (Required<EvaluationCase> & EvaluationCaseLabels)[] }>("/api/evaluation-sets/parse-xlsx", {
-      method: "POST",
-      body,
-    });
+    return request<EvaluationCasesData>("/api/evaluation-sets/parse-xlsx", { method: "POST", body });
   },
   downloadEvaluationTemplate: () => requestBlob("/api/evaluation-sets/template.xlsx"),
   downloadEvaluationSetXlsx: (setId: string) =>
