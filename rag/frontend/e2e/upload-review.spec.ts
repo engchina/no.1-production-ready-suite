@@ -456,6 +456,44 @@ test("アップロードの画面にいる間に終わったら通知しない�
   await expect(page.getByRole("button", { name: "結果を見る" })).toHaveCount(0);
 });
 
+test("送信中に中止すると止まり、選んだファイルを残してそのまま送り直せる（#7985）", { tag: "@responsive" }, async ({ page }) => {
+  await startHeldBatch(page, Array.from({ length: 30 }, (_, index) => `file-${index}.txt`), { items: [], failed_items: [] });
+  // 送信中にスクロールしてから中止しても、結果は画面の中に出る。
+  await page.locator("#pr-main").evaluate((main) => main.scrollBy(0, 40));
+  await page.getByRole("button", { name: "中止", exact: true }).click();
+
+  await expect(page.getByText("送信を中止しました。", { exact: false })).toBeInViewport({ ratio: 0.99 });
+  await expect(page.getByTestId("upload-sending")).toHaveCount(0);
+  await expect(page.getByTestId("upload-selection-toolbar")).toContainText("全 30 件");
+  await expect(page.getByRole("button", { name: "アップロードを開始（30 件）" })).toBeFocused();
+  await expect(page.getByText("ファイルをアップロードできませんでした")).toHaveCount(0);
+  await expectNoPageOverflow(page);
+});
+
+test("2 つ目のまとまりの途中で中止すると、保存したファイルと送らなかったファイルを分けて示す（#7985）", async ({ page }) => {
+  await mockLocalAuth(page);
+  await mockUploadPage(page);
+  let calls = 0;
+  await page.route("**/api/documents/batch-upload", async (route) => {
+    calls += 1;
+    if (calls > 1) return; // 2 つ目は応答を返さない（送信の途中）。
+    const items = Array.from({ length: 50 }, (_, index) => uploadResult(`file-${index}.txt`));
+    await route.fulfill({ json: apiEnvelope({ items, failed_items: [], total_count: 50, uploaded_count: 50, failed_count: 0 }) });
+  });
+  await page.goto("/upload");
+  await page.locator('input[type="file"]').setInputFiles(Array.from({ length: 52 }, (_, index) => textFile(`file-${index}.txt`, 8)));
+  await page.getByRole("button", { name: /^アップロードを開始/ }).click();
+  await expect.poll(() => calls).toBe(2);
+  await page.getByRole("button", { name: "中止", exact: true }).click();
+
+  await expect(page.getByRole("heading", { name: "アップロード結果" })).toBeVisible();
+  await expect(page.getByTitle("file-49.txt")).toBeAttached();
+  await expect(page.getByText("送信を中止したため、送っていません。")).toHaveCount(1);
+  await expect(page.getByText("対象のファイル（2 件）")).toBeVisible();
+  await page.getByRole("button", { name: "失敗した 2 件を選び直す" }).click();
+  await expect(page.getByTestId("upload-selection-toolbar")).toContainText("全 2 件");
+});
+
 test("送信中は経過時間を示し、KB 一覧の読み込み中は Skeleton で領域を確保する", async ({ page }) => {
   await mockLocalAuth(page);
   let releaseKnowledgeBases: () => void = () => undefined;
@@ -690,6 +728,8 @@ test("送信中は送信済み / 合計のバイト数と割合を示し、送�
   await emitUploadProgress(page, bodyBytes, bodyBytes);
   await expect(bytes).toHaveText("送信済み 20 MB / 20 MB（100%）");
   await expect(page.getByTestId("upload-progress-saving")).toBeVisible();
+  // 送り終えた後は止められないので、中止を出さない（#7985）。
+  await expect(page.getByRole("button", { name: "中止", exact: true })).toHaveCount(0);
 
   releaseUpload();
   await expect(sending).toHaveCount(0);

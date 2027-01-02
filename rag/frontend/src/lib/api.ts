@@ -2490,17 +2490,19 @@ export const api = {
     knowledgeBaseIds: string[] = [],
     onUploadProgress?: (progress: UploadTransferProgress) => void,
     classification?: DocumentClassification | null,
+    signal?: AbortSignal,
   ) => {
     const form = new FormData();
     form.append("file", file);
     appendUploadFields(form, knowledgeBaseIds, classification);
-    return requestUpload<UploadResult>("/api/documents/upload", form, onUploadProgress);
+    return requestUpload<UploadResult>("/api/documents/upload", form, onUploadProgress, signal);
   },
   batchUploadDocuments: (
     files: File[],
     knowledgeBaseIds: string[] = [],
     onUploadProgress?: (progress: UploadTransferProgress) => void,
     classification?: DocumentClassification | null,
+    signal?: AbortSignal,
   ) => {
     const form = new FormData();
     for (const file of files) {
@@ -2511,6 +2513,7 @@ export const api = {
       "/api/documents/batch-upload",
       form,
       onUploadProgress,
+      signal,
     );
   },
   enqueueDocumentIngestionJob: (

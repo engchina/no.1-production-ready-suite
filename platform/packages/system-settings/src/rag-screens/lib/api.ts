@@ -1260,18 +1260,30 @@ export interface UploadTransferProgress {
  * バイト数を通知する。CSRF header・401 / 403 の認証イベント・エラーの ApiError 化は `requestEnvelope` と
  * 同じにする。大きなファイルの送信・保存は既定の 30 秒を超えるため、時間では打ち切らない（#280。途中で
  * 打ち切ると、backend では保存済みなのに画面は失敗と表示し、再送で同じ文書が二重に登録される）。
+ *
+ * `signal` で中止できるのは本文を送り終えるまで（`AbortError`）。送り終えた後は、止めてもサーバーが保存を続けるので、
+ * 中止せずに応答を待ち、保存されたかどうかを確かな結果で返す（#7985）。
  */
 export function requestUpload<T>(
   path: string,
   body: FormData,
   onUploadProgress?: (progress: UploadTransferProgress) => void,
+  signal?: AbortSignal,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    signal?.throwIfAborted();
     const xhr = new XMLHttpRequest();
     xhr.open("POST", appPath(path));
     const headers = withCsrfHeaders("POST");
     if (!headers.has("Accept")) headers.set("Accept", "application/json");
     headers.forEach((value, name) => xhr.setRequestHeader(name, value));
+    let bodySent = false;
+    xhr.upload.addEventListener("load", () => {
+      bodySent = true;
+    });
+    signal?.addEventListener("abort", () => {
+      if (!bodySent) xhr.abort();
+    }, { once: true });
     if (onUploadProgress) {
       xhr.upload.addEventListener("progress", (event) => {
         if (event.lengthComputable && event.total > 0) {

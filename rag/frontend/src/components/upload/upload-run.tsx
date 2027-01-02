@@ -11,7 +11,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import type { BatchUploadResult, DocumentClassification, UploadResult } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { useBatchUploadDocuments, useUploadDocument } from "@/lib/queries";
+import { isUploadCancelled, useBatchUploadDocuments, useUploadDocument } from "@/lib/queries";
 import { APP_ROUTES } from "@/lib/routes";
 
 /**
@@ -33,6 +33,8 @@ function useUploadRunState() {
   // 送信済み / 合計のバイト数（#306）。送信を始めるたびに 0 から数え直す。
   const [progress, setProgress] = useState<UploadProgress | null>(null);
   const [result, setResult] = useState<BatchUploadResult | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const controller = useRef<AbortController | null>(null);
   const upload = useUploadDocument();
   const batchUpload = useBatchUploadDocuments();
   const isBusy = upload.isPending || batchUpload.isPending;
@@ -107,8 +109,12 @@ function useUploadRunState() {
     const sendable = files.filter((file) => file.size <= maxUploadBytes);
     setSendingFiles(sendable);
     setProgress({ sentBytes: 0, totalBytes: totalUploadBytes(sendable) });
-    const common = { knowledgeBaseIds, classification, onProgress: setProgress };
-    const onError = () => notifyIfAway([], files.length);
+    setCancelling(false);
+    controller.current = new AbortController();
+    const common = { knowledgeBaseIds, classification, onProgress: setProgress, signal: controller.current.signal };
+    const onError = (error: unknown) => {
+      if (!isUploadCancelled(error)) notifyIfAway([], files.length);
+    };
     // 上限を超える 1 ファイルは、一括アップロードの経路で送らずに失敗として示す。
     if (files.length === 1 && sendable.length === 1) {
       upload.mutate(
@@ -124,6 +130,12 @@ function useUploadRunState() {
     batchUpload.mutate({ files, maxUploadBytes, ...common }, { onSuccess: finish, onError });
   };
 
+  /** 送信を中止する（#7985）。送り終えたまとまりがあれば、その保存の結果を待ってから終わる。 */
+  const cancel = () => {
+    setCancelling(true);
+    controller.current?.abort();
+  };
+
   return {
     selectedFiles,
     setSelectedFiles,
@@ -137,7 +149,9 @@ function useUploadRunState() {
     result,
     error: upload.error ?? batchUpload.error,
     isBusy,
+    cancelling,
     start,
+    cancel,
     reset,
   };
 }

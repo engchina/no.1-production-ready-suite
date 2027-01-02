@@ -838,7 +838,12 @@ export function useDeleteDocument() {
   });
 }
 
-/** ファイルアップロード。成功時に一覧を無効化。 */
+/** 1 件も送り終えないうちに、利用者が送信を中止した（#7985）。 */
+export function isUploadCancelled(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+/** ファイルアップロード。失敗・中止でも、サーバーが保存したものがあれば一覧に出す。 */
 export function useUploadDocument() {
   const qc = useQueryClient();
   return useMutation({
@@ -847,6 +852,7 @@ export function useUploadDocument() {
       knowledgeBaseIds = [],
       classification,
       onProgress,
+      signal,
     }: {
       file: File;
       knowledgeBaseIds?: string[];
@@ -854,14 +860,16 @@ export function useUploadDocument() {
       classification?: DocumentClassification | null;
       /** 送信の進み具合（送信済み / 合計のバイト数。#306）。 */
       onProgress?: (progress: UploadProgress) => void;
+      signal?: AbortSignal;
     }) =>
       api.uploadDocument(
         file,
         knowledgeBaseIds,
         (transfer) => onProgress?.(uploadProgressOf(0, file.size, transfer, file.size)),
         classification,
+        signal,
       ),
-    onSuccess: () => {
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ["documents"] });
       qc.invalidateQueries({ queryKey: ["knowledge-bases"] });
     },
@@ -875,6 +883,9 @@ export function useUploadDocument() {
  * 413 にならないように）、上限を超えるファイルは送らずに失敗として返す（#280）。途中のまとまりが
  * 失敗しても、それまでに保存できたファイルの結果は残す。認証切れ・権限なしは中断して投げ直す。
  * 送信の進み具合は、送るファイル全体のバイト数に対する送信済みのバイト数で通知する（#306）。
+ *
+ * `signal` で中止すると、送っている途中のまとまりを止めて残りを送らず、送らなかったファイルを失敗として返す（#7985）。
+ * 1 つのまとまりも終わっていなければ `AbortError` を投げる（`isUploadCancelled`）。
  */
 export function useBatchUploadDocuments() {
   const qc = useQueryClient();
@@ -885,6 +896,7 @@ export function useBatchUploadDocuments() {
       classification,
       maxUploadBytes,
       onProgress,
+      signal,
     }: {
       files: File[];
       knowledgeBaseIds?: string[];
@@ -894,6 +906,7 @@ export function useBatchUploadDocuments() {
       maxUploadBytes: number;
       /** 送信の進み具合（送信済み / 合計のバイト数。#306）。 */
       onProgress?: (progress: UploadProgress) => void;
+      signal?: AbortSignal;
     }): Promise<BatchUploadResult> => {
       const { groups, oversized } = planUploadRequests(files, maxUploadBytes);
       const results: BatchUploadResult[] = [];
@@ -906,7 +919,14 @@ export function useBatchUploadDocuments() {
       );
       const totalBytes = totalUploadBytes(groups.flat());
       let doneBytes = 0;
+      let finishedGroups = 0;
+      const notSent = (group: File[]) =>
+        group.map((file) => failedUploadItem(file, 0, t("upload.cancelled.notSent")));
       for (const group of groups) {
+        if (signal?.aborted) {
+          failed.push(...notSent(group));
+          continue;
+        }
         const groupBytes = totalUploadBytes(group);
         try {
           results.push(
@@ -915,15 +935,23 @@ export function useBatchUploadDocuments() {
               knowledgeBaseIds,
               (transfer) => onProgress?.(uploadProgressOf(doneBytes, groupBytes, transfer, totalBytes)),
               classification,
+              signal,
             ),
           );
+          finishedGroups += 1;
         } catch (error) {
+          if (isUploadCancelled(error)) {
+            if (finishedGroups === 0) throw error;
+            failed.push(...notSent(group));
+            continue;
+          }
           if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
             throw error;
           }
           const status = error instanceof ApiError ? error.status : 0;
           const message = uploadErrorMessage(error);
           failed.push(...group.map((file) => failedUploadItem(file, status, message)));
+          finishedGroups += 1;
         } finally {
           // 失敗したまとまりも「送信を終えた」量として数え、進み具合を後戻りさせない。
           doneBytes += groupBytes;
@@ -932,7 +960,7 @@ export function useBatchUploadDocuments() {
       }
       return mergeBatchUploadResults(results, failed);
     },
-    onSuccess: () => {
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ["documents"] });
       qc.invalidateQueries({ queryKey: ["knowledge-bases"] });
     },

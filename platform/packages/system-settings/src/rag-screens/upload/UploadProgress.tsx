@@ -1,5 +1,5 @@
-import { MessageText, ProcessingIndicator } from "@production-ready/ui";
-import { ArrowUpCircle, CheckCircle2, Clock3 } from "lucide-react";
+import { Button, MessageText, ProcessingIndicator } from "@production-ready/ui";
+import { ArrowUpCircle, CheckCircle2, CircleStop, Clock3 } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { t } from "../lib/i18n";
@@ -22,6 +22,8 @@ export function UploadSendingState({
   files = [],
   progress,
   note,
+  onCancel,
+  cancelling = false,
 }: {
   fileCount: number;
   /** 送るファイル（送る順。上限を超えて送らないファイルは除く）。 */
@@ -29,6 +31,10 @@ export function UploadSendingState({
   progress: UploadProgress | null;
   /** 送っている間の案内（画面を離れたときの扱いなど）。送り終えたら、保存を待っている案内に替わる。 */
   note?: string;
+  /** 送信の中止（#7985）。全体を送り終えた後は、サーバーが保存を続けて止められないので出さない。 */
+  onCancel?: () => void;
+  /** 中止を押した後、送り終えた分の保存の結果を待っている。 */
+  cancelling?: boolean;
 }) {
   // 押した「アップロードを開始」はこの表示と入れ替わって消えるので、フォーカスを受け取る（#7971）。
   const rootRef = useRef<HTMLDivElement>(null);
@@ -53,12 +59,30 @@ export function UploadSendingState({
       className="grid min-w-0 gap-action rounded-md"
       data-testid="upload-sending"
     >
-      <ProcessingIndicator
-        active
-        placement="action"
-        label={t("upload.uploading", { count: fileCount })}
-        testId="upload-processing"
-      />
+      <div className="flex min-w-0 flex-col gap-action sm:flex-row sm:items-center">
+        <div className="min-w-0 sm:flex-1">
+          <ProcessingIndicator
+            active
+            placement="action"
+            label={t("upload.uploading", { count: fileCount })}
+            testId="upload-processing"
+          />
+        </div>
+        {onCancel && percent < 100 ? (
+          <Button
+            type="button"
+            variant="secondary"
+            tone="danger"
+            icon={CircleStop}
+            loading={cancelling}
+            disabled={cancelling}
+            onClick={onCancel}
+            className="self-start sm:self-auto"
+          >
+            {t("upload.progress.cancel")}
+          </Button>
+        ) : null}
+      </div>
       {hasBytes ? (
         <div className="grid min-w-0 gap-action" data-testid="upload-progress">
           <div

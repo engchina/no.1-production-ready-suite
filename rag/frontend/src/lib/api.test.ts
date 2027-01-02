@@ -1355,6 +1355,14 @@ class FakeXhr {
     for (const listener of this.listeners.load ?? []) listener({});
   }
 
+  finishSending() {
+    for (const listener of this.uploadListeners.load ?? []) listener({} as never);
+  }
+
+  abort() {
+    for (const listener of this.listeners.abort ?? []) listener({});
+  }
+
   failNetwork() {
     for (const listener of this.listeners.error ?? []) listener({});
   }
@@ -1442,6 +1450,24 @@ describe("文書アップロードの送信（XHR）", () => {
     expect(xhr.requestHeaders["x-csrf-token"]).toBe("token-123");
     // FormData の boundary はブラウザが付けるため Content-Type は指定しない。
     expect(xhr.requestHeaders).not.toHaveProperty("content-type");
+  });
+
+  it("送り終える前の中止は、送信を止める", async () => {
+    stubXhr();
+    const controller = new AbortController();
+    const pending = api.uploadDocument(new File(["test"], "policy.txt"), [], undefined, null, controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("送り終えた後の中止は止めず、保存の結果を返す", async () => {
+    stubXhr();
+    const controller = new AbortController();
+    const pending = api.uploadDocument(new File(["test"], "policy.txt"), [], undefined, null, controller.signal);
+    lastXhr().finishSending();
+    controller.abort();
+    lastXhr().respond(200, { data: uploadResult, error_messages: [], warning_messages: [] });
+    await expect(pending).resolves.toMatchObject({ id: "doc-1" });
   });
 
   it("既定の API タイムアウトを過ぎても送信を打ち切らない", async () => {

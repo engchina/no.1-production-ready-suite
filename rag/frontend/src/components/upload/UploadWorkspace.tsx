@@ -2,6 +2,7 @@
 
 import {
   ActionResultRegion,
+  Banner,
   MessageText,
   PageBody,
   PageHeader,
@@ -53,6 +54,7 @@ import {
   type UploadStorageSettingsData,
 } from "@/lib/api";
 import {
+  isUploadCancelled,
   uploadErrorMessage,
   useKnowledgeBaseChoices,
   useUploadPolicy,
@@ -191,12 +193,17 @@ export function UploadWorkspace() {
                 files={run.sendingFiles}
                 progress={run.progress}
                 note={t("upload.leaveNote")}
+                onCancel={run.cancel}
+                cancelling={run.cancelling}
               />
             ) : null}
             {/* 失敗が画面の外に出たら、見える位置まで最小限動かす（#7971。messaging.md §10.1）。 */}
             <div id={UPLOAD_RESULT_ID} className="empty:hidden">
-              <ActionResultRegion loading={isBusy} operationKey="upload" preserveHeight={false} testId="upload-result">
-                {error ? (
+              {/* 送信中にスクロールしていても、中止の結果は押した後の操作として見える位置に出す（#7985）。 */}
+              <ActionResultRegion loading={isBusy} operationKey={run.cancelling ? "upload-cancel" : "upload"} preserveHeight={false} testId="upload-result">
+                {isUploadCancelled(error) ? (
+                  <Banner severity="info">{t("upload.cancelled")}</Banner>
+                ) : error ? (
                   <ErrorState message={uploadErrorMessage(error)} />
                 ) : failedItems.length > 0 ? (
                   <BatchUploadFailureList failedItems={failedItems} allFailed />

@@ -25,6 +25,7 @@ export const uploadJa = {
   "upload.progress.aria": "送信の進み具合",
   "upload.progress.sent": "送信済み {sent} / {total}（{percent}%）",
   "upload.progress.saving": "送信が完了しました。保存先への保存と文書の登録を待っています。",
+  "upload.progress.cancel": "中止",
   "upload.progress.files": "ファイルごとの送信状況",
   "upload.progress.fileBytes": "{sent} / {total}",
   "upload.progress.state.waiting": "待機中",
