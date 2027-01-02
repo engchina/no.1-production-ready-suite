@@ -9,7 +9,7 @@ from rag_engine.chunking.constants import _flatten_table_html
 from rag_engine.generation.answer_table import _cell
 from rag_engine.generation.evidence_cuts import _form, _lines, _markdown_tables
 from rag_engine.html_text import html_table_text
-from rag_engine.retrieval.table_header_lines import span_header_lines
+from rag_engine.retrieval.table_header_lines import _SEPARATOR_CELL, _TABLE_LINE, _cells, span_header_lines
 
 _TABLE_TAG = re.compile(r"</?(?:table|thead|tbody|tfoot|tr|t[dh]|caption|colgroup)\b[^<>]*>", re.IGNORECASE)
 # colspan は文書由来の値なので、空のセルを足す数に上限を置く。
@@ -19,6 +19,9 @@ _MARKDOWN_HEADING_MARK = re.compile(r"#{1,6}\s+\S")
 # JSON の文書の字句（文字列の引用符・括弧）。文書の本文の文としては出ない記号だけを見る。
 _JSON_DOCUMENT_SUFFIX = ".json"
 _JSON_PUNCTUATION = re.compile(r'["{}\[\]]')
+
+# 引用の中の行の境目（改行と、離れた行をつないだ ` … `）。
+_QUOTE_BREAK = re.compile(r"(\n| … )")
 
 
 def _is_section_heading(line: str, section_path: frozenset[str]) -> bool:
@@ -62,3 +65,32 @@ def table_html_as_rows(text: str) -> str:
         return _flatten_table_html(text)
     rows = "".join("| " + " | ".join(_cell(cell) for cell in part) + " |" if isinstance(part, tuple) else part for part in parsed.parts)
     return re.sub(r"\n\s*\n", "\n", rows).strip()
+
+
+def markdown_table_quote_as_text(quote: str, source_text: str) -> str:
+    """「参考情報」の引用の Markdown の表の行を、「セル / セル」の平文にする（#7682）。表示だけに使う。
+
+    引用は行の途中から始まることも、外側の縦線を落としていることもあるので、根拠の本文の表の行に含まれるかで
+    見分ける（本文の文の中の縦線は変えない）。区切りの行は除き、続いた行の間は ``; `` にする（セルの ``/`` と
+    行の境目を見分けるため）。表の行が無ければ引用をそのまま返す。
+    """
+    if "|" not in quote:
+        return quote
+    source_rows = [line for line in source_text.split("\n") if _TABLE_LINE.match(line)]
+    out: list[str] = []
+    after_row = False
+    gap = ""
+    for index, piece in enumerate(_QUOTE_BREAK.split(quote)):
+        if index % 2:
+            gap = gap or piece
+            continue
+        value = piece.strip()
+        cells = _cells(value)
+        is_row = "|" in value and (_TABLE_LINE.match(value) is not None or any(value in line for line in source_rows))
+        if is_row and all(_SEPARATOR_CELL.fullmatch(cell) for cell in cells):
+            continue
+        if out:
+            out.append("; " if is_row and after_row and gap == "\n" else gap)
+        out.append(" / ".join(cells) if is_row else piece)
+        after_row, gap = is_row, ""
+    return "".join(out)
