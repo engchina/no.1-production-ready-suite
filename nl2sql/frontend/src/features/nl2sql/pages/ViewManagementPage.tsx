@@ -1,13 +1,6 @@
 import { WarningsBanner } from "@/components/WarningsBanner";
-import {
-  useWorkspaceState,
-  useWorkspaceRevalidation,
-  useResetExecutionConsent,
-  useWorkspaceActive,
-  useWorkspaceUrlSelection,
-} from "@production-ready/system-settings/sql-screens/components/WorkspaceState";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Code2, Download, Eye, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Eye, RefreshCw, Sparkles } from "lucide-react";
 
 import {
   CodeBlock,
@@ -16,72 +9,20 @@ import {
   Banner,
   Button,
   Disclosure,
-  toast,
   StatusBadge,
-  PageHeader,
-  PageBody,
   ContentActionBar,
-  ProcessingIndicator,
-  REFRESH_REVEAL_DELAY_MS,
   Skeleton,
   TextareaField,
   TimedLoadingState,
-  useActionPending,
-  type EntityAction,
-  matchesQuery,
 } from "@production-ready/ui";
 
-import { OperationErrorBanner, RetryPageNotice } from "@production-ready/system-settings/sql-screens/components/page-notice";
-import { apiFetch, apiPost, isTimeoutError } from "@/lib/api";
-import { formatDateTime } from "@production-ready/system-settings/sql-screens/lib/format";
+import { apiPost } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { useValuesChanged } from "@production-ready/system-settings/sql-screens/lib/render-sync";
-import { listLoadMoreErrorMessage } from "@production-ready/system-settings/sql-screens/lib/load-more-error";
-import { API_TIMEOUT_MS, requestTimeoutSeconds } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
-import {
-  DbObjectDetailPanel,
-  DbObjectHeaderBadges,
-  DbObjectListDetail,
-  DbObjectManagementPanelShell,
-  DbObjectStepIndicator,
-  DropDbObjectDialog,
-  formatDbObjectName,
-  compareDbObjectSortValues,
-  dbObjectSortValue,
-  parseDbAdminObjectTarget,
-  type DbObjectDetailTab,
-  type DbObjectOwnerPrefix,
-  type DbObjectSortState,
-} from "../components/DbObjectManagementShared";
-import { StatementRunnerCard, downloadBlob, type DbAdminOperationFailure } from "../components/DbAdminShared";
-import type {
-  DbAdminExecuteData,
-  DbAdminJoinWhereData,
-  DbAdminJoinWherePromptProfile,
-  DbAdminObjectDetail,
-  DbAdminObjectSummary,
-} from "../types";
-import { useDbAdminObjects } from "../incrementalQueries";
-import { useSchemaRefreshCoordinator } from "@production-ready/system-settings/sql-screens/SchemaRefreshCoordinator";
-import {
-  SchemaRefreshHeaderStatus,
-  SchemaRefreshProcessing,
-  SchemaSyncNotice,
-} from "../components/SchemaRefreshFeedback";
-import { useMutationSchemaSync } from "../useMutationSchemaSync";
-import { dbAdminObjectCountsFromPage } from "../dbAdminObjectCounts";
-import { useDbObjectDetailRequest } from "../useDbObjectDetailRequest";
+import { DbObjectManagementPage } from "../components/DbObjectManagementPage";
+import { formatDbObjectName } from "../components/DbObjectManagementShared";
+import type { DbAdminJoinWhereData, DbAdminJoinWherePromptProfile, DbAdminObjectDetail } from "../types";
+import { useDbObjectManagement } from "../useDbObjectManagement";
 
-/** ヘッダーの「DB 構造を再取得」の起点（SchemaRefreshCoordinator の start(origin)。#821）。 */
-const VIEW_SCHEMA_REFRESH_HEADER = "view-management-header";
-/** 一覧の操作（削除）の後の、ページの先頭の案内の「DB 構造を再取得」の起点（#2031）。 */
-const VIEW_SCHEMA_REFRESH_NOTICE = "view-management-notice";
-/** 作成の結果の直下の案内の「DB 構造を再取得」の起点（#2031）。 */
-const VIEW_CREATE_SCHEMA_REFRESH_NOTICE = "view-management-create-notice";
-
-type ActiveView = "list" | "create";
-
-const VIEW_MANAGEMENT_ID = "view-management";
 const JOIN_WHERE_PROMPT_PROFILE: DbAdminJoinWherePromptProfile = "sql_structure";
 const JOIN_WHERE_OUTPUT_SCOPE_KEYS = ["join", "where", "structure"] as const;
 
@@ -273,144 +214,35 @@ function ViewJoinWherePanel({
   );
 }
 
-function objectListErrorMessage(error: unknown, fallbackKey: Parameters<typeof t>[0]) {
-  if (isTimeoutError(error)) {
-    return t("dataMgmt.objectList.timeout", {
-      seconds: requestTimeoutSeconds(API_TIMEOUT_MS.interactiveList),
-    });
-  }
-  return apiErrorMessage(error, t(fallbackKey));
-}
-
 export function ViewManagementPage() {
-  useWorkspaceRevalidation();
-  const [detailTab, setDetailTab] = useWorkspaceState<DbObjectDetailTab>("detailTab", "columns");
-  const [activeView, setActiveView] = useWorkspaceState<ActiveView>("activeView", "list");
-  const [viewSearch, setViewSearch] = useWorkspaceState("viewSearch", "");
-  const [viewOwnerPrefix, setViewOwnerPrefix] = useWorkspaceState<DbObjectOwnerPrefix>("viewOwnerPrefix", "");
-  const [viewSort, setViewSort] = useWorkspaceState<DbObjectSortState>("viewSort", { key: "name", direction: "asc" });
-  const [dropTargetName, setDropTargetName] = useState("");
-  const [dropConfirmation, setDropConfirmation] = useState("");
-  const [dropFailure, setDropFailure] = useState<DbAdminOperationFailure | null>(null);
-  useResetExecutionConsent(() => { setDropConfirmation(""); setDropTargetName(""); }, "");
+  // 進行中の操作（出力・削除・条件の抽出）の名前。同時に 1 つだけ。
+  const [operation, setOperation] = useState("");
   const [joinWhere, setJoinWhere] = useState<DbAdminJoinWhereData | null>(null);
+  const [joinWhereError, setJoinWhereError] = useState("");
   const joinWhereRequest = useRef(0);
   useEffect(() => () => { joinWhereRequest.current += 1; }, []);
-  const [loading, setLoading] = useState("");
-  // ヘッダーの「最新情報を取得」を押した取り直しの間だけ true（検索・絞り込み・他の操作の後の取り直しでは回さない。#819）。
-  const manualRefresh = useActionPending();
-  // 失敗の案内の「再試行」。案内を残したまま押したボタンだけを回し、進行は案内の中に出す（#2034）。
-  const noticeRetry = useActionPending();
-  // ページ先頭の案内は、一覧の読み込みの失敗だけ（「再試行」は一覧の取り直し。#2034）。
-  const [message, setMessage] = useState("");
-  // 行・詳細の操作（列情報の出力）の失敗。起点（詳細の操作の行の直下・一覧の表の直上）に出し、ページ先頭の案内へ
-  // 送らない（messaging.md §10.1。#6213）。
-  const [exportError, setExportError] = useState<unknown>(null);
-  const [joinWhereError, setJoinWhereError] = useState("");
   const autoJoinWhereDdlName = useRef("");
-  const sharedSchemaRefresh = useSchemaRefreshCoordinator();
-  // 検索語・所有者の接頭辞は SearchField が確定した値（入力が止まって 300ms・Enter・消去。IME の変換中は
-  // 確定しない）なので、ここでは遅延させずにそのまま問い合わせに使う（#535）。
-  const viewObjectsQuery = useDbAdminObjects(
-    viewSearch,
-    "view",
-    "all",
-    viewOwnerPrefix,
-    "name_comment"
-  );
-  const schemaRefreshing = sharedSchemaRefresh.isRefreshing;
-  const headerSchemaRefreshStarting = sharedSchemaRefresh.startingOrigin === VIEW_SCHEMA_REFRESH_HEADER;
-  const viewItems = useMemo(
-    () => (viewObjectsQuery.data?.pages ?? []).flatMap((page) => page.items),
-    [viewObjectsQuery.data]
-  );
-  const firstViewPage = viewObjectsQuery.data?.pages[0];
-  const totalViewCount = dbAdminObjectCountsFromPage(firstViewPage, viewItems).totalCount;
-  // 絞り込む前の全件（「N 件（全 M 件）」の M。#1891）。絞り込みの無いときは上の問い合わせと同じ queryKey なので
-  // キャッシュを共有し、追加の要求は出ない。
-  const allViewObjectsQuery = useDbAdminObjects("", "view", "all", "", "name_comment");
-  const unfilteredViewCount = allViewObjectsQuery.data
-    ? dbAdminObjectCountsFromPage(
-        allViewObjectsQuery.data.pages[0],
-        allViewObjectsQuery.data.pages.flatMap((page) => page.items)
-      ).totalCount
-    : undefined;
-  const detailRequest = useDbObjectDetailRequest({
+  const management = useDbObjectManagement({
+    kind: "view",
     collectionPath: "/api/nl2sql/db-admin/views",
-    loadErrorMessage: t("viewMgmt.error.detail"),
-    timeoutErrorMessage: t("dbAdmin.detail.timeout", {
-      seconds: requestTimeoutSeconds(API_TIMEOUT_MS.interactiveDetail),
-    }),
+    dropPath: "/api/nl2sql/db-admin/drop-view",
+    listErrorKey: "viewMgmt.error.load",
+    detailError: t("viewMgmt.error.detail"),
+    exportError: t("viewMgmt.error.export"),
+    dropSuccess: (name) => t("viewMgmt.drop.success", { name }),
+    operation,
+    setOperation,
+    // 抽出の途中なら止め、前のビューの抽出の結果と失敗を消す（messaging.md §10.4）。
+    onDetailRestart: () => {
+      joinWhereRequest.current += 1;
+      setOperation((current) => current === "join-where" ? "" : current);
+      autoJoinWhereDdlName.current = "";
+      setJoinWhere(null);
+      setJoinWhereError("");
+    },
   });
-  const {
-    detail,
-    ddlLoading: detailDdlLoading,
-    ddlError: detailDdlError,
-    loadDdl: loadDetailDdl,
-    clear: clearDetail,
-  } = detailRequest;
-  // 選んだビューは URL の `?view=` が唯一の情報源（#2281）。先頭の行を自動で選ばない。
-  // 全幅の一覧 → 全幅の詳細（#4645）なので、幅に関わらず 1 ペイン。
-  const selection = useWorkspaceUrlSelection("view", { singlePane: true });
-  const selectedViewName = selection.selectedId ?? "";
-  // 別の対象を開く・一覧へ戻ると、前の対象の操作の失敗を消す（結果は起点の対象の所にだけ残す）。
-  if (useValuesChanged([selectedViewName]) && exportError) setExportError(null);
-
-  const fetchDetail = async (name: string) => {
-    joinWhereRequest.current += 1;
-    setLoading((current) => current === "join-where" ? "" : current);
-    autoJoinWhereDdlName.current = "";
-    setDetailTab("columns");
-    setJoinWhere(null);
-    // 別のビューを選んだら、前のビューの抽出の失敗を消す（messaging.md §10.4）。
-    setJoinWhereError("");
-    await detailRequest.load(name);
-  };
-
-  // DDL は重い GET_DDL を伴うため列タブでは取得せず、DDL タブ初回表示時に後追いで取得する。
-  const handleDetailTabChange = (nextTab: DbObjectDetailTab) => {
-    setDetailTab(nextTab);
-    if (nextTab !== "ddl" || !detail || detail.ddl) return;
-    void detailRequest.loadDdl(formatDbObjectName(detail));
-  };
-
-  const returnToList = () => {
-    setActiveView("list");
-    setDetailTab("columns");
-  };
-
-  // 一覧を取り直し、失敗を message に出す（message は呼び出し側で空にしておく）。
-  // state の更新は応答の callback の中だけで行う（effect からも呼ぶため）。
-  // refetch は query の observer ごとに固定の関数なので、この関数も固定になる（終端の effect の発火の条件は変わらない）。
-  const { refetch: refetchViewObjects } = viewObjectsQuery;
-  const refetchObjects = useCallback((announce = false) =>
-    refetchViewObjects().then((result) => {
-      if (result.error) {
-        setMessage(result.error instanceof Error ? result.error.message : t("viewMgmt.error.load"));
-        return;
-      }
-      // 失敗の案内の「再試行」で取り直せたら、案内を消す（#2034）。
-      setMessage("");
-      if (announce) {
-        toast.success(t("common.action.refreshed"));
-      }
-    }), [refetchViewObjects]);
-
-  const refreshObjects = async (announce = false) => {
-    setMessage("");
-    await refetchObjects(announce);
-  };
-
-  // 変更の後の DB 構造の同期。一覧の操作（削除）はページの先頭、作成は結果の直下に案内と進行を 1 か所だけ
-  // 出す。案内の中の「DB 構造を再取得」の進行は、そのボタンの直下に出す（#2031）。
-  const schemaSync = useMutationSchemaSync({
-    noticeOrigin: VIEW_SCHEMA_REFRESH_NOTICE,
-    onDone: refetchObjects,
-  });
-  const createSchemaSync = useMutationSchemaSync({
-    noticeOrigin: VIEW_CREATE_SCHEMA_REFRESH_NOTICE,
-    onDone: refetchObjects,
-  });
+  const { detailTab } = management;
+  const { detail, ddlLoading, ddlError, loadDdl } = management.detailRequest;
 
   // loadDdl は detail を deps に持つ useCallback なので、detail が変わるたびに作り直される。
   // deps を detail?.name / detail?.ddl から detail に広げても、発火の条件は元と同じ。
@@ -420,135 +252,26 @@ export function ViewManagementPage() {
       detailTab !== "joinWhere" ||
       !detail ||
       detail.ddl ||
-      detailDdlLoading ||
-      detailDdlError ||
+      ddlLoading ||
+      ddlError ||
       autoJoinWhereDdlName.current === formatDbObjectName(detail)
     ) {
       return;
     }
     autoJoinWhereDdlName.current = formatDbObjectName(detail);
-    void loadDetailDdl(formatDbObjectName(detail));
+    void loadDdl(formatDbObjectName(detail));
   }, [
     detailTab,
     detail,
-    detailDdlLoading,
-    detailDdlError,
-    loadDetailDdl,
+    ddlLoading,
+    ddlError,
+    loadDdl,
   ]);
 
-  const reloadAfterMutation = (result: {
-    schema_refresh_job_id?: string;
-    schema_refresh_required?: boolean;
-    schema_refresh_reason_code?: string;
-  }) => {
-    if (activeView === "create") createSchemaSync.track(result);
-    else schemaSync.track(result, { scope: "page" });
-    void refreshObjects();
-  };
-
-  const filteredViews = useMemo(() => {
-    const ownerPrefixKey = viewOwnerPrefix.trim().toUpperCase();
-    return viewItems
-      .filter((item) => {
-        if (ownerPrefixKey && !item.owner.toUpperCase().startsWith(ownerPrefixKey)) return false;
-        return matchesQuery(viewSearch, item.name, item.comment);
-      })
-      .sort((left, right) => {
-        return compareDbObjectSortValues(
-          dbObjectSortValue(left, viewSort.key),
-          dbObjectSortValue(right, viewSort.key),
-          viewSort.direction
-        );
-      });
-  }, [viewItems, viewOwnerPrefix, viewSearch, viewSort]);
-
-  // 選択（URL）が変わったら詳細を取り直し（抽出の結果も消す）、外れたら詳細を消す。画面が表に戻ったとき（keep-alive）は
-  // 詳細だけを取り直す。fetchDetail は毎レンダー作り直すので、最新のものを ref から呼ぶ。
-  const fetchDetailRef = useRef(fetchDetail);
-  useLayoutEffect(() => { fetchDetailRef.current = fetchDetail; });
-  const workspaceActive = useWorkspaceActive();
-  const lastSelectedRef = useRef("");
-  const { load: loadDetail } = detailRequest;
-  useEffect(() => {
-    if (!workspaceActive) return;
-    const changed = lastSelectedRef.current !== selectedViewName;
-    lastSelectedRef.current = selectedViewName;
-    if (!selectedViewName) {
-      clearDetail();
-      return;
-    }
-    if (changed) void fetchDetailRef.current(selectedViewName);
-    else void loadDetail(selectedViewName);
-  }, [workspaceActive, selectedViewName, clearDetail, loadDetail]);
-
-  const downloadColumnsXlsx = async (name: string) => {
-    const target = parseDbAdminObjectTarget(name);
-    const params = new URLSearchParams();
-    if (target.owner) params.set("owner", target.owner);
-    const suffix = params.toString() ? `?${params.toString()}` : "";
-    setLoading("view-export");
-    setMessage("");
-    setExportError(null);
-    try {
-      const response = await apiFetch(`/api/nl2sql/db-admin/views/${encodeURIComponent(target.name)}/export.xlsx${suffix}`, {
-        headers: {
-          Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        },
-      });
-      if (!response.ok) {
-        throw new Error(t("viewMgmt.error.export"));
-      }
-      downloadBlob(`${target.qualifiedName.toLowerCase().replace(".", "_")}_columns.xlsx`, await response.blob());
-      toast.success(t("common.action.downloaded"));
-    } catch (err) {
-      setExportError(err);
-    } finally {
-      setLoading("");
-    }
-  };
-
-  const openDropDialog = (name: string) => {
-    setDropTargetName(name);
-    setDropConfirmation("");
-    setDropFailure(null);
-  };
-
-  const dropView = async () => {
-    if (!dropTargetName) return;
-    const target = parseDbAdminObjectTarget(dropTargetName);
-    setLoading("drop");
-    setMessage("");
-    setDropFailure(null);
-    try {
-      const result = await apiPost<DbAdminExecuteData>("/api/nl2sql/db-admin/drop-view", {
-        view_name: target.name,
-        owner: target.owner,
-        confirmation: dropConfirmation,
-        reason: "ui-view-management-drop",
-      });
-      if (result.executed) {
-        const dropped = dropTargetName;
-        setDropTargetName("");
-        setDropConfirmation("");
-        setDropFailure(null);
-        toast.success(t("viewMgmt.drop.success", { name: dropped }));
-        // 削除した対象を選んでいたら選択を外す（詳細の空の状態・1 ペインは一覧へ）。
-        selection.removed(dropped);
-        await reloadAfterMutation(result);
-        return;
-      }
-      setDropFailure({ result });
-    } catch (err) {
-      setDropFailure({ error: err });
-    } finally {
-      setLoading("");
-    }
-  };
-
   const extractJoinWhere = async () => {
-    if (!detail?.ddl || loading === "join-where") return;
+    if (!detail?.ddl || operation === "join-where") return;
     const sequence = ++joinWhereRequest.current;
-    setLoading("join-where");
+    setOperation("join-where");
     setJoinWhereError("");
     setJoinWhere(null);
     try {
@@ -562,345 +285,92 @@ export function ViewManagementPage() {
         setJoinWhereError(apiErrorMessage(err, t("viewMgmt.error.extract")));
       }
     } finally {
-      if (sequence === joinWhereRequest.current) setLoading("");
+      if (sequence === joinWhereRequest.current) setOperation("");
     }
   };
 
-  const taskContent =
-    activeView === "create" ? (
-      <StatementRunnerCard
-        policy="view_ddl"
-        title={t("viewMgmt.create.title")}
-        description={t("viewMgmt.create.note")}
-        placeholder={t("viewMgmt.create.placeholder")}
-        progress={({ hasSql }) => (
-          <DbObjectStepIndicator
-            steps={[t("viewMgmt.create.stepSql"), t("viewMgmt.create.stepExecute")]}
-            activeIndex={hasSql ? 1 : 0}
-            ariaLabel={t("viewMgmt.create.steps")}
-            dataTestId="view-create-steps"
-          />
-        )}
-        confirmationTitle={t("viewMgmt.create.executeTitle")}
-        footerProcessing={
-          <SchemaSyncNotice
-            sync={createSchemaSync}
-            testId="view-create-schema-sync-notice"
-            processingTestId="view-create-schema-refresh-processing"
-            fallbackProgress={!schemaSync.ownsProgress}
-          />
-        }
-        executeOnly
-        framed={false}
-        onExecuted={reloadAfterMutation}
-      />
-    ) : null;
-
-  const selectedListItem = viewItems.find((item) => formatDbObjectName(item) === selectedViewName);
-  // 操作の失敗は 1 か所だけに出す: 詳細を開いているときは詳細の操作の行の直下、一覧のときは表の直上。
-  const operationFailure = (
-    <OperationErrorBanner
-      error={exportError}
-      operation={t("viewMgmt.error.export")}
-      testId="view-management-operation-error"
-    />
-  );
-  const showingDetail = activeView === "list" && Boolean(selectedViewName);
-  /** 一覧の行の操作（詳細の ObjectActionBar と同じ操作。page-archetypes.md §0-6）。 */
-  const viewRowActions = (item: DbAdminObjectSummary): EntityAction[] => {
-    const name = formatDbObjectName(item);
-    return [
-      {
-        id: "export",
-        label: t("viewMgmt.export"),
-        icon: Download,
-        loading: loading === "view-export",
-        onSelect: () => void downloadColumnsXlsx(name),
-      },
-      {
-        id: "drop",
-        label: t("viewMgmt.grid.drop"),
-        icon: Trash2,
-        tone: "danger",
-        onSelect: () => openDropDialog(name),
-      },
-    ];
-  };
-
   return (
-    <>
-      <PageHeader
-        // 全幅の詳細（#4645）は見出しを対象名にし、種類・列数のバッジとコメントを添える。
-        title={showingDetail ? selectedViewName : t("nav.viewManagement")}
-        // コメントは一覧の行の値を使い、前へ / 次へで読み込む間も見出しの高さを変えない（押す位置を動かさない）。
-        subtitle={showingDetail ? selectedListItem?.comment || detail?.comment || undefined : undefined}
-        meta={
-          !showingDetail && firstViewPage?.refreshed_at
-            ? t("common.schemaRefreshedAt", { date: formatDateTime(firstViewPage.refreshed_at) })
-            : undefined
-        }
-        status={
-          showingDetail ? (
-            detail && formatDbObjectName(detail) === selectedViewName ? <DbObjectHeaderBadges detail={detail} /> : undefined
-          ) : (
-            <SchemaRefreshHeaderStatus testId="view-schema-refresh-status" />
-          )
-        }
-        // 作業（作成）の画面と、1 ペイン（xl 未満）の詳細の「一覧へ戻る」はページの左上（#618・#2281）。
-        back={
-          activeView !== "list"
-            ? { label: t("viewMgmt.action.backToList"), onClick: returnToList, testId: "view-management-back" }
-            : !selection.split && selectedViewName
-              ? { label: t("viewMgmt.action.backToList"), onClick: selection.clear, testId: "view-management-detail-back" }
-              : undefined
-        }
-        actionsLabel={t("viewMgmt.tabs.label")}
-        actionsTestId="view-management-actions"
-        actions={
-          activeView === "list" && !showingDetail
-            ? [
-                {
-                  id: "create-view",
-                  kind: "primary",
-                  label: t("viewMgmt.create.title"),
-                  icon: Code2,
-                  onClick: () => setActiveView("create"),
-                },
-                {
-                  id: "refresh-view-list",
-                  kind: "utility",
-                  label: t("common.action.refresh"),
-                  icon: RefreshCw,
-                  // 初回の読込は一覧の Skeleton がスピナーを出す（このボタンは狭い画面では「その他の操作」の中で
-                  // 見えない）。ボタンは押した再読込の間だけ回す（同じ処理のスピナーは 1 つ。messaging §3.7、#416）。
-                  // 検索・絞り込み・他の操作の後の取り直しでは回さず、一覧の処理中の表示がスピナーを出す（#819）。
-                  loading: manualRefresh.pending,
-                  disabled: !viewObjectsQuery.data && viewObjectsQuery.isFetching,
-                  onClick: () => void manualRefresh.track(() => refreshObjects(true)),
-                },
-                {
-                  id: "refresh-view-schema",
-                  kind: "utility",
-                  label: t("common.action.schemaRefresh"),
-                  icon: RefreshCw,
-                  // 押したときの送信の間だけ回し、job の間は無効にするだけ（スピナーは進行の表示。#821）。
-                  loading: headerSchemaRefreshStarting,
-                  disabled: schemaRefreshing && !headerSchemaRefreshStarting,
-                  onClick: () => void schemaSync.refreshFrom(VIEW_SCHEMA_REFRESH_HEADER),
-                },
-              ]
-            : []
-        }
-      />
-      <PageBody className="grid">
-        <RetryPageNotice
-          notice={
-            message
-              ? { tone: "danger", message: `${message} ${t("viewMgmt.error.retryHint")}` }
-              : null
-          }
-          retrying={noticeRetry.pending}
-          disabled={manualRefresh.pending}
-          onRetry={() => void noticeRetry.track(() => refetchObjects())}
-          operationKey="view-list-retry"
-          testId="view-management-notice-retry"
-        />
-        <SchemaSyncNotice
-          sync={schemaSync}
-          scope="page"
-          testId="view-management-schema-sync-notice"
-          processingTestId="view-management-schema-sync-processing"
-        />
-        {activeView === "list" ? (
-          <>
-            <DbObjectManagementPanelShell
-              id="view-management-panel-list"
-              role="region"
-              idPrefix={VIEW_MANAGEMENT_ID}
-              ariaLabel={t("viewMgmt.workspace.label")}
-              framed={false}
-              processing={
-                schemaRefreshing && !schemaSync.ownsProgress ? (
-                  <SchemaRefreshProcessing testId="view-management-workspace-processing" />
-                ) : undefined
-              }
-            >
-            <DbObjectListDetail
-              showComments
-              idPrefix={VIEW_MANAGEMENT_ID}
-              refreshIndicator={
-                // 一覧の取り直しは、最初の読み込みと同じ一覧の領域の先頭に出す（DB 構造の再取得はパネルの上のまま）。
-                viewObjectsQuery.data && !noticeRetry.pending && !(schemaRefreshing && !schemaSync.ownsProgress) &&
-                viewObjectsQuery.isFetching && !viewObjectsQuery.isFetchingNextPage ? (
-                  <ProcessingIndicator
-                    active
-                    label={t("viewMgmt.workspace.refreshing")}
-                    operationKey="view-list-refresh"
-                    placement="workspace"
-                    testId="view-management-workspace-processing"
-                    activityIcon={manualRefresh.pending ? "none" : "spinner"}
-                    revealDelayMs={REFRESH_REVEAL_DELAY_MS}
-                  />
-                ) : undefined
-              }
-              actionResult={showingDetail ? null : operationFailure}
-              headingId="view-grid-heading"
-              icon={Eye}
-              items={filteredViews}
-              selectedName={selectedViewName}
-              loading={viewObjectsQuery.isPending && !viewObjectsQuery.data}
-              error={
-                viewObjectsQuery.error && !viewObjectsQuery.data
-                  ? objectListErrorMessage(viewObjectsQuery.error, "viewMgmt.error.load")
-                  : ""
-              }
-              search={viewSearch}
-              ownerPrefix={viewOwnerPrefix}
-              sort={viewSort}
-              totalCount={totalViewCount}
-              unfilteredTotalCount={unfilteredViewCount}
-              hasNextPage={Boolean(viewObjectsQuery.hasNextPage)}
-              loadingNextPage={viewObjectsQuery.isFetchingNextPage}
-              loadMoreError={
-                viewObjectsQuery.isFetchNextPageError && viewObjectsQuery.error
-                  ? listLoadMoreErrorMessage(viewObjectsQuery.error, "viewMgmt.error.load")
-                  : ""
-              }
-              labels={{
-                title: t("viewMgmt.list.title"),
-                comment: t("viewMgmt.grid.comment"),
-                actions: t("viewMgmt.grid.actions"),
-                loading: t("viewMgmt.list.loading"),
-                emptyTitle: t("viewMgmt.list.emptyTitle"),
-                emptyHint: t("viewMgmt.list.emptyHint"),
-                noResultsTitle: t("viewMgmt.list.noResultsTitle"),
-                noResultsHint: t("viewMgmt.list.noResultsHint"),
-                objectName: t("viewMgmt.grid.viewName"),
-                rows: t("viewMgmt.grid.rows"),
-                owner: t("viewMgmt.grid.owner"),
-                showObject: (name) => t("viewMgmt.grid.showView", { name }),
+    <DbObjectManagementPage
+      management={management}
+      icon={Eye}
+      labels={{
+        title: t("nav.viewManagement"),
+        backToList: t("viewMgmt.action.backToList"),
+        headerActions: t("viewMgmt.tabs.label"),
+        listRegion: t("viewMgmt.workspace.label"),
+        detailRegion: t("viewMgmt.detail.label"),
+        taskRegion: t("viewMgmt.toolbar.taskPanel"),
+        refreshing: t("viewMgmt.workspace.refreshing"),
+        retryHint: t("viewMgmt.error.retryHint"),
+        list: {
+          title: t("viewMgmt.list.title"),
+          comment: t("viewMgmt.grid.comment"),
+          actions: t("viewMgmt.grid.actions"),
+          loading: t("viewMgmt.list.loading"),
+          emptyTitle: t("viewMgmt.list.emptyTitle"),
+          emptyHint: t("viewMgmt.list.emptyHint"),
+          noResultsTitle: t("viewMgmt.list.noResultsTitle"),
+          noResultsHint: t("viewMgmt.list.noResultsHint"),
+          objectName: t("viewMgmt.grid.viewName"),
+          rows: t("viewMgmt.grid.rows"),
+          owner: t("viewMgmt.grid.owner"),
+          showObject: (name) => t("viewMgmt.grid.showView", { name }),
+        },
+        detail: {
+          actions: t("viewMgmt.grid.actions"),
+          loading: t("viewMgmt.detail.loading"),
+          ddlLoading: t("viewMgmt.detail.ddlLoading"),
+          tabsLabel: t("viewMgmt.detailTabs.label"),
+          columns: t("viewMgmt.detailTabs.columns"),
+          ddl: t("viewMgmt.detailTabs.ddl"),
+          export: t("viewMgmt.export"),
+          drop: t("viewMgmt.grid.drop"),
+        },
+        dropError: t("viewMgmt.error.drop"),
+        drop: {
+          title: t("viewMgmt.dropDialog.title"),
+          subtitle: t("viewMgmt.dropDialog.subtitle"),
+          close: t("viewMgmt.dropDialog.close"),
+          target: t("viewMgmt.dropDialog.target"),
+          executeTitle: t("viewMgmt.dropDialog.executeTitle"),
+          executeHint: t("viewMgmt.dropDialog.executeHint"),
+          cancel: t("viewMgmt.dropDialog.cancel"),
+          run: t("viewMgmt.drop.run"),
+        },
+        create: {
+          title: t("viewMgmt.create.title"),
+          description: t("viewMgmt.create.note"),
+          placeholder: t("viewMgmt.create.placeholder"),
+          steps: t("viewMgmt.create.steps"),
+          stepSql: t("viewMgmt.create.stepSql"),
+          stepExecute: t("viewMgmt.create.stepExecute"),
+          executeTitle: t("viewMgmt.create.executeTitle"),
+        },
+      }}
+      // JOIN・WHERE 条件の抽出は、選んだビューの詳細のタブ（#4645。以前は PageHeader の操作で、先に一覧で
+      // ビューを選んでおく必要があった）。
+      extraTabs={[
+        {
+          id: "joinWhere",
+          label: t("viewMgmt.detailTabs.joinWhere"),
+          icon: Sparkles,
+          content: (
+            <ViewJoinWherePanel
+              detail={detail}
+              result={joinWhere}
+              loading={operation === "join-where"}
+              ddlLoading={ddlLoading}
+              ddlError={ddlError}
+              extractError={joinWhereError}
+              onExtract={() => void extractJoinWhere()}
+              onRetryDdl={() => {
+                autoJoinWhereDdlName.current = "";
+                management.loadDdl();
               }}
-              onSearchChange={setViewSearch}
-              onOwnerPrefixChange={setViewOwnerPrefix}
-              onSortChange={setViewSort}
-              showRowCount={false}
-              rowActions={viewRowActions}
-              // 選んでいる行をもう一度押すと詳細を取り直す（取消・失敗の後の読み直し）。
-              onSelect={(name) => (name === selectedViewName ? void fetchDetail(name) : selection.select(name))}
-              onLoadMore={() => void viewObjectsQuery.fetchNextPage()}
-              onRetryLoadMore={() => void viewObjectsQuery.fetchNextPage()}
-              onRetry={() => void refreshObjects()}
-              onFetchSchema={
-                firstViewPage?.catalog_version === 0 ? (origin) => void schemaSync.refreshFrom(origin) : undefined
-              }
-              detailLabel={t("viewMgmt.detail.label")}
-              detail={(pager) => (
-                  <DbObjectDetailPanel
-                    pager={pager}
-                    actionResult={operationFailure}
-                    idPrefix={VIEW_MANAGEMENT_ID}
-                    operationKey={selectedViewName}
-                    headingId="view-detail-heading"
-                    detail={detail}
-                    loading={detailRequest.loading || (viewObjectsQuery.isPending && !viewObjectsQuery.data)}
-                    // 一覧の初回の読込では、スピナーは一覧の Skeleton の 1 つだけにする（#416）。
-                    loadingActivityIcon={viewObjectsQuery.isPending && !viewObjectsQuery.data ? "none" : undefined}
-                    ddlLoading={detailRequest.ddlLoading}
-                    error={detailRequest.error}
-                    ddlError={detailRequest.ddlError}
-                    exporting={loading === "view-export"}
-                    tab={detailTab}
-                    labels={{
-                      actions: t("viewMgmt.grid.actions"),
-                      loading: t("viewMgmt.detail.loading"),
-                      ddlLoading: t("viewMgmt.detail.ddlLoading"),
-                      tabsLabel: t("viewMgmt.detailTabs.label"),
-                      columns: t("viewMgmt.detailTabs.columns"),
-                      ddl: t("viewMgmt.detailTabs.ddl"),
-                      export: t("viewMgmt.export"),
-                      drop: t("viewMgmt.grid.drop"),
-                    }}
-                    onTabChange={handleDetailTabChange}
-                    onRetry={() => void fetchDetail(selectedViewName)}
-                    onRetryDdl={() => {
-                      if (detail) void detailRequest.loadDdl(formatDbObjectName(detail));
-                    }}
-                    onCancel={detailRequest.cancel}
-                    onExport={(name) => void downloadColumnsXlsx(name)}
-                    onDrop={openDropDialog}
-                    // JOIN・WHERE 条件の抽出は、選んだビューの詳細のタブ（#4645。以前は PageHeader の操作で、先に一覧で
-                    // ビューを選んでおく必要があった）。
-                    extraTabs={[
-                      {
-                        id: "joinWhere",
-                        label: t("viewMgmt.detailTabs.joinWhere"),
-                        icon: Sparkles,
-                        content: (
-                          <ViewJoinWherePanel
-                            detail={detail}
-                            result={joinWhere}
-                            loading={loading === "join-where"}
-                            ddlLoading={detailRequest.ddlLoading}
-                            ddlError={detailRequest.ddlError}
-                            extractError={joinWhereError}
-                            onExtract={() => void extractJoinWhere()}
-                            onRetryDdl={() => {
-                              if (detail) {
-                                autoJoinWhereDdlName.current = "";
-                                void detailRequest.loadDdl(formatDbObjectName(detail));
-                              }
-                            }}
-                          />
-                        ),
-                      },
-                    ]}
-                  />
-              )}
             />
-            </DbObjectManagementPanelShell>
-          </>
-        ) : (
-          <>
-            <DbObjectManagementPanelShell
-              id={`view-management-panel-${activeView}`}
-              role="region"
-              idPrefix={VIEW_MANAGEMENT_ID}
-              ariaLabel={t("viewMgmt.toolbar.taskPanel")}
-            >
-              {taskContent}
-            </DbObjectManagementPanelShell>
-          </>
-        )}
-      </PageBody>
-
-      {dropTargetName && (
-        <DropDbObjectDialog
-          objectName={dropTargetName}
-          confirmation={dropConfirmation}
-          loading={loading === "drop"}
-          failure={dropFailure}
-          operation={t("viewMgmt.error.drop")}
-          labels={{
-            title: t("viewMgmt.dropDialog.title"),
-            subtitle: t("viewMgmt.dropDialog.subtitle"),
-            close: t("viewMgmt.dropDialog.close"),
-            target: t("viewMgmt.dropDialog.target"),
-            executeTitle: t("viewMgmt.dropDialog.executeTitle"),
-            executeHint: t("viewMgmt.dropDialog.executeHint"),
-            cancel: t("viewMgmt.dropDialog.cancel"),
-            run: t("viewMgmt.drop.run"),
-          }}
-          onConfirmationChange={(value) => {
-            setDropConfirmation(value);
-            if (dropFailure) setDropFailure(null);
-          }}
-          onExecute={() => void dropView()}
-          onClose={() => {
-            setDropTargetName("");
-            setDropFailure(null);
-          }}
-        />
-      )}
-    </>
+          ),
+        },
+      ]}
+    />
   );
 }
