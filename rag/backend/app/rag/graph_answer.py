@@ -1,8 +1,8 @@
-"""公開 Graph を手掛かりに、回答の候補となる現在の原文を読み直す。"""
+"""公開 Graph を手掛かりに、回答の根拠に足す現在の原文を読み直す。"""
 
 import json
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from hashlib import sha256
 
@@ -20,19 +20,26 @@ from app.clients.oracle import (
 )
 from app.clients.oracle_read_stats import read_lobs_as_values
 from app.rag.candidate_cap import cap_candidates_per_document
+from app.rag.context_page_scope import contained
 from app.rag.graph_lookup import Found, find, same_build
 from app.rag.graph_search import item_key
 from app.schemas.graph_search import GraphEvidence
-from app.schemas.search import RetrievedChunk, SearchRequest
+from app.schemas.search import PAGE_RANGES_FILTER_KEY, RetrievedChunk, SearchRequest
+
+# 通常の検索の起点に無い原文を、Graph から足す件数の上限(#7742)。Graph は関係の薄い原文も返すので、
+# 近い順に切る。関係をたどる段数(画面では 4 段まで)ごとに 1 件を足しても余る数にした。
+# ponytail: 固定の件数。KB の大きさで足りなくなったら、検索方法の全体設定へ移す。
+GRAPH_MAX_ADDED_CHUNKS = 10
 
 
 class GraphSourcesChanged(RuntimeError):
-    """回答候補に加えた後の失効。古い原文をモデル・呼び出し元に渡さない。"""
+    """回答の根拠に加えた後の失効。古い原文をモデル・呼び出し元に渡さない。"""
 
 
 @dataclass(frozen=True)
 class GraphAnswer:
     filters: dict[str, str]
+    # 回答の根拠に使う原文。近い順。通常の検索の起点と同じものは、関係だけを渡すために入れる。
     chunks: list[RetrievedChunk]
     # 一部の KB だけ検索に失敗した。見つかった原文は使い、失敗は回答の記録に残す。
     error: Exception | None = None
@@ -82,7 +89,11 @@ def graph_evidence(head: GraphHead, chunk: RetrievedChunk) -> GraphEvidence:
 
 
 def _read(
-    conn: OracleConnectionProtocol, request: SearchRequest, depth: int, per_document: int
+    conn: OracleConnectionProtocol,
+    request: SearchRequest,
+    depth: int,
+    per_document: int,
+    held: Collection[str] = (),
 ) -> GraphAnswer | None:
     profile = request.search_answer_profile_id
     if not profile or not request.filters.get("knowledge_base_id"):
@@ -105,10 +116,12 @@ def _read(
         )
 
     found, graph = same_build(conn, sorted(kbs), search)
+    # 関係も質問に近い順(``found.relations`` の並び)にする。
+    evidence = {
+        (edge.knowledge_base_id, edge.build_id, edge.item_id): edge.evidence for edge in graph.edges
+    }
     edges = [
-        (text, edge.evidence)
-        for edge in graph.edges
-        if (text := found.relations.get((edge.knowledge_base_id, edge.build_id, edge.item_id)))
+        (text, evidence[key]) for key, text in found.relations.items() if text and key in evidence
     ]
     ids = [
         *(hit.chunk_id for hit in found.sources),
@@ -125,14 +138,23 @@ def _read(
     for _, refs in edges:
         for ref in refs:
             chunks.setdefault(ref.chunk_id, current[ref.chunk_id])
+    # 頁の範囲を選んだ質問では、範囲に全部入る原文だけを使う(通常の検索と同じ)。
+    pages = filters.get(PAGE_RANGES_FILTER_KEY, "")
+    chunks = {k: c for k, c in chunks.items() if contained(c.document_id, c.metadata, pages)}
     if not chunks:
         if found.error:
             raise found.error
         return None
-    hits = list(chunks.values())
+    # 見つかった関係の根拠になる原文を先にし、その中は Graph の近い順(#7742)。
+    backed = {ref.chunk_id for _, refs in edges for ref in refs}
+    ordered = sorted(chunks.values(), key=lambda chunk: chunk.chunk_id not in backed)
+    added = [chunk for chunk in ordered if chunk.chunk_id not in held]
     if per_document:
-        hits, _ = cap_candidates_per_document(hits, max_per_document=per_document, limit=depth)
-    kept = {chunk.chunk_id: chunk for chunk in hits[:depth]}
+        added, _ = cap_candidates_per_document(
+            added, max_per_document=per_document, limit=GRAPH_MAX_ADDED_CHUNKS
+        )
+    wanted = {chunk.chunk_id for chunk in added[:GRAPH_MAX_ADDED_CHUNKS]}.union(held)
+    kept = {chunk.chunk_id: chunk for chunk in ordered if chunk.chunk_id in wanted}
     relations: dict[str, list[str]] = defaultdict(list)
     proofs: dict[str, str] = {}
     for text, refs in edges:
@@ -168,6 +190,14 @@ def _current(
 
 
 async def graph_answer(
-    oracle: OracleClient, request: SearchRequest, *, depth: int, per_document: int
+    oracle: OracleClient,
+    request: SearchRequest,
+    *,
+    depth: int,
+    per_document: int,
+    held: Collection[str] = (),
 ) -> GraphAnswer | None:
-    return await oracle._run_transaction(lambda conn: _read(conn, request, depth, per_document))
+    """Graph で見つけた原文。``held`` (通常の検索の起点)は件数の上限に数えない。"""
+    return await oracle._run_transaction(
+        lambda conn: _read(conn, request, depth, per_document, held)
+    )

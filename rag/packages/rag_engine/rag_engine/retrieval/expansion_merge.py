@@ -1,8 +1,8 @@
-"""検索拡張の根拠（参照先・実体・目次から選んだ章節）を、最後の根拠の並びへ合わせる規則（#5097・#5162）。
+"""検索拡張の根拠（参照先・実体・目次から選んだ章節・Graph の原文）を、最後の根拠の並びへ合わせる規則（#5097・#5162）。
 
 backend は回答の検索で、上位の候補から拡張（交差参照の参照先 #1280・実体の 1 段 #1362・目次から回答のモデルが
 選んだ章節 #5324）で chunk を集め、metadata の ``reference_expansion`` / ``entity_expansion`` /
-``outline_selection`` に足した理由を付け、
+``outline_selection`` / ``graph_expansion``（公開中の Graph で見つけた原文。#7742）に足した理由を付け、
 rerank の前の候補とは分けて渡す。拡張の根拠は rerank にかけず、全体の下限・``top_k``・context の枠に数えない。
 rerank・下限・起点の選択が終わって最後の根拠の並びが決まった後に、回答・検索だけ・MCP の 3 つの経路がこの規則で
 1 回だけ合わせる。
@@ -31,13 +31,16 @@ REFERENCE_EXPANSION_KEY = "reference_expansion"
 ENTITY_EXPANSION_KEY = "entity_expansion"
 # 起点の文書の目次から回答のモデルが選んだ章節の根拠の印（#5324。backend の ``app.rag.reference_sections``）。
 OUTLINE_SELECTION_KEY = "outline_selection"
-EXPANSION_KEYS = (REFERENCE_EXPANSION_KEY, ENTITY_EXPANSION_KEY, OUTLINE_SELECTION_KEY)
+# 公開中の Graph で見つけた原文の印（#7742）と、その原文から抽出した関係の説明（``source_context``）。
+GRAPH_EXPANSION_KEY = "graph_expansion"
+GRAPH_RELATIONS_KEY = "graph_relations"
+EXPANSION_KEYS = (REFERENCE_EXPANSION_KEY, ENTITY_EXPANSION_KEY, OUTLINE_SELECTION_KEY, GRAPH_EXPANSION_KEY)
 # 補いの検索の根拠の印のキー（#5173）。値は検索の記録（要求 ID・手順 ID・種類など）。
 QUERY_OVERFLOW_KEY = "query_overflow"
 GUIDE_STEP_KEY = "guide_step"
 SUPPLEMENT_KEYS = (QUERY_OVERFLOW_KEY, GUIDE_STEP_KEY)
 # 合わせた根拠が並びにある・含まれるときに、並びの根拠へ写す印のキー。
-MERGE_MARK_KEYS = (*EXPANSION_KEYS, *SUPPLEMENT_KEYS)
+MERGE_MARK_KEYS = (*EXPANSION_KEYS, GRAPH_RELATIONS_KEY, *SUPPLEMENT_KEYS)
 # 最後の並びに新しく足した根拠（検索拡張と補いの検索）の、根拠の木の理由（context_reason）。並びの件数に数えない印に使う。
 EXPANSION_EVIDENCE_REASON = "expansion_evidence"
 
@@ -104,6 +107,8 @@ __all__ = [
     "ENTITY_EXPANSION_KEY",
     "EXPANSION_EVIDENCE_REASON",
     "EXPANSION_KEYS",
+    "GRAPH_EXPANSION_KEY",
+    "GRAPH_RELATIONS_KEY",
     "GUIDE_STEP_KEY",
     "MERGE_MARK_KEYS",
     "OUTLINE_SELECTION_KEY",

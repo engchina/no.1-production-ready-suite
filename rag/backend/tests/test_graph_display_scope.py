@@ -400,7 +400,8 @@ def test_a_rebuild_during_a_question_is_read_again_once(
         return
     data = ask(path, [3], [1])
     if path == "chat":
-        assert data == [None, ["関係の説明1"]]
+        # 関係の根拠になる原文を先に渡す(#7742)。
+        assert data == [["関係の説明1"], None]
         return
     assert [node["label"] for node in data["nodes"]] == ["名前3", "名前1", "名前2"]
     assert {node["build_id"] for node in data["nodes"]} == {"b1+"} and len(data["edges"]) == 1
