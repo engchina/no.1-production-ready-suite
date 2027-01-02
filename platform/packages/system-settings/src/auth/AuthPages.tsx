@@ -16,6 +16,8 @@ import {
   type FieldWidth,
 } from "@production-ready/ui";
 
+import { mapFieldErrors, useFocusAfterCommit, withoutFieldError, type FieldErrorMap } from "../users-roles/shared";
+import type { ApiErrorDetails } from "../users-roles/types";
 import { useAuth } from "./AuthProvider";
 import { AUTH_MESSAGES, type AuthMessages } from "./messages";
 import type { AuthRoutes, BaseCurrentUser, HasPermission } from "./types";
@@ -202,6 +204,9 @@ const PASSWORD_FIELDS = [
 
 type PasswordFieldId = (typeof PASSWORD_FIELDS)[number]["id"];
 
+/** backend の `field_errors` の欄。現在と同じパスワードは「新しいパスワード」の下に出す（#7946）。 */
+const PASSWORD_POINTERS: Readonly<Record<string, PasswordFieldId>> = { "/new_password": "auth-password-new" };
+
 /**
  * パスワードの変更の入力と送信（単独の画面とアカウントの画面のタブで共有。#1873）。
  * 変更後はセッションを確認し直してログイン画面へ移す（変更でセッションは失効する）。
@@ -225,7 +230,10 @@ export function usePasswordChangeForm({
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrorMap<PasswordFieldId>>({});
+  const focusAfterCommit = useFocusAfterCommit(!busy);
   const submit = async () => {
+    setFieldErrors({});
     const currentPassword = values["auth-password-current"];
     const newPassword = values["auth-password-new"];
     if (!currentPassword || !newPassword || !values["auth-password-confirm"]) {
@@ -245,16 +253,28 @@ export function usePasswordChangeForm({
         void auth.refresh().finally(() => navigate(loginRoute, { replace: true }));
       }, 900);
     } catch (cause) {
-      setError(describeError?.(cause) || errorText(cause, m.passwordSaveError));
+      // 製品の ApiError は `fieldErrors` を持つ（`isUnauthorizedError` と同じく、型ではなく形で読む）。
+      const problems = mapFieldErrors(cause as ApiErrorDetails | undefined, PASSWORD_POINTERS);
+      const invalid = PASSWORD_FIELDS.find((field) => problems[field.id]);
+      if (!invalid) {
+        setError(describeError?.(cause) || errorText(cause, m.passwordSaveError));
+        return;
+      }
+      setFieldErrors(problems);
+      focusAfterCommit(() => document.getElementById(invalid.id)?.focus());
     } finally {
       setBusy(false);
     }
   };
   return {
     values,
-    setValue: (id: PasswordFieldId, value: string) => setValues((current) => ({ ...current, [id]: value })),
+    setValue: (id: PasswordFieldId, value: string) => {
+      setValues((current) => ({ ...current, [id]: value }));
+      setFieldErrors((current) => withoutFieldError(current, id));
+    },
     busy,
     error,
+    fieldErrors,
     submit,
   };
 }
@@ -266,7 +286,7 @@ export function PasswordChangeFields({
   size,
   width,
 }: {
-  form: Pick<ReturnType<typeof usePasswordChangeForm>, "values" | "setValue">;
+  form: Pick<ReturnType<typeof usePasswordChangeForm>, "values" | "setValue" | "fieldErrors">;
   messages?: Partial<AuthMessages>;
   size: "md" | "lg";
   /** 欄の幅（アカウントの画面は md。パスワード変更の画面はカードの幅いっぱい。#1891）。 */
@@ -286,6 +306,7 @@ export function PasswordChangeFields({
           autoComplete={field.autoComplete}
           size={size}
           width={width}
+          error={form.fieldErrors[field.id]}
           value={form.values[field.id]}
           onValueChange={(value) => form.setValue(field.id, value)}
         />

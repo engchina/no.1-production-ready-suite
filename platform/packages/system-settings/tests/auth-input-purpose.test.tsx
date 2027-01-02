@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthProvider, LoginPage, PasswordChangePage, type AuthApi } from "../src";
 
@@ -87,5 +87,34 @@ describe("認証の欄の入力の目的と貼り付け（1.3.5・3.3.8）", () 
     for (const id of ["auth-password-current", "auth-password-new", "auth-password-confirm"]) {
       expect(pasteAllowed(input(id))).toBe(true);
     }
+  });
+});
+
+describe("パスワード変更の欄の誤り（#7946）", () => {
+  const fieldError = Object.assign(new Error("現在と違うパスワードを入力してください。"), {
+    status: 400,
+    fieldErrors: [{ pointer: "/new_password", message: "現在と違うパスワードを入力してください。" }],
+  });
+
+  it("現在と同じパスワードの誤りを「新しいパスワード」の下に出して欄へ移り、入力で消す", async () => {
+    const changePassword = vi.spyOn(authApi, "changePassword").mockRejectedValue(fieldError);
+    render(<PasswordChangePage brand={brand} routes={routes} entryRoute={() => "/"} />);
+    const type = (id: string, value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input(id), value);
+        input(id).dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    for (const id of ["auth-password-current", "auth-password-new", "auth-password-confirm"]) type(id, "Temporary!2026");
+    await act(async () => host.querySelector("form")?.requestSubmit());
+
+    const field = input("auth-password-new");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(field);
+    // 同じ文を上の帯に重ねない。
+    expect(host.textContent?.split(fieldError.message)).toHaveLength(2);
+
+    type("auth-password-new", "Changed!2026");
+    expect(host.textContent).not.toContain(fieldError.message);
+    changePassword.mockRestore();
   });
 });

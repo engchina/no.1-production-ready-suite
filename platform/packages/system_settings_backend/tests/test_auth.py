@@ -299,6 +299,57 @@ def test_configured_system_admin_reads_and_writes_platform_env_file(tmp_path: Pa
     service.login("system_admin", "Changed1234AB")
 
 
+def test_change_password_rejects_the_current_password(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """発行された一時パスワードを、そのまま新しいパスワードにできない（#7946）。"""
+
+    def _rejected(principal: Principal, current: str, new: str) -> SecurityApiError:
+        with pytest.raises(SecurityApiError) as exc:
+            service.change_password(principal, current, new)
+        assert exc.value.status_code == 400
+        return exc.value
+
+    service, store = _service()
+    env_file = tmp_path / "platform.env"
+    env_file.write_text(
+        "PLATFORM_ADMIN_LOGIN_USER_ID=system_admin\n"
+        f"PLATFORM_ADMIN_LOGIN_USER_PASSWORD={CONFIGURED_PASSWORD}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(service, "_platform_env_file", lambda: env_file)
+    admin = _admin(service)
+    role = service.create_role(role_code="VIEWER", display_name="閲覧", description="", actor=admin)
+    user, _ = service.create_user(
+        login_user_id="first.user",
+        display_name="初回の利用者",
+        role_ids=[role.role_id],
+        temporary_password=None,
+        actor=admin,
+    )
+    _, reissued = service.reset_password(user.user_uuid, None, actor=admin)
+    ((_, bulk),) = service.issue_passwords([user.user_uuid], actor=admin)
+    first, _, _ = service.login("first.user", bulk)
+    configured, _, _ = service.login("system_admin", CONFIGURED_PASSWORD)
+
+    for principal, password in ((first, bulk), (configured, CONFIGURED_PASSWORD)):
+        unchanged = _rejected(principal, password, password)
+        assert unchanged.public_message == "現在と違うパスワードを入力してください。"
+        assert [item["pointer"] for item in unchanged.field_errors] == ["/new_password"]
+        # 現在のパスワードが違えば、新旧が同じでも今までの文で断る（同じかどうかを知らせない）。
+        wrong = _rejected(principal, reissued, reissued)
+        assert wrong.public_message == "現在のパスワードを確認してください。"
+        assert not wrong.field_errors
+
+    # 断った後も、初回の変更の強制とセッションは残る。
+    stored = store.get_user(user.user_uuid)
+    assert stored is not None and stored.force_password_change
+    assert CONFIGURED_PASSWORD in env_file.read_text(encoding="utf-8")
+    service.change_password(first, bulk, "ChangedPass!2026")
+    principal, _, _ = service.login("first.user", "ChangedPass!2026")
+    assert not principal.force_password_change
+
+
 def test_last_system_admin_cannot_be_disabled() -> None:
     service, store = _service()
     admin = _admin(service)
