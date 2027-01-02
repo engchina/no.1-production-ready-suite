@@ -117,7 +117,7 @@ test.beforeEach(async ({ page }) => {
 test("未ログインで開くとログイン画面へ移り、DB ユーザーでログインすると元の画面を開く", async ({ page }) => {
   const auth = await mockAuthApi(page, null);
 
-  await page.goto("/file-list");
+  await page.goto("/file-list?status=ERROR");
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("heading", { name: "システムにログイン" })).toBeVisible();
   // wordmark は RAG。
@@ -130,7 +130,7 @@ test("未ログインで開くとログイン画面へ移り、DB ユーザー�
   await page.getByLabel("パスワード").fill("CorrectPass!123");
   await page.getByRole("button", { name: "ログイン" }).click();
 
-  await expect(page).toHaveURL(/\/file-list$/);
+  await expect(page).toHaveURL(/\/file-list\?status=ERROR$/);
   expect(auth.loginCalls).toEqual([{ login_user_id: "admin.user", password: "CorrectPass!123" }]);
   await openSidebarNav(page);
 });
@@ -379,7 +379,7 @@ test("アカウントの欄からアカウントの画面を開き、タブを�
   expect(auth.passwordCalls[0].csrf).toBe("csrf-e2e-token");
 });
 
-test("アカウント欄のログアウト", async ({ page }) => {
+test("アカウント欄のログアウト。次の利用者のログインでは前の画面を開かない（#7708）", async ({ page }) => {
   const auth = await mockAuthApi(page, loginTarget("admin.user"));
 
   await page.goto("/settings/appearance");
@@ -390,6 +390,11 @@ test("アカウント欄のログアウト", async ({ page }) => {
   await page.getByRole("menuitem", { name: "ログアウト" }).click();
   await expect(page).toHaveURL(/\/login$/);
   expect(auth.logoutCalls).toBe(1);
+
+  await page.getByLabel("ログインユーザー ID").fill("admin.user");
+  await page.getByLabel("パスワード").fill("CorrectPass!123");
+  await page.getByRole("button", { name: "ログイン" }).click();
+  await expect(page).toHaveURL(/\/chat$/);
 });
 
 test("利用者のメニューは欄の上に開き、外のクリックと Esc で閉じ、キーボードで操作できる（#4724）", { tag: "@responsive" }, async ({ page }) => {

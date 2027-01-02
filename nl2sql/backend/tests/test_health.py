@@ -1490,9 +1490,11 @@ def test_select_ai_job_returns_interpretation_and_showprompt_artifacts(
         nodes=[
             {
                 "id": "node-invoices",
+                "revision_id": "revision-artifact",
                 "kind": "table",
                 "business_name_ja": "請求",
-                "technical_name": "INVOICES",
+                "technical_name": "APP.INVOICES",
+                "provenance": {"source_kind": "introspected"},
             }
         ],
         edges=[],

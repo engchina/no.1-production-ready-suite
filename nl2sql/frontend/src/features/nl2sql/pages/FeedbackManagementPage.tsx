@@ -2014,11 +2014,12 @@ function FeedbackHistoryList({
               fullTitle={item.question}
               maxLines={2}
               subtitle={
-                <span className="flex flex-wrap items-center gap-x-action gap-y-text lg:hidden">
+                <span className="flex flex-wrap items-center gap-x-action gap-y-text">
                   <span className="font-sans tabular-nums text-fg">{ratedAt(item)}</span>
                   {badges(item)}
                 </span>
               }
+              wideFrom="lg"
               current={item.id === selectedId}
               aria-label={t("feedbackManagement.appFeedback.selectNamed", { question: item.question })}
               onClick={() => onSelect(item.id)}

@@ -30,7 +30,7 @@ import {
   STATUS_COLUMN_WRAP_CLASS,
 } from "@production-ready/ui";
 import { Link, useSearchParams } from "react-router-dom";
-import { CheckSquare, History, RefreshCw, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
+import { CheckSquare, Copy, History, RefreshCw, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -1145,6 +1145,12 @@ function documentColumns({
           {doc.is_superseded ? (
             <span title={t("fileList.supersededTitle")} data-testid={`file-list-superseded-${doc.id}`}>
               <UiStatusBadge variant="warning" icon={History} label={t("fileList.superseded")} />
+            </span>
+          ) : null}
+          {/* 同じ内容の文書があるために取り込んでいない文書（#7669）。重複元は文書の詳細に出す。 */}
+          {doc.duplicate_of_document_id && !doc.indexed_at ? (
+            <span title={t("fileList.duplicateTitle")} data-testid={`file-list-duplicate-${doc.id}`}>
+              <UiStatusBadge variant="warning" icon={Copy} label={t("fileList.duplicate")} />
             </span>
           ) : null}
           {/* 作成後に項目の定義などが変わった派生情報がある（#550）。作り直しは文書の詳細の「再処理」。 */}

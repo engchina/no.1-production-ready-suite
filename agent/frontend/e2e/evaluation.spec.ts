@@ -1,6 +1,7 @@
 import { failDatabaseReads } from "./fixtures/read-failure";
 import type { Page } from "@playwright/test";
 
+import { measureRowTitleOffset } from "../../../platform/packages/ui/e2e/layout-checks";
 import { dbUser } from "./fixtures/auth";
 import { expandSidebarSections, openSidebarNav } from "./fixtures/nav";
 import { MOCK_NOW, evaluationSummary, expect, test, type MockApi } from "./fixtures/mock-api";
@@ -810,6 +811,12 @@ test("ケースを削除して足しても保存でき、ID の重複は欄で�
   await page.getByTestId("evaluation-case-1").getByLabel("ケース ID").fill("case-3");
   await page.getByRole("button", { name: "保存", exact: true }).first().click();
   await expect(page.getByText("ほかのケースと同じ ID です。")).toHaveCount(2);
+  // エラーが出ても、削除は ID の入力欄の行に置く（#7704）。
+  const idBox = (await page.getByTestId("evaluation-case-1").getByLabel("ケース ID").boundingBox())!;
+  const removeBox = (await page.getByRole("button", { name: "ケース 1 を削除" }).boundingBox())!;
+  expect(Math.abs(removeBox.y + removeBox.height / 2 - (idBox.y + idBox.height / 2))).toBeLessThanOrEqual(2);
+  const caseBox = (await page.getByTestId("evaluation-case-1").boundingBox())!;
+  expect(removeBox.x + removeBox.width).toBeLessThan(caseBox.x + caseBox.width);
   expect(mockApi.requests.filter((request) => request.method === "PUT")).toHaveLength(0);
 
   await page.getByTestId("evaluation-case-1").getByLabel("ケース ID").fill("case-2");
@@ -1223,4 +1230,15 @@ test("D-7494: 表示中の評価を削除すると何も選ばない状態に戻
   await expect(page.getByTestId("evaluation-progress")).toHaveCount(0);
   await expect(page.getByTestId("evaluation-compare")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("evaluation-empty.png"), fullPage: true });
+});
+
+test("過去の評価の実行日時は、同じ行のほかの列と文字の大きさと縦の中心がそろう", async ({ page, mockApi }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  seedFinishedJobs(mockApi);
+  await page.goto("/evaluation");
+  const row = page.getByTestId("evaluation-job-row-eval-latest");
+  await expect(row).toBeVisible();
+  const offset = await measureRowTitleOffset(row);
+  expect(offset.fontSize).toBe(0);
+  expect(offset.center).toBeLessThanOrEqual(1);
 });

@@ -243,6 +243,7 @@ for (const viewport of VIEWPORTS) {
         await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "モデルに接続できません。" }) });
       });
       await page.goto("/runs?id=new");
+      await page.locator("#run-goal").fill("合成の目標");
       const submit = page.getByTestId("run-create-submit");
       await submit.click();
       const actions = page.getByRole("group", { name: "実行の作成の操作" }).or(page.getByLabel("実行の作成の操作"));
