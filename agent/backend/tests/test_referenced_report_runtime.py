@@ -346,8 +346,7 @@ def test_API_create_patch_contract_and_conflict() -> None:
             headers=edit_headers(agent),
         )
         assert refused.status_code == 400
-        retained = client.get("/api/agents")
-        saved = next(a for a in retained.json()["data"]["agents"] if a["id"] == agent)
+        saved = client.get("/api/agents/" + agent).json()["data"]["agent"]
         assert saved["output_fields"] == []
         cleared = client.patch(
             "/api/agents/" + agent,

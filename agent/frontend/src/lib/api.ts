@@ -12,6 +12,7 @@ import {
   type AgentDataScopes,
   type AgentOutputField,
   type AgentOutputFieldMatch,
+  type AgentListItem,
   type AgentProfile,
   type ApprovalRequest,
   type Artifact,
@@ -61,6 +62,7 @@ export {
   type RunUsage,
   type RunSourcePreview,
   type Artifact,
+  type AgentListItem,
   type AgentProfile,
   type AgentShareRequest,
   type ClarificationPolicy,
@@ -149,6 +151,17 @@ export type {
   UploadStorageSettingsData,
   UploadStorageSettingsUpdate,
 } from "@production-ready/system-settings";
+
+/** 業務 Agent の詳細（`GET /api/agents/{id}`）。 */
+export interface AgentDetail {
+  agent: AgentProfile;
+  /** 版（`<業務 Agent の ID>:<版>`）→ 公開者の表示名（#1696・#7684）。 */
+  publisher_display_names: Record<string, string>;
+  /** 版の履歴に残す版の数（AGENT_MAX_PUBLISHED_VERSIONS。#2356）。 */
+  max_published_versions: number;
+  /** 個人の業務 Agent の持ち主の表示名（#2523）。削除された利用者・組織の業務 Agent は空。 */
+  owner_display_name: string;
+}
 
 /** ツール権限の画面のツール（Control Plane のツールと MCP 接続のツール。#1814）。 */
 export interface ToolPolicyTool {
@@ -1358,7 +1371,7 @@ export const agentApi = {
     }),
   /** まとめての再公開を取り消す（公開中の版を前の版へ。下書きは変えない。#1867）。 */
   rollbackSkillUpdates: (items: { agent_id: string; version: number }[]) =>
-    request<{ agents: AgentProfile[] }>("/api/agent-skill-updates/rollback", {
+    request<{ agents: AgentListItem[] }>("/api/agent-skill-updates/rollback", {
       method: "POST",
       body: JSON.stringify({ items }),
     }),
@@ -1509,7 +1522,9 @@ export const agentApi = {
   setAgentEnabled: (agentId: string, enabled: boolean) =>
     request<AgentProfile>(`/api/agents/${agentId}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
   deleteAgent: (agentId: string) =>
-    request<{ agents: AgentProfile[] }>(`/api/agents/${encodeURIComponent(agentId)}`, { method: "DELETE" }),
+    request<{ agents: AgentListItem[] }>(`/api/agents/${encodeURIComponent(agentId)}`, { method: "DELETE" }),
+  /** 業務 Agent の詳細（下書き・版の履歴）。編集できる人だけが読める。 */
+  getAgent: (agentId: string) => request<AgentDetail>(`/api/agents/${encodeURIComponent(agentId)}`),
   /** データの範囲に選べるプロファイル（#1378。編集者として RAG / NL2SQL に問い合わせる）。 */
   listDataScopeCandidates: (connection: AgentDataScopeConnection) =>
     request<DataScopeCandidates>(`/api/agent-data-scopes/${encodeURIComponent(connection)}/candidates`),

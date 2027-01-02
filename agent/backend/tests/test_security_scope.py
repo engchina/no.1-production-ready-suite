@@ -448,8 +448,8 @@ def test_approval_decider_and_version_publisher_are_shown_by_display_name(
     )
     assert published.status_code == 200, published.text
     assert published.json()["data"]["versions"][-1]["published_by"] == "system_admin"
-    agents = client.get("/api/agents", headers=admin).json()["data"]
-    assert agents["publisher_display_names"] == {f"{AGENT_A}:2": "システム管理者"}
+    agent = client.get(f"/api/agents/{AGENT_A}", headers=admin).json()["data"]
+    assert agent["publisher_display_names"] == {f"{AGENT_A}:2": "システム管理者"}
 
     # UUID で記録した利用者も、構成のシステム管理者を表示名で引ける。
     names = user_display_names([CONFIGURED_SYSTEM_ADMIN_USER_UUID, approver.user_uuid, "missing"])
@@ -492,8 +492,8 @@ def test_deleted_users_are_named_and_not_mixed_with_the_next_owner_of_the_login(
     admin = login_configured_admin()
     detail = client.get(f"/api/approvals/{approval_id}", headers=admin).json()["data"]
     assert detail["user_display_names"] == {"shared-login": "前の担当（削除済み）"}
-    agents = client.get("/api/agents", headers=admin).json()["data"]
-    assert agents["publisher_display_names"] == {
+    agent = client.get(f"/api/agents/{AGENT_A}", headers=admin).json()["data"]
+    assert agent["publisher_display_names"] == {
         f"{AGENT_A}:2": "前の担当（削除済み）",
         f"{AGENT_A}:3": "次の担当",
     }

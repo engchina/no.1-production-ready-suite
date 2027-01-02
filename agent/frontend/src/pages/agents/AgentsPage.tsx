@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Plus, Power, PowerOff, Rocket, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, Bot, Plus, Power, PowerOff, Rocket, RotateCcw, Trash2 } from "lucide-react";
 import {
   MessageText,
   Button,
@@ -8,6 +8,8 @@ import {
   Banner,
   Card,
   CardContent,
+  CardHeader,
+  CardTitle,
   EmptyState,
   FormSkeleton,
   IdentifierText,
@@ -24,6 +26,7 @@ import {
   PageBody,
   publishedVersionColumns,
   RowTitleButton,
+  RunFactList,
   ApiErrorState,
   apiErrorMessage,
   compareNames,
@@ -31,7 +34,7 @@ import {
   dataLoadView,
 } from "@production-ready/ui";
 import { actorDisplayName, deletedUserLabel } from "@production-ready/system-settings";
-import { ApiError, agentApi, type AgentProfile, type AgentVersion } from "@/lib/api";
+import { ApiError, agentApi, type AgentDetail, type AgentListItem, type AgentProfile, type AgentVersion } from "@/lib/api";
 import { MissingEditorTarget } from "@/components/EntityLayout";
 import { listScrollLabel, PagedDataTable, QueryState } from "@/components/ListViews";
 import {
@@ -60,14 +63,14 @@ export function AgentsPage() {
   // にする（#215・#2523）。作成は Agent 管理か、自分の業務 Agent の作成の権限。
   const { admin: canManage, buildAgents: canCreate } = useCapabilities();
   const { user } = useAuth();
-  const managesAgent = (agent: AgentProfile) =>
+  const managesAgent = (agent: AgentListItem) =>
     canManage || (canCreate && Boolean(agent.owner_user_uuid) && agent.owner_user_uuid === user?.user_uuid);
   const agents = useQuery({ queryKey: ["agents"], queryFn: agentApi.listAgents });
   const skills = useQuery({ queryKey: ["skills"], queryFn: agentApi.listSkills });
   // 組み込み Runtime で選べるモデル（システム設定 > モデル の登録モデル。#754）。
   const runtimeStatus = useQuery({ queryKey: ["runtime-status"], queryFn: agentApi.getRuntimeStatus });
   const toggleAgent = useMutation({
-    mutationFn: (agent: AgentProfile) => agentApi.setAgentEnabled(agent.id, !agent.enabled),
+    mutationFn: (agent: AgentListItem) => agentApi.setAgentEnabled(agent.id, !agent.enabled),
     onSuccess: () => {
       toast.success(t("agent.enabledUpdated"));
       void queryClient.invalidateQueries({ queryKey: ["agents"] });
@@ -76,7 +79,7 @@ export function AgentsPage() {
   });
 
   const publishAgent = useMutation({
-    mutationFn: (agent: AgentProfile) => agentApi.publishAgent(agent.id, agent.etag),
+    mutationFn: (agent: AgentListItem) => agentApi.publishAgent(agent.id, agent.etag),
     onSuccess: (published) => {
       toast.success(t("agent.version.published", { version: published.published_version ?? 0 }));
       void queryClient.invalidateQueries({ queryKey: ["agents"] });
@@ -92,10 +95,9 @@ export function AgentsPage() {
     },
   });
 
-  async function confirmPublish(agent: AgentProfile) {
-    const next = Math.max(0, ...(agent.versions ?? []).map((item) => item.version)) + 1;
+  async function confirmPublish(agent: AgentListItem) {
     const ok = await confirm({
-      title: t("agent.version.publishTitle", { version: next }),
+      title: t("agent.version.publishTitle", { version: agent.latest_version + 1 }),
       description: t("agent.version.publishMessage"),
       confirmLabel: t("agent.version.publish"),
       cancelLabel: t("common.cancel"),
@@ -107,12 +109,13 @@ export function AgentsPage() {
     mutationFn: (agentId: string) => agentApi.deleteAgent(agentId),
     onSuccess: () => {
       toast.success(t("agent.deleted"));
-      void queryClient.invalidateQueries({ queryKey: ["agents"] });
+      // 一覧だけを読み直す（開いている詳細を読むと、削除した業務 Agent の 404 になる）。
+      void queryClient.invalidateQueries({ queryKey: ["agents"], exact: true });
     },
     onError: (error) => toast.error(apiErrorMessage(error, t("common.error.operation"))),
   });
 
-  async function confirmDelete(agent: AgentProfile) {
+  async function confirmDelete(agent: AgentListItem) {
     const ok = await confirm({
       title: t("agent.deleteTitle", { name: agent.name }),
       description: t("agent.deleteDescription"),
@@ -125,7 +128,7 @@ export function AgentsPage() {
   }
 
   // 一覧の行と詳細（エディタの概要）で同じ定義を使う（UX 契約 buttons.md §5.1）。
-  const agentActions = (agent: AgentProfile): EntityAction[] =>
+  const agentActions = (agent: AgentListItem): EntityAction[] =>
     managesAgent(agent)
       ? [
           {
@@ -166,6 +169,15 @@ export function AgentsPage() {
     .sort((left, right) => compareNames(left.name, right.name) || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
   // 作成できない利用者が `?id=new` を開いたら一覧を出す。
   const target = !canCreate && editor.target.kind === "new" ? ({ kind: "list" } as const) : editor.target;
+
+  const listed = target.kind === "edit" ? agentList.find((candidate) => candidate.id === target.id) : undefined;
+  const editable = listed !== undefined && managesAgent(listed);
+  // 下書き・版の履歴は一覧に無いので、編集できる業務 Agent を開いたときだけ詳細を読む。
+  const detail = useQuery({
+    queryKey: ["agents", "detail", listed?.id],
+    queryFn: () => agentApi.getAgent(listed?.id ?? ""),
+    enabled: editable,
+  });
 
   const selectedApproval = target.kind === "edit" ? shareApprovals.find((notice) => notice.agent_id === target.id) : undefined;
 
@@ -269,8 +281,7 @@ export function AgentsPage() {
     );
   }
 
-  const agent = target.kind === "edit" ? agentList.find((candidate) => candidate.id === target.id) : undefined;
-  if (target.kind === "edit" && !agent) {
+  if (target.kind === "edit" && !listed) {
     return (
       <>
         <PageHeader
@@ -294,10 +305,45 @@ export function AgentsPage() {
     );
   }
 
+  const backToList = {
+    label: t("common.backToList"),
+    ariaLabel: t("editor.backToListOf", { list: t("nav.agents") }),
+    onClick: () => editor.backToList(),
+    testId: "editor-back",
+  };
+  if (listed && !editable) {
+    const model = runtimeStatus.data?.models?.find((item) => item.model_id === listed.model_id);
+    return (
+      <>
+        <PageHeader title={listed.name} subtitle={listed.id} back={backToList} />
+        <PageBody>
+          <AgentSummary
+            agent={listed}
+            modelName={listed.model_id ? (model?.display_name ?? listed.model_id) : t("agent.modelDefault")}
+            skillNames={listed.skill_ids.map((id) => skills.data?.skills.find((skill) => skill.id === id)?.name ?? id)}
+          />
+        </PageBody>
+      </>
+    );
+  }
+  if (listed && !detail.data) {
+    return (
+      <>
+        <PageHeader title={listed.name} subtitle={listed.id} back={backToList} />
+        <PageBody>
+          <QueryState query={detail} loadingLabel={t("loading.agents")} skeleton={<FormSkeleton fields={3} />}>
+            {null}
+          </QueryState>
+        </PageBody>
+      </>
+    );
+  }
+
+  const agent = listed ? detail.data?.agent : undefined;
   return (
     <AgentEditorView
       key={agent?.id ?? "new"}
-      agent={agent}
+      detail={listed ? detail.data : undefined}
       availableSkills={skills.data?.skills ?? []}
       skillsLoading={skills.isLoading}
       skillsError={skills.error}
@@ -308,8 +354,7 @@ export function AgentsPage() {
       modelsError={runtimeStatus.data === undefined ? runtimeStatus.error : null}
       onRetryModels={() => void runtimeStatus.refetch()}
       ungroundedNotice={runtimeStatus.data?.ungrounded_notice ?? ""}
-      actions={agent ? agentActions(agent) : []}
-      readOnly={agent ? !managesAgent(agent) : !canCreate}
+      actions={listed && agent ? agentActions({ ...listed, ...agent }) : []}
       sharing={
         agent && (agent.owner_user_uuid || (canManage && agent.share_request?.status === "approved")) ? (
           <AgentSharingSection
@@ -319,7 +364,7 @@ export function AgentsPage() {
             mode={
               canManage && !(agent.owner_user_uuid === user?.user_uuid && isShareRequestOutdated(agent)) ? "admin" : "owner"
             }
-            ownerName={agents.data?.owner_display_names?.[agent.owner_user_uuid ?? ""] ?? deletedUserLabel()}
+            ownerName={detail.data?.owner_display_name || deletedUserLabel()}
           />
         ) : null
       }
@@ -329,8 +374,58 @@ export function AgentsPage() {
   );
 }
 
+/** 編集できない業務 Agent の画面。公開中の版の要約だけを出す（指示・版の履歴は編集できる人の画面にある）。 */
+function AgentSummary({ agent, modelName, skillNames }: { agent: AgentListItem; modelName: string; skillNames: string[] }) {
+  return (
+    <Card className="min-w-0" data-testid="agent-summary">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-action">
+          <Bot size={20} aria-hidden />
+          {t("editor.overview")}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="grid min-w-0 grid-cols-1">
+        <div className="flex flex-wrap items-center gap-action">
+          <AgentEnabledBadge enabled={agent.enabled} />
+          <AgentVersionBadges agent={agent} />
+        </div>
+        {agent.published_version === null ? (
+          <Banner severity="info">{t("agent.version.unpublishedHint")}</Banner>
+        ) : (
+          <RunFactList
+            facts={[
+              { id: "description", label: t("agent.description"), value: agent.description || "-", wide: true },
+              { id: "model", label: t("agent.model"), value: modelName },
+              { id: "skills", label: t("agent.skills"), value: skillNames.join("、") || "-", wide: true },
+            ]}
+          />
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function AgentEnabledBadge({ enabled }: { enabled: boolean }) {
+  return (
+    <StatusBadge variant={enabled ? "success" : "neutral"} label={enabled ? t("agent.enabled") : t("agent.disabled")} />
+  );
+}
+
+/** 状態のバッジに使う項目（一覧の要約と、詳細の両方が持つ）。 */
+type AgentStatusFields = Pick<
+  AgentProfile,
+  | "owner_user_uuid"
+  | "share_request"
+  | "published_version"
+  | "unpublished_changes"
+  | "draft_changed"
+  | "skill_updates"
+  | "skill_policy"
+  | "unavailable_skill_ids"
+>;
+
 /** 公開の状態（公開中 vN / 未公開 / 公開していない変更あり。#770）。 */
-export function AgentVersionBadges({ agent }: { agent: AgentProfile }) {
+export function AgentVersionBadges({ agent }: { agent: AgentStatusFields }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-text">
       <AgentOwnershipBadges agent={agent} />
@@ -344,7 +439,7 @@ export function AgentVersionBadges({ agent }: { agent: AgentProfile }) {
 }
 
 /** 個人の業務 Agent と共有の申請の状態（#2523）。組織の業務 Agent には何も出さない。 */
-function AgentOwnershipBadges({ agent }: { agent: AgentProfile }) {
+function AgentOwnershipBadges({ agent }: { agent: AgentStatusFields }) {
   if (!agent.owner_user_uuid) return null;
   const request = agent.share_request;
   return (
@@ -361,7 +456,7 @@ function AgentOwnershipBadges({ agent }: { agent: AgentProfile }) {
   );
 }
 
-function AgentPublishBadges({ agent }: { agent: AgentProfile }) {
+function AgentPublishBadges({ agent }: { agent: AgentStatusFields }) {
   if (agent.published_version === null) {
     return <StatusBadge variant="warning" label={t("agent.version.unpublished")} />;
   }
@@ -387,10 +482,9 @@ function AgentPublishBadges({ agent }: { agent: AgentProfile }) {
 }
 
 /** 公開した版の一覧と「この版に戻す」（#770）。 */
-export function AgentVersionsSection({ agent, readOnly }: { agent: AgentProfile; readOnly: boolean }) {
+export function AgentVersionsSection({ detail }: { detail: AgentDetail }) {
+  const { agent } = detail;
   const queryClient = useQueryClient();
-  // 公開者の表示名は一覧の応答にある（同じ query の cache を読む）。
-  const agents = useQuery({ queryKey: ["agents"], queryFn: agentApi.listAgents });
   const confirm = useConfirm();
   const restore = useMutation({
     mutationFn: (version: number) => agentApi.restoreAgentVersion(agent.id, version),
@@ -413,7 +507,7 @@ export function AgentVersionsSection({ agent, readOnly }: { agent: AgentProfile;
 
   const rows = [...(agent.versions ?? [])].reverse();
   // 版の履歴は直近 N 版（AGENT_MAX_PUBLISHED_VERSIONS。公開中の版は常に残る。#2356）。N は API の値。
-  const maxVersions = agents.data?.max_published_versions;
+  const maxVersions = detail.max_published_versions;
   // 列の並びとバッジは RAG の業務ガイドの公開の履歴と同じ共通の列（#2356）。
   const columns = publishedVersionColumns<AgentVersion>({
     getVersion: (version) => version.version,
@@ -429,7 +523,7 @@ export function AgentVersionsSection({ agent, readOnly }: { agent: AgentProfile;
     },
     renderPublishedAt: (version) => formatDate(version.published_at),
     // 公開者は表示名で出す（ログイン ID は出さない。#1696）。
-    renderPublishedBy: (version) => actorDisplayName(version.published_by, agents.data?.publisher_display_names?.[`${agent.id}:${version.version}`]) ?? "-",
+    renderPublishedBy: (version) => actorDisplayName(version.published_by, detail.publisher_display_names[`${agent.id}:${version.version}`]) ?? "-",
     renderNote: (version) => version.note || "-",
     extraColumns: [
       {
@@ -443,20 +537,16 @@ export function AgentVersionsSection({ agent, readOnly }: { agent: AgentProfile;
     ],
     renderActions: (version) => (
       <RowActionMenu
-        actions={
-          readOnly
-            ? []
-            : [
-                {
-                  id: "restore",
-                  label: t("agent.version.restore"),
-                  icon: RotateCcw,
-                  visible: version.version !== agent.published_version || agent.unpublished_changes,
-                  disabled: restore.isPending,
-                  onSelect: () => void confirmRestore(version),
-                },
-              ]
-        }
+        actions={[
+          {
+            id: "restore",
+            label: t("agent.version.restore"),
+            icon: RotateCcw,
+            visible: version.version !== agent.published_version || agent.unpublished_changes,
+            disabled: restore.isPending,
+            onSelect: () => void confirmRestore(version),
+          },
+        ]}
         ariaLabel={t("common.entityActions", { name: `v${version.version}` })}
         testId={`agent-version-actions-${version.version}`}
       />
@@ -511,17 +601,17 @@ function AgentTable({
   hrefFor,
   actionsFor,
 }: {
-  agents: AgentProfile[];
+  agents: AgentListItem[];
   /** 検索語など、変わったら 1 ページ目へ戻す契機。 */
   resetKey?: unknown;
   /** 0 件のときの表示（データが無い / 検索に一致しない）。 */
   empty: ReactNode;
-  onOpen: (agent: AgentProfile) => void;
+  onOpen: (agent: AgentListItem) => void;
   /** 名前のリンクの URL（新しいタブで開ける。#583）。 */
-  hrefFor: (agent: AgentProfile) => string;
-  actionsFor: (agent: AgentProfile) => EntityAction[];
+  hrefFor: (agent: AgentListItem) => string;
+  actionsFor: (agent: AgentListItem) => EntityAction[];
 }) {
-  const columns: DataTableColumn<AgentProfile>[] = [
+  const columns: DataTableColumn<AgentListItem>[] = [
     {
       key: "name",
       header: t("agent.name"),
@@ -576,12 +666,7 @@ function AgentTable({
       header: t("common.status"),
       sortable: true,
       sortValue: (agent) => (agent.enabled ? t("agent.enabled") : t("agent.disabled")),
-      render: (agent) => (
-        <StatusBadge
-          variant={agent.enabled ? "success" : "neutral"}
-          label={agent.enabled ? t("agent.enabled") : t("agent.disabled")}
-        />
-      ),
+      render: (agent) => <AgentEnabledBadge enabled={agent.enabled} />,
     },
     {
       key: "version",

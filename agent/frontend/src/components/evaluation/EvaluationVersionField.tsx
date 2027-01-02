@@ -1,12 +1,12 @@
 import { SelectField } from "@production-ready/ui";
 
-import type { AgentProfile, EvaluatedAgentVersion, EvaluationTarget } from "@/lib/api";
+import type { AgentListItem, EvaluatedAgentVersion, EvaluationTarget } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useAuth } from "@/components/security/AuthProvider";
 import { useCapabilities } from "@/lib/permissions";
 
 /** 下書きを評価できるか（下書きの実行と同じく Agent 管理か、個人の業務 Agent の持ち主。#2522・#2523）。 */
-export function useCanEvaluateDraft(agent: AgentProfile | undefined): boolean {
+export function useCanEvaluateDraft(agent: AgentListItem | undefined): boolean {
   const { admin, buildAgents } = useCapabilities();
   const { user } = useAuth();
   if (admin) return true;
@@ -17,7 +17,7 @@ export function useCanEvaluateDraft(agent: AgentProfile | undefined): boolean {
  * 評価する版の既定（#810）。公開していない変更があれば下書き、なければ公開中の版。
  * 公開した版が無い業務 Agent は下書きだけ。下書きを評価できない利用者は公開中の版だけ（#2522）。
  */
-export function defaultEvaluationTarget(agent: AgentProfile | undefined, canDraft = true): EvaluationTarget {
+export function defaultEvaluationTarget(agent: AgentListItem | undefined, canDraft = true): EvaluationTarget {
   if (!canDraft) return "published";
   if (!agent || agent.published_version === null || agent.unpublished_changes) return "draft";
   return "published";
@@ -25,7 +25,7 @@ export function defaultEvaluationTarget(agent: AgentProfile | undefined, canDraf
 
 /** 選んだ版が今の業務 Agent で使えなければ既定に戻す（公開した版が無いのに「公開中の版」など）。 */
 export function usableEvaluationTarget(
-  agent: AgentProfile | undefined,
+  agent: AgentListItem | undefined,
   chosen: EvaluationTarget | null,
   canDraft = true
 ): EvaluationTarget {
@@ -53,7 +53,7 @@ export function EvaluationVersionField({
   disabled,
 }: {
   id: string;
-  agent: AgentProfile | undefined;
+  agent: AgentListItem | undefined;
   value: EvaluationTarget;
   onChange: (value: EvaluationTarget) => void;
   disabled?: boolean;

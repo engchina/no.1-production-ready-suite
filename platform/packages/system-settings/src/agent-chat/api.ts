@@ -308,6 +308,40 @@ export interface Artifact {
   created_at: string;
 }
 
+/**
+ * 業務 Agent の一覧の 1 件（`GET /api/agents`）。選ぶ・名前で示す・状態を示すための要約で、指示・データの範囲・版の
+ * 中身は無い（編集できる人が詳細の API で読む）。編集できない人には、公開中の版の内容が届く。
+ */
+export interface AgentListItem {
+  id: string;
+  /** 下書きの編集の版（`AgentProfile.etag`）。編集できない業務 Agent では空。 */
+  etag: string;
+  name: string;
+  description: string;
+  skill_ids: string[];
+  /** モデル（空なら既定のテキストモデル）。編集できる人には下書きのモデル。 */
+  model_id: string;
+  /** 公開中の版のモデル（空なら既定のテキストモデル）。 */
+  published_model_id: string;
+  published_version: number | null;
+  /** 最後に公開した版の番号（無ければ 0）。 */
+  latest_version: number;
+  unpublished_changes: boolean;
+  draft_changed: boolean;
+  skill_updates: string[];
+  unavailable_skill_ids: string[];
+  skill_policy: SkillPolicy;
+  output_fields: AgentOutputField[];
+  template_id: string;
+  enabled: boolean;
+  source: string;
+  created_at: string;
+  owner_user_uuid: string | null;
+  /** 共有の申請の状態。編集できない業務 Agent では null。 */
+  share_request: AgentShareRequest | null;
+}
+
+/** 業務 Agent の下書き・版・設定のすべて（編集できる人だけが読む）。 */
 export interface AgentProfile {
   id: string;
   /** 下書きの編集の版。保存・公開のときに `If-Match` で送る（#7584。有効 / 無効では変わらない）。 */
@@ -973,17 +1007,11 @@ export const agentApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  // `publisher_display_names` は版（`<業務 Agent の ID>:<版>`）→ 公開者の表示名（#1696・#7684）。
-  // `max_published_versions` は版の履歴に残す版の数（AGENT_MAX_PUBLISHED_VERSIONS。#2356）。
-  // `owner_display_names` は個人の業務 Agent の持ち主（user_uuid）→ 表示名（#2523）。
   // `model_display_names` は一覧の業務 Agent のモデル（空は既定のテキストモデル）→ 表示名（#7432）。
   listAgents: () =>
     request<{
-      agents: AgentProfile[];
+      agents: AgentListItem[];
       share_approvals?: Array<{ agent_id: string; name: string; decided_at: string | null }>;
-      publisher_display_names?: Record<string, string>;
-      max_published_versions?: number;
-      owner_display_names?: Record<string, string>;
       model_display_names?: Record<string, string>;
     }>("/api/agents").then((data) => ({
       ...data,

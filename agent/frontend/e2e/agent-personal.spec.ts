@@ -95,9 +95,19 @@ test("作成の権限だけの利用者は、組織の業務 Agent を変更で�
   mockApi.setCurrentUser(BUILDER);
   await page.goto("/agents?id=default");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const summary = page.getByTestId("agent-summary");
+  await expect(summary).toContainText("説明");
+  await expect(summary).toContainText("モデル");
+  // 下書き・版の履歴は読まない（編集できる人の画面だけ）。
   await expect(page.getByRole("tab", { name: "試す" })).toHaveCount(0);
-  await expect(page.getByLabel("指示")).toBeDisabled();
+  await expect(page.getByLabel("指示")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "保存", exact: true })).toHaveCount(0);
   await expect(page.getByTestId("agent-share")).toHaveCount(0);
+  expect(mockApi.requests.some((request) => request.path === "/api/agents/default")).toBe(false);
+  await expect(page.getByRole("heading", { name: "この機能を利用する権限がありません" })).toHaveCount(0);
+  await expectNoPageHorizontalOverflow(page);
+  await page.getByTestId("editor-back").click();
+  await expect(page.getByTestId("agent-row-default")).toBeVisible();
 });
 
 test("Agent 管理は共有の申請を承認し、組織の業務 Agent にする", async ({ page, mockApi }) => {

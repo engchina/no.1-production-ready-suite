@@ -131,7 +131,9 @@ API は `(method, route template)` ごとに登録し、登録のない API は�
 | `GET /chat-shares/{conversation_id}*`・`POST …/users`・`…/refresh`・`DELETE …/users/{user_uuid}`（会話の共有。#7303） | `ai_use.chat.share` | 会話の持ち主の会話だけ（ほかの利用者の会話は 404、system_admin でも 403） |
 | `GET /shared-chats`・`/shared-chats/{conversation_id}`・`…/runs/{run_id}/source-preview`（共有された会話。#7303） | `menu.chat` | 選ばれた人だけ（ほかは 404）。見る人の権限で見えない根拠は除き、ツールの結果・経過・成果物のファイルは返さない |
 | `POST /approvals/{id}/decision` | `agent.approvals.decide` / `agent.admin` | approver・自分が実行した Run の承認だけ（ほかの利用者の Run は、自分の会話の Run でも 404。system_admin は全員。§4.1）・範囲外は 403・決定者は利用者 |
-| `GET /agents` | `menu.agents` / `menu.history` | 利用できるエージェントだけ |
+| `GET /agents` | `menu.agents` / `menu.history` / `menu.chat` / `menu.automations` / `menu.evaluation` / `menu.feedback` | 利用できるエージェントだけ。応答は要約（名前・説明・モデル・スキルの ID・状態）で、編集できない業務 Agent は公開中の版の内容（公開した版が無ければ名前だけ） |
+| `GET /agents/{id}` | `agent.admin` / `agent.agents.build` | 詳細（指示・下書き・版の履歴）。編集できる人だけ（`agent.agents.build` だけの利用者は自分の個人の業務 Agent。ほかは 403、見えない Agent は 404） |
+| `GET /agents/{id}/skill-updates`（#1867） | `menu.skills` / `menu.agents` | 利用できるエージェントだけ（ほかは 404）。権限は `GET /skills` と同じ |
 | `GET /runtime/status` | `menu.runtimes` / `menu.agents` | 組み込み Runtime の状態（API key は出さない） |
 | 業務 Agent・スキル・Agent 固有の設定（MCP 接続）の変更 | `agent.admin` | admin |
 | システム設定（OCI 認証・アップロード保存先・モデル・データベース）の保存・接続テスト・ADB 操作 | 各メニュー（`menu.settings_oci` / `menu.settings_upload_storage` / `menu.settings_model` / `menu.settings_database`。RAG / NL2SQL と同じ割り当て） | 同じメニュー権限（`require_system_settings_write`） |

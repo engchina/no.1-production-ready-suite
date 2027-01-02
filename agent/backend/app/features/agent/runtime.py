@@ -46,6 +46,7 @@ from pr_backend_core.version_retention import DEFAULT_MAX_PUBLISHED_VERSIONS, ve
 from pr_system_settings.chat_attachments import AttachmentNotice, ChatAttachmentReference
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     ValidationError,
     computed_field,
@@ -561,6 +562,29 @@ class AgentProfile(BaseModel):
     def published(self) -> AgentVersion | None:
         return next(
             (item for item in self.versions if item.version == self.published_version), None
+        )
+
+    @property
+    def published_model_id(self) -> str:
+        """公開中の版のモデル（空は既定のテキストモデルか、公開した版が無い）。"""
+        published = self.published()
+        return published.model_id if published is not None else ""
+
+    @property
+    def latest_version(self) -> int:
+        """最後に公開した版の番号（公開した版が無ければ 0）。"""
+        return max((item.version for item in self.versions), default=0)
+
+    def published_view(self) -> AgentProfile:
+        """公開中の版の内容だけにした写し（公開した版が無ければ名前だけ）。下書き・前の版を持たない。"""
+        published = self.published()
+        content = published or AgentVersion(version=0, name=self.name)
+        return self.model_copy(
+            update={
+                **{field: getattr(content, field) for field in AGENT_VERSIONED_FIELDS},
+                "versions": [published] if published is not None else [],
+                "share_request": None,
+            }
         )
 
     @computed_field  # type: ignore[prop-decorator]
@@ -1611,19 +1635,64 @@ class AgentShareApprovalNotice(BaseModel):
     decided_at: datetime | None = None
 
 
+class AgentListItem(BaseModel):
+    """業務 Agent の一覧の 1 件（選ぶ・名前で示す・状態を示すための要約）。
+
+    指示・データの範囲・版の中身は持たない（編集できる人が `GET /agents/{id}` で読む）。編集できない
+    人には、公開中の版の内容（`AgentProfile.published_view`）から作る。
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    description: str
+    skill_ids: list[str]
+    model_id: str
+    published_model_id: str
+    enabled: bool
+    source: str
+    template_id: str
+    output_fields: list[AgentOutputField]
+    skill_policy: SkillPolicy
+    published_version: int | None
+    latest_version: int
+    unpublished_changes: bool
+    draft_changed: bool
+    skill_updates: list[str]
+    unavailable_skill_ids: list[str]
+    owner_user_uuid: str | None
+    created_at: datetime
+    # 編集できる人だけに返す（ほかの人には、空と None）。
+    etag: str
+    share_request: AgentShareRequest | None
+
+    @classmethod
+    def of(cls, agent: AgentProfile, *, editable: bool) -> AgentListItem:
+        if editable:
+            return cls.model_validate(agent)
+        return cls.model_validate(agent.published_view()).model_copy(update={"etag": ""})
+
+
 class AgentsData(BaseModel):
-    agents: list[AgentProfile]
+    agents: list[AgentListItem]
     share_approvals: list[AgentShareApprovalNotice] = Field(default_factory=list)
+    # 一覧の業務 Agent（下書き・公開中の版）の model_id → 登録モデルの表示名。空の model_id は
+    # 既定のテキストモデル。登録に無いモデルは入れない（チャットの「既定」に出す。#7432）。
+    model_display_names: dict[str, str] = Field(default_factory=dict)
+
+
+class AgentDetailData(BaseModel):
+    """業務 Agent の詳細（`GET /agents/{id}`。編集できる人だけ）。"""
+
+    agent: AgentProfile
     # 版（`<業務 Agent の ID>:<版>`）→ 公開者の表示名。画面は公開者を表示名で出す（保存しない。
     # #1696）。同じログイン ID を後から別の人が使えるので、ログイン ID ごとではなく版ごと（#7684）。
     publisher_display_names: dict[str, str] = Field(default_factory=dict)
     # 版の履歴に残す版の数（`AGENT_MAX_PUBLISHED_VERSIONS`。画面の版の履歴の案内に出す。#2356）。
     max_published_versions: int = DEFAULT_MAX_PUBLISHED_VERSIONS
-    # 個人の業務 Agent の持ち主（user_uuid）→ 表示名（#2523。画面は持ち主を表示名で出す）。
-    owner_display_names: dict[str, str] = Field(default_factory=dict)
-    # 一覧の業務 Agent（下書き・公開中の版）の model_id → 登録モデルの表示名。空の model_id は
-    # 既定のテキストモデル。登録に無いモデルは入れない（チャットの「既定」に出す。#7432）。
-    model_display_names: dict[str, str] = Field(default_factory=dict)
+    # 個人の業務 Agent の持ち主の表示名（#2523）。組織の業務 Agent と、削除された利用者は空。
+    owner_display_name: str = ""
 
 
 class ArtifactsData(BaseModel):

@@ -53,7 +53,7 @@ import {
   agentApi,
   agentTarget,
   type AgentOutputField,
-  type AgentProfile,
+  type AgentListItem,
   type EvaluationCase,
   type EvaluationCaseLabels,
   type EvaluationSet,
@@ -185,7 +185,7 @@ function comparable(draft: SetDraft) {
 }
 
 /** 評価する業務 Agent の出力の項目（#2558。見つからなければ空）。 */
-function outputFieldsOf(agents: AgentProfile[], agentId: string): AgentOutputField[] {
+function outputFieldsOf(agents: AgentListItem[], agentId: string): AgentOutputField[] {
   return agents.find((agent) => agent.id === agentId)?.output_fields ?? [];
 }
 
@@ -234,9 +234,9 @@ export function EvaluationSetEditor({
 }: {
   evaluationSet?: EvaluationSet;
   /** 名前を引く業務 Agent の全件（無効なものも含む。読み取れるまでは undefined）。 */
-  allAgents?: AgentProfile[];
+  allAgents?: AgentListItem[];
   /** 選べる業務 Agent。 */
-  agents: AgentProfile[];
+  agents: AgentListItem[];
   /** 業務 Agent の候補の読み取りの失敗（共有の `DataLoadFailure` の `layout="field"`。欄の直下に出す。#4817）。 */
   agentsFailure?: ReactNode;
   defaultAgentId: string;

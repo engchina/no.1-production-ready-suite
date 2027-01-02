@@ -417,6 +417,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/agents"): _AGENT_READ,
     ("POST", "/agents"): _BUILD,
     ("POST", "/agents/draft-suggestion"): _BUILD,
+    # 詳細（下書き・版の履歴）は編集できる人だけ（持ち主の判定は router）。
+    ("GET", "/agents/{agent_id}"): _BUILD,
     ("PATCH", "/agents/{agent_id}"): _BUILD,
     ("DELETE", "/agents/{agent_id}"): _BUILD,
     # 業種テンプレート（#780。業務 Agent の新規作成の画面が読む）。
@@ -430,8 +432,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/agents/{agent_id}/share-request"): _BUILD,
     ("POST", "/agents/{agent_id}/share-request/approve"): _ADMIN_ONLY,
     ("POST", "/agents/{agent_id}/share-request/reject"): _ADMIN_ONLY,
-    # スキルの更新の取り込み（#1867）。差分はAgent を読める人、取り込み・取り消しは公開と同じ。
-    ("GET", "/agents/{agent_id}/skill-updates"): _AGENT_READ,
+    # スキルの更新の取り込み（#1867）。差分はスキルを読める人、取り込み・取り消しは公開と同じ。
+    ("GET", "/agents/{agent_id}/skill-updates"): _any(MENU_SKILLS, MENU_AGENTS),
     ("POST", "/agent-skill-updates/publish"): _ADMIN_ONLY,
     ("POST", "/agent-skill-updates/rollback"): _ADMIN_ONLY,
     # ---- Control Plane: スキル ----

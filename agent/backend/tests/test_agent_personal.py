@@ -110,9 +110,9 @@ def test_builder_owns_and_manages_own_agent(auth: ProductionAuth, scheduled: lis
 
     # 管理者は個人の Agent も見て、持ち主の表示名を読める。
     admin = login_configured_admin()
-    listed = client.get("/api/agents", headers=admin).json()["data"]
-    assert "personal-2523" in {item["id"] for item in listed["agents"]}
-    assert listed["owner_display_names"][builder.user_uuid] == "builder-2523"
+    assert "personal-2523" in _agent_ids(admin)
+    detail = client.get("/api/agents/personal-2523", headers=admin).json()["data"]
+    assert detail["owner_display_name"] == "builder-2523"
 
     # 持ち主が見られない自動実行は、あることだけを伝えて名前を出さない（#7699）。
     automation = client.post(

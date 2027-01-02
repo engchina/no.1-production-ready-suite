@@ -159,7 +159,8 @@ test("変更の権限が無い利用者には「試す」のタブを出さな�
 
   await expect(page.getByRole("heading", { name: "Agent A", level: 1 })).toBeVisible();
   await expect(page.getByRole("tab", { name: "試す" })).toHaveCount(0);
-  await expect(page.getByLabel("指示")).toBeDisabled();
+  await expect(page.getByTestId("agent-summary")).toBeVisible();
+  await expect(page.getByLabel("指示")).toHaveCount(0);
 });
 
 test("「回答するモデル」の「既定」は、公開中の版でなく下書きのモデルの名前を出す（#7432）", async ({ page, mockApi }) => {

@@ -249,8 +249,9 @@ for (const viewport of VIEWPORTS) {
       await page.goto("/agents?id=default");
       await expect(page.getByRole("heading", { name: "RAG チャット＋データアシスタント", level: 1 })).toBeVisible();
       await expect(page.getByRole("button", { name: "保存" })).toHaveCount(0);
-      await expect(page.locator("#default-agent-name")).toBeDisabled();
-      await expect(page.locator("#default-agent-model")).toBeDisabled();
+      // 編集の欄は出さず、公開中の版の要約だけを出す。
+      await expect(page.getByTestId("agent-summary")).toBeVisible();
+      await expect(page.locator("main").getByRole("textbox")).toHaveCount(0);
       await expect(page.getByTestId("agent-object-actions")).toHaveCount(0);
       await expectNoPageHorizontalOverflow(page);
     });

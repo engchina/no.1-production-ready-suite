@@ -242,10 +242,9 @@ def test_publishing_keeps_only_latest_versions(scheduled: list[str]) -> None:
     data = _publish_with_instructions("v7")
     assert _versions(data) == [3, 4, 5, 6, 7]
 
-    listed = client.get("/api/agents").json()["data"]
-    assert listed["max_published_versions"] == 5
-    stored = next(item for item in listed["agents"] if item["id"] == AGENT_ID)
-    assert _versions(stored) == [3, 4, 5, 6, 7]
+    detail = client.get(f"/api/agents/{AGENT_ID}").json()["data"]
+    assert detail["max_published_versions"] == 5
+    assert _versions(detail["agent"]) == [3, 4, 5, 6, 7]
 
 
 def test_version_limit_comes_from_settings(scheduled: list[str], monkeypatch: MonkeyPatch) -> None:
@@ -318,8 +317,7 @@ def test_runs_of_pruned_versions_stay_readable_and_never_use_draft(
         json={"instructions": "下書き（未公開）"},
         headers=edit_headers(AGENT_ID),
     )
-    agents = client.get("/api/agents").json()["data"]["agents"]
-    assert 1 not in _versions(next(item for item in agents if item["id"] == AGENT_ID))
+    assert 1 not in _versions(client.get(f"/api/agents/{AGENT_ID}").json()["data"]["agent"])
     detail = client.get(f"/api/runs/{run['id']}")
     assert detail.status_code == 200, detail.text
     assert detail.json()["data"]["metadata"]["agent_version"] == 1

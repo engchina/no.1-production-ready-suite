@@ -83,7 +83,7 @@ import {
   agentTarget,
   oldestCreated,
   agentApi,
-  type AgentProfile,
+  type AgentListItem,
   type EvaluationCaseResult,
   type EvaluationCaseTrials,
   type EvaluationFieldResult,
@@ -369,7 +369,7 @@ function EvaluationOverview({
   /** 業務 Agent の一覧を読み取れなかった（前回の内容が無いとき）。 */
   agentsError: Error | null;
   onRetryAgents: () => void;
-  agent: AgentProfile | undefined;
+  agent: AgentListItem | undefined;
   version: EvaluationTarget;
   onVersionChange: (version: EvaluationTarget) => void;
   trials: number;

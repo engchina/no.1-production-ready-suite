@@ -4,7 +4,7 @@ version: 1.1.1
 status: approved
 owner: agent
 created: 2026-06-28
-updated: 2027-01-01
+updated: 2027-01-03
 ---
 
 # Agent Platform 設計
@@ -81,6 +81,10 @@ flowchart TD
   `rag_chat` に見つからない `search_answer_profile_id` を渡したときは、呼び先が選ぶ（使えるものが 1 つなら
   それ、そうでなければ質問の推薦。結果の `auto_selected_profile` / `auto_selected_search_answer_profile`。決まらなければ
   候補つきのエラー。NL2SQL は `"default"` には切り替えない。#1379・#2355）。
+
+一覧と詳細: `GET /agents` は選ぶ・名前で示す・状態を示すための要約（`AgentListItem`）で、編集できない業務 Agent は公開中の
+版の内容を返す。指示・データの範囲・版の中身は、編集できる人が `GET /agents/{id}`（`AgentDetailData`）で読む。画面の query の
+key は一覧が `["agents"]`、詳細が `["agents", "detail", id]`（`["agents"]` の invalidate で両方を読み直す）。
 
 版（#770）: 名前・説明・指示・Skill・モデルは「下書き」で、`POST /agents/{id}/publish` で版（`AgentVersion`: 版の番号・
 内容・公開日時・公開者・メモ）を作り、`published_version` にする。通常の Run は公開中の版の内容で実行し

@@ -93,6 +93,9 @@ async function installControlPlaneApi(
       return respond({ agents: [agent] });
     }
     if (path.startsWith("/api/agents/")) {
+      if (method === "GET") {
+        return respond({ agent, publisher_display_names: {}, max_published_versions: 5, owner_display_name: "" });
+      }
       if (method === "PATCH") options?.agentPatches?.push(route.request().postDataJSON());
       return respond(agent);
     }

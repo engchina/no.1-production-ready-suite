@@ -337,11 +337,11 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     Boolean(threadId) &&
     !usableAgents.some((agent) => agent.id === agentId);
   // 選んだ Agent が使えなくなっていたら、先頭の Agent にする（開いている会話が無いときだけ）。
-  const selectedAgent = tryTarget
-    ? tryTarget.agent
-    : conversationAgentUnavailable || agentUndecided
+  const listedAgent =
+    tryTarget || conversationAgentUnavailable || agentUndecided
       ? undefined
       : (usableAgents.find((agent) => agent.id === (agentId || lastAgentId)) ?? oldestCreated(usableAgents));
+  const selectedAgent = tryTarget ? tryTarget.agent : listedAgent;
   const selectedAgentId = selectedAgent?.id ?? "";
   // 決まった業務 Agent は残す。残さないと、最後の会話が変わる（会話の削除・ほかのタブの質問）と、開いている会話が閉じる。
   // 会話が無いのに使えない業務 Agent が残っているときも置き換える。残すと、次の質問で作った会話が
@@ -445,12 +445,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
     lastModelId: lastRun && ((lastRun.metadata.chat_model_id as string | undefined) ?? null),
   });
   // 「既定」で使うモデル。実行と同じく公開中の版（「試す」は下書き）のモデルで、空なら既定のテキストモデル（#7432）。
-  const defaultModelId =
-    (tryTarget
-      ? undefined
-      : selectedAgent?.versions?.find((version) => version.version === selectedAgent.published_version)?.model_id) ??
-    selectedAgent?.model_id ??
-    "";
+  const defaultModelId = (tryTarget ? tryTarget.agent.model_id : listedAgent?.published_model_id) ?? "";
   const defaultModelName = selectedAgent && agents.data?.model_display_names?.[defaultModelId];
   // 持ち主以外（system_admin）が送った往復の、送った人の表示名（#1928）。#3244 より前に system_admin が他の利用者の
   // 会話で送った往復は消さずに、送った人を添えて出す。

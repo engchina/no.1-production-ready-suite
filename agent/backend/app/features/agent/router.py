@@ -295,7 +295,9 @@ from app.features.agent.runtime import (
     BUILTIN_AGENT_IDS,
     BUILTIN_RUNTIME_ID,
     PERSONAL_DOCUMENTS_OFF_METADATA_KEY,
+    AgentDetailData,
     AgentInUseError,
+    AgentListItem,
     AgentNotPublishedError,
     AgentProfile,
     AgentProfileCreate,
@@ -4379,10 +4381,10 @@ def _log_allowed_tool(
 
 @router.get("/agents", response_model=ApiResponse[AgentsData])
 async def list_agents(request: Request) -> ApiResponse[AgentsData]:
-    """業務 Agent の一覧。RBAC が有効なら利用者が使えるエージェントだけに絞る（#215）。"""
+    """業務 Agent の一覧（要約）。RBAC が有効なら利用者が使えるエージェントだけに絞る（#215）。"""
     all_agents = await run_in_threadpool(runtime_repository.list_agents)
     agents = [agent for agent in all_agents if _agent_allowed(request, agent.id)]
-    data = await _agents_data(agents)
+    data = _agents_data(request, agents)
     actor = _run_creator_user_uuid(request)
     data.share_approvals = [
         AgentShareApprovalNotice(
@@ -4397,7 +4399,39 @@ async def list_agents(request: Request) -> ApiResponse[AgentsData]:
     return ApiResponse(data=data)
 
 
-def _model_display_names(agents: list[AgentProfile]) -> dict[str, str]:
+@router.get("/agents/{agent_id}", response_model=ApiResponse[AgentDetailData])
+async def get_agent(
+    agent_id: str,
+    request: Request,
+    _: None = Depends(require_agent_builder),
+) -> ApiResponse[AgentDetailData]:
+    """業務 Agent の詳細（下書き・版の履歴）。編集できる人だけ（使えなければ 404、ほかは 403）。"""
+    agent = await _managed_agent(request, agent_id)
+    publishers = {
+        f"{agent.id}:{version.version}": (version.published_by, version.published_at)
+        for version in agent.versions
+        if version.published_by
+    }
+    names = (
+        await run_in_threadpool(login_display_names, list(publishers.values()))
+        if publishers
+        else {}
+    )
+    owner = agent.owner_user_uuid
+    owner_names = await run_in_threadpool(user_display_names, [owner]) if owner else {}
+    return ApiResponse(
+        data=AgentDetailData(
+            agent=agent,
+            publisher_display_names={
+                key: names[record] for key, record in publishers.items() if record in names
+            },
+            max_published_versions=max_published_versions(),
+            owner_display_name=owner_names.get(owner or "", ""),
+        )
+    )
+
+
+def _model_display_names(agents: list[AgentListItem]) -> dict[str, str]:
     """業務 Agent の model_id → 実行で使うモデルの表示名（`resolve_model_target` と同じ決め方）。"""
     settings = get_settings()
     default_id = enterprise_ai_default_model_id(settings)
@@ -4407,8 +4441,7 @@ def _model_display_names(agents: list[AgentProfile]) -> dict[str, str]:
     }
     used = {""}
     for agent in agents:
-        published = agent.published()
-        used.update({agent.model_id, published.model_id if published else ""})
+        used.update({agent.model_id, agent.published_model_id})
     return {
         model_id: names[resolved]
         for model_id in sorted(used)
@@ -4416,30 +4449,13 @@ def _model_display_names(agents: list[AgentProfile]) -> dict[str, str]:
     }
 
 
-async def _agents_data(agents: list[AgentProfile]) -> AgentsData:
-    """業務 Agent の一覧と、版の公開者の表示名（画面は表示名で出す。#1696）。"""
-    publishers = {
-        f"{agent.id}:{version.version}": (version.published_by, version.published_at)
-        for agent in agents
-        for version in agent.versions
-        if version.published_by
-    }
-    names = (
-        await run_in_threadpool(login_display_names, list(publishers.values()))
-        if publishers
-        else {}
-    )
-    owners = sorted({agent.owner_user_uuid for agent in agents if agent.owner_user_uuid})
-    owner_names = await run_in_threadpool(user_display_names, owners) if owners else {}
-    return AgentsData(
-        agents=agents,
-        publisher_display_names={
-            key: names[record] for key, record in publishers.items() if record in names
-        },
-        max_published_versions=max_published_versions(),
-        owner_display_names=owner_names,
-        model_display_names=_model_display_names(agents),
-    )
+def _agents_data(request: Request, agents: list[AgentProfile]) -> AgentsData:
+    """業務 Agent の一覧の応答。編集できない業務 Agent は、公開中の版の要約にする。"""
+    policy = _actor_policy(request)
+    items = [
+        AgentListItem.of(agent, editable=_policy_manages_agent(policy, agent)) for agent in agents
+    ]
+    return AgentsData(agents=items, model_display_names=_model_display_names(items))
 
 
 # 画面・API で作る業務 Agent の ID（URL の path に置くため `/`・空白などを断る。#1033）。
@@ -4962,7 +4978,7 @@ async def rollback_agent_skill_updates(
             raise HTTPException(
                 status_code=404, detail="業務 Agent の版が見つかりません。"
             ) from exc
-    return ApiResponse(data=await _agents_data(changed))
+    return ApiResponse(data=_agents_data(request, changed))
 
 
 @router.post(
@@ -5141,12 +5157,13 @@ async def delete_agent(
     except Exception:
         logger.warning("agent_role_assignment_cleanup_failed", extra={"agent_id": agent_id})
     return ApiResponse(
-        data=await _agents_data(
+        data=_agents_data(
+            request,
             [
                 agent
                 for agent in await run_in_threadpool(runtime_repository.list_agents)
                 if _agent_allowed(request, agent.id)
-            ]
+            ],
         )
     )
 

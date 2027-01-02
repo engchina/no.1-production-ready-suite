@@ -56,7 +56,7 @@ import {
   agentTarget,
   oldestCreated,
   agentApi,
-  type AgentProfile,
+  type AgentListItem,
   type Automation,
   type AutomationInput,
   type AutomationRun,
@@ -288,7 +288,7 @@ function AutomationList({
 }: {
   canManage: boolean;
   /** 読み取れるまでは undefined。 */
-  agents: AgentProfile[] | undefined;
+  agents: AgentListItem[] | undefined;
   onCreate: () => void;
   onOpen: (item: Automation) => void;
   itemHref: (id: string) => string;
@@ -482,7 +482,7 @@ interface AutomationDraft {
   schedule: AutomationSchedule;
 }
 
-function draftOf(item: Automation | undefined, agents: AgentProfile[]): AutomationDraft {
+function draftOf(item: Automation | undefined, agents: AgentListItem[]): AutomationDraft {
   return {
     agentId: item?.agent_id ?? oldestCreated(agents)?.id ?? "",
     name: item?.name ?? "",
@@ -522,9 +522,9 @@ function AutomationEditor({
   /** 実行の全体の件数（`runs` は直近の分だけ。#4558）。 */
   runsTotal?: number;
   /** 自動実行に選べる（実行できる）業務 Agent。 */
-  agents: AgentProfile[];
+  agents: AgentListItem[];
   /** すべての業務 Agent（保存済みの業務 Agent が実行できなくなったときの表示名に使う）。 */
-  allAgents: AgentProfile[];
+  allAgents: AgentListItem[];
   agentsLoading: boolean;
   /** 読み取りに失敗した（「使える業務 Agent がありません」と言わない。#4217）。 */
   agentsLoadFailed: boolean;
