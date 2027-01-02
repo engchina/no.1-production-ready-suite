@@ -79,10 +79,7 @@ test("文書種別は未分類でも原本の PDF・Word・Excel を表示する
   documents[1].category_name = "カテゴリ A";
   await mockFileListApi(page, documents);
   await page.goto("/file-list");
-  // 列は desktop で出し、375px はファイル名の下の補足に畳む（#6297）。
-  if ((page.viewportSize()?.width ?? 0) >= 768) {
-    await expect(page.getByRole("columnheader", { name: "文書種別", exact: true })).toBeVisible();
-  }
+  // 列は 104rem 以上で出し、それより狭い画面はファイル名の下の補足に畳む（#6297・#7668）。
   for (const [index, label] of ["PDF", "Word", "Excel", "PowerPoint", "不明"].entries()) {
     const row = page.getByRole("row").filter({ has: page.getByRole("link", {name: documents[index].file_name, exact: true}) });
     await expect(row.locator('td, [data-table-narrow-summary-item="category"]').filter({ visible: true, hasText: label })).toBeVisible();
@@ -91,6 +88,33 @@ test("文書種別は未分類でも原本の PDF・Word・Excel を表示する
   await expectNoPageOverflow(page);
   await page.getByRole("columnheader", { name: "ファイル名", exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({path: testInfo.outputPath("document-types.png"), fullPage: true});
+});
+
+// #7668: ほかの列を足すたびに主な列が縮み、ファイル名が 3 行以上に折れていた。どの幅でも名前を読め、行の操作まで収める。
+test("20 文字のファイル名は 2 行以内で読め、表は横にスクロールしない", async ({ page }) => {
+  const name = "月次報告の記入例と注意点の一覧表.xlsx";
+  expect(name).toHaveLength(21);
+  const documents = Array.from({ length: 30 }, (_, index) => ({
+    ...documentSummary(`doc-${index}`, index ? `合成の資料_${index}.pdf` : name, "PREPROCESSED"),
+    classification: { large_category: "業務手順", middle_category: "在庫", small_category: null },
+    updated_at: "2026-12-18T10:30:00Z",
+    knowledge_bases: [{ id: "kb-1", name: "業務手順の資料" }],
+    language_pack: { current_release_id: "r-3", current_version: 3, superseded: false, status: "different", recipes: [] },
+  }));
+  await mockFileListApi(page, documents);
+  for (const width of [1280, 1440, 1536, 1680, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/file-list");
+    const link = page.getByRole("link", { name, exact: true });
+    await expect(link).toBeVisible();
+    const lines = await link.evaluate((node) => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight));
+    expect(Math.round(lines), `${width}px の行数`).toBeLessThanOrEqual(2);
+    const overflow = await page.getByTestId("file-list-scroll-region").evaluate((node) => node.scrollWidth - node.clientWidth);
+    expect(overflow, `${width}px の横のはみ出し`).toBeLessThanOrEqual(0);
+    // 畳んだ値は消さず、補足か列のどちらかに出す。
+    const row = page.getByRole("row").filter({ has: link });
+    for (const value of ["Excel", "1.0 KB", "2026/06/16 09:00"]) await expect(row).toContainText(value);
+  }
 });
 
 test("最後のページの最後の 1 件を削除したら、1 つ前のページへ戻る", async ({ page }) => {
@@ -961,7 +985,7 @@ for (const admin of [true, false]) {
     await expect(bulkActions.getByRole("button", { name: /一括投入/ })).toBeVisible();
     // 権限の無い利用者にも、列のバッジと絞り込みは同じに出す。
     await expect(page.getByRole("row").filter({ hasText: "sample-a.txt" }).getByText("再処理を推奨", { exact: true }).filter({ visible: true })).toBeVisible();
-    await expect(bulkActions.getByRole("button", { name: "一括再処理" })).toHaveCount(admin ? 1 : 0);
+    await expect(bulkActions.getByRole("button", { name: /^一括再処理/ })).toHaveCount(admin ? 1 : 0);
     await expectNoPageOverflow(page);
     await page.screenshot({ path: testInfo.outputPath(`language-pack-bulk-${admin ? "admin" : "user"}.png`), fullPage: true });
   });
@@ -997,7 +1021,7 @@ test("ページをまたぐ選択から実在のレシピを確認し、固定�
   await page.getByRole("checkbox", { name: "すべて選択", exact: true }).check();
   await page.getByRole("button", { name: "条件に一致する 130 件をすべて選択", exact: true }).click();
   const panel = page.getByTestId("language-pack-bulk-reprocess");
-  await page.getByRole("button", { name: "一括再処理", exact: true }).click();
+  await page.getByRole("button", { name: /^一括再処理 \(\d+\)$/ }).click();
   await expect(panel).toBeVisible();
   await expect(panel).toHaveAttribute("role", "dialog");
   await panel.screenshot({path: testInfo.outputPath("bulk-reprocess-sheet.png")});
@@ -1026,11 +1050,34 @@ test("ページをまたぐ選択から実在のレシピを確認し、固定�
   await panel.screenshot({path: testInfo.outputPath("bulk-reprocess-result.png")});
   await panel.getByRole("button", {name:"閉じる", exact:true}).click();
   await expect(panel).not.toBeVisible();
-  await expect(page.getByRole("button", {name:"一括再処理", exact:true})).toBeFocused();
+  await expect(page.getByRole("button", { name: "一括再処理 (130)", exact: true })).toBeFocused();
   await page.screenshot({path:testInfo.outputPath("bulk-reprocess-toolbar.png")});
   await expectNoPageOverflow(page);
 });
 
+
+// #7697: 開くボタンに選んだ件数を出す。表示中の行で一度開いた後に「すべて選択」へ広げたら、対象を取り直す。
+test("一括再処理のボタンに選択の件数を出し、選択を広げたら対象を取り直す", async ({ page }) => {
+  const documents = Array.from({ length: 130 }, (_, index) => ({ ...documentSummary(`doc-${index}`, `sample-${index}.txt`, "INDEXED"), language_pack: { current_release_id: "release-current", current_version: 3, superseded: false, status: "different", recipes: [] } }));
+  await mockFileListApi(page, documents);
+  const sent: number[] = [];
+  await page.route("**/api/documents/language-pack/reprocessing-targets", async route => {
+    sent.push(route.request().postDataJSON().document_ids.length);
+    await route.fulfill({ json: { data: { current_release: { id: "release-current", version: 3, effective: {}, hash: "current", ingest_hash: "current", published_at: "2026-10-17T00:00:00Z", published_by: null, previous_id: null, restored_from: null, change_note: "" }, targets: [], unavailable_count: 0 }, error_messages: [], warning_messages: [] } });
+  });
+  await page.goto("/file-list");
+  // 行の選択は、どのファイルの行かを読み上げ名で見分けられる。
+  await page.getByRole("checkbox", { name: "この行を選択 sample-0.txt", exact: true }).check();
+  await expect(page.getByRole("button", { name: "一括再処理 (1)", exact: true })).toBeVisible();
+  await page.getByRole("checkbox", { name: "すべて選択", exact: true }).check();
+  const panel = page.getByTestId("language-pack-bulk-reprocess");
+  await page.getByRole("button", { name: "一括再処理 (100)", exact: true }).click();
+  await expect.poll(() => sent).toEqual([100]);
+  await panel.getByRole("button", { name: "閉じる", exact: true }).click();
+  await page.getByRole("button", { name: "条件に一致する 130 件をすべて選択", exact: true }).click();
+  await page.getByRole("button", { name: "一括再処理 (130)", exact: true }).click();
+  await expect.poll(() => sent).toEqual([100, 130]);
+});
 
 // #4194: 使用中の版を現在の契約で読めない行があっても送信を止めず、その行だけ抽出から再処理する。
 for (const theme of ["light", "dark"] as const) {
@@ -1062,7 +1109,7 @@ for (const theme of ["light", "dark"] as const) {
     });
     await page.goto("/file-list?language_pack_status=different&current_release_id=release-current");
     await page.getByRole("checkbox", { name: "すべて選択", exact: true }).check();
-    await page.getByRole("button", { name: "一括再処理", exact: true }).click();
+    await page.getByRole("button", { name: /^一括再処理 \(\d+\)$/ }).click();
     const panel = page.getByTestId("language-pack-bulk-reprocess");
     const targets = panel.getByRole("table", { name: "再処理するレシピを選ぶ" });
     await targets.getByRole("checkbox", { name: "すべて選択", exact: true }).check();
@@ -1099,7 +1146,7 @@ test("一括再処理は、選んだ対象のどれかで始められない工�
   ], unavailable_count: 0 }, error_messages: [], warning_messages: [] } }));
   await page.goto("/file-list");
   await page.getByRole("checkbox", { name: "すべて選択", exact: true }).check();
-  await page.getByRole("button", { name: "一括再処理", exact: true }).click();
+  await page.getByRole("button", { name: /^一括再処理 \(\d+\)$/ }).click();
   const panel = page.getByTestId("language-pack-bulk-reprocess");
   const phase = panel.getByRole("combobox", { name: "再処理を始める工程" });
   const option = page.getByRole("option", { name: /^Chunk 作成/ });
@@ -1129,7 +1176,7 @@ test("一括再処理の対象を確認できなかったら、その操作の�
   });
   await page.goto("/file-list?language_pack_status=different&current_release_id=release-current");
   await page.getByRole("checkbox", { name: "すべて選択", exact: true }).check();
-  await page.getByRole("button", { name: "一括再処理", exact: true }).click();
+  await page.getByRole("button", { name: /^一括再処理 \(\d+\)$/ }).click();
   const panel = page.getByTestId("language-pack-bulk-reprocess");
   const failure = panel.getByTestId("language-pack-bulk-prepare-error");
   await expect(failure.getByRole("alert")).toContainText("再処理できるレシピを確認できませんでした。");

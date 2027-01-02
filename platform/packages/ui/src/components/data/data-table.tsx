@@ -57,7 +57,7 @@ export interface DataTableColumn<T> {
    * - `"hidden"`: 列を隠すだけ（主な列が同じ内容を自分で出す列）。
    */
   narrow?: DataTableNarrow;
-  /** 列を出し始める幅（既定 `md` = 48rem）。主な列の横に詳細を開く一覧など、列の多い表だけ `lg` / `xl`。 */
+  /** 列を出し始める幅（既定 `md` = 48rem）。主な列の横に詳細を開く一覧など、列の多い表だけ `lg` / `xl` / `3xl`。 */
   wideFrom?: DataTableBreakpoint;
   /** 補足に出す内容（省略時は `render`）。 */
   renderSummary?: (row: T, index: number) => ReactNode;
@@ -67,8 +67,8 @@ export interface DataTableColumn<T> {
 
 /** 狭い画面での列の見せ方（`DataTableColumn.narrow`）。 */
 export type DataTableNarrow = "summary" | "hidden";
-/** 列を出し始める幅（Tailwind の md = 48rem / lg = 64rem / xl = 80rem）。 */
-export type DataTableBreakpoint = "md" | "lg" | "xl";
+/** 列を出し始める幅（Tailwind の md = 48rem / lg = 64rem / xl = 80rem と、104rem の 3xl）。 */
+export type DataTableBreakpoint = "md" | "lg" | "xl" | "3xl";
 
 /** 表示行数。`{ base, md }` は md（48rem）以上で `md` を使う。 */
 export type DataTableVisibleRows = number | { base: number; md?: number };
@@ -201,15 +201,18 @@ export const WIDE_FROM_CLASS: Record<DataTableBreakpoint, { cell: string; summar
   md: { cell: "hidden md:table-cell", summary: "md:hidden" },
   lg: { cell: "hidden lg:table-cell", summary: "lg:hidden" },
   xl: { cell: "hidden xl:table-cell", summary: "xl:hidden" },
+  // Tailwind の既定に無い幅（104rem）。列の多い一覧が、主な列を読める幅のまま全部の列を出せる幅（#7668）。
+  "3xl": { cell: "hidden min-[104rem]:table-cell", summary: "min-[104rem]:hidden" },
 };
 /** 表頭の帯（地の色と下の 1px の線）を、スクロール領域の上端に表頭の高さだけ塗る。 */
 const HEADER_BAND_CLASS =
   "bg-[linear-gradient(to_bottom,var(--color-surface-sunken)_calc(var(--table-header-height)_-_1px),var(--color-border)_calc(var(--table-header-height)_-_1px)_var(--table-header-height),transparent_var(--table-header-height))] bg-no-repeat forced-colors:bg-none";
-const BREAKPOINT_ORDER: Record<DataTableBreakpoint, number> = { md: 0, lg: 1, xl: 2 };
+const BREAKPOINT_ORDER: Record<DataTableBreakpoint, number> = { md: 0, lg: 1, xl: 2, "3xl": 3 };
 const WIDE_FROM_QUERY: Record<DataTableBreakpoint, string> = {
   md: "(min-width: 48rem)",
   lg: "(min-width: 64rem)",
   xl: "(min-width: 80rem)",
+  "3xl": "(min-width: 104rem)",
 };
 const BREAKPOINTS = Object.keys(WIDE_FROM_QUERY) as DataTableBreakpoint[];
 /** 画面の幅が分からない（サーバーの描画・hydration の前）。 */

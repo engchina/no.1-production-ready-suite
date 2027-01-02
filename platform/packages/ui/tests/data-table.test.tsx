@@ -325,6 +325,31 @@ describe("狭い画面の列の見せ方（narrow。#6297）", () => {
     expect(summary?.textContent).not.toContain("隠すだけ");
   });
 
+  it("3xl の列は 104rem 未満で補足に畳む（#7668）", () => {
+    let width = 1663;
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: width >= Number(/([\d.]+)rem/.exec(query)![1]) * 16,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const columns = narrowColumns.map((column) => (column.key === "size" ? { ...column, wideFrom: "3xl" as const } : column));
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const draw = () => act(() => root.render(<DataTable columns={[...columns]} rows={items} getRowKey={(item) => item.id} />));
+    try {
+      draw();
+      expect(host.querySelector("[data-table-narrow-summary]")?.textContent).toBe("件数 3");
+      width = 1664;
+      draw();
+      expect(host.querySelectorAll("thead th")).toHaveLength(5);
+      expect(host.querySelector("[data-table-narrow-summary]")).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("renderSummary があれば補足はそれを使い、空の値は補足に出さない", () => {
     const host = render([
       { key: "name", header: "名前" },
