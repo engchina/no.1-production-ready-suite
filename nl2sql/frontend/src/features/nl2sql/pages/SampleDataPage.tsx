@@ -315,6 +315,9 @@ export function SampleDataPage() {
   // 失敗の後）だけ、作業領域を形の Skeleton で覆う。
   const sampleRefreshing = loading === "load" && sampleReady;
   const sampleInitialLoading = loading === "load" && !sampleReady;
+  // 対象・SQL・確認語は取得した情報の中にある。情報が無いとき（最初の取得の失敗）は、語の欠けた案内と空の内容を
+  // 出さず、ページ上部の案内と「再試行」だけにする（#7706）。
+  const workspaceShown = sampleInfo !== null || sampleInitialLoading;
 
   return (
     <>
@@ -388,144 +391,149 @@ export function SampleDataPage() {
           </div>
         </section>
 
-        <DbObjectManagementTabs
-          activeView={activeAction}
-          disabled={Boolean(loading)}
-          tabs={[
-            { id: "import", label: t("dataTools.sample.import"), icon: FileSpreadsheet },
-            { id: "delete", label: t("dataTools.sample.delete"), icon: Trash2 },
-          ] satisfies Array<DbObjectTab<SampleAction>>}
-          idPrefix={SAMPLE_DATA_ID}
-          ariaLabel={t("dataTools.sample.tabs.label")}
-          onViewChange={(view) => {
-            setActiveAction(view);
-            setSampleResult(null);
-            setExecuteError("");
-            schemaSync.reset();
-          }}
-        />
-
-        <DbObjectManagementPanelShell
-          id={`sample-data-panel-${activeAction}`}
-          labelledBy={`sample-data-tab-${activeAction}`}
-          idPrefix={SAMPLE_DATA_ID}
-          ariaLabel={t("dataTools.sample.workspace.label")}
-          splitId={`sample-data-${activeAction}`}
-          processing={
-            sampleRefreshing ? (
-              <ProcessingIndicator
-                active
-                label={t("common.processing.refreshing")}
-                operationKey="sample-data-refresh"
-                placement="workspace"
-                testId="sample-data-workspace-refresh-processing"
-                activityIcon={loadButtonSpinning ? "none" : "spinner"}
-              />
-            ) : schemaRefreshing && !schemaSync.ownsProgress ? (
-              <SchemaRefreshProcessing testId="sample-data-workspace-processing" />
-            ) : undefined
-          }
-        >
-          {sampleInitialLoading ? (
-            <DbManagementLoadingSkeleton
-              idPrefix="sample-data-workspace-refresh"
-              ariaLabel={t("dataTools.sample.loading")}
-              variant="detail"
-              operationKey="sample-data-refresh"
-              placement="workspace"
-              testId="sample-data-workspace-loading-skeleton"
-              activityIcon={loadButtonSpinning ? "none" : "spinner"}
+        {workspaceShown ? (
+          <>
+            <DbObjectManagementTabs
+              activeView={activeAction}
+              disabled={Boolean(loading)}
+              tabs={[
+                { id: "import", label: t("dataTools.sample.import"), icon: FileSpreadsheet },
+                { id: "delete", label: t("dataTools.sample.delete"), icon: Trash2 },
+              ] satisfies Array<DbObjectTab<SampleAction>>}
+              idPrefix={SAMPLE_DATA_ID}
+              ariaLabel={t("dataTools.sample.tabs.label")}
+              onViewChange={(view) => {
+                setActiveAction(view);
+                setSampleResult(null);
+                setExecuteError("");
+                schemaSync.reset();
+              }}
             />
-          ) : (
-            <section className="grid min-w-0 content-start gap-block" aria-labelledby="sample-data-action-heading">
-              <DbObjectPanelHeader
-                headingId="sample-data-action-heading"
-                icon={isDeleteAction ? Trash2 : FileSpreadsheet}
-                title={actionTitle}
-                description={actionDescription}
-              />
 
-              {!isDeleteAction && (
-                <SelectField<SampleStep>
-                  id="sample-data-step"
-                  label={t("dataTools.sample.step")}
-                  value={sampleStep}
-                  options={SAMPLE_STEPS.map((step) => ({ value: step, label: sampleStepLabel(step) }))}
-                  disabled={Boolean(loading)}
-                  onValueChange={setSampleStep}
-                  // 取り込み対象（すべて・テーブル・ビュー・データ）は短い選択（sm。#1891）。
-                  width="sm"
+            <DbObjectManagementPanelShell
+              id={`sample-data-panel-${activeAction}`}
+              labelledBy={`sample-data-tab-${activeAction}`}
+              idPrefix={SAMPLE_DATA_ID}
+              ariaLabel={t("dataTools.sample.workspace.label")}
+              splitId={`sample-data-${activeAction}`}
+              processing={
+                sampleRefreshing ? (
+                  <ProcessingIndicator
+                    active
+                    label={t("common.processing.refreshing")}
+                    operationKey="sample-data-refresh"
+                    placement="workspace"
+                    testId="sample-data-workspace-refresh-processing"
+                    activityIcon={loadButtonSpinning ? "none" : "spinner"}
+                  />
+                ) : schemaRefreshing && !schemaSync.ownsProgress ? (
+                  <SchemaRefreshProcessing testId="sample-data-workspace-processing" />
+                ) : undefined
+              }
+            >
+              {sampleInitialLoading ? (
+                <DbManagementLoadingSkeleton
+                  idPrefix="sample-data-workspace-refresh"
+                  ariaLabel={t("dataTools.sample.loading")}
+                  variant="detail"
+                  operationKey="sample-data-refresh"
+                  placement="workspace"
+                  testId="sample-data-workspace-loading-skeleton"
+                  activityIcon={loadButtonSpinning ? "none" : "spinner"}
                 />
-              )}
-
-              <ExecutionConfirmationField
-                value={sampleConfirmation}
-                disabled={Boolean(loading)}
-                onChange={setSampleConfirmation}
-                confirmed={confirmationMatched}
-                placeholder={expectedConfirmation}
-                expectedLabel={expectedConfirmation}
-                helper={t("dataTools.sample.confirmationHelper", { phrase: expectedConfirmation })}
-                actions={
-                  <Button
-                    type="button"
-                    variant={isDeleteAction ? "danger" : "primary"}
-                    size="lg"
-                    className="w-full sm:w-auto"
+              ) : (
+                <section className="grid min-w-0 content-start gap-block" aria-labelledby="sample-data-action-heading">
+                  <DbObjectPanelHeader
+                    headingId="sample-data-action-heading"
                     icon={isDeleteAction ? Trash2 : FileSpreadsheet}
-                    loading={loading === (isDeleteAction ? "sample-delete" : "sample-import")}
-                    disabled={Boolean(loading) || !confirmationMatched || !sampleInfo}
-                    onClick={() => void runSampleMutation(activeAction)}
-                  >
-                    <span>{actionTitle}</span>
-                  </Button>
-                }
-              />
-              {loading === "sample-import" || loading === "sample-delete" ? (
-                // 表の作成とデータの投入（または削除）を順に実行し、数十秒かかる（messaging.md §3.7）。
-                <ProcessingIndicator
-                  active
-                  label={t(loading === "sample-delete" ? "dataTools.sample.progress.deleting" : "dataTools.sample.progress.importing")}
-                  operationKey={loading}
-                  placement="action"
-                  activityIcon="none"
-                  testId="sample-data-processing"
-                />
-              ) : null}
-              {executeError ? <Banner severity="danger">{executeError}</Banner> : null}
-            </section>
-          )}
+                    title={actionTitle}
+                    description={actionDescription}
+                  />
 
-          {!sampleInitialLoading && (
-            <section className="grid min-w-0 content-start gap-block">
-              <DbObjectPanelHeader
-                icon={Database}
-                title={t("dataTools.sample.previewTitle")}
-              />
-              <SampleObjectSummary sampleInfo={sampleInfo} />
-              <SampleSqlPreview sql={sampleSqlPreview} />
-              {sampleResult && (
-                <DbAdminExecutionResult
-                  result={{
-                    executed: sampleResult.executed,
-                    runtime: sampleResult.runtime,
-                    select_result: null,
-                    statements: sampleResult.statements,
-                    committed: false,
-                    rolled_back: false,
-                    warnings: sampleResult.warnings,
-                    timing: sampleResult.timing,
-                  }}
-                />
+                  {!isDeleteAction && (
+                    <SelectField<SampleStep>
+                      id="sample-data-step"
+                      label={t("dataTools.sample.step")}
+                      value={sampleStep}
+                      options={SAMPLE_STEPS.map((step) => ({ value: step, label: sampleStepLabel(step) }))}
+                      disabled={Boolean(loading)}
+                      onValueChange={setSampleStep}
+                      // 取り込み対象（すべて・テーブル・ビュー・データ）は短い選択（sm。#1891）。
+                      width="sm"
+                    />
+                  )}
+
+                  {/* 取り直しに失敗した情報では実行できないので、取り直せるまで確認語の欄を出さない。 */}
+                  {sampleReady ? <ExecutionConfirmationField
+                    value={sampleConfirmation}
+                    disabled={Boolean(loading)}
+                    onChange={setSampleConfirmation}
+                    confirmed={confirmationMatched}
+                    placeholder={expectedConfirmation}
+                    expectedLabel={expectedConfirmation}
+                    helper={t("dataTools.sample.confirmationHelper", { phrase: expectedConfirmation })}
+                    actions={
+                      <Button
+                        type="button"
+                        variant={isDeleteAction ? "danger" : "primary"}
+                        size="lg"
+                        className="w-full sm:w-auto"
+                        icon={isDeleteAction ? Trash2 : FileSpreadsheet}
+                        loading={loading === (isDeleteAction ? "sample-delete" : "sample-import")}
+                        disabled={Boolean(loading) || !confirmationMatched || !sampleInfo}
+                        onClick={() => void runSampleMutation(activeAction)}
+                      >
+                        <span>{actionTitle}</span>
+                      </Button>
+                    }
+                  /> : null}
+                  {loading === "sample-import" || loading === "sample-delete" ? (
+                    // 表の作成とデータの投入（または削除）を順に実行し、数十秒かかる（messaging.md §3.7）。
+                    <ProcessingIndicator
+                      active
+                      label={t(loading === "sample-delete" ? "dataTools.sample.progress.deleting" : "dataTools.sample.progress.importing")}
+                      operationKey={loading}
+                      placement="action"
+                      activityIcon="none"
+                      testId="sample-data-processing"
+                    />
+                  ) : null}
+                  {executeError ? <Banner severity="danger">{executeError}</Banner> : null}
+                </section>
               )}
-              <SchemaSyncNotice
-                sync={schemaSync}
-                testId="sample-data-schema-sync-notice"
-                processingTestId="sample-data-schema-refresh-processing"
-              />
-            </section>
-          )}
-        </DbObjectManagementPanelShell>
+
+              {!sampleInitialLoading && (
+                <section className="grid min-w-0 content-start gap-block">
+                  <DbObjectPanelHeader
+                    icon={Database}
+                    title={t("dataTools.sample.previewTitle")}
+                  />
+                  <SampleObjectSummary sampleInfo={sampleInfo} />
+                  <SampleSqlPreview sql={sampleSqlPreview} />
+                  {sampleResult && (
+                    <DbAdminExecutionResult
+                      result={{
+                        executed: sampleResult.executed,
+                        runtime: sampleResult.runtime,
+                        select_result: null,
+                        statements: sampleResult.statements,
+                        committed: false,
+                        rolled_back: false,
+                        warnings: sampleResult.warnings,
+                        timing: sampleResult.timing,
+                      }}
+                    />
+                  )}
+                  <SchemaSyncNotice
+                    sync={schemaSync}
+                    testId="sample-data-schema-sync-notice"
+                    processingTestId="sample-data-schema-refresh-processing"
+                  />
+                </section>
+              )}
+            </DbObjectManagementPanelShell>
+          </>
+        ) : null}
       </PageBody>
     </>
   );

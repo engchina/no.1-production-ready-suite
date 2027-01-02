@@ -278,3 +278,77 @@ test.describe("データの管理のデータの表示の全幅の一覧 → 全
     });
   }
 });
+
+test.describe("データの管理の既存テーブルへのアップロード", () => {
+  async function openUpload(page: Page) {
+    await mockDataManagement(page);
+    await mockManyObjects(page);
+    await page.goto("/data-management");
+    await page.getByRole("tab", { name: "Excel/CSV アップロード(既存テーブル)" }).click();
+    return page.locator("#data-management-panel-csv");
+  }
+
+  test("アップロード先は未選択で始まり、絞り込みで替わらない（#7692）", { tag: "@responsive" }, async ({ page }) => {
+    const panel = await openUpload(page);
+    await expect(rowButton(page, "TABLE_01")).toBeVisible();
+    await expect(panel.getByText("選択中", { exact: true })).toHaveCount(0);
+    await expect(panel.getByText("アップロード先を選んでください。")).toBeVisible();
+    await expect(panel.getByLabel("実行確認語")).toBeDisabled();
+
+    await rowButton(page, "TABLE_03").click();
+    await expect(panel.getByText("アップロード先を選んでください。")).toHaveCount(0);
+    await expect(panel.getByLabel("実行確認語")).toBeEnabled();
+
+    // 選んだ表が一覧に無くなっても、選択は残る。
+    await page.route("**/api/nl2sql/db-admin/objects?*", (route) =>
+      fulfillJson(route, {
+        runtime: "oracle", owner: "APP", total: 1, table_count: 1, view_count: 0, next_cursor: null, warnings: [],
+        refreshed_at: "2026-10-18T09:00:00.000Z", catalog_version: 1,
+        items: [{ name: "TABLE_09", owner: "APP", object_type: "table", row_count: 1, comment: "" }],
+      })
+    );
+    await panel.getByRole("searchbox").fill("TABLE_09");
+    await expect(rowButton(page, "TABLE_03")).toHaveCount(0);
+    await expect(rowButton(page, "TABLE_09")).toBeVisible();
+    await expect(panel.getByText("選択中", { exact: true })).toHaveCount(1);
+    await expect(panel.getByText("APP.TABLE_03", { exact: true }).first()).toBeVisible();
+  });
+
+  const cases = [
+    { name: "全部の行が入った", success: 2, failed: 0, unmatched: [], badge: "実行済み", toast: true, notice: null },
+    { name: "一部の行が失敗した", success: 1, failed: 1, unmatched: [], badge: "一部実行", toast: false, notice: { role: "status", text: "成功 1 行・失敗 1 行" } },
+    { name: "1 行も入らなかった", success: 0, failed: 2, unmatched: [], badge: "実行エラー", toast: false, notice: { role: "alert", text: "テーブルのデータは変わっていません。" } },
+    { name: "取り込まない列があった", success: 2, failed: 0, unmatched: ["EXTRA"], badge: "実行済み", toast: false, notice: { role: "status", text: "テーブルに無い列は取り込んでいません。" } },
+  ] as const;
+  for (const item of cases) {
+    test(`${item.name}アップロードは、印・案内・通知が同じ結果を示し、結果が見える位置に出る（#7690）`, { tag: "@responsive" }, async ({ page }) => {
+      const panel = await openUpload(page);
+      await page.route("**/api/nl2sql/db-admin/upload-csv", (route) =>
+        fulfillJson(route, {
+          table_name: "APP.TABLE_01", filename: "rows.csv", mode: "insert", matched_columns: ["ID"],
+          unmatched_csv_columns: item.unmatched, row_count: 2, success_count: item.success, error_count: item.failed,
+          row_errors: item.failed ? ["行3: ORA-01722: invalid number"] : [], hint: "", executed: true, runtime: "oracle",
+          sample_rows: [{ ID: "1" }, { ID: "x" }], warnings: [],
+        })
+      );
+      await rowButton(page, "TABLE_01").click();
+      await panel.getByTestId("data-csv-file-field-input").setInputFiles({ name: "rows.csv", mimeType: "text/csv", buffer: Buffer.from("ID\n1\nx\n") });
+      await panel.getByLabel("実行確認語").fill("APP.TABLE_01");
+      await panel.getByRole("button", { name: "アップロード実行" }).click();
+
+      const result = panel.getByRole("region", { name: "表形式アップロード結果" });
+      await expect(result).toBeVisible();
+      await expect(page.getByText("表形式データをアップロードしました。")).toHaveCount(item.toast ? 1 : 0);
+      await expect(result.getByText(item.badge, { exact: true })).toBeVisible();
+      await expect(result.getByText(item.badge, { exact: true })).toBeInViewport();
+      const notice = result.getByTestId("data-csv-upload-notice");
+      if (item.notice) {
+        await expect(notice).toHaveRole(item.notice.role);
+        await expect(notice).toContainText(item.notice.text);
+        await expect(notice).toBeInViewport();
+      } else {
+        await expect(notice).toHaveCount(0);
+      }
+    });
+  }
+});

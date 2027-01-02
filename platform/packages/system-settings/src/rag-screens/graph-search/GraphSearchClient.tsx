@@ -48,7 +48,7 @@ export function GraphSearchClient() {
   const profiles = useAllSearchAnswerProfiles({ status: "ACTIVE" });
   const [input, setInput] = useWorkspaceState("graph.search", firstInput, isSavedInput);
   const { profileId, kbId } = input;
-  // 選択欄は同じ項目を選び直しても知らせるので、対象が変わったときだけナレッジベースの絞り込みを戻す。
+  // 対象が変わったときだけナレッジベースの絞り込みを戻す。
   const patch = (next: Partial<SavedInput>) => setInput((old) => ({ ...old, ...next }));
   const profile = profiles.data?.items.find((p) => p.id === profileId);
   const scope = useQuery({

@@ -6609,6 +6609,10 @@ class Nl2SqlService:
                 job.model_copy(update={"phase": SchemaRefreshPhase.SCANNING}), expected_owner=job
             )
             initial_version = repository.get_catalog_head().catalog_version
+            if initial_version == 0 and job.mode == SchemaRefreshMode.TARGETED:
+                # 一度も取得していない一覧に対象だけを足すと、ほかの表が無いまま「取得済み」に
+                # なるので、全体を取得する（#7709）。
+                job = job.model_copy(update={"mode": SchemaRefreshMode.FULL, "target_objects": []})
             stored_manifest = repository.schema_manifest()
             target_keys = self._schema_refresh_target_keys(job)
             expected_state_by_key = self._schema_refresh_expected_state_by_key(job)
@@ -6681,7 +6685,8 @@ class Nl2SqlService:
                 }
                 publish_manifest.update(incoming_manifest)
             SCHEMA_CHANGED_OBJECTS.observe(len(changed_keys))
-            if not changed_keys and not deleted_keys:
+            # 初めての取得は 0 件でも版と時刻を保存する（未取得と区別する。#7709）。
+            if initial_version and not changed_keys and not deleted_keys:
                 SCHEMA_REFRESH_PHASE_SECONDS.labels(phase="fetching").observe(
                     time.monotonic() - phase_started
                 )
