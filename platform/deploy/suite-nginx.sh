@@ -292,6 +292,8 @@ EOF
     # frontend（/${product}/ を base に build した dist）。画面の URL は index.html に返す（SPA）。
     # index.html（と名前に hash の無いファイル）は毎回 server に確かめさせる（no-cache。etag で変わらなければ 304）。
     # 付けないとブラウザが古い index.html を経験則で使い続け、配備の後も古い JS を読む。
+    # 画面の HTML の基本の安全の header（#7991）: ほかのサイトの枠の中に表示させない、ファイルの種類を推測させない、
+    # ほかのサイトへ画面の URL を渡さない。script の出所（script-src など）は絞らない。API の応答の header は backend が決める。
     location /${product}/ {
         set \$pr_service_name "production-ready-${product}";
         access_log ${SUITE_NGINX_LOG_DIR:-/var/log/nginx}/production-ready-${product}-access.log production_ready_json if=\$pr_loggable;
@@ -300,6 +302,9 @@ EOF
         index index.html;
         try_files \$uri \$uri/ /${product}/index.html;
         add_header Cache-Control "no-cache" always;
+        add_header Content-Security-Policy "frame-ancestors 'self'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "same-origin" always;
     }
 
     # build の出力（名前に内容の hash が付く JS・CSS・フォントなど）は変わらないので長く cache させる。

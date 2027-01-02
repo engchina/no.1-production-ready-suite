@@ -73,6 +73,10 @@ assert_contains "${site_all_https}" "alias /srv/ssl/ca.crt;" "CA 証明書の場
 assert_not_contains "${site_all_https}" "ca.key" "CA の秘密鍵を配らない"
 assert_contains "${site_all_https}" "return 302 /agent/;" "/ は /agent/ へ"
 assert_contains "${site_all_https}" 'add_header Cache-Control "no-cache" always;' "index.html は毎回確かめる"
+# 画面の HTML の安全の header は、製品ごとの frontend の location に 1 つずつ（#7991）。API の応答には付けない。
+for header in "Content-Security-Policy \"frame-ancestors 'self'\"" 'Referrer-Policy "same-origin"'; do
+  [ "$(printf '%s\n' "${site_all_https}" | grep -cF -- "add_header ${header} always;")" = 3 ] || fail "${header} が 3 製品に無い"
+done
 assert_contains "${site_all_https}" 'add_header Cache-Control "public, max-age=31536000, immutable" always;' "hash 付きの build の出力は長く cache"
 for product in rag nl2sql agent; do
   assert_contains "${site_all_https}" "location /${product}/api/ {" "${product} の API"
@@ -364,8 +368,12 @@ for product in ("rag", "nl2sql", "agent"):
     assert (status, headers["location"]) == (301, f"/{product}/"), (product, status, headers)
     # frontend: SPA の画面の URL は index.html、assets はそのまま。
     for path in (f"/{product}/", f"/{product}/settings/oci", f"/{product}/documents/a/b"):
-        status, _, data = call(path)
+        status, headers, data = call(path)
         assert status == 200 and f"<title>{product}</title>" in data.decode(), (path, status, data)
+        # 画面の HTML の基本の安全の header（#7991）。
+        assert headers["content-security-policy"] == "frame-ancestors 'self'", (path, headers)
+        assert headers["x-content-type-options"] == "nosniff", (path, headers)
+        assert headers["referrer-policy"] == "same-origin", (path, headers)
     status, headers, data = call(f"/{product}/assets/app.js")
     assert status == 200 and product in data.decode(), (product, status)
     assert headers["content-type"] == "application/javascript", headers
@@ -407,6 +415,10 @@ for product in ("rag", "nl2sql", "agent"):
     assert backend(f"/{product}/api/runs")["headers"]["Host"] == "127.0.0.1", product
     other = echo_headers(f"/{product}/api/runs/r1/events", ws_headers)
     assert "upgrade" not in (other.get("Connection") or "").lower() and "Upgrade" not in other, (product, other)
+
+# API の応答の header は backend が決める（画面の HTML の安全の header を足さない。#7991）。
+status, headers, _ = call("/rag/api/documents/d1/content")
+assert status == 200 and "content-security-policy" not in headers and "referrer-policy" not in headers, headers
 
 # 大きな Cookie（16k の buffer の範囲）と大きな応答の header を通す（#1597）。
 cookie = "pr_session=" + "a" * 43 + "; pr_csrf=" + "b" * 43 + "; other=" + "c" * 11000
