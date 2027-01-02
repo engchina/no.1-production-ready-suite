@@ -4078,7 +4078,7 @@ test("query workbench generates SQL through the job flow and shows results", { t
   await feedbackResponse.screenshot({ path: testInfo.outputPath("generated-sql-height.png") });
 
   // 「良い」は利用者からの評価としてアプリ DB にだけ保存する。
-  await page.getByLabel("利用者コメント（feedback_content）").fill("期待どおりの SQL です");
+  await page.getByLabel("利用者コメント").fill("期待どおりの SQL です");
   await page.getByRole("button", { name: "良い", exact: true }).click();
   await expect(page.getByText("フィードバックを保存しました。")).toBeVisible();
   expect(api.feedbackPayload).toEqual({
@@ -4090,15 +4090,15 @@ test("query workbench generates SQL through the job flow and shows results", { t
   expect(api.selectAiFeedbackAddPayload).toBeNull();
 
   // 「違う」= negative。利用者コメント未入力なら送信をブロックする。
-  await page.getByLabel("利用者コメント（feedback_content）").fill("");
+  await page.getByLabel("利用者コメント").fill("");
   await page.getByRole("button", { name: "違う", exact: true }).click();
   // 未入力の理由は欄の直下に出し、その欄へフォーカスする（#541）。
-  const userComment = page.getByLabel("利用者コメント（feedback_content）");
+  const userComment = page.getByLabel("利用者コメント");
   await expect(userComment).toHaveAccessibleDescription("「違う」のときは利用者コメントを入力してください。");
   await expect(userComment).toHaveAttribute("aria-invalid", "true");
   await expect(userComment).toBeFocused();
 
-  await page.getByLabel("利用者コメント（feedback_content）").fill("列を請求金額だけに修正");
+  await page.getByLabel("利用者コメント").fill("列を請求金額だけに修正");
   await page.getByRole("button", { name: "違う", exact: true }).click();
   expect(api.feedbackPayload).toEqual({
     history_id: "hist-001",
@@ -5210,7 +5210,7 @@ test("SQL を生成して実行すると実処理の段階別進捗と結果を�
 
   // 実行結果の「良い」は利用者からの評価としてアプリ DB に保存する。
   await expect(page.getByRole("heading", { name: "アプリ内フィードバック" })).toBeVisible();
-  await page.getByLabel("利用者コメント（feedback_content）").fill("想定どおりの SQL です");
+  await page.getByLabel("利用者コメント").fill("想定どおりの SQL です");
   await page.getByRole("button", { name: "良い", exact: true }).click();
   await expect(page.getByText("フィードバックを保存しました。")).toBeVisible();
   expect(api.feedbackPayload).toEqual({
@@ -9678,7 +9678,7 @@ test("feedback management profile switch shows the entries skeleton instead of t
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/feedback-management?tab=entries");
-  const profileSelect = page.getByRole("button", { name: /^DBMS_CLOUD_AI profile(?:\s|$)/ });
+  const profileSelect = page.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ });
   await expectSelectFieldValue(profileSelect, "NL2SQL_DEFAULT_PROFILE");
   const entriesScrollRegion = page.getByTestId("feedback-management-entries-scroll-region");
   await expect(entriesScrollRegion.locator("tbody tr").first()).toBeVisible();
@@ -9720,7 +9720,7 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   await expect(page.getByRole("tab", { name: "Select AI feedback" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab", { name: "Select AI ベクトルインデックス" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "アプリ内フィードバック" })).toBeVisible();
-  const profileSelect = page.getByRole("button", { name: /^DBMS_CLOUD_AI profile(?:\s|$)/ });
+  const profileSelect = page.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ });
   await expectSelectFieldValue(profileSelect, "NL2SQL_DEFAULT_PROFILE");
   const profileOptions = await openSelectFieldOptions(profileSelect);
   await expect(profileOptions).toHaveCount(1);
@@ -9729,10 +9729,10 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   await expect(page.getByTestId("feedback-management-entry-count")).toHaveText("全 130 件");
   await expect(page.getByTestId("feedback-management-entries-toolbar")).toBeVisible();
   await expect(page.getByTestId("feedback-management-entries-runtime-info")).toContainText(
-    "Runtime: oracle"
+    "実行環境: Oracle"
   );
   await expect(page.getByTestId("feedback-management-entries-runtime-info")).toContainText(
-    "Vector Index:"
+    "ベクトルインデックス:"
   );
   await expect(page.getByText("NL2SQL_DEFAULT_PROFILE_FEEDBACK_VECINDEX").first()).toBeVisible();
   // vector table は所有者付きの修飾名で表示する（#556）。
@@ -9796,7 +9796,7 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   await page.getByLabel("Similarity_Threshold", { exact: true }).fill("0.85");
   await page.getByLabel("Match_Limit", { exact: true }).fill("4");
   await vectorIndexUpdate.click();
-  await expect(page.getByText("Select AI feedback vector index を更新しました。")).toBeVisible();
+  await expect(page.getByText("ベクトルインデックスを更新しました。")).toBeVisible();
   expect(api.selectAiFeedbackUpdatePayload).toEqual({
     profile_name: "NL2SQL_DEFAULT_PROFILE",
     similarity_threshold: 0.85,
@@ -9837,9 +9837,9 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   const appFeedbackEditorPane = page.getByTestId("app-feedback-editor-pane");
   await expect(appFeedbackEditorPane.getByText("利用者からの評価", { exact: true })).toBeVisible();
   await expect(appFeedbackEditorPane.getByText("管理者レビュー結果", { exact: true }).first()).toBeVisible();
-  await expect(page.getByLabel("利用者コメント（feedback_content）")).toHaveValue("SQL は期待通りです");
+  await expect(page.getByLabel("利用者コメント")).toHaveValue("SQL は期待通りです");
   await page.getByRole("button", { name: "利用者コメントを反映" }).click();
-  await expect(page.getByLabel("管理者レビューコメント（feedback_content）")).toHaveValue("SQL は期待通りです");
+  await expect(page.getByLabel("管理者レビューコメント")).toHaveValue("SQL は期待通りです");
   const registerSelectAiCheckbox = page.getByRole("checkbox", {
     name: "Select AI feedback に登録する",
   });
@@ -9857,17 +9857,17 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   });
   expect(api.selectAiFeedbackAddPayload).toBeNull();
   await expect(registerSelectAiCheckbox).not.toBeChecked();
-  await expect(page.getByLabel("管理者レビューコメント（feedback_content）")).toHaveValue("SQL は期待通りです");
+  await expect(page.getByLabel("管理者レビューコメント")).toHaveValue("SQL は期待通りです");
 
   await chooseSelectFieldOption(page.getByRole("combobox", { name: "管理者レビュー結果", exact: true }), "bad");
-  await expect(page.getByLabel("管理者レビューコメント（feedback_content）")).toHaveAttribute("required", "");
-  await expect(page.getByLabel("管理者レビューコメント（feedback_content）")).toHaveAttribute("aria-required", "true");
-  await page.getByLabel("管理者レビューコメント（feedback_content）").fill("");
+  await expect(page.getByLabel("管理者レビューコメント")).toHaveAttribute("required", "");
+  await expect(page.getByLabel("管理者レビューコメント")).toHaveAttribute("aria-required", "true");
+  await page.getByLabel("管理者レビューコメント").fill("");
   await page.getByRole("button", { name: "フィードバック保存" }).click();
-  await expect(page.getByLabel("管理者レビューコメント（feedback_content）")).toHaveAccessibleDescription(
+  await expect(page.getByLabel("管理者レビューコメント")).toHaveAccessibleDescription(
     "「違う」のときは管理者レビューコメントを入力してください。"
   );
-  await expect(page.getByLabel("管理者レビューコメント（feedback_content）")).toBeFocused();
+  await expect(page.getByLabel("管理者レビューコメント")).toBeFocused();
   expect(api.adminFeedbackPayload).toEqual({
     history_id: "hist-001",
     rating: "good",
@@ -9878,8 +9878,8 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   });
 
   await registerSelectAiCheckbox.check();
-  await expect(page.getByLabel("Select AI response SQL")).toHaveValue(historySql);
-  await page.getByLabel("管理者レビューコメント（feedback_content）").fill("Select AI 登録用の管理者確認メモ");
+  await expect(page.getByLabel("登録する SQL")).toHaveValue(historySql);
+  await page.getByLabel("管理者レビューコメント").fill("Select AI 登録用の管理者確認メモ");
   await page.getByRole("button", { name: "フィードバック保存" }).click();
   await expect(page.getByText("管理者レビューを保存し、Select AI feedback に登録しました。")).toBeVisible();
   expect(api.adminFeedbackPayload).toEqual({
@@ -9892,8 +9892,8 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   });
   await expectSelectFieldValue(page.getByRole("combobox", { name: "管理者レビュー結果", exact: true }), "bad");
   await expect(registerSelectAiCheckbox).toBeChecked();
-  await expect(page.getByLabel("Select AI response SQL")).toHaveValue(historySql);
-  await expect(page.getByLabel("管理者レビューコメント（feedback_content）")).toHaveValue("Select AI 登録用の管理者確認メモ");
+  await expect(page.getByLabel("登録する SQL")).toHaveValue(historySql);
+  await expect(page.getByLabel("管理者レビューコメント")).toHaveValue("Select AI 登録用の管理者確認メモ");
   await appFeedbackMoreButton.click();
   const clearAppFeedbackMenuItem = page.getByRole("menuitem", { name: "フィードバックを解除" });
   await expect(clearAppFeedbackMenuItem).toHaveAttribute("data-form-action-tone", "danger");
@@ -9907,8 +9907,8 @@ test("feedback management page mirrors Select AI feedback operations", { tag: "@
   await clearAppFeedbackDialog.getByRole("button", { name: "フィードバックを解除" }).click();
   await expect(page.getByText("フィードバックを解除しました。")).toBeVisible();
   await expect(registerSelectAiCheckbox).not.toBeChecked();
-  await expect(page.getByLabel("Select AI response SQL")).toHaveCount(0);
-  await expect(page.getByLabel("管理者レビューコメント（feedback_content）")).toHaveValue("");
+  await expect(page.getByLabel("登録する SQL")).toHaveCount(0);
+  await expect(page.getByLabel("管理者レビューコメント")).toHaveValue("");
   // 一覧の列（20rem）と 375px は、検索・利用者評価・業務プロファイルの 3 つをシート（「絞り込み」）にまとめる（#1933）。
   await backToFeedbackHistoryList(page);
   const appFeedbackToolbar = page.getByTestId("feedback-app-filters");
@@ -10017,14 +10017,12 @@ test("feedback management keeps long query text contained in app feedback", asyn
   await expectNoHorizontalScroll(page);
 });
 
-test("feedback missing-table warning hides the Oracle physical table name", async ({ page }) => {
+test("Select AI feedback の表がまだ無いときは、失敗ではなく 0 件の案内を出す（#7693）", async ({ page }) => {
   await mockNl2SqlApi(page);
-  const missingTableWarning =
-    "Select AI feedback vector table が未作成です。feedback vector index を再構築してください。";
-  const physicalTableName = "NL2SQL_DEFAULT_PROFILE_FEEDBACK_VECINDEX$VECTAB";
   await page.route("**/api/nl2sql/select-ai/feedback?*", (route) =>
     fulfillJson(route, {
       runtime: "oracle",
+      read_failed: false,
       profile_name: "NL2SQL_DEFAULT_PROFILE",
       index_name: "",
       table_name: "",
@@ -10034,16 +10032,16 @@ test("feedback missing-table warning hides the Oracle physical table name", asyn
       offset: 0,
       has_next: false,
       unfiltered_total: 0,
-      warnings: [missingTableWarning],
+      warnings: [],
     })
   );
 
   await page.goto("/feedback-management?tab=entries");
 
-  const warning = page.getByText(missingTableWarning, { exact: true });
-  await expect(warning).toBeVisible();
-  await expect(warning).not.toContainText(physicalTableName);
-  await expect(page.getByText(physicalTableName, { exact: false })).toHaveCount(0);
+  const panel = page.locator("#feedback-management-panel-entries");
+  await expect(panel.getByText("Select AI feedback はありません")).toBeVisible();
+  await expect(panel.getByText("アプリ内フィードバックから登録すると表示されます。")).toBeVisible();
+  await expect(panel.getByText(/読み取れなかった/)).toHaveCount(0);
   await expectNoHorizontalScroll(page);
   // 空の表示は中央に出す（#7185）。
   if (page.viewportSize()!.width >= 1280) {
@@ -11849,7 +11847,6 @@ for (const uuidAvailable of [false, true]) {
     await expect.poll(() => submissions.length).toBe(1);
     expect(submissions[0].idempotency_key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(submissions[0].table_name).toBe("APP.INVOICES");
-    await expect(page.getByText("Synthetic data 生成を開始しました。", { exact: true })).toHaveCount(0);
     await expect(page.getByText("生成を受け付けました。生成状況で結果を確認できます。", { exact: true })).toHaveCount(0);
     await expect(page.getByTestId("synthetic-submitting")).toBeVisible();
     gate.release();
@@ -12048,7 +12045,7 @@ test("synthetic active runs allow independent same-table and other-table generat
   expect(readIds).toEqual(["run-001"]);
   await workspace.getByRole("button", { name: "テーブル一覧を取得" }).click();
   await workspace.getByTestId("data-synthetic-table").getByRole("option", { name: "APP.INVOICES", exact: true }).check();
-  const prompt = workspace.getByRole("textbox", { name: "追加 prompt", exact: true });
+  const prompt = workspace.getByRole("textbox", { name: "追加の指示", exact: true });
   await expect(prompt).toBeEditable();
   await prompt.fill("部署名は日本語にしてください。");
   const confirmation = workspace.getByLabel("実行確認語");
@@ -12232,7 +12229,7 @@ test("synthetic data table bulk selection and results use the shared skeleton pr
   await expect(refreshTablesActions.getByText("対象テーブル一覧の取得")).toBeVisible();
   await expect(refreshTablesActions.getByText("選択中の業務プロファイルから対象テーブル一覧を取得します。")).toBeVisible();
   await expectTopToBottomOrder(
-    syntheticPanel.getByRole("button", { name: /^Profile(?:\s|$)/ }),
+    syntheticPanel.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ }),
     refreshTablesActions,
     syntheticPanel.getByTestId("data-synthetic-table")
   );
@@ -12385,7 +12382,6 @@ test("synthetic data reports preflight rejection beside the generate action", { 
 
   await syntheticPanel.getByRole("button", { name: "生成開始" }).click();
 
-  await expect(page.getByText("Synthetic data 生成を開始しました。", { exact: true })).toHaveCount(0);
   await expect(page.getByText("生成を受け付けました。生成状況で結果を確認できます。", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "通知" })).not.toContainText("合成データの生成が完了しました");
   await expect(
@@ -12501,7 +12497,7 @@ test("synthetic data guides DB Profile read model refresh from the target step",
     "href",
     "/profiles"
   );
-  await expect(syntheticPanel.getByRole("button", { name: /^Profile(?:\s|$)/ })).toBeDisabled();
+  await expect(syntheticPanel.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ })).toBeDisabled();
   await expect(syntheticPanel.getByRole("button", { name: "テーブル一覧を取得" })).toBeDisabled();
   await expectNoHorizontalScroll(page);
 
@@ -12522,8 +12518,8 @@ test("synthetic data guides DB Profile read model refresh from the target step",
   await expect(refreshButton).toBeDisabled();
   await expect(notice).toHaveCount(0);
   await expect(page.getByText("DB Profile 一覧を再取得しました。")).toBeVisible();
-  await expectSelectFieldValue(syntheticPanel.getByRole("button", { name: /^Profile(?:\s|$)/ }), "NL2SQL_DEFAULT_PROFILE");
-  await expect(syntheticPanel.getByRole("button", { name: /^Profile(?:\s|$)/ })).toBeEnabled();
+  await expectSelectFieldValue(syntheticPanel.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ }), "NL2SQL_DEFAULT_PROFILE");
+  await expect(syntheticPanel.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ })).toBeEnabled();
   await expect(syntheticPanel.getByRole("button", { name: "テーブル一覧を取得" })).toBeEnabled();
   await expect.poll(() => refreshSubmits).toBe(1);
 });
@@ -13405,13 +13401,13 @@ test("sample data and data management run imported workflows", { tag: "@responsi
   await expect(syntheticPanel.getByText("Synthetic NL2SQL ケース")).toHaveCount(0);
   await expect(syntheticPanel.getByRole("button", { name: "ケース生成" })).toHaveCount(0);
   await expect(syntheticPanel.getByLabel("Oracle に synthetic data を生成")).toHaveCount(0);
-  await expect(syntheticPanel.getByText("Oracle への synthetic data 生成")).toBeVisible();
+  await expect(syntheticPanel.getByText("合成データの生成")).toBeVisible();
   await expect(syntheticPanel.getByRole("heading", { name: "対象選択" })).toBeVisible();
   await expect(syntheticPanel.getByRole("heading", { name: "進捗と状態" })).toHaveCount(0);
   await expect(syntheticPanel.getByRole("heading", { name: "生成結果データの表示" })).toBeVisible();
   const syntheticGenerateButton = syntheticPanel.getByRole("button", { name: "生成開始" });
   await expect(syntheticGenerateButton).toBeDisabled();
-  const syntheticProfileSelect = syntheticPanel.getByRole("button", { name: /^Profile(?:\s|$)/ });
+  const syntheticProfileSelect = syntheticPanel.getByRole("button", { name: /^業務プロファイル(?:\s|$)/ });
   await expectSelectFieldValue(syntheticProfileSelect, "NL2SQL_DEFAULT_PROFILE");
   const syntheticProfileOptions = await openSelectFieldOptions(syntheticProfileSelect);
   await expect(syntheticProfileOptions).toHaveCount(1);
@@ -17366,7 +17362,7 @@ test("フィードバック保存成功と履歴再取得失敗を分離し送�
   await page.goto("/query");
   await nl2sqlQuestionInput(page).fill("請求金額を一覧で見たい");
   await page.getByRole("button", { name: "SQL を生成して実行", exact: true }).click();
-  const comment = page.getByLabel("利用者コメント（feedback_content）");
+  const comment = page.getByLabel("利用者コメント");
   await expect(comment).toBeVisible();
   await comment.fill("保存するコメント");
   const gate = createRequestGate();
@@ -17467,7 +17463,7 @@ test("feedback refresh preserves drafts and pending review locks competing actio
   await mockNl2SqlApi(page);
   // 選んだ履歴は URL の `?feedback=` で開く（先頭の行は自動で選ばない。#2283）。
   await page.goto("/feedback-management?feedback=hist-001");
-  const comment = page.getByLabel("管理者レビューコメント（feedback_content）");
+  const comment = page.getByLabel("管理者レビューコメント");
   await comment.fill("未保存のレビューを保持");
   await clickPageHeaderAction(page, "feedback-management-actions", "最新情報を取得");
   await expect(comment).toHaveValue("未保存のレビューを保持");
@@ -17947,7 +17943,7 @@ test("query recovery: すべての生成条件変更で前回結果と未実行�
   const changed = page.getByText(/入力が変更されています。現在の入力は未実行です。/);
   await page.getByRole("button", { name: /実行オプション/ }).click();
   await expect(changed).toHaveCount(0);
-  for (const label of ["用語・同義語を使う", "公開版オントロジーを使う", "処理手順を表示", "Show Prompt を表示"]) {
+  for (const label of ["用語・同義語を使う", "公開版オントロジーを使う", "処理手順を表示", "プロンプトを表示"]) {
     const option = page.getByRole("checkbox", { name: label, exact: true });
     const initial = await option.isChecked();
     await option.setChecked(!initial);
@@ -19022,7 +19018,7 @@ test("合成データの生成・表形式データのアップロードの失�
   const generate = synthetic.getByRole("button", { name: "生成開始" });
   await generate.click();
   const generateError = synthetic.getByTestId("data-synthetic-generate-error");
-  await expect(generateError).toContainText("Synthetic DB data 生成に失敗しました。");
+  await expect(generateError).toContainText("合成データの生成に失敗しました。");
   await expect(generateError).toContainText("合成の生成の失敗");
   await expectStackedBelow(generate, generateError);
   // 生成の失敗を、区画の先頭（設定より上）の案内と「再試行」（表の一覧の取り直し）に出さない。

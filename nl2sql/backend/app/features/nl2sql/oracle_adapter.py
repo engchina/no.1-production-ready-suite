@@ -29,6 +29,7 @@ from pr_backend_core.oracle_dsn import (
     apply_cli_connect_mode,
     connect_kwargs_with_retry,
 )
+from pr_backend_core.oracle_errors import oracle_error_codes
 from pr_backend_core.oracle_pool import BoundOraclePool, OraclePoolSize, SharedOraclePool
 from pr_backend_core.oracle_session import (
     init_oracle_session,
@@ -2970,15 +2971,10 @@ class OracleNl2SqlAdapter:
                     tuple(_coerce_result_value(value) for value in row) for row in rows
                 ]
             except Exception as exc:
-                message = str(exc)
-                if "ORA-00942" in message or "ORA-04043" in message:
-                    raise OracleAdapterError(
-                        "Select AI feedback vector table が未作成です。"
-                        "feedback vector index を再構築してください。"
-                    ) from exc
-                raise OracleAdapterError(
-                    f"Select AI feedback entries の取得に失敗しました: {message}"
-                ) from exc
+                if not {"ORA-00942", "ORA-04043"}.isdisjoint(oracle_error_codes(exc)):
+                    # 表は最初の登録で作られる。まだ無いのは 0 件で、失敗ではない（#7693）。
+                    return {"profile_name": safe_profile, "items": [], "total": 0}
+                raise OracleAdapterError(f"Select AI feedback の取得に失敗しました: {exc}") from exc
         items: list[dict[str, Any]] = []
         for row in materialized_rows:
             attributes_text = _coerce_text(row[3] if len(row) > 3 else "")

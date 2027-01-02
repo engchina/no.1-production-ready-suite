@@ -10325,7 +10325,7 @@ class Nl2SqlService:
                     executed=False,
                     status="validation_error",
                     profile_name=request.select_ai_profile_name.strip(),
-                    warnings=["Select AI feedback 登録用 response SQL を入力してください。"],
+                    warnings=["Select AI feedback に登録する SQL を入力してください。"],
                 )
             else:
                 try:
@@ -19889,9 +19889,7 @@ class Nl2SqlService:
         if generated.engine_meta.get("runtime") != "oracle" or not self._use_oracle_runtime():
             return Nl2SqlShowPromptArtifact(
                 available=False,
-                unavailable_reason=(
-                    "Show Prompt は Oracle Select AI runtime で生成された場合のみ表示できます。"
-                ),
+                unavailable_reason=("プロンプトは Select AI で生成した SQL だけで表示できます。"),
             )
         try:
             attributes = self._select_ai_generate_attributes(
@@ -19914,14 +19912,14 @@ class Nl2SqlService:
             if not prompt.strip():
                 return Nl2SqlShowPromptArtifact(
                     available=False,
-                    unavailable_reason="Oracle Select AI から Show Prompt が返りませんでした。",
+                    unavailable_reason="Select AI からプロンプトが返りませんでした。",
                 )
             return Nl2SqlShowPromptArtifact(available=True, prompt=prompt)
         except Exception as exc:  # pragma: no cover - artifact must never fail the job
             logger.warning("nl2sql_showprompt_artifact_failed", exc_info=True)
             return Nl2SqlShowPromptArtifact(
                 available=False,
-                unavailable_reason="Show Prompt の取得に失敗しました。",
+                unavailable_reason="プロンプトの取得に失敗しました。",
                 warnings=[str(exc)],
             )
 
@@ -20496,7 +20494,7 @@ class Nl2SqlService:
                     logger.warning("nl2sql_showprompt_artifact_boundary_failed", exc_info=True)
                     show_prompt = Nl2SqlShowPromptArtifact(
                         available=False,
-                        unavailable_reason="Show Prompt の取得に失敗しました。",
+                        unavailable_reason="プロンプトの取得に失敗しました。",
                         warnings=[str(exc)],
                     )
             history_id = str(uuid.uuid4())

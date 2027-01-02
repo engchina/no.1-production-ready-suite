@@ -1361,6 +1361,14 @@ export function DataManagementPage() {
   );
 }
 
+/** Select AI のプロファイルの状態（Oracle の STATUS）の表示名。知らない値はそのまま出す。 */
+function profileStatusLabel(status: string): string {
+  const normalized = status.toUpperCase();
+  if (normalized === "ENABLED") return t("dataTools.syntheticData.profileEnabled");
+  if (normalized === "DISABLED") return t("dataTools.syntheticData.profileDisabled");
+  return status;
+}
+
 function filterPreviewObjects(
   objects: DbAdminObjectSummary[],
   search: string,
@@ -2176,7 +2184,7 @@ function SyntheticWorkspace({
               label={t("dataTools.syntheticData.selectedCount", { count: syntheticSelectedTables.length })}
             />
             {selectedSyntheticProfile?.owner && <StatusBadge icon={false} variant="neutral" label={selectedSyntheticProfile.owner} />}
-            {selectedSyntheticProfile?.status && <StatusBadge icon={false} variant="neutral" label={selectedSyntheticProfile.status} />}
+            {selectedSyntheticProfile?.status && <StatusBadge icon={false} variant="neutral" label={profileStatusLabel(selectedSyntheticProfile.status)} />}
           </div>
           <WarningsBanner warnings={visibleWarnings} />
 
@@ -2303,14 +2311,14 @@ function SyntheticWorkspace({
               confirmed={syntheticDataConfirmed}
               placeholder={syntheticExpectedConfirmation}
               expectedLabel={syntheticExpectedConfirmation}
-              helper={t("dbAdmin.confirmation.helper.danger", {
+              helper={t("dataTools.syntheticData.confirmationHelper", {
                 phrase: syntheticExpectedConfirmation,
               })}
               actions={
                 <>
                   <Button
                     type="button"
-                    variant="danger"
+                    variant="primary"
                     size="lg"
                     className="w-full sm:w-auto"
                     loading={submitting}

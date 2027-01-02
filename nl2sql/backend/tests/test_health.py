@@ -3353,7 +3353,7 @@ def test_service_select_ai_feedback_entries_are_offset_paged() -> None:
     assert {"offset": 20, "limit": 10} in fake_db.executed_params
 
 
-def test_service_select_ai_feedback_missing_table_returns_warning() -> None:
+def test_service_select_ai_feedback_missing_table_is_empty() -> None:
     fake_db = _FakeOracleDb()
     fake_db.select_ai_feedback_missing = True
     service = _OracleRuntimeNl2SqlService(_QuestionCaptureOracleAdapter(fake_db))
@@ -3362,10 +3362,9 @@ def test_service_select_ai_feedback_missing_table_returns_warning() -> None:
 
     assert entries.runtime == "oracle"
     assert entries.items == []
-    assert entries.warnings == [
-        "Select AI feedback vector table が未作成です。feedback vector index を再構築してください。"
-    ]
-    assert "DEFAULT_FEEDBACK_VECINDEX$VECTAB" not in " ".join(entries.warnings)
+    # 表は最初の登録で作られる。まだ無いのは 0 件で、失敗ではない（#7693）。
+    assert (entries.total, entries.read_failed, entries.warnings) == (0, False, [])
+    assert entries.table_name == ""
 
     deleted = service.delete_select_ai_feedback(
         SelectAiFeedbackDeleteRequest(profile_name="default", sql_text="select ai showsql x")
