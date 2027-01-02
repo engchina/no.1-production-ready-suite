@@ -60,7 +60,7 @@ test("clear actions match the same-row height with size (no mouse-only 44px, #61
 });
 
 test("table import wizard clear action resets import form, result, and dropzone validation state", () => {
-  const importWizard = section(tableManagementPage, "function ImportWizard", "function objectListErrorMessage");
+  const importWizard = section(tableManagementPage, "function ImportWizard", "export function TableManagementPage");
 
   assert.match(tableManagementPage, /import \{[^}]*\bClearActionButton\b[^}]*\} from "@production-ready\/ui"/u);
   assert.match(importWizard, /resetSignal=\{fileResetSignal\}/u);

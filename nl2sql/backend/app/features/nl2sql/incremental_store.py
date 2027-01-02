@@ -66,12 +66,14 @@ from .object_visibility import (
     user_visible_object_sql_filters,
     user_visible_object_sql_predicate,
 )
-from .oracle_lob import configure_clob_fetch_as_text
+from .oracle_lob import configure_clob_fetch_as_text, execute_with_clob
 from .trace_bodies import confirm_saved_body, register_state_document, release_deleted_bodies
 
 PROFILE_NAMESPACE = "profiles"
 SCHEMA_NAMESPACE = "schema"
 MANAGEMENT_SAMPLE_COLLECTION = "management_table_samples"
+# DB 構造の保存で、1 つの対象だけを前の内容に戻したときの知らせ（owner と名前・例外。#7794）。
+type SchemaObjectFailure = Callable[[tuple[str, str], Exception], None]
 STATE_NAMESPACE = "state"
 # 業務プロファイルの Oracle の資産（DBMS_CLOUD_AI のプロファイル）を書く実行の印（#7610・#7611）。
 # 動いている process が期限を延ばすので、落ちたら期限の後に次が動く。
@@ -557,8 +559,8 @@ def _write_state_document(
     status: str,
 ) -> None:
     payload_json = _canonical_json(dict(payload))
-    _set_clob_bind(cursor, "payload")
-    cursor.execute(
+    execute_with_clob(
+        cursor,
         "MERGE INTO NL2SQL_STATE_DOCUMENTS t USING (SELECT :collection COLLECTION, "
         ":entity_id ENTITY_ID FROM DUAL) s ON (t.COLLECTION = s.COLLECTION AND "
         "t.ENTITY_ID = s.ENTITY_ID) WHEN MATCHED THEN UPDATE SET "
@@ -729,19 +731,6 @@ def _execute_committing(connection: Any, execute: Callable[[], None]) -> None:
         execute()
     finally:
         connection.autocommit = previous
-
-
-def _set_clob_bind(cursor: Any, bind_name: str) -> None:
-    """大きい JSON 配列を Oracle の SQL VARCHAR2 上限に依存せず bind する。"""
-
-    setter = getattr(cursor, "setinputsizes", None)
-    if not callable(setter):
-        return
-    try:
-        db_type_clob = import_module("oracledb").DB_TYPE_CLOB
-    except Exception:  # pragma: no cover - optional driver boundary
-        return
-    setter(**{bind_name: db_type_clob})
 
 
 def _etag(payload: Mapping[str, Any], version: int) -> str:
@@ -1023,6 +1012,7 @@ class IncrementalNl2SqlRepository(Protocol):
         deleted_keys: set[tuple[str, str]],
         expected_version: int | None = None,
         execution: SchemaRefreshJob | None = None,
+        on_object_failed: SchemaObjectFailure | None = None,
     ) -> SchemaCatalogHead: ...
 
     def save_refresh_job(
@@ -1537,6 +1527,7 @@ class MemoryIncrementalNl2SqlRepository:
         deleted_keys: set[tuple[str, str]],
         expected_version: int | None = None,
         execution: SchemaRefreshJob | None = None,
+        on_object_failed: SchemaObjectFailure | None = None,
     ) -> SchemaCatalogHead:
         with self._lock:
             if execution is not None:
@@ -2205,9 +2196,9 @@ class OracleIncrementalNl2SqlRepository:
                 updated_at = _utc_now()
                 binds = self._profile_binds(profile, payload, version, etag, updated_at)
                 if current:
-                    cursor.execute(self._profile_update_sql(), binds)
+                    execute_with_clob(cursor, self._profile_update_sql(), binds)
                 else:
-                    cursor.execute(self._profile_insert_sql(), binds)
+                    execute_with_clob(cursor, self._profile_insert_sql(), binds)
                 self._bump_token(cursor, PROFILE_NAMESPACE)
                 connection.commit()
             except Exception:
@@ -2537,9 +2528,7 @@ class OracleIncrementalNl2SqlRepository:
             + " FETCH FIRST :limit ROWS ONLY"
         )
         with self._connection_factory() as connection, connection.cursor() as db_cursor:
-            if "allowed_names_json" in binds:
-                _set_clob_bind(db_cursor, "allowed_names_json")
-            db_cursor.execute(sql, binds)
+            execute_with_clob(db_cursor, sql, binds)
             rows = db_cursor.fetchall()
             count_row = None
             if include_counts:
@@ -2551,7 +2540,8 @@ class OracleIncrementalNl2SqlRepository:
                 }
                 # Oracle は aggregate と scalar subquery を同じ SELECT level に混在させると
                 # ORA-00937 を返す。件数を一行の derived table に確定してから head を結合する。
-                db_cursor.execute(
+                execute_with_clob(
+                    db_cursor,
                     "SELECT stats.TOTAL_COUNT, stats.TABLE_COUNT, stats.VIEW_COUNT, "  # nosec B608
                     "h.CATALOG_VERSION, h.REFRESHED_AT "
                     "FROM (SELECT COUNT(*) TOTAL_COUNT, "
@@ -2666,8 +2656,8 @@ class OracleIncrementalNl2SqlRepository:
                 )
                 if payload is not None:
                     raw = _canonical_json(dict(payload))
-                    _set_clob_bind(cursor, "payload")
-                    cursor.execute(
+                    execute_with_clob(
+                        cursor,
                         "INSERT INTO NL2SQL_STATE_DOCUMENTS "
                         "(COLLECTION, ENTITY_ID, VERSION_NO, ETAG, PAYLOAD_JSON) "
                         "VALUES ('schema_sampling_rules', :entity_id, 1, :etag, :payload)",
@@ -2715,6 +2705,7 @@ class OracleIncrementalNl2SqlRepository:
         deleted_keys: set[tuple[str, str]],
         expected_version: int | None = None,
         execution: SchemaRefreshJob | None = None,
+        on_object_failed: SchemaObjectFailure | None = None,
     ) -> SchemaCatalogHead:
         catalog = filter_user_visible_catalog(catalog)
         manifest = {
@@ -2740,35 +2731,19 @@ class OracleIncrementalNl2SqlRepository:
                     raise RuntimeError("採取中にカタログが更新されました。再取得してください。")
                 version = current_version + 1
                 for key in sorted(changed_keys | deleted_keys):
-                    cursor.execute(
-                        "DELETE FROM NL2SQL_STATE_DOCUMENTS WHERE COLLECTION=:collection "
-                        "AND ENTITY_ID=:id",
-                        {
-                            "collection": MANAGEMENT_SAMPLE_COLLECTION,
-                            "id": management_sample_id(*key),
-                        },
-                    )
-                    binds = {"owner": key[0], "object_name": key[1]}
-                    cursor.execute(
-                        "DELETE FROM NL2SQL_SCHEMA_COLUMNS WHERE OWNER_NAME = :owner "
-                        "AND OBJECT_NAME = :object_name",
-                        binds,
-                    )
-                    cursor.execute(
-                        "DELETE FROM NL2SQL_SCHEMA_CONSTRAINTS WHERE OWNER_NAME = :owner "
-                        "AND OBJECT_NAME = :object_name",
-                        binds,
-                    )
-                    cursor.execute(
-                        "DELETE FROM NL2SQL_SCHEMA_OBJECTS WHERE OWNER_NAME = :owner "
-                        "AND OBJECT_NAME = :object_name",
-                        binds,
-                    )
-                for key in sorted(changed_keys):
-                    table = table_by_key.get(key)
-                    if table is None:
+                    table = table_by_key.get(key) if key in changed_keys else None
+                    if on_object_failed is None:
+                        self._replace_schema_object(cursor, key, table, manifest.get(key, ""))
                         continue
-                    self._insert_schema_table(cursor, table, manifest.get(key, ""))
+                    cursor.execute("SAVEPOINT NL2SQL_SCHEMA_OBJECT")
+                    try:
+                        self._replace_schema_object(cursor, key, table, manifest.get(key, ""))
+                    except import_module("oracledb").DatabaseError as exc:
+                        if isinstance(exc, import_module("oracledb").OperationalError):
+                            raise
+                        # この対象だけを前の内容に戻す（接続が切れていれば、ここで全体が失敗する）。
+                        cursor.execute("ROLLBACK TO SAVEPOINT NL2SQL_SCHEMA_OBJECT")
+                        on_object_failed(key, exc)
                 cursor.execute("DELETE FROM NL2SQL_SCHEMA_DEPENDENCIES")
                 for dependency in catalog.view_dependencies:
                     cursor.execute(
@@ -2832,7 +2807,8 @@ class OracleIncrementalNl2SqlRepository:
             try:
                 if expected_owner is not None:
                     _lock_schema_refresh_owner(cursor, expected_owner)
-                cursor.execute(
+                execute_with_clob(
+                    cursor,
                     "MERGE INTO NL2SQL_SCHEMA_REFRESH_JOBS t USING (SELECT :job_id JOB_ID "
                     "FROM DUAL) s ON (t.JOB_ID = s.JOB_ID) WHEN MATCHED THEN UPDATE SET "
                     "t.STATUS = :status, t.WORKER_ID = :worker_id, "
@@ -2900,7 +2876,8 @@ class OracleIncrementalNl2SqlRepository:
                     active = SchemaRefreshJob.model_validate_json(_read_lob(row[0]))
                     coalesced = _coalesce_pending_refresh_job(active, job)
                     if coalesced != active:
-                        cursor.execute(
+                        execute_with_clob(
+                            cursor,
                             "UPDATE NL2SQL_SCHEMA_REFRESH_JOBS SET STATUS = :status, "
                             "PAYLOAD_JSON = :payload, UPDATED_AT = SYSTIMESTAMP "
                             "WHERE JOB_ID = :job_id",
@@ -2913,7 +2890,8 @@ class OracleIncrementalNl2SqlRepository:
                     connection.commit()
                     record_repository("schema_refresh_submit", statements=2, rows=1)
                     return coalesced
-                cursor.execute(
+                execute_with_clob(
+                    cursor,
                     "INSERT INTO NL2SQL_SCHEMA_REFRESH_JOBS "
                     "(JOB_ID, STATUS, PAYLOAD_JSON) VALUES (:job_id, :status, :payload)",
                     {
@@ -2981,7 +2959,8 @@ class OracleIncrementalNl2SqlRepository:
                         "attempt": current.attempt + 1,
                     }
                 )
-                cursor.execute(
+                execute_with_clob(
+                    cursor,
                     "UPDATE NL2SQL_SCHEMA_REFRESH_JOBS SET STATUS = 'running', "
                     "WORKER_ID = :worker_id, HEARTBEAT_AT = :heartbeat_at, "
                     "LEASE_EXPIRES_AT = :lease_expires_at, ATTEMPT_NO = ATTEMPT_NO + 1, "
@@ -3054,8 +3033,8 @@ class OracleIncrementalNl2SqlRepository:
                     )
                     payload_json = _canonical_json(claimed)
                     etag = hashlib.sha256(payload_json.encode()).hexdigest()
-                    _set_clob_bind(cursor, "payload")
-                    cursor.execute(
+                    execute_with_clob(
+                        cursor,
                         "UPDATE NL2SQL_STATE_DOCUMENTS SET PROFILE_ID = :profile_id, "
                         "STATUS = 'running', VERSION_NO = VERSION_NO + 1, ETAG = :etag, "
                         "PAYLOAD_JSON = :payload, UPDATED_AT = SYSTIMESTAMP "
@@ -3149,8 +3128,8 @@ class OracleIncrementalNl2SqlRepository:
         payload_json = _canonical_json(dict(payload))
         etag = hashlib.sha256(payload_json.encode()).hexdigest()
         with self._connection_factory() as connection, connection.cursor() as cursor:
-            _set_clob_bind(cursor, "payload")
-            cursor.execute(
+            execute_with_clob(
+                cursor,
                 "MERGE INTO NL2SQL_STATE_DOCUMENTS t USING (SELECT :collection COLLECTION, "
                 ":entity_id ENTITY_ID FROM DUAL) s ON (t.COLLECTION = s.COLLECTION AND "
                 "t.ENTITY_ID = s.ENTITY_ID) WHEN MATCHED THEN UPDATE SET "
@@ -3196,8 +3175,8 @@ class OracleIncrementalNl2SqlRepository:
                 current_payload.update(copy.deepcopy(dict(updates)))
                 payload_json = _canonical_json(current_payload)
                 etag = hashlib.sha256(payload_json.encode()).hexdigest()
-                _set_clob_bind(cursor, "payload")
-                cursor.execute(
+                execute_with_clob(
+                    cursor,
                     "UPDATE NL2SQL_STATE_DOCUMENTS SET PROFILE_ID = :profile_id, "
                     "STATUS = :status, VERSION_NO = VERSION_NO + 1, ETAG = :etag, "
                     "PAYLOAD_JSON = :payload, UPDATED_AT = SYSTIMESTAMP "
@@ -3655,8 +3634,36 @@ class OracleIncrementalNl2SqlRepository:
         ]
         return SchemaCatalog(refreshed_at="", tables=[table], view_dependencies=dependencies)
 
-    def _insert_schema_table(self, cursor: Any, table: SchemaTable, last_ddl_at: str) -> None:
+    def _replace_schema_object(
+        self, cursor: Any, key: tuple[str, str], table: SchemaTable | None, last_ddl_at: str
+    ) -> None:
+        """1 つの対象の保存済みの内容を消し、`table` があれば入れ直す。"""
         cursor.execute(
+            "DELETE FROM NL2SQL_STATE_DOCUMENTS WHERE COLLECTION=:collection AND ENTITY_ID=:id",
+            {"collection": MANAGEMENT_SAMPLE_COLLECTION, "id": management_sample_id(*key)},
+        )
+        binds = {"owner": key[0], "object_name": key[1]}
+        cursor.execute(
+            "DELETE FROM NL2SQL_SCHEMA_COLUMNS WHERE OWNER_NAME = :owner "
+            "AND OBJECT_NAME = :object_name",
+            binds,
+        )
+        cursor.execute(
+            "DELETE FROM NL2SQL_SCHEMA_CONSTRAINTS WHERE OWNER_NAME = :owner "
+            "AND OBJECT_NAME = :object_name",
+            binds,
+        )
+        cursor.execute(
+            "DELETE FROM NL2SQL_SCHEMA_OBJECTS WHERE OWNER_NAME = :owner "
+            "AND OBJECT_NAME = :object_name",
+            binds,
+        )
+        if table is not None:
+            self._insert_schema_table(cursor, table, last_ddl_at)
+
+    def _insert_schema_table(self, cursor: Any, table: SchemaTable, last_ddl_at: str) -> None:
+        execute_with_clob(
+            cursor,
             "INSERT INTO NL2SQL_SCHEMA_OBJECTS (OWNER_NAME, OBJECT_NAME, OBJECT_TYPE, "
             "LOGICAL_NAME, COMMENTS, ROW_COUNT, COLUMN_COUNT, LAST_DDL_AT, DETAIL_JSON) VALUES "
             "(:owner, :object_name, :object_type, :logical_name, :comments, :row_count, "
@@ -3674,7 +3681,8 @@ class OracleIncrementalNl2SqlRepository:
             },
         )
         for position, column in enumerate(table.columns, start=1):
-            cursor.execute(
+            execute_with_clob(
+                cursor,
                 "INSERT INTO NL2SQL_SCHEMA_COLUMNS (OWNER_NAME, OBJECT_NAME, COLUMN_NAME, "
                 "COLUMN_POSITION, LOGICAL_NAME, DATA_TYPE, NULLABLE, COMMENTS, "
                 "SAMPLE_VALUES_JSON, DETAIL_JSON) VALUES (:owner, :object_name, :column_name, "
@@ -3698,7 +3706,8 @@ class OracleIncrementalNl2SqlRepository:
                 if detail_index < len(table.constraints)
                 else detail.constraint_name
             )
-            cursor.execute(
+            execute_with_clob(
+                cursor,
                 "INSERT INTO NL2SQL_SCHEMA_CONSTRAINTS (OWNER_NAME, OBJECT_NAME, "
                 "CONSTRAINT_NAME, CONSTRAINT_TEXT, PAYLOAD_JSON) VALUES "
                 "(:owner, :object_name, :constraint_name, :constraint_text, :payload)",

@@ -30,6 +30,7 @@ from pr_backend_core.chat_history_search import (
 from pr_backend_core.chat_history_window import chat_history_cutoff, within_chat_history
 
 from .models import DbAdminChatSummary, DbAdminChatTurn
+from .oracle_lob import execute_with_clob
 from .trace_bodies import confirm_saved_body, register_turn_body
 
 # 会話の名前の列の長さ（migration 024 の VARCHAR2(400 CHAR)）。
@@ -395,9 +396,8 @@ class DbAdminChatStore:
                 )
             return
         with self.connection() as conn, conn.cursor() as cursor:
-            if hasattr(cursor, "setinputsizes"):
-                cursor.setinputsizes(turn_json=_clob_type())
-            cursor.execute(
+            execute_with_clob(
+                cursor,
                 "INSERT INTO NL2SQL_DB_ADMIN_CHAT_TURNS "
                 "(TURN_ID, CONVERSATION_ID, TURN_NO, SENDER_USER_UUID, TURN_JSON) "
                 "SELECT :turn_id, :conversation_id, NVL(MAX(TURN_NO), 0) + 1, :sender, :turn_json "
@@ -458,9 +458,8 @@ class DbAdminChatStore:
                     raise LookupError(turn_id)
                 current = _decode_turn(row[0], row[1], row[2])
                 updated = mutate(current)
-                if hasattr(cursor, "setinputsizes"):
-                    cursor.setinputsizes(turn_json=_clob_type())
-                cursor.execute(
+                execute_with_clob(
+                    cursor,
                     "UPDATE NL2SQL_DB_ADMIN_CHAT_TURNS SET TURN_JSON = :turn_json, "
                     "UPDATED_AT = SYSTIMESTAMP "
                     "WHERE CONVERSATION_ID = :conversation_id AND TURN_ID = :turn_id",
@@ -484,11 +483,3 @@ class DbAdminChatStore:
             updated_at=_iso(row[4]),
             turn_count=int(row[5]),
         )
-
-
-def _clob_type() -> Any:
-    """CLOB の bind の型（python-oracledb の `DB_TYPE_CLOB`）。"""
-
-    import oracledb
-
-    return oracledb.DB_TYPE_CLOB
