@@ -43,6 +43,7 @@ from tests.test_ingestion_strategy import (
     _formal_extraction_recipe,
     _formal_extraction_recipe_id,
     _pdf_source_profile,
+    _recipe_status,
 )
 
 DOCUMENT_ID = "doc-seg"
@@ -187,7 +188,6 @@ class _SegmentHistoryOracle(FakeOracle):
 def _settings(**overrides: object) -> Settings:
     values: dict[str, object] = {
         "rag_parser_adapter_backend": "docling",
-        "rag_review_gate_enabled": False,
         "rag_auto_parse_after_preprocess_enabled": True,
         "rag_vision_enabled": False,
         # 項目抽出は対象外(VLM の stub が無いため、有効なら取込が止まる。#2481)。
@@ -260,9 +260,9 @@ async def test_ingest_parses_pdf_segment_by_segment(runner: _Runner) -> None:
     oracle = _SegmentHistoryOracle()
     storage = FakeObjectStorage()
 
-    detail = await _ingest(_pipeline(oracle, storage), _pdf(23))
+    await _ingest(_pipeline(oracle, storage), _pdf(23))
 
-    assert cast(Any, detail).status == FileStatus.INDEXED
+    assert _recipe_status(oracle, DOCUMENT_ID) == FileStatus.REVIEW.value
     assert runner.calls == [list(range(1, 11)), list(range(11, 21)), list(range(21, 24))]
     first, second, third = _segment_ids()
     # 段は解析の前に待機中で作り、1 段ずつ処理中 → 完了にする(次の段は前の段の完了の後に始まる)。
@@ -323,9 +323,9 @@ async def test_resume_reuses_succeeded_segments_after_failure(
     _install(monkeypatch, retry)
     oracle.history.clear()
 
-    detail = await _ingest(_pipeline(oracle, storage), _pdf(23))
+    await _ingest(_pipeline(oracle, storage), _pdf(23))
 
-    assert cast(Any, detail).status == FileStatus.INDEXED
+    assert _recipe_status(oracle, DOCUMENT_ID) == FileStatus.REVIEW.value
     assert retry.calls == [list(range(11, 21)), list(range(21, 24))]
     # 成功した段はそのまま、ほかの段は待機中から始める。
     assert (first, "QUEUED") not in oracle.history

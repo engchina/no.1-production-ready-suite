@@ -220,17 +220,14 @@ import {
   unsupportedReasonLabel,
   visibleSourceWarningKeys,
 } from "@production-ready/system-settings/rag-screens/lib/source-profile-labels";
+import { lowConfidenceHeaderSheets } from "@production-ready/system-settings/rag-screens/lib/excel-header-review";
 import {
   findTableCellTarget,
   tableCellKey,
   type TableCellFocusTarget,
 } from "@production-ready/system-settings/rag-screens/lib/table-cell-focus";
 import { cn } from "@/lib/utils";
-import {
-  excelWarningLabel,
-  isHeaderLowConfidenceWarning,
-  lowConfidenceHeaderSheets,
-} from "@/lib/excel-warnings";
+import { excelWarningLabel, isHeaderLowConfidenceWarning } from "@/lib/excel-warnings";
 
 const DOCUMENT_WORKSPACE_REFETCH_INTERVAL_MS = 4000;
 

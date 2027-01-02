@@ -2785,6 +2785,15 @@ class OracleClient:
                 cs.recipe_subset AS active_recipe_subset,
                 d.file_name AS document_file_name,
                 d.content_type AS document_content_type,
+                CASE WHEN d.owner_user_uuid IS NULL THEN 0 ELSE 1 END AS document_personal,
+                (
+                    SELECT JSON_QUERY(
+                        e.extraction_json, '$.quality_report.quality_warnings' RETURNING CLOB
+                    )
+                    FROM rag_document_extractions e
+                    WHERE e.document_id = r.document_id
+                      AND e.extraction_recipe_id = r.active_extraction_recipe_id
+                ) AS extraction_quality_warnings,
                 (
                     SELECT p.chunk_set_id FROM rag_chunk_sets p
                     WHERE p.recipe_id = r.recipe_id AND {chunked_sql} AND p.is_active = 0
@@ -2848,6 +2857,15 @@ class OracleClient:
                 cs.recipe_subset AS active_recipe_subset,
                 d.file_name AS document_file_name,
                 d.content_type AS document_content_type,
+                CASE WHEN d.owner_user_uuid IS NULL THEN 0 ELSE 1 END AS document_personal,
+                (
+                    SELECT JSON_QUERY(
+                        e.extraction_json, '$.quality_report.quality_warnings' RETURNING CLOB
+                    )
+                    FROM rag_document_extractions e
+                    WHERE e.document_id = r.document_id
+                      AND e.extraction_recipe_id = r.active_extraction_recipe_id
+                ) AS extraction_quality_warnings,
                 (
                     SELECT p.chunk_set_id FROM rag_chunk_sets p
                     WHERE p.recipe_id = r.recipe_id AND {chunked_sql} AND p.is_active = 0
@@ -16214,6 +16232,8 @@ def _document_recipe_row(row: Mapping[str, object]) -> dict[str, object]:
         "active_recipe_subset": _json_loads(normalized.get("active_recipe_subset")) or None,
         "document_file_name": _optional_str(normalized.get("document_file_name")),
         "document_content_type": _optional_str(normalized.get("document_content_type")),
+        "document_personal": bool(_int_value(normalized.get("document_personal"))),
+        "extraction_quality_warnings": _json_list(normalized.get("extraction_quality_warnings")),
         "pending_chunk_set_id": _optional_str(normalized.get("pending_chunk_set_id")),
         "activation_hold": _json_loads(normalized.get("activation_hold")) or None,
         "candidate_recipe_subset": _json_loads(normalized.get("candidate_recipe_subset")) or None,

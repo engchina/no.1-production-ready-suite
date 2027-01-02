@@ -741,8 +741,8 @@ class _IngestOracle:
         self.saved: list[str] = []
         self.transactions = 0
 
-    async def save_index(self, document_id: str, *args: Any, **kwargs: Any) -> None:
-        self.saved.append(document_id)
+    async def update_chunk_set_embeddings(self, *, chunk_set_id: str, **kwargs: Any) -> None:
+        self.saved.append(chunk_set_id)
 
     async def _run_transaction(self, operation: Any) -> Any:
         self.transactions += 1
@@ -762,7 +762,7 @@ async def _save_index(settings: Settings) -> _IngestOracle:
         object_storage=cast(Any, object()),
         settings=settings,
     )
-    await pipeline._save_index(
+    await pipeline._save_embeddings_for_chunk_set(
         "trace-1362",
         document.document_id,
         StructuredExtraction(raw_text="x"),
@@ -777,7 +777,7 @@ async def test_recipe_without_entity_index_does_not_touch_the_entity_tables() ->
     """明示 OFF は実体の表に触らない（SQL も実行しない）。"""
     oracle = await _save_index(Settings(rag_entity_index_enabled=False))
 
-    assert oracle.saved == [ORG]
+    assert oracle.saved == ["cs-1"]
     assert oracle.transactions == 0
 
 
@@ -787,7 +787,7 @@ async def test_enabled_recipe_saves_the_entity_index_after_the_index(explicit: b
     settings = Settings(rag_entity_index_enabled=True) if explicit else Settings(_env_file=None)
     oracle = await _save_index(settings)
 
-    assert oracle.saved == [ORG]
+    assert oracle.saved == ["cs-1"]
     assert oracle.transactions == 1
 
 
