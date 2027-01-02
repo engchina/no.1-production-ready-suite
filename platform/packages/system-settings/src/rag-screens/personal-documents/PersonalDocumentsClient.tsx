@@ -50,6 +50,7 @@ import {
   useUploadPersonalDocuments,
   useUploadPolicy,
 } from "../lib/queries";
+import { deletedUserLabel } from "../../users-roles/userDisplayName";
 import { RAG_SCREEN_PATHS } from "../lib/screen-paths";
 import { formatByteSize, totalUploadBytes, type UploadProgress } from "../lib/upload-requests";
 import { mergeUploadSelection } from "../lib/upload-selection";
@@ -320,7 +321,7 @@ function documentColumns(isAdmin: boolean, actions: ReturnType<typeof usePersona
     narrow: "summary",
     summaryLabel: true,
     className: "text-fg-muted",
-    render: (doc) => (doc.owner_deleted ? t("personalDocuments.owner.deleted") : doc.owner_display_name),
+    render: (doc) => (doc.owner_deleted ? deletedUserLabel() : doc.owner_display_name),
   };
   return [
     {

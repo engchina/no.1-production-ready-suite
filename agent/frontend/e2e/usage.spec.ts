@@ -40,7 +40,8 @@ function seedReport(mockApi: MockApi) {
   ];
   report.by_user = [
     { user_uuid: "u-1", display_name: "山田 太郎", ...totals(9, 80_000, 8_000) },
-    { user_uuid: null, display_name: "", ...totals(3, 10_000, 2_000) },
+    { user_uuid: null, display_name: "", deleted: true, ...totals(2, 8_000, 1_500) },
+    { user_uuid: null, display_name: "", deleted: false, ...totals(1, 2_000, 500) },
   ];
   report.by_model = [
     { model: "xai.grok-4", ...totals(11, 90_000, 10_000) },
@@ -81,7 +82,9 @@ for (const viewport of VIEWPORTS) {
       await page.getByRole("tab", { name: /利用者ごと/ }).click();
       const users = page.getByRole("table", { name: "利用者ごとの利用量" });
       await expect(users.getByRole("row", { name: /山田 太郎/ })).toContainText("88,000");
-      await expect(users).toContainText("作成者の記録なし");
+      // 名前の残っていない削除済みの利用者は、作成者の無い実行と別の 1 行（#7684）。
+      await expect(users.getByRole("row", { name: /（削除済みのユーザー）/ })).toContainText("9,500");
+      await expect(users.getByRole("row", { name: /作成者の記録なし/ })).toContainText("2,500");
       await page.getByRole("tab", { name: /利用者ごと/ }).press("ArrowRight");
       const models = page.getByRole("table", { name: "モデルごとの利用量" });
       await expect(models).toContainText("xai.grok-4");

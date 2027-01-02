@@ -61,7 +61,7 @@ import { selectAiCredentialPreconditionItem } from "@production-ready/system-set
 import { useSelectAiCredentialReadiness } from "@production-ready/system-settings/sql-screens/useSelectAiCredentialReadiness";
 
 import { ErrorState, LoadingState } from "@/components/StateViews";
-import { FileDropzone, FileImportIssues } from "@production-ready/system-settings";
+import { deletedUserLabel, FileDropzone, FileImportIssues } from "@production-ready/system-settings";
 import { ApiError, apiDelete, apiFetch, apiGet, apiPost, apiPostForm } from "@/lib/api";
 import { downloadBlob, downloadFilename } from "@/lib/download";
 import { t } from "@/lib/i18n";
@@ -1065,7 +1065,7 @@ function JobTable({
           narrow: "hidden",
           wideFrom: "lg",
           className: "break-words",
-          render: (job) => job.actor_display_name || "—",
+          render: (job) => actorName(job) ?? "—",
         },
         {
           key: "actions",
@@ -1145,9 +1145,9 @@ function JobProgress({
         <span className="break-words">
           {t("qualityEvaluation.progress.profile", { profile: profileRecordDisplayLabel(job) })}
         </span>
-        {job.actor_display_name ? (
+        {actorName(job) ? (
           <span className="break-words">
-            {t("qualityEvaluation.progress.actor", { actor: job.actor_display_name })}
+            {t("qualityEvaluation.progress.actor", { actor: actorName(job) ?? "" })}
           </span>
         ) : null}
         <span>{t("qualityEvaluation.progress.attemptTimeout", { seconds: attemptTimeoutSeconds })}</span>
@@ -1531,6 +1531,11 @@ function VerdictBadge({
       label={`${verdictLabel(verdict)}${count === undefined ? "" : ` ${count}`}`}
     />
   );
+}
+
+/** 評価を実行した利用者（記録が無ければ null、削除済みは「（削除済みのユーザー）」）。 */
+function actorName(job: Pick<QualityEvaluationJobSummary, "actor_display_name">): string | null {
+  return job.actor_display_name === "" ? deletedUserLabel() : (job.actor_display_name ?? null);
 }
 
 function statusLabel(status: QualityEvaluationStatus) {

@@ -453,7 +453,8 @@ async def _with_job_names[JobT: (EvaluationJob, EvaluationJobSummary)](
 ) -> list[JobT]:
     """job に検索・回答プロファイル・回答したモデル・実行した利用者の名前を足す（#4811・#7472）。
 
-    名前は表示の補助なので、引けなければ空のまま返す（画面は ID・「—」を出す）。
+    名前は表示の補助なので、引けなければ空のまま返す（画面は ID・「—」を出す）。実行した利用者は、
+    削除済みなら空文字、記録が無ければ None（#7684）。
     """
     profile_ids = sorted(
         {job.search_answer_profile_id for job in jobs if job.search_answer_profile_id}
@@ -469,7 +470,9 @@ async def _with_job_names[JobT: (EvaluationJob, EvaluationJobSummary)](
                     job.answer_model_id or "", job.answer_model_id
                 ),
                 "search_answer_profile_name": profile_names.get(job.search_answer_profile_id or ""),
-                "actor_display_name": user_names.get(job.actor_user_uuid or ""),
+                "actor_display_name": user_names.get(job.actor_user_uuid, "")
+                if job.actor_user_uuid
+                else None,
             }
         )
         for job in jobs
@@ -502,7 +505,7 @@ async def evaluation_profile_names(profile_ids: Sequence[str]) -> dict[str, str]
 
 
 async def evaluation_user_names(user_uuids: Sequence[str]) -> dict[str, str]:
-    """利用者の UUID → 表示名（引けない利用者は省く。テストで差し替える）。"""
+    """利用者の UUID → 表示名（削除済みの利用者は省く。テストで差し替える）。"""
     return await run_in_threadpool(user_display_names, list(user_uuids))
 
 

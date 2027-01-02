@@ -467,10 +467,14 @@ def _assert_profile_access(
 
 
 def _set_quality_evaluation_actor_names(jobs: list[QualityEvaluationJobSummary]) -> None:
-    """実行した利用者の表示名を、1 回の問い合わせで足す（引けなければ None のまま）。"""
+    """実行した利用者の表示名を、1 回の問い合わせで足す。
+
+    削除済みの人は空文字、記録の無い評価は None（#7684）。
+    """
     names = user_display_names(sorted({job.actor_user_uuid for job in jobs if job.actor_user_uuid}))
     for job in jobs:
-        job.actor_display_name = names.get(job.actor_user_uuid)
+        if job.actor_user_uuid:
+            job.actor_display_name = names.get(job.actor_user_uuid, "")
 
 
 def _quality_evaluation_job_for_access(

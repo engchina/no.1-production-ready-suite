@@ -29,6 +29,7 @@ import {
   DISPLAY_DATE_TIME,
   displayDateTimeFormat,
 } from "@production-ready/ui";
+import { deletedUserLabel } from "@production-ready/system-settings";
 
 import { apiDownload, isTransportError } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -130,7 +131,7 @@ export function Nl2SqlChatHistoryList<T extends Nl2SqlConversationItem>({
           meta:
             seesAllUsers && item.owned === false
               ? // system_admin が見る他の利用者の会話には、利用者の表示名を添える（#1889）。
-                t("chat.historyOwner", { meta, name: item.actor_display_name || t("chat.historyOwnerMissing") })
+                t("chat.historyOwner", { meta, name: item.actor_display_name || deletedUserLabel() })
               : meta,
           match: item.match,
         };

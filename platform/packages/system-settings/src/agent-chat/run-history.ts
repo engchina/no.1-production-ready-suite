@@ -21,6 +21,7 @@ import {
 import type { RunState, RunStep, ToolCall } from "./api";
 import { AGENT_CHAT_PROGRESS_STEPS } from "./chat-progress";
 import { dataScopeNotes } from "./data-scope";
+import { deletedUserLabel } from "../users-roles/userDisplayName";
 import { t } from "./messages";
 import { runSourceOf } from "./run-source";
 import { runStatusView } from "./status-labels";
@@ -382,7 +383,7 @@ export function runCancellation(run: Pick<RunState, "cancellation">): RunCancell
   if (value.via === "system") return { via: "system" };
   return {
     via: value.via,
-    actor: { name: value.actor_display_name || t("run.userUnknown"), isSelf: value.by_me },
+    actor: { name: value.actor_display_name || deletedUserLabel(), isSelf: value.by_me },
     apiKeyName: value.api_key_name || null,
   };
 }

@@ -125,7 +125,7 @@ test("SYSTEM_ADMIN は、持ち主が削除済みの資料を見つけて削除�
   const { lists } = await mockPersonal(page, rows, { admin: true, searchable: 0 });
   await page.goto("/personal-documents");
   await expect(page.getByRole("row", { name: /メモ A/ })).toContainText("利用者 1");
-  await expect(page.getByRole("row", { name: /メモ B/ })).toContainText("持ち主は削除済み");
+  await expect(page.getByRole("row", { name: /メモ B/ })).toContainText("（削除済みのユーザー）");
   await expectNoPageOverflow(page);
   await page.getByTestId("personal-documents-row-actions-p-1-trigger").click();
   await expect(page.getByRole("menuitem")).toHaveText(["削除"]);

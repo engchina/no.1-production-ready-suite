@@ -526,7 +526,7 @@ export type EvaluationJobItem = Pick<
   | "created_at"
   | "finished_at"
 > & {
-  /** 評価を実行した利用者の表示名（引けなければ null。D-7494）。 */
+  /** 評価を実行した利用者の表示名（記録が無ければ null、削除済みは空。D-7494）。 */
   actor_display_name?: string | null;
 };
 
@@ -693,7 +693,8 @@ export interface UsageReport {
   /** 直前の同じ長さの期間。 */
   previous: UsageTotals;
   by_agent: (UsageTotals & { agent_id: string; agent_name: string })[];
-  by_user: (UsageTotals & { user_uuid: string | null; display_name: string })[];
+  /** `deleted` は、名前の残っていない削除済みの利用者をまとめた行（`user_uuid` は null。#7684）。 */
+  by_user: (UsageTotals & { user_uuid: string | null; display_name: string; deleted: boolean })[];
   by_model: (UsageTotals & { model: string })[];
   /** 期間のすべての日（古い順。Run の無い日も 0 で入る）。 */
   by_day: (UsageTotals & { day: string })[];

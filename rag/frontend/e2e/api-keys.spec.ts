@@ -195,7 +195,7 @@ test.describe("API キー", { tag: "@responsive" }, () => {
     if (await page.getByTestId("nav-drawer-trigger").isVisible()) await page.keyboard.press("Escape");
     const list = page.getByRole("table", { name: "API キーの一覧" });
     await expect(list.getByText("利用者 一郎")).toBeVisible();
-    await expect(list.getByText("削除されたユーザー")).toBeVisible();
+    await expect(list.getByText("（削除済みのユーザー）")).toBeVisible();
     await expect(list.getByText("期限切れ")).toBeVisible();
     // 管理の画面からはキーを発行しない。
     await expect(page.getByTestId("api-key-create")).toHaveCount(0);

@@ -30,6 +30,7 @@ import {
   ListScrollRegion,
   dataLoadView,
 } from "@production-ready/ui";
+import { deletedUserLabel } from "@production-ready/system-settings";
 import { ApiError, agentApi, type AgentProfile, type AgentVersion } from "@/lib/api";
 import { MissingEditorTarget } from "@/components/EntityLayout";
 import { listScrollLabel, PagedDataTable, QueryState } from "@/components/ListViews";
@@ -286,7 +287,7 @@ export function AgentsPage() {
             agent={agent}
             // 持ち主は申請、Agent 管理は承認・却下（Agent 管理が自分の個人の Agent を開いたときも承認の側）。
             mode={canManage ? "admin" : "owner"}
-            ownerName={agents.data?.owner_display_names?.[agent.owner_user_uuid ?? ""] ?? t("agent.share.ownerMissing")}
+            ownerName={agents.data?.owner_display_names?.[agent.owner_user_uuid ?? ""] ?? deletedUserLabel()}
           />
         ) : null
       }

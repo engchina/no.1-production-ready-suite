@@ -45,6 +45,11 @@ REGISTRATION_SOURCE_CSV: Literal["CSV"] = "CSV"
 UNISSUED_PASSWORD_HASH = "!"  # nosec B105 - パスワードではなく「未発行」の印
 
 
+# 利用者の名前を一時的に読めないときに、名前の代わりに出す文（#7684）。画面は「名前が無い利用者」を
+# 「（削除済みのユーザー）」と出すので、読めなかったことを削除済みと同じにしない。
+USER_NAME_UNAVAILABLE_LABEL = "（名前を取得できません）"
+
+
 @dataclass(slots=True)
 class UserIdentity:
     user_uuid: str

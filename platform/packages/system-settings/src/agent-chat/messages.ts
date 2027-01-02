@@ -58,7 +58,6 @@ export const AGENT_CHAT_MESSAGES = {
   "chat.threads.turns": "{count} 往復",
   // system_admin の会話の履歴の利用者と、他の利用者の会話（#1889）。
   "chat.threads.owner": "{meta}・{name}",
-  "chat.threads.ownerMissing": "（削除済みのユーザー）",
   // 会話の持ち主以外（system_admin）が送った質問の、送った人（#1928）。
   "chat.sender": "{name} が送信",
   // 持ち主が操作できない待ち（system_admin が実行した Run。#1954）と、自分の権限で質問し直す操作。
@@ -281,7 +280,6 @@ export const AGENT_CHAT_MESSAGES = {
   "run.stepStatus.failed": "失敗",
   "run.stepStatus.skipped": "スキップ",
   "run.timelineSummary": "{count} ステップ・合計 {duration}",
-  "run.userUnknown": "（削除済みのユーザー）",
   // 詳細の実行者と会話の持ち主（#1954）。
   "run.executor": "実行者",
   "run.conversationOwner": "会話の持ち主",

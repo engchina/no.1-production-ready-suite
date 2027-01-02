@@ -1253,7 +1253,7 @@ class ThreadData(BaseModel):
     actor_display_name: str = ""
     # 持ち主以外が送った往復の、送った利用者の表示名（Run の ID → 表示名。#1928）。system_admin が
     # 他の利用者の会話を続けた Run だけに付き、画面は質問の吹き出しに送った人を添える。引けない
-    # 利用者は空の文字列（画面は「削除済みのユーザー」と出す）。
+    # 利用者は空の文字列（画面は「（削除済みのユーザー）」と出す）。
     sender_display_names: dict[str, str] = Field(default_factory=dict)
     # 会話で外している資料（#6057。明示的に戻すまで、この会話の実行の RAG の検索に使わない）。
     excluded_documents: list[ScopedDocument] = Field(default_factory=list)

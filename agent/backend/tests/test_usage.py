@@ -8,12 +8,14 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from pr_system_settings.auth.domain import USER_NAME_UNAVAILABLE_LABEL
 from pytest import MonkeyPatch
 from security_support import ProductionAuth, client, enable_production_auth, login
 
 from app.features.agent.run_facts import fact_from_run
 from app.features.agent.runtime import RunState, RunStatus, RunUsage, runtime_repository
 from app.features.agent.usage import build_usage_report, resolve_timezone
+from app.features.agent.user_names import login_display_names, user_display_names
 from app.security.domain import LOCAL_DEBUG_USER_UUID
 from app.security.permissions import MENU_HISTORY, MENU_USAGE
 from app.security.service import set_security_service
@@ -101,10 +103,65 @@ def test_report_sums_the_period_and_compares_with_the_previous_period() -> None:
         ("default", "資料・データ横断アシスタント", 120),
     ]
     assert [(item.user_uuid, item.display_name, item.runs) for item in report.by_user] == [
-        (BOB, "", 1),
+        (None, "", 1),
         (ALICE, "Alice", 2),
     ]
     assert [(item.model, item.runs) for item in report.by_model] == [("model-a", 2)]
+
+
+def test_deleted_users_are_one_row_apart_from_runs_without_a_creator() -> None:
+    """名前の残っていない削除済みの利用者は 1 行にまとめ、作成者の無い Run と混ぜない（#7684）。"""
+    report = _report(
+        [
+            _run("alice", NOW, tokens=(1, 1)),
+            _run("gone-1", NOW, user=BOB, tokens=(100, 20)),
+            _run("gone-2", NOW, user="deleted-user-2", tokens=(30, 5)),
+            _run("gone-3", NOW, user="deleted-user-2", tokens=None),
+            _run("no-creator", NOW, user=None, tokens=(10, 2)),
+        ]
+    )
+
+    assert [
+        (item.user_uuid, item.display_name, item.deleted, item.runs, item.total_tokens)
+        for item in report.by_user
+    ] == [
+        (None, "", True, 3, 155),
+        (None, "", False, 1, 12),
+        (ALICE, "Alice", False, 1, 2),
+    ]
+    assert sum(item.runs for item in report.by_user) == report.totals.runs
+    assert report.by_user[0].runs_with_usage == 2
+
+
+def test_users_are_not_shown_as_deleted_when_names_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """名前の読み取りに失敗しても、今いる利用者を削除済みの 1 行に入れない（#7684）。"""
+
+    class Broken:
+        def display_identities(self, _user_uuids: list[str]) -> dict[str, Any]:
+            raise RuntimeError("合成の失敗")
+
+        display_identities_by_login = display_identities
+
+    monkeypatch.setattr("app.features.agent.user_names.get_security_service", Broken)
+    report = build_usage_report(
+        [fact_from_run(_run("a", NOW)), fact_from_run(_run("b", NOW, user=BOB))],
+        days=7,
+        now=NOW,
+        tz=TOKYO,
+        agent_names={},
+        user_names=user_display_names,
+    )
+
+    assert [(item.user_uuid, item.display_name, item.deleted) for item in report.by_user] == [
+        (ALICE, USER_NAME_UNAVAILABLE_LABEL, False),
+        (BOB, USER_NAME_UNAVAILABLE_LABEL, False),
+    ]
+    # 自動の処理の記号は利用者ではないので、画面の「システム（自動）」に任せる。
+    assert login_display_names(["someone", "system", "system:repair"]) == {
+        "someone": USER_NAME_UNAVAILABLE_LABEL
+    }
 
 
 @pytest.mark.parametrize("model", ["model-a", ""])

@@ -3416,7 +3416,7 @@ async def list_evaluations(
 ) -> ApiResponse[EvaluationJobsData]:
     """評価の履歴（既定は新しい順のページ。利用できる業務 Agent の評価だけ。無期限。#3235）。
 
-    実行者の表示名を引けなくても、一覧は返す（名前は空。D-7494）。
+    実行者の表示名を引けなくても、一覧は返す（削除済みの人は空、記録の無い評価は null）。
     """
     page = evaluation_store.page(
         set_id=set_id or None,
@@ -3428,7 +3428,9 @@ async def list_evaluations(
     users = sorted({job.created_by_user_uuid for job in page.items if job.created_by_user_uuid})
     names = await run_in_threadpool(user_display_names, users) if users else {}
     items = [
-        job.model_copy(update={"actor_display_name": names.get(job.created_by_user_uuid or "")})
+        job.model_copy(update={"actor_display_name": names.get(job.created_by_user_uuid, "")})
+        if job.created_by_user_uuid
+        else job
         for job in page.items
     ]
     return ApiResponse(data=page.model_copy(update={"items": items}))

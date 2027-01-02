@@ -149,6 +149,7 @@ import { runStatusView } from "./status-labels";
 import { isNullableString, isString, useWorkspaceState } from "./workspace-state";
 import { isOwnDecision } from "./approval-decision";
 import { randomUuid } from "../sql-screens/lib/randomUuid";
+import { deletedUserLabel } from "../users-roles/userDisplayName";
 
 /**
  * 業務利用者のチャット（#768）。使ってよい業務 Agent を選んで会話する。1 往復が 1 Run で、
@@ -1008,7 +1009,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
           ? // system_admin が見る他の利用者の会話には、利用者の表示名を添える（#1889）。
             t("chat.threads.owner", {
               meta: `${formatTime(item.updated_at)}・${t("chat.threads.turns", { count: item.run_count })}`,
-              name: item.actor_display_name || t("chat.threads.ownerMissing"),
+              name: item.actor_display_name || deletedUserLabel(),
             })
           : `${formatTime(item.updated_at)}・${t("chat.threads.turns", { count: item.run_count })}`,
         badge:
@@ -1425,7 +1426,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               // 持ち主以外（system_admin）が送った往復は、送った人の表示名を質問に添える（#1928）。
               sender={
                 run.id in senderNames
-                  ? t("chat.sender", { name: senderNames[run.id] || t("chat.threads.ownerMissing") })
+                  ? t("chat.sender", { name: senderNames[run.id] || deletedUserLabel() })
                   : undefined
               }
               // 承認したツールは Run の利用者の権限で実行するため、自分の会話でも、ほかの利用者（system_admin）が
@@ -1434,7 +1435,7 @@ export function AgentChat({ tryTarget }: { tryTarget?: AgentTryTarget } = {}) {
               // 自分では操作できない待ちは、待っている相手（実行した system_admin）を出し、自分で質問し直せる（#1954）。
               waitingFor={
                 !runDecidable(run) && WAITING_STATUSES.has(run.status)
-                  ? run.executor_display_name || senderNames[run.id] || t("chat.threads.ownerMissing")
+                  ? run.executor_display_name || senderNames[run.id] || deletedUserLabel()
                   : undefined
               }
               onReask={capabilities.operateRuns && !readOnlyThread ? () => reaskAsSelf(run) : undefined}
