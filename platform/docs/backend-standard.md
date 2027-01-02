@@ -355,6 +355,10 @@ FastAPI / Pydantic の検証エラー（`RequestValidationError`）は、3 製�
 - MCP のツールの引数の誤り（`MCP_TOOL_ARGUMENTS_INVALID`）の `details.errors[]` も同じ整形（`loc` / `message` / `type` / `raw_message`）にする。
 - **名前・説明に使えない文字**は `pr_backend_core.input_text` で断る（#7988）。名前など 1 行の欄は `field_validator("name", mode="before")(check_name_chars)`（改行・制御文字・見えない文字・壊れた文字）、説明など複数行の欄は `check_text_chars`（改行とタブ以外の制御文字・壊れた文字）。**入力のモデルにだけ付け、応答や保存済みのデータを読むモデルには付けない**（今あるデータが読めなくなる。入力と保存が同じ型なら、入力だけの子の型を作る）。
 
+### 無い API・使えないメソッドの文（#7990）
+
+404 の「リソースが見つかりません。」と 405 の「許可されていない HTTP メソッドです。」は `pr_backend_core.api.errors.http_exception_messages` が決める。製品が `HTTPException` の handler を持つときも、この関数を通す（英語の `Not Found` をそのまま返さない）。
+
 ## 依存方法（dev は path source）
 
 各 backend の `pyproject.toml`:

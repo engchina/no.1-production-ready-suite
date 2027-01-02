@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.routing import APIRoute
 from pr_backend_core import ApiResponse, configure_logging, create_app
+from pr_backend_core.api.errors import http_exception_messages
 from pr_backend_core.observability.tracing import tracing_lifecycle
 from pr_system_settings.audit_log.middleware import AuditLogMiddleware
 from pr_system_settings.auth.errors import SecurityApiError, SecurityMigrationRequired
@@ -178,10 +179,8 @@ async def project_http_exception_handler(
         error_details = {
             str(key): value for key, value in detail.items() if key not in {"code", "message"}
         }
-    elif isinstance(detail, list):
-        messages = [str(item) for item in detail]
     else:
-        messages = [str(detail)]
+        messages = http_exception_messages(detail, exc.status_code)
     body = ApiResponse[object](data=None, error_messages=messages).model_dump(mode="json")
     if error_code:
         body["error_code"] = error_code

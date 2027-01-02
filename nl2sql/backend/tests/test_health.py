@@ -3554,3 +3554,15 @@ def trace_body_enabled() -> Iterator[None]:
 
     with call_content_policy(lambda: True):
         yield
+
+
+@pytest.mark.asyncio
+async def test_missing_api_and_method_are_in_japanese() -> None:
+    """無い API・使えないメソッドの文は 3 製品で同じ（#7990）。"""
+    async with httpx.AsyncClient(transport=_transport(), base_url="http://test") as client:
+        missing = await client.get("/api/missing")
+        method = await client.delete("/api/health")
+    assert missing.status_code == 404
+    assert missing.json()["error_messages"] == ["リソースが見つかりません。"]
+    assert method.status_code == 405
+    assert method.json()["error_messages"] == ["許可されていない HTTP メソッドです。"]

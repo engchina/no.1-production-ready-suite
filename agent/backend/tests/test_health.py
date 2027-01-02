@@ -3354,3 +3354,13 @@ def test_run_audit_uses_historical_attributes(monkeypatch: MonkeyPatch, recorded
     assert (record["permission_level"], record["side_effects"]) == (
         ("read", False) if recorded else (None, None)
     )
+
+
+def test_missing_api_and_method_are_in_japanese() -> None:
+    """無い API・使えないメソッドの文は 3 製品で同じ（#7990）。"""
+    missing = client.get("/api/missing")
+    assert missing.status_code == 404
+    assert missing.json()["error_messages"] == ["リソースが見つかりません。"]
+    method = client.patch("/api/health", json={})
+    assert method.status_code == 405
+    assert method.json()["error_messages"] == ["許可されていない HTTP メソッドです。"]

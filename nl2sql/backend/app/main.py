@@ -15,6 +15,7 @@ from pr_backend_core.api.edit_version import (
     EDIT_CONFLICT_MESSAGE,
     EditConflictError,
 )
+from pr_backend_core.api.errors import http_exception_messages
 from pr_backend_core.api.validation import (
     DEFAULT_VALIDATION_MESSAGE,
     VALIDATION_ERROR_CODE,
@@ -425,6 +426,9 @@ async def http_exception_problem_handler(
     field_errors: list[Mapping[str, str]] = []
     if exc.status_code == 500:
         detail = "サーバー内部でエラーが発生しました。時間をおいて再試行してください。"
+    elif exc.detail in ("Not Found", "Method Not Allowed"):
+        # 無い API・使えないメソッドの既定の英語の文は、3 製品共通の日本語の文にする（#7990）。
+        detail = http_exception_messages(exc.detail, exc.status_code)[0]
     elif isinstance(exc.detail, str) and exc.detail.strip():
         detail = _ORACLE_RAW_DETAIL_RE.sub("", exc.detail.strip()).rstrip(" :。")
         if _ORACLE_RAW_DETAIL_RE.search(exc.detail):
