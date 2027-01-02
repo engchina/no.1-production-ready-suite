@@ -108,14 +108,14 @@ test("業務プロファイル画面の検索は SearchField が確定した値�
 
 test("管理系一覧ページは検索語を独自に遅延させない（SearchField の debounce に一本化。#535）", () => {
   for (const page of [
-    "TableManagementPage",
-    "ViewManagementPage",
-    "MetadataSqlManagementPage",
-    "DataManagementPage",
-    "ProfileManagementPage",
+    // テーブルの管理・ビューの管理の一覧（#7782）。
+    "useDbObjectManagement.ts",
+    "pages/MetadataSqlManagementPage.tsx",
+    "pages/DataManagementPage.tsx",
+    "pages/ProfileManagementPage.tsx",
   ]) {
     const source = readFileSync(
-      new URL(`../src/features/nl2sql/pages/${page}.tsx`, import.meta.url),
+      new URL(`../src/features/nl2sql/${page}`, import.meta.url),
       "utf8",
     );
     assert.doesNotMatch(source, /useDebouncedValue|setTimeout\([^)]*[Ss]earch/u, page);

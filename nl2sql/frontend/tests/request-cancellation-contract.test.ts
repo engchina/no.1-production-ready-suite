@@ -45,12 +45,9 @@ test("table and view base detail requests use the shared 30 second state machine
     new URL("../../../platform/packages/system-settings/src/sql-screens/lib/requestPolicy.ts", import.meta.url),
     "utf8",
   );
-  const tableSource = readFileSync(
-    new URL("../src/features/nl2sql/pages/TableManagementPage.tsx", import.meta.url),
-    "utf8",
-  );
-  const viewSource = readFileSync(
-    new URL("../src/features/nl2sql/pages/ViewManagementPage.tsx", import.meta.url),
+  // テーブルの管理とビューの管理は、詳細の読み込みを 1 つの hook から呼ぶ（#7782）。
+  const managementSource = readFileSync(
+    new URL("../src/features/nl2sql/useDbObjectManagement.ts", import.meta.url),
     "utf8",
   );
 
@@ -60,12 +57,9 @@ test("table and view base detail requests use the shared 30 second state machine
   assert.match(policySource, /requestTimeoutSeconds/u);
   assert.match(hookSource, /controllerRef\.current\?\.abort\(\)/u);
   assert.match(hookSource, /sequence === sequenceRef\.current/u);
-  assert.match(tableSource, /useDbObjectDetailRequest\(/u);
-  assert.match(viewSource, /useDbObjectDetailRequest\(/u);
-  assert.match(tableSource, /requestTimeoutSeconds\(API_TIMEOUT_MS\.interactiveDetail\)/u);
-  assert.match(viewSource, /requestTimeoutSeconds\(API_TIMEOUT_MS\.interactiveDetail\)/u);
-  assert.doesNotMatch(tableSource, /seconds:\s*15/u);
-  assert.doesNotMatch(viewSource, /seconds:\s*15/u);
+  assert.match(managementSource, /useDbObjectDetailRequest\(/u);
+  assert.match(managementSource, /requestTimeoutSeconds\(API_TIMEOUT_MS\.interactiveDetail\)/u);
+  assert.doesNotMatch(managementSource, /seconds:\s*15/u);
 });
 
 test("interactive schema fallbacks are restricted to compatibility statuses", () => {

@@ -10,12 +10,9 @@ const dataManagementSource = readFileSync(
   new URL("../src/features/nl2sql/pages/DataManagementPage.tsx", import.meta.url),
   "utf8"
 );
-const tableManagementSource = readFileSync(
-  new URL("../src/features/nl2sql/pages/TableManagementPage.tsx", import.meta.url),
-  "utf8"
-);
-const viewManagementSource = readFileSync(
-  new URL("../src/features/nl2sql/pages/ViewManagementPage.tsx", import.meta.url),
+// テーブルの管理とビューの管理の一覧の問い合わせ（#7782）。
+const objectManagementSource = readFileSync(
+  new URL("../src/features/nl2sql/useDbObjectManagement.ts", import.meta.url),
   "utf8"
 );
 const metadataSqlManagementSource = readFileSync(
@@ -83,8 +80,7 @@ test("対象画面の検索・所有者・種類フィルタを共通化する",
   assert.doesNotMatch(dbObjectSharedSource, /label=\{labels\.count\}/u);
   assert.doesNotMatch(dataManagementSource, /dataMgmt\.preview\.objectTotalCount/u);
   assert.doesNotMatch(metadataSqlManagementSource, /t\("command\.count"/u);
-  assert.match(tableManagementSource, /useDbAdminObjects\("", "table", "all", "", "name_comment"\)/u);
-  assert.match(viewManagementSource, /useDbAdminObjects\("", "view", "all", "", "name_comment"\)/u);
+  assert.match(objectManagementSource, /useDbAdminObjects\("", kind, "all", "", "name_comment"\)/u);
   assert.match(metadataSqlManagementSource, /useDbAdminObjects\("", "all", "all", "", "name_comment"\)/u);
   // 検索・所有者と並べる種類の絞り込みは FilterSelect（「種類: すべて」。既定の幅 sm）。条件のクリアと、
   // 3 つ以上の絞り込みの狭い置き場所のシートを渡す（#1933）。
@@ -104,18 +100,12 @@ test("対象画面の検索・所有者・種類フィルタを共通化する",
 });
 
 test("テーブル・ビュー管理は所有者前方一致入力と名前・コメント検索を使う", () => {
-  assert.doesNotMatch(tableManagementSource, /useSchemaOwners/u);
-  assert.doesNotMatch(viewManagementSource, /useSchemaOwners/u);
-  assert.match(tableManagementSource, /tableOwnerPrefix/u);
-  assert.match(viewManagementSource, /viewOwnerPrefix/u);
-  assert.match(tableManagementSource, /useDbAdminObjects\([\s\S]{0,120}tableOwnerPrefix/u);
-  assert.match(viewManagementSource, /useDbAdminObjects\([\s\S]{0,120}viewOwnerPrefix/u);
+  assert.doesNotMatch(objectManagementSource, /useSchemaOwners/u);
+  assert.match(objectManagementSource, /useDbAdminObjects\(search, kind, "all", ownerPrefix, "name_comment"\)/u);
   assert.match(dbObjectSharedSource, /ownerPrefix: DbObjectOwnerPrefix/u);
   assert.doesNotMatch(dbObjectSharedSource, /ownerOptions/u);
   assert.doesNotMatch(dbObjectSharedSource, /ownerFilterAll/u);
   assert.doesNotMatch(dbObjectSharedSource, /ownerFilter: string/u);
-  assert.match(tableManagementSource, /tableOwnerPrefix,\s*"name_comment"/u);
-  assert.match(viewManagementSource, /viewOwnerPrefix,\s*"name_comment"/u);
   assert.match(
     incrementalQueriesSource,
     /params\.set\("owner_prefix", ownerPrefix\.trim\(\)\)/u

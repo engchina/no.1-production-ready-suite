@@ -113,8 +113,8 @@ test("coordinator owns start/track, discovery, terminal notification, and invali
 test("all ten DB refresh routes use the shared header and workspace feedback", () => {
   const routeSources = [
     source("../../../platform/packages/system-settings/src/sql-screens/Nl2SqlWorkbench.tsx"),
-    source("../src/features/nl2sql/pages/TableManagementPage.tsx"),
-    source("../src/features/nl2sql/pages/ViewManagementPage.tsx"),
+    // テーブルの管理・ビューの管理の骨格（#7782）。
+    source("../src/features/nl2sql/components/DbObjectManagementPage.tsx"),
     source("../src/features/nl2sql/pages/DataManagementPage.tsx"),
     source("../src/features/nl2sql/pages/SampleDataPage.tsx"),
     source("../src/features/nl2sql/pages/AdminSqlPage.tsx"),
@@ -153,8 +153,8 @@ test("shared schema feedback limits live announcements to the phase badge", () =
 
 test("DDL mutation pages stay non-blocking and hand auto-refresh jobs to the coordinator", () => {
   const ddlSources = [
-    source("../src/features/nl2sql/pages/TableManagementPage.tsx"),
-    source("../src/features/nl2sql/pages/ViewManagementPage.tsx"),
+    // テーブルの管理・ビューの管理（#7782）。
+    source("../src/features/nl2sql/useDbObjectManagement.ts"),
     source("../src/features/nl2sql/pages/MetadataSqlManagementPage.tsx"),
   ];
 
@@ -167,14 +167,14 @@ test("DDL mutation pages stay non-blocking and hand auto-refresh jobs to the coo
     assert.match(page, /[sS]chemaSync\.track\(/u);
     assert.doesNotMatch(page, /setSchemaRefreshJobId\(/u);
     assert.doesNotMatch(page, /function schemaRefreshRequiresFull/u);
-    assert.match(page, /void refreshObjects\(\)/u);
+    assert.match(page, /void (?:refreshObjects|list\.refresh)\(\)/u);
   }
 });
 
 test("view create renders the shared schema progress in its task panel", () => {
-  const view = source("../src/features/nl2sql/pages/ViewManagementPage.tsx");
+  const view = source("../src/features/nl2sql/components/DbObjectManagementPage.tsx");
   assert.match(view, /footerProcessing=/u);
-  assert.match(view, /processingTestId="view-create-schema-refresh-processing"/u);
+  assert.match(view, /processingTestId=\{`\$\{kind\}-create-schema-refresh-processing`\}/u);
 });
 
 test("「DB 構造を再取得」は押したボタンだけを送信の間 loading にし、job の間は回さない（#821）", () => {
@@ -189,6 +189,7 @@ test("「DB 構造を再取得」は押したボタンだけを送信の間 load
     "../src/features/nl2sql/pages/SampleDataPage.tsx",
     "../src/features/nl2sql/pages/TableManagementPage.tsx",
     "../src/features/nl2sql/pages/ViewManagementPage.tsx",
+    "../src/features/nl2sql/components/DbObjectManagementPage.tsx",
   ];
   for (const path of pages) {
     const page = source(path);
