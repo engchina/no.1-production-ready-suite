@@ -32,6 +32,7 @@ from app.features.nl2sql.models import (
     SyntheticDataGenerateRequest,
 )
 from app.features.nl2sql.oracle_adapter import SelectAiCredentialMissingError
+from app.features.nl2sql.reverse_prompts import BUSINESS_QUESTION_PROMPT
 from app.features.nl2sql.service import Nl2SqlService
 from app.features.nl2sql.store import MemoryNl2SqlStore
 from app.main import app
@@ -1456,7 +1457,7 @@ def test_reverse_deep_uses_enterprise_ai_and_falls_back_on_invalid_json() -> Non
     assert fake.calls
     assert len(fake.calls) == 3
     assert "100% of SQL information" in fake.calls[0]["system_prompt"]
-    assert "情報の完全性を最優先" in fake.calls[2]["system_prompt"]
+    assert fake.calls[2]["system_prompt"] == BUSINESS_QUESTION_PROMPT
 
     cast(Any, service)._enterprise_ai_client = FakeEnterpriseAiClient("not json")
 

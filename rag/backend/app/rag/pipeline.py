@@ -356,8 +356,12 @@ class RagPipeline:
         *,
         query_guardrail_result: GuardrailResult | None = None,
         trace: AnswerTrace | None = None,
+        started_at: float | None = None,
     ) -> SearchResponse:
         """RAG 検索を実行する。
+
+        ``started_at`` は質問の受付の時刻(``perf_counter``。省けば今)。応答・実行履歴・監査・計測の
+        合計の時間をここから数える(#7671)。
 
         検索・回答プロファイルの言語資源の上書きがあれば、この要求の間だけ束ねる(#2181)。``trace``
         は処理の経過の記録(#3226)。span の開始・表示用のデータの変更・終了を共通の span の表へ書き、
@@ -391,6 +395,7 @@ class RagPipeline:
                 progress_callback,
                 token_callback,
                 query_guardrail_result=query_guardrail_result,
+                started_at=started_at,
             )
             # 実行を確定する(root の span を閉じる。実行履歴に残す実行は記録のときに閉じている)。
             finish_operation_trace(trace_id)
@@ -404,9 +409,11 @@ class RagPipeline:
         token_callback: SearchTokenCallback | None = None,
         *,
         query_guardrail_result: GuardrailResult | None = None,
+        started_at: float | None = None,
     ) -> SearchResponse:
         """RAG 検索を実行する。"""
-        started_at = perf_counter()
+        if started_at is None:
+            started_at = perf_counter()
         trace_id = trace_id or new_trace_id()
         query_guardrail = await self._check_query(
             request.query, purpose="search_question", prechecked=query_guardrail_result
