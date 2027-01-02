@@ -77,6 +77,41 @@ const NL2SQL_CONFIRMATION = {
   ],
 };
 
+const FAQ_PROMPT = "質問に近い登録済み Q&A があります。当てはまるものを選んでください。";
+const FAQ_CONFIRMATION = {
+  ...RAG_CONFIRMATION,
+  id: "confirmation_faq_1",
+  round: 1,
+  can_skip: false,
+  items: [
+    {
+      id: "approved_faq",
+      prompt: FAQ_PROMPT,
+      reason: "選んだ Q&A は、登録済みの回答をそのまま示します。",
+      selection: "single",
+      options: [
+        { id: "option_1", label: "合成の登録済みの質問 A" },
+        { id: "option_2", label: "合成の登録済みの質問 B" },
+        { id: "none", label: "どれでもない（通常どおり回答）" },
+      ],
+    },
+  ],
+};
+/** 登録済み Q&A の候補だけの返答（本文はカードと同じ問い。backend が印と評価の可否を付ける。#7678）。 */
+const FAQ_REPLY = {
+  confirmations: [FAQ_CONFIRMATION],
+  ratable: false,
+  artifacts: [
+    {
+      id: "run-faq-answer",
+      kind: "answer",
+      name: "回答",
+      created_at: MOCK_NOW,
+      content: { text: `回答の前に確認が必要です。\n\n${FAQ_PROMPT}`, confirmation_only: true },
+    },
+  ],
+};
+
 function seedRun(mockApi: MockApi, id: string, extra: Record<string, unknown>) {
   mockApi.state.runs.push({
     id,
@@ -184,6 +219,7 @@ test.describe("回答前の確認のカード", { tag: "@responsive" }, () => {
     await expect(record.getByText("回答前に確認した内容")).toBeVisible();
     await expect(record.getByText("今年度")).toBeVisible();
     await expect(turn.getByText("確認の答えで回答しました。")).toBeVisible();
+    await expect(turn.getByText("この回答で質問は解決しましたか？")).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await page.screenshot({ path: testInfo.outputPath("agent-confirmation-answered.png"), fullPage: true });
   });
@@ -386,5 +422,38 @@ test.describe("回答前の確認のカード", { tag: "@responsive" }, () => {
       "確認せずに回答しました（前提を示して回答）"
     );
     await expect(page.getByTestId("chat-confirmation")).toHaveCount(0);
+  });
+
+  test("確認だけの返答は問いをカードで 1 回だけ出して評価を出さず、答えた後の回答には評価を出す（#7678）", async ({ page, mockApi }) => {
+    seedRun(mockApi, "run-faq", FAQ_REPLY);
+    await openSeedThread(page);
+    const turn = page.getByTestId("chat-turn-run-faq");
+    const card = turn.getByTestId("chat-confirmation");
+    await expect(card.getByText(FAQ_PROMPT)).toBeVisible();
+    await expect(turn.getByText(FAQ_PROMPT)).toHaveCount(1);
+    await expect(turn.getByText("回答の前に確認が必要です。")).toHaveCount(0);
+    await expect(turn.getByTestId("chat-answer-body-run-faq")).toHaveCount(0);
+    const rating = page.getByText("この回答で質問は解決しましたか？");
+    await expect(rating).toHaveCount(0);
+    await expectNoHorizontalOverflow(page);
+
+    await card.getByRole("radio", { name: "合成の登録済みの質問 A" }).check();
+    await card.getByRole("button", { name: "この内容で回答" }).click();
+    const next = page.getByTestId("chat-turn-run-chat-2");
+    await expect(next.getByText("確認の答えで回答しました。")).toBeVisible();
+    await expect(next.getByText("この回答で質問は解決しましたか？")).toBeVisible();
+    // カードが閉じた後は、何を聞いたかを本文で残す。評価は回答にだけ出す。
+    await expect(turn.getByTestId("chat-answer-body-run-faq")).toContainText(FAQ_PROMPT);
+    await expect(rating).toHaveCount(1);
+  });
+
+  test("確認だけの返答は、実行の詳細で管理者の評価を出さない（#7678）", async ({ page, mockApi }) => {
+    seedRun(mockApi, "run-faq", FAQ_REPLY);
+    seedRun(mockApi, "run-answered", { artifacts: answer("run-answered", "合成の回答です。") });
+    await page.goto("/runs?id=run-answered");
+    await expect(page.getByTestId("run-review-section")).toBeVisible();
+    await page.goto("/runs?id=run-faq");
+    await expect(page.getByText("回答の前に確認が必要です。")).toBeVisible();
+    await expect(page.getByTestId("run-review-section")).toHaveCount(0);
   });
 });

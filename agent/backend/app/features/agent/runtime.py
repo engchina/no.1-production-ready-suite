@@ -66,6 +66,7 @@ from app.features.agent import (
 )
 from app.features.agent import runtime_checkpoint_store as checkpoint_store
 from app.features.agent.answer_data import DataReferenceError, register_data_result
+from app.features.agent.answer_outcome import NEEDS_CLARIFICATION
 from app.features.agent.approval_transaction import approval_stack, approval_transaction
 from app.features.agent.artifact_file_store import (
     FILE_ARTIFACT_KIND,
@@ -769,7 +770,7 @@ class RunAlreadySubmittedError(Exception):
 
 
 class RunNotRatableError(ValueError):
-    """回答の無い Run（完了していない Run）には評価を付けられない（#774）。"""
+    """回答の無い Run（未完了・確認の問いだけ）には評価を付けられない（#774・#7678）。"""
 
 
 # 評価の Run（#776）で、承認が要るツールを実行しなかったときにモデルへ返す文。
@@ -1222,11 +1223,15 @@ def delivered_run(run: RunState) -> RunState:
 class RunView(RunViewer, RunState):
     """画面に返す Run（`RunState` と、見ている利用者から見た事実。#1954）。"""
 
+    # 回答を評価できるか（`run_ratable`。画面は評価の欄を出すかをこの値で決める。#7678）。
+    ratable: bool = False
+
     @classmethod
     def of(cls, run: RunState, viewer: RunViewer) -> RunView:
         """検証し直さずに組み立てる（Run の step・Event を複製しない）。"""
         values = {name: getattr(run, name) for name in RunState.model_fields}
         values.update(viewer.model_dump())
+        values["ratable"] = run_ratable(run)
         return cls.model_construct(_fields_set=set(values), **values)
 
 
@@ -1332,6 +1337,21 @@ def run_answer_notice(run: RunState) -> str | None:
             notice = artifact.content.get("notice")
             return notice if isinstance(notice, str) and notice else None
     return None
+
+
+def run_ratable(run: RunState) -> bool:
+    """回答を評価できるか。完了して回答がある Run だけで、確認の問いだけの返答は除く（#7678）。"""
+    if run.status != RunStatus.COMPLETED:
+        return False
+    for artifact in reversed(run.artifacts):
+        if artifact.kind == "answer" and isinstance(artifact.content, dict):
+            outcome = artifact.content.get("outcome")
+            return (
+                isinstance(artifact.content.get("text"), str)
+                and artifact.content.get("confirmation_only") is not True
+                and not (isinstance(outcome, dict) and outcome.get("value") == NEEDS_CLARIFICATION)
+            )
+    return False
 
 
 def is_withdrawn_run(run: RunState) -> bool:
@@ -1680,6 +1700,7 @@ class AgentRuntimeRepositoryContract(Protocol):
         outcome: JsonObject | None = None,
         confirmations: Sequence[ConfirmationRequest] = (),
         notice: str | None = None,
+        confirmation_only: bool = False,
     ) -> RunState: ...
     def decide_confirmation(
         self,
@@ -4215,13 +4236,15 @@ class AgentRuntimeRepository:
         outcome: JsonObject | None = None,
         confirmations: Sequence[ConfirmationRequest] = (),
         notice: str | None = None,
+        confirmation_only: bool = False,
     ) -> RunState:
         """モデルの最終回答を成果物に残して完了にする。
 
         `outcome` は回答の対応（#1305。`answer_outcome.answer_outcome`）。あれば成果物の
         `outcome` に残す。`confirmations` はツールの結果の回答前の確認（NL2SQL・RAG。#1839）で、
         完了した Run に出し、利用者の答えで次の Run を作る。`notice` は回答の注意書き（#2405）で、
-        本文（`text`。会話の履歴に使う）とは別の項目に残す。
+        本文（`text`。会話の履歴に使う）とは別の項目に残す。`confirmation_only` は、本文が
+        `confirmations` の問いだけか（#7678。画面はカードを出す間、同じ問いの本文を重ねない）。
         """
         with self._lock:
             run = self._require_run(run_id)
@@ -4236,6 +4259,8 @@ class AgentRuntimeRepository:
                 content["outcome"] = outcome
             if notice:
                 content["notice"] = notice
+            if confirmation_only:
+                content["confirmation_only"] = True
             artifact = Artifact(name="回答", kind="answer", content=content)
             run.artifacts.append(artifact)
             self._append_event(
@@ -4339,7 +4364,7 @@ class AgentRuntimeRepository:
                 run.feedback is None or run.feedback.updated_at != replacing
             ):
                 return run.model_copy(deep=True)
-            if run.status != RunStatus.COMPLETED or run_answer_text(run) is None:
+            if not run_ratable(run):
                 raise RunNotRatableError(run_id)
             if admin:
                 reviewed = self._set_admin_review_locked(run_id, feedback, expected_etag)
@@ -4356,7 +4381,7 @@ class AgentRuntimeRepository:
         self, run_id: str, review: RunFeedback, expected_etag: str | None
     ) -> RunState:
         run = self._require_run(run_id)
-        if run.status != RunStatus.COMPLETED or run_answer_text(run) is None:
+        if not run_ratable(run):
             raise RunNotRatableError(run_id)
         ensure_edit_version(expected_etag, admin_review_etag(run.admin_review))
         run.admin_review = review

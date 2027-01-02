@@ -363,7 +363,7 @@ export function RunDetail({
           </>
         }
         feedback={
-          capabilities.admin && run.status === "completed" && answers.length ? (
+          capabilities.admin && run.status === "completed" && answers.length && run.ratable !== false ? (
             <RunDetailSection title={t("run.reviewTitle")} testId="run-review-section">
               {/* 管理者の評価（#774）。Agent 管理の権限で、回答が出た Run に付ける（本人の評価とは別）。 */}
               <AnswerFeedback

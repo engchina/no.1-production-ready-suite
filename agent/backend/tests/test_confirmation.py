@@ -75,6 +75,7 @@ from app.features.agent.runtime import (
     RunStep,
     reserved_run_metadata_keys,
     run_answer_text,
+    run_ratable,
     run_support_task,
     runtime_repository,
 )
@@ -513,6 +514,8 @@ def test_agent_confirmation_waits_and_the_answer_resumes_the_same_run(
     )
     with pytest.raises(ConfirmationClosedError):
         runtime_repository.decide_confirmation(run.id, confirmation.id, action="skip")
+    # Agent 自身の確認に答えて続いた回答は、今までどおり評価できる（#7678）。
+    assert run_ratable(resumed)
 
 
 def test_agent_confirmation_skip_tells_the_model_to_answer_with_assumptions(
@@ -1508,8 +1511,12 @@ def test_confirmation_payload_answer_becomes_the_card_prompt(
     run = _run()
     [confirmation] = run.confirmations
     assert confirmation.source == "nl2sql"
-    answer = next(item for item in run.artifacts if item.kind == "answer").content["text"]
+    content = next(item for item in run.artifacts if item.kind == "answer").content
+    answer = content["text"]
     assert answer == card_answer([confirmation])
+    # 本文がカードと同じ問いだけである印を残し、評価は受け付けない（#7678）。
+    assert content["confirmation_only"] is True
+    assert not run_ratable(run)
     assert answer.startswith("回答の前に確認が必要です。")
     assert "SALES のどの日付の列で期間を絞りますか？" in answer
 
@@ -1522,8 +1529,11 @@ def test_plain_answer_with_a_card_is_kept(monkeypatch: MonkeyPatch, mcp: FakePro
         [assistant_message("どの日付の列で期間を絞りますか？")],
     )
     run = _run()
-    answer = next(item for item in run.artifacts if item.kind == "answer").content["text"]
-    assert answer == "どの日付の列で期間を絞りますか？"
+    content = next(item for item in run.artifacts if item.kind == "answer").content
+    assert content["text"] == "どの日付の列で期間を絞りますか？"
+    # モデルが書いた本文は、カードと同じ文とは限らないので画面に残す（#7678）。評価はしない。
+    assert "confirmation_only" not in content
+    assert not run_ratable(run)
 
 
 def test_rag_evidence_tools_get_the_run_goal_as_original_question(

@@ -129,7 +129,7 @@ import { t } from "./messages";
 import { ToolCallArguments } from "./shared";
 import { processFailureLabels, runFailure } from "./process-failure";
 import { CAPABILITY_PERMISSIONS, MENU_PERMISSIONS, useAuth, useCapabilities } from "./viewer";
-import { answerNoticeText, answerText, runFileArtifacts } from "./run-artifacts";
+import { answerNoticeText, answerText, isConfirmationOnly, runFileArtifacts } from "./run-artifacts";
 import { TaskSteps } from "./TaskSteps";
 import { toolProgressTable } from "./ToolProgressTable";
 import { runProgressSteps } from "./run-history";
@@ -1586,6 +1586,7 @@ function RunChatTurn({
   onProgressTerminal: () => void;
 }) {
   const answer = answerText(run.artifacts);
+  const ratable = run.status === "completed" && Boolean(answer) && run.ratable !== false;
   const scopeSummary = runFileScope(run);
   // 「選んだファイル」の質問は、送り直しと違う文にする（D-7188）。
   const scopeLabel =
@@ -1645,7 +1646,8 @@ function RunChatTurn({
     [progressEvents, progressSteps, run]
   );
 
-  const originalBody = answer ? (
+  // 確認の問いだけの本文は、同じ問いのカードを出す間は重ねない。カードが消えた後は、何を聞いたかを本文で残す（#7678）。
+  const originalBody = answer && !(confirmation && isConfirmationOnly(run.artifacts)) ? (
 <ChatAnswerBody
             testId={`chat-answer-body-${run.id}`}
             actions={
@@ -1932,9 +1934,9 @@ function RunChatTurn({
           }
           feedback={
             <>
-            {run.status === "completed" && answer && hasRagAnswer(run) ? (
+            {ratable && hasRagAnswer(run) ? (
               <RagAnswerReview key={run.id} run={run} readOnly={!canRate} onSaved={onFeedbackSaved} fileScope={canRate ? fileScope : null} />
-            ) : canRate && run.status === "completed" && answer ? (
+            ) : canRate && ratable ? (
               <AnswerFeedback runId={run.id} current={run.feedback ?? null} onSaved={onFeedbackSaved} />
             ) : null}
             {canRate ? <UndeliveredFeedback run={run} onSaved={onFeedbackSaved} /> : null}
