@@ -386,6 +386,9 @@ class AgentShareRequest(BaseModel):
     note: str = Field(default="", max_length=500)
     requested_at: datetime = Field(default_factory=_now)
     requested_by_user_uuid: str = ""
+    # 申請したときの公開中の版。承認できるのは、今の公開中の版と同じときだけ。None は記録の無い
+    # 申請で、申請し直すまで承認できない。
+    published_version: int | None = None
     approved_name: str = ""
     # 却下の理由と時刻（status が rejected のとき）。
     reason: str = Field(default="", max_length=500)
@@ -528,6 +531,17 @@ class AgentProfile(BaseModel):
         """応答に出す `draft_etag`。Python からは `draft_etag()` を使う。"""
         return self.draft_etag()
 
+    def sharing_etag(self) -> str:
+        """承認・却下の `If-Match` に使う、共有の申請と公開中の版の版（下書きでは変わらない）。"""
+        return edit_etag(
+            self.model_dump(mode="json", include={"share_request", "published_version"})
+        )
+
+    @computed_field
+    def share_etag(self) -> str:
+        """応答に出す `sharing_etag`。Python からは `sharing_etag()` を使う。"""
+        return self.sharing_etag()
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def draft_changed(self) -> bool:
@@ -571,6 +585,10 @@ class AgentInUseError(ValueError):
             f"この業務 Agent には終わっていない実行が {active_runs} 件あります。"
             "実行が終わるか、取り消してから削除してください。"
         )
+
+
+class AgentShareError(ValueError):
+    """共有の申請・承認・却下を、今の状態では受け付けられない。"""
 
 
 class AgentNotPublishedError(ValueError):
@@ -1885,12 +1903,10 @@ class AgentRuntimeRepositoryContract(Protocol):
         self, agent_id: str, patch: AgentProfilePatch, *, expected_etag: str | None = None
     ) -> AgentProfile: ...
     def owned_agent_ids(self, user_uuid: str | None) -> frozenset[str]: ...
-    def update_agent_sharing(
-        self,
-        agent_id: str,
-        *,
-        owner_user_uuid: str | None,
-        share_request: AgentShareRequest | None,
+    def request_agent_share(self, agent_id: str, *, note: str) -> AgentProfile: ...
+    def approve_agent_share(self, agent_id: str, *, expected_etag: str) -> AgentProfile: ...
+    def reject_agent_share(
+        self, agent_id: str, *, reason: str, expected_etag: str
     ) -> AgentProfile: ...
     def publish_agent(
         self,
@@ -5264,24 +5280,105 @@ class AgentRuntimeRepository:
                 agent.id for agent in self._agents.values() if agent.owner_user_uuid == user_uuid
             )
 
-    def update_agent_sharing(
+    def request_agent_share(self, agent_id: str, *, note: str) -> AgentProfile:
+        """持ち主の共有の申請を、公開中の版と一緒に残す（#2523）。"""
+        with self._lock:
+            return self._request_agent_share_locked(agent_id, note)
+
+    def _request_agent_share_locked(self, agent_id: str, note: str) -> AgentProfile:
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            raise KeyError(agent_id)
+        if agent.owner_user_uuid is None:
+            raise AgentShareError("組織の業務 Agent は、共有の申請をせずにロールで共有します。")
+        if agent.published_version is None:
+            raise AgentShareError("公開してから共有を申請してください。")
+        current = agent.share_request
+        if (
+            current is not None
+            and current.status == "requested"
+            # 申請の後に公開の版が変わっていれば、今の版で申請し直せる。
+            and current.published_version == agent.published_version
+        ):
+            raise AgentShareError("共有を申請しています。結果を待ってください。")
+        return self._save_agent_sharing_locked(
+            agent,
+            owner_user_uuid=agent.owner_user_uuid,
+            share_request=AgentShareRequest(
+                note=note,
+                requested_by_user_uuid=agent.owner_user_uuid,
+                published_version=agent.published_version,
+            ),
+        )
+
+    def approve_agent_share(self, agent_id: str, *, expected_etag: str) -> AgentProfile:
+        """共有の申請を承認し、組織の業務 Agent（持ち主なし）にする（#2523）。
+
+        画面で読んだ版（`expected_etag`）・申請した版・今の公開中の版が同じときだけ承認する。
+        """
+        with self._lock:
+            return self._approve_agent_share_locked(agent_id, expected_etag)
+
+    def _approve_agent_share_locked(self, agent_id: str, expected_etag: str) -> AgentProfile:
+        agent, request = self._requested_share_locked(agent_id, expected_etag)
+        published = agent.published()
+        if published is None or request.published_version != published.version:
+            raise AgentShareError("申請の後に変わりました。申請し直してから承認してください。")
+        return self._save_agent_sharing_locked(
+            agent,
+            owner_user_uuid=None,
+            share_request=AgentShareRequest(
+                status="approved",
+                requested_by_user_uuid=agent.owner_user_uuid or "",
+                requested_at=request.requested_at,
+                published_version=published.version,
+                decided_at=_now(),
+                approved_name=published.name,
+            ),
+        )
+
+    def reject_agent_share(self, agent_id: str, *, reason: str, expected_etag: str) -> AgentProfile:
+        """共有の申請を却下し、理由を持ち主に残す（#2523）。画面で読んだ版と違えば却下しない。"""
+        with self._lock:
+            return self._reject_agent_share_locked(agent_id, reason, expected_etag)
+
+    def _reject_agent_share_locked(
+        self, agent_id: str, reason: str, expected_etag: str
+    ) -> AgentProfile:
+        agent, request = self._requested_share_locked(agent_id, expected_etag)
+        return self._save_agent_sharing_locked(
+            agent,
+            owner_user_uuid=agent.owner_user_uuid,
+            share_request=request.model_copy(
+                update={"status": "rejected", "reason": reason, "decided_at": _now()}
+            ),
+        )
+
+    def _requested_share_locked(
+        self, agent_id: str, expected_etag: str
+    ) -> tuple[AgentProfile, AgentShareRequest]:
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            raise KeyError(agent_id)
+        ensure_edit_version(expected_etag, agent.sharing_etag())
+        if agent.share_request is None or agent.share_request.status != "requested":
+            raise AgentShareError("この業務 Agent は共有を申請していません。")
+        return agent, agent.share_request
+
+    def _save_agent_sharing_locked(
         self,
-        agent_id: str,
+        agent: AgentProfile,
         *,
         owner_user_uuid: str | None,
-        share_request: AgentShareRequest | None,
+        share_request: AgentShareRequest,
     ) -> AgentProfile:
-        """持ち主と共有の申請を変える（申請・承認・却下。#2523。下書きの時刻は進めない）。"""
-        with self._lock:
-            agent = self._agents.get(agent_id)
-            if agent is None:
-                raise KeyError(agent_id)
-            agent.owner_user_uuid = owner_user_uuid
-            agent.share_request = share_request
-            agent.updated_at = _now()
-            self._mark_agent_changed(agent.id)
-            self._persist_locked()
-            return agent.model_copy(deep=True)
+        """持ち主と共有の申請を変える（下書きの時刻は進めない）。"""
+        agent.owner_user_uuid = owner_user_uuid
+        agent.share_request = share_request
+        agent.updated_at = _now()
+        self._mark_agent_changed(agent.id)
+        self._persist_locked()
+        return agent.model_copy(deep=True)
 
     def patch_agent(
         self, agent_id: str, patch: AgentProfilePatch, *, expected_etag: str | None = None
@@ -5890,6 +5987,22 @@ class AgentRuntimeOracleCheckpointRepository(AgentRuntimeRepository):
             lambda: self._publish_agent_locked(
                 agent_id, note=note, published_by=published_by, expected_etag=expected_etag
             )
+        )
+
+    def request_agent_share(self, agent_id: str, *, note: str) -> AgentProfile:
+        """別のプロセスの公開をそろえてから、公開中の版と一緒に申請を残す。"""
+        return self._storage_transition(lambda: self._request_agent_share_locked(agent_id, note))
+
+    def approve_agent_share(self, agent_id: str, *, expected_etag: str) -> AgentProfile:
+        """別のプロセスの公開をそろえてから版を比べ、同じ transaction で承認を書く。"""
+        return self._storage_transition(
+            lambda: self._approve_agent_share_locked(agent_id, expected_etag)
+        )
+
+    def reject_agent_share(self, agent_id: str, *, reason: str, expected_etag: str) -> AgentProfile:
+        """別のプロセスの公開をそろえてから版を比べ、同じ transaction で却下を書く。"""
+        return self._storage_transition(
+            lambda: self._reject_agent_share_locked(agent_id, reason, expected_etag)
         )
 
     def delete_agent(self, agent_id: str, *, refuse_active_runs: bool = False) -> None:

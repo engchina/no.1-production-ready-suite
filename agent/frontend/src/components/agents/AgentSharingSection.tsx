@@ -7,6 +7,7 @@ import {
   Banner,
   ButtonLink,
   Button,
+  EDIT_CONFLICT_CODE,
   Card,
   CardContent,
   FormGrid,
@@ -18,7 +19,7 @@ import {
   useConfirm,
 } from "@production-ready/ui";
 
-import { agentApi, type AgentProfile } from "@/lib/api";
+import { ApiError, agentApi, type AgentProfile } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { APP_ROUTES } from "@/lib/routes";
 import { MENU_PERMISSIONS } from "@/lib/permissions";
@@ -27,6 +28,19 @@ import { formatDate } from "@/pages/shared/page-helpers";
 
 /** 申請の一言・却下の理由の文字数の上限（backend の `AgentShareRequestInput` / `AgentShareRejectInput`）。 */
 const MAX_NOTE_CHARS = 500;
+
+function isConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.errorCode === EDIT_CONFLICT_CODE;
+}
+
+/**
+ * 今の公開の版を申請していない申請か（申請の後に公開の版が変わった・版の記録が無い）。今の版で申請し直すまで
+ * 承認できない。
+ */
+export function isShareRequestOutdated(agent: Pick<AgentProfile, "share_request" | "published_version">): boolean {
+  const request = agent.share_request;
+  return request?.status === "requested" && (request.published_version ?? null) !== agent.published_version;
+}
 
 /**
  * 個人の業務 Agent の共有（#2523）。持ち主は Agent 管理に共有を申請し、Agent 管理は申請を承認・却下する。
@@ -54,7 +68,14 @@ export function AgentSharingSection({
   const failure = (
     error: unknown,
     key: "agent.share.requestFailed" | "agent.share.approveFailed" | "agent.share.rejectFailed",
-  ) => (error ? t(key, { reason: apiErrorMessage(error, t("common.error.retryLater")) }) : null);
+  ) => (error && !isConflict(error) ? t(key, { reason: apiErrorMessage(error, t("common.error.retryLater")) }) : null);
+  // 見ていない内容は承認・却下しない。最新を読み直し、確かめてから判断し直してもらう（D-7584）。読み直すと申請の
+  // 区画ごと消えることがあるので、公開の競合と同じく通知で知らせる。
+  const onDecisionError = (error: unknown) => {
+    if (!isConflict(error)) return;
+    refresh();
+    toast.error(t("agent.share.decisionConflict"));
+  };
   const requestShare = useMutation({
     mutationFn: () => agentApi.requestAgentShare(agent.id, note.trim()),
     onSuccess: () => {
@@ -64,31 +85,36 @@ export function AgentSharingSection({
     },
   });
   const approve = useMutation({
-    mutationFn: () => agentApi.approveAgentShare(agent.id),
+    mutationFn: (version: string) => agentApi.approveAgentShare(agent.id, version),
     onSuccess: () => {
       toast.success(t("agent.share.approved"));
       refresh();
     },
+    onError: onDecisionError,
   });
   const reject = useMutation({
-    mutationFn: () => agentApi.rejectAgentShare(agent.id, reason.trim()),
+    mutationFn: () => agentApi.rejectAgentShare(agent.id, agent.share_etag, reason.trim()),
     onSuccess: () => {
       toast.success(t("agent.share.rejected"));
       setReason("");
       refresh();
     },
+    onError: onDecisionError,
   });
   const request = agent.share_request ?? null;
   const requested = request?.status === "requested";
+  const outdated = isShareRequestOutdated(agent);
 
   async function confirmApprove() {
+    // 確認を開いている間に読み直しが届いても、確認を開いたときに見ていた版で送る。
+    const version = agent.share_etag;
     const ok = await confirm({
       title: t("agent.share.approveTitle", { name: agent.name }),
       description: t("agent.share.approveMessage"),
       confirmLabel: t("agent.share.approve"),
       cancelLabel: t("common.cancel"),
     });
-    if (ok) approve.mutate();
+    if (ok) approve.mutate(version);
   }
 
   function submitReject() {
@@ -126,8 +152,15 @@ export function AgentSharingSection({
                 {request.note}
               </p>
             ) : null}
+            {outdated ? (
+              <div data-testid="agent-share-outdated">
+                <Banner severity="warning">
+                  {t(request?.published_version ? "agent.share.reviewOutdated" : "agent.share.reviewNoVersion")}
+                </Banner>
+              </div>
+            ) : null}
             <div className="grid justify-items-start gap-action">
-              <Button icon={Check} loading={approve.isPending} onClick={() => void confirmApprove()} data-testid="agent-share-approve">
+              <Button icon={Check} loading={approve.isPending} disabled={outdated} onClick={() => void confirmApprove()} data-testid="agent-share-approve">
                 {t("agent.share.approve")}
               </Button>
               <FormStatus tone="danger" message={failure(approve.error, "agent.share.approveFailed")} />
@@ -172,10 +205,15 @@ export function AgentSharingSection({
     <Section title={t("agent.share.title")} description={t("agent.share.description")}>
       <Card className="min-w-0">
         <CardContent data-testid="agent-share">
-          {requested && request ? (
+          {requested && !outdated ? (
             <Banner severity="info">{t("agent.share.pending", { date: formatDate(request.requested_at) })}</Banner>
           ) : (
             <>
+              {outdated ? (
+                <div data-testid="agent-share-request-outdated">
+                  <Banner severity="warning">{t("agent.share.requestOutdated")}</Banner>
+                </div>
+              ) : null}
               {request?.status === "rejected" ? (
                 <div data-testid="agent-share-rejected">
                   <Banner severity="warning" title={t("agent.share.rejectedTitle")}>

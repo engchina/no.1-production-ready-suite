@@ -1328,15 +1328,17 @@ export const agentApi = {
       method: "POST",
       body: JSON.stringify({ note }),
     }),
-  /** 共有の申請を承認する（Agent 管理。組織の業務 Agent になる。#2523）。 */
-  approveAgentShare: (agentId: string) =>
+  /** 共有の申請を承認する（Agent 管理。組織の業務 Agent になる。#2523）。`version` は画面で読んだ `share_etag`。 */
+  approveAgentShare: (agentId: string, version: string) =>
     request<AgentProfile>(`/api/agents/${encodeURIComponent(agentId)}/share-request/approve`, {
       method: "POST",
+      headers: ifMatch(version),
     }),
   /** 共有の申請を却下する（Agent 管理。理由を持ち主に返す。#2523）。 */
-  rejectAgentShare: (agentId: string, reason: string) =>
+  rejectAgentShare: (agentId: string, version: string, reason: string) =>
     request<AgentProfile>(`/api/agents/${encodeURIComponent(agentId)}/share-request/reject`, {
       method: "POST",
+      headers: ifMatch(version),
       body: JSON.stringify({ reason }),
     }),
   publishAgent: (agentId: string, version: string, note = "") =>

@@ -102,7 +102,7 @@ test("作成の権限だけの利用者は、組織の業務 Agent を変更で�
 
 test("Agent 管理は共有の申請を承認し、組織の業務 Agent にする", async ({ page, mockApi }) => {
   seedPersonalAgent(mockApi, {
-    share_request: { status: "requested", note: "部署で使いたい", requested_at: MOCK_NOW, reason: "", decided_at: null },
+    share_request: { status: "requested", published_version: 1, note: "部署で使いたい", requested_at: MOCK_NOW, reason: "", decided_at: null },
   });
   await page.goto("/agents");
   const row = page.getByRole("row", { name: /Agent P/ });
@@ -128,7 +128,7 @@ test("Agent 管理は共有の申請を承認し、組織の業務 Agent にす�
 
 test("Agent 管理は理由を添えて却下し、持ち主に理由が見える", async ({ page, mockApi }) => {
   seedPersonalAgent(mockApi, {
-    share_request: { status: "requested", note: "", requested_at: MOCK_NOW, reason: "", decided_at: null },
+    share_request: { status: "requested", published_version: 1, note: "", requested_at: MOCK_NOW, reason: "", decided_at: null },
   });
   await page.goto("/agents?id=personal-2523");
   const review = page.getByTestId("agent-share-review");
@@ -143,6 +143,75 @@ test("Agent 管理は理由を添えて却下し、持ち主に理由が見え�
   await expect(page.getByTestId("agent-share-rejected")).toContainText("評価の問いを足してください");
   await expect(page.getByTestId("agent-share").getByRole("button", { name: "共有を申請" })).toBeEnabled();
 });
+
+test("申請の後に公開し直した業務 Agent は、申請し直すまで承認できない", { tag: "@responsive" }, async ({ page, mockApi }, testInfo) => {
+  const requested = { status: "requested", published_version: 1, note: "部署で使いたい", requested_at: MOCK_NOW, reason: "", decided_at: null };
+  seedPersonalAgent(mockApi, { published_version: 2, share_request: requested });
+  const agent = mockApi.state.agents.find((item) => item.id === "personal-2523")!;
+  await page.goto("/agents");
+  await expect(page.getByRole("row", { name: /Agent P/ })).toContainText("共有の再申請が必要");
+  await page.goto("/agents?id=personal-2523");
+  const review = page.getByTestId("agent-share-review");
+  await expect(review.getByTestId("agent-share-outdated")).toHaveText("申請の後に変わりました。承認するには、申請し直してもらってください。");
+  await expect(review.getByRole("button", { name: "承認", exact: true })).toBeDisabled();
+  // 却下はできる（理由を持ち主に返せる）。
+  await expect(review.getByRole("button", { name: "却下", exact: true })).toBeEnabled();
+  await expectNoPageHorizontalOverflow(page);
+  await review.screenshot({ path: testInfo.outputPath("agent-share-outdated.png") });
+
+  // 版の記録が無い申請も、申請し直してもらう。
+  agent.share_request = { ...requested, published_version: null };
+  await page.reload();
+  await expect(review.getByTestId("agent-share-outdated")).toContainText("版の記録が無い申請です。");
+  await expect(review.getByRole("button", { name: "承認", exact: true })).toBeDisabled();
+
+  // 持ち主は、今の公開の版で申請し直せる。
+  mockApi.setCurrentUser(BUILDER);
+  await page.reload();
+  const share = page.getByTestId("agent-share");
+  await expect(share.getByTestId("agent-share-request-outdated")).toContainText("もう一度申請してください。");
+  await share.getByRole("button", { name: "共有を申請" }).click();
+  await expect(share).toContainText("共有を申請しています");
+  expect((agent.share_request as { published_version: number }).published_version).toBe(2);
+  await expect(share.getByTestId("agent-share-request-outdated")).toHaveCount(0);
+});
+
+test("持ち主が Agent 管理でもあるときは、今の版で申請し直してから承認できる", async ({ page, mockApi }) => {
+  seedPersonalAgent(mockApi, {
+    published_version: 2,
+    share_request: { status: "requested", published_version: 1, note: "", requested_at: MOCK_NOW, reason: "", decided_at: null },
+  });
+  mockApi.setCurrentUser(dbUser({ ...BUILDER, permissions: ["agent.admin"] }));
+  await page.goto("/agents?id=personal-2523");
+  await page.getByTestId("agent-share").getByRole("button", { name: "共有を申請" }).click();
+  await expect(page.getByTestId("agent-share-review").getByRole("button", { name: "承認", exact: true })).toBeEnabled();
+});
+
+for (const action of ["承認", "却下"] as const) {
+  test(`画面を開いた後に公開し直されていたら、${action}せずに最新を読み直す`, async ({ page, mockApi }) => {
+    seedPersonalAgent(mockApi, {
+      share_request: { status: "requested", published_version: 1, note: "", requested_at: MOCK_NOW, reason: "", decided_at: null },
+    });
+    const agent = mockApi.state.agents.find((item) => item.id === "personal-2523")!;
+    await page.goto("/agents?id=personal-2523");
+    const review = page.getByTestId("agent-share-review");
+    await review.getByLabel("却下の理由").fill("評価の問いを足してください");
+    if (action === "承認") {
+      await review.getByRole("button", { name: action, exact: true }).click();
+      agent.published_version = 2;
+      await page.getByRole("alertdialog").getByRole("button", { name: action, exact: true }).click();
+    } else {
+      agent.published_version = 2;
+      await review.getByRole("button", { name: action, exact: true }).click();
+    }
+    await expect(page.getByText("ほかの操作で変更されたため、判断を保存しませんでした。最新の内容を確認してください。")).toBeVisible();
+    await expect(review.getByTestId("agent-share-outdated")).toBeVisible();
+    await expect(review.getByLabel("却下の理由")).toHaveValue("評価の問いを足してください");
+    await expect(review.getByRole("alert").filter({ hasText: "できませんでした" })).toHaveCount(0);
+    expect((agent.share_request as { status: string }).status).toBe("requested");
+    expect(agent.owner_user_uuid).toBe(BUILDER.user_uuid);
+  });
+}
 
 // #6214: 共有の申請・承認・却下の失敗は、操作ごとの文で、押したボタンの直下の固定の面（FormStatus）に出す。
 // 入力を直して押し直す操作なので、通知（Toast）には出さない（messaging.md §3.3・§4.2）。
@@ -193,7 +262,7 @@ test("共有の申請の失敗は、申請のボタンの直下に申請の文�
 
 test("共有の承認・却下の失敗は、それぞれのボタンの直下に操作ごとの文で出す（#6214）", async ({ page, mockApi }) => {
   seedPersonalAgent(mockApi, {
-    share_request: { status: "requested", note: "部署で使いたい", requested_at: MOCK_NOW, reason: "", decided_at: null },
+    share_request: { status: "requested", published_version: 1, note: "部署で使いたい", requested_at: MOCK_NOW, reason: "", decided_at: null },
   });
   await page.route("**/api/agents/personal-2523/share-request/reject", (route) =>
     route.fulfill(shareFailure("この申請はすでに判断されています。")),
@@ -253,7 +322,7 @@ test("共有の申請の一言・却下の理由は普通の欄なので、広�
       formMax: Number.parseFloat(getComputedStyle(document.documentElement).fontSize) * 60,
       grid: node.closest("[data-form-grid]")?.getAttribute("data-form-grid-width") ?? null,
     }));
-  seedPersonalAgent(mockApi, { share_request: { status: "requested", note: "", requested_at: MOCK_NOW, reason: "", decided_at: null } });
+  seedPersonalAgent(mockApi, { share_request: { status: "requested", published_version: 1, note: "", requested_at: MOCK_NOW, reason: "", decided_at: null } });
   for (const width of [1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     // Agent 管理（既定の利用者）の却下の理由。

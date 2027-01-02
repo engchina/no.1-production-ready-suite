@@ -357,12 +357,16 @@ export interface AgentProfile {
   owner_user_uuid?: string | null;
   /** 共有の申請と承認の記録。 */
   share_request?: AgentShareRequest | null;
+  /** 共有の申請と公開中の版の版。承認・却下のときに `If-Match` で送る。 */
+  share_etag: string;
 }
 
 export interface AgentShareRequest {
   status: "requested" | "rejected" | "approved";
   requested_by_user_uuid?: string;
   approved_name?: string;
+  /** 申請したときの公開中の版。今の公開中の版と違う・記録が無い申請は承認できない。 */
+  published_version?: number | null;
   note: string;
   requested_at: string;
   /** 却下の理由（status が rejected のとき）。 */

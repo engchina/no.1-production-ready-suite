@@ -461,6 +461,37 @@ def test_edit_and_publish_are_refused_when_another_process_saved_first() -> None
     assert (stored.instructions, _version_numbers(stored)) == ("先の人", [1])
 
 
+def test_share_decision_sees_what_another_process_published() -> None:
+    """別のプロセスが公開した版を読んでから、共有の申請・承認・却下の版を比べる（D-7584）。"""
+    table = CheckpointTable()
+    owner = _published_agent(table)
+    owner._agents["agent_versions"].owner_user_uuid = "owner"
+    owner.request_agent_share("agent_versions", note="")
+    reviewer = _process(table)
+    opened = next(
+        item for item in reviewer.list_agents() if item.id == "agent_versions"
+    ).sharing_etag()
+    owner.publish_agent("agent_versions")
+
+    with pytest.raises(EditConflictError):
+        reviewer.approve_agent_share("agent_versions", expected_etag=opened)
+    with pytest.raises(EditConflictError):
+        reviewer.reject_agent_share("agent_versions", reason="理由", expected_etag=opened)
+
+    stored = next(item for item in table.snapshot().agents if item.id == "agent_versions")
+    assert stored.owner_user_uuid == "owner"
+    assert stored.share_request is not None
+    assert (stored.share_request.status, stored.share_request.published_version) == ("requested", 1)
+    assert _version_numbers(stored) == [1, 2]
+
+    # 申請も、別のプロセスが公開した版を記録する。
+    renewed = reviewer.request_agent_share("agent_versions", note="")
+    assert renewed.share_request is not None
+    assert renewed.share_request.published_version == 2
+    approved = owner.approve_agent_share("agent_versions", expected_etag=renewed.sharing_etag())
+    assert approved.owner_user_uuid is None
+
+
 def test_admin_review_can_be_saved_again_after_the_store_failed() -> None:
     """管理者の評価を書けなかったら、評価も版も変えない。同じ版で保存し直せる（D-7584）。"""
     run = _run("reviewed", RunStatus.COMPLETED)

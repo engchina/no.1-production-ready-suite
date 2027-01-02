@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from edit_version_support import edit_headers
+from edit_version_support import edit_headers, share_headers
 from pytest import MonkeyPatch
 from security_support import (
     ProductionAuth,
@@ -225,13 +225,16 @@ def test_share_request_approval_makes_organization_agent(
         client.post("/api/agents/share-2523/share-request/approve", headers=mine).status_code == 403
     )
 
-    approved = client.post("/api/agents/share-2523/share-request/approve", headers=admin)
+    approved = client.post(
+        "/api/agents/share-2523/share-request/approve", headers=share_headers("share-2523", admin)
+    )
     assert approved.status_code == 200, approved.text
     data = approved.json()["data"]
     assert data["owner_user_uuid"] is None
     assert data["share_request"]["status"] == "approved"
     assert data["share_request"]["requested_by_user_uuid"] == builder.user_uuid
     assert data["share_request"]["note"] == ""
+    assert data["share_request"]["published_version"] == 1
     assert "share-2523" not in _agent_ids(mine)
     notices = client.get("/api/agents", headers=mine).json()["data"]["share_approvals"]
     assert len(notices) == 1
@@ -271,13 +274,15 @@ def test_share_request_rejection_returns_reason(auth: ProductionAuth, scheduled:
     )
 
     empty = client.post(
-        "/api/agents/reject-2523/share-request/reject", json={"reason": ""}, headers=admin
+        "/api/agents/reject-2523/share-request/reject",
+        json={"reason": ""},
+        headers=share_headers("reject-2523", admin),
     )
     assert empty.status_code == 422
     rejected = client.post(
         "/api/agents/reject-2523/share-request/reject",
         json={"reason": "評価の問いを足してください"},
-        headers=admin,
+        headers=share_headers("reject-2523", admin),
     )
 
     assert rejected.status_code == 200, rejected.text
@@ -290,6 +295,121 @@ def test_share_request_rejection_returns_reason(auth: ProductionAuth, scheduled:
         client.post("/api/agents/reject-2523/share-request", json={}, headers=mine).status_code
         == 200
     )
+
+
+def _requested(agent_id: str, login_id: str, auth: ProductionAuth) -> dict[str, str]:
+    """公開して共有を申請した個人の業務 Agent を作り、持ち主の headers を返す。"""
+    auth.user_with_permissions(login_id, [AGENTS_BUILD])
+    mine = login(login_id)
+    assert _create(mine, agent_id).status_code == 200
+    _publish(agent_id, mine)
+    requested = client.post(f"/api/agents/{agent_id}/share-request", json={}, headers=mine)
+    assert requested.status_code == 200, requested.text
+    assert requested.json()["data"]["share_request"]["published_version"] == 1
+    return mine
+
+
+def _publish(agent_id: str, headers: dict[str, str]) -> None:
+    response = client.post(
+        f"/api/agents/{agent_id}/publish", json={}, headers=edit_headers(agent_id, headers)
+    )
+    assert response.status_code == 200, response.text
+
+
+def _decide(agent_id: str, action: str, headers: dict[str, str]) -> Any:
+    return client.post(
+        f"/api/agents/{agent_id}/share-request/{action}",
+        json={"reason": "直してください"} if action == "reject" else None,
+        headers=headers,
+    )
+
+
+def _stored(agent_id: str) -> Any:
+    return next(item for item in runtime_repository.list_agents() if item.id == agent_id)
+
+
+@pytest.mark.parametrize("action", ["approve", "reject"])
+def test_share_decision_needs_the_version_the_reviewer_read(
+    action: str, auth: ProductionAuth, scheduled: list[str]
+) -> None:
+    """承認・却下は、画面で読んだ申請と公開の版が今も同じときだけ受け付ける（D-7584）。"""
+    agent_id = f"share-read-{action}"
+    mine = _requested(agent_id, f"builder-read-{action}", auth)
+    admin = login_configured_admin()
+    opened = share_headers(agent_id, admin)
+
+    assert _decide(agent_id, action, admin).status_code == 428
+
+    _publish(agent_id, mine)
+    stale = _decide(agent_id, action, opened)
+    assert stale.status_code == 409
+    assert stale.json()["error_code"] == "EDIT_CONFLICT"
+    stored = _stored(agent_id)
+    assert stored.owner_user_uuid is not None
+    assert stored.share_request.status == "requested"
+
+    # ほかの Agent 管理が先に判断した申請も、読み直しを案内する。
+    assert _decide(agent_id, "reject", share_headers(agent_id, admin)).status_code == 200
+    decided = _decide(agent_id, action, opened)
+    assert decided.json()["error_code"] == "EDIT_CONFLICT"
+    again = _decide(agent_id, action, share_headers(agent_id, admin))
+    assert again.status_code == 409
+    assert "共有を申請していません" in again.json()["error_messages"][0]
+
+
+def test_share_approval_is_for_the_requested_version(
+    auth: ProductionAuth, scheduled: list[str]
+) -> None:
+    """申請の後に公開し直したら、申請し直すまで承認しない。下書きの編集では止めない。"""
+    agent_id = "share-version"
+    mine = _requested(agent_id, "builder-share-version", auth)
+    admin = login_configured_admin()
+    before_edit = share_headers(agent_id, admin)
+    edited = client.patch(
+        f"/api/agents/{agent_id}",
+        json={"name": "下書きの名前"},
+        headers=edit_headers(agent_id, mine),
+    )
+    assert edited.status_code == 200, edited.text
+    assert share_headers(agent_id, admin) == before_edit
+
+    _publish(agent_id, mine)
+    refused = _decide(agent_id, "approve", share_headers(agent_id, admin))
+    assert refused.status_code == 409
+    assert refused.json()["error_messages"] == [
+        "申請の後に変わりました。申請し直してから承認してください。"
+    ]
+    assert _stored(agent_id).share_request.status == "requested"
+
+    # 申請は残り、持ち主は今の版で申請し直せる（同じ版の申請は重ねられない）。
+    url = f"/api/agents/{agent_id}/share-request"
+    renewed = client.post(url, json={"note": "申請し直し"}, headers=mine)
+    assert renewed.status_code == 200, renewed.text
+    assert renewed.json()["data"]["share_request"]["published_version"] == 2
+    assert client.post(url, json={}, headers=mine).status_code == 409
+
+    approved = _decide(agent_id, "approve", share_headers(agent_id, admin))
+    assert approved.status_code == 200, approved.text
+    data = approved.json()["data"]
+    assert data["owner_user_uuid"] is None
+    assert data["share_request"]["published_version"] == 2
+    assert data["share_request"]["approved_name"] == "下書きの名前"
+
+
+def test_share_request_without_a_version_is_requested_again(
+    auth: ProductionAuth, scheduled: list[str]
+) -> None:
+    """版の記録が無い申請は承認せず、却下か申請のし直しを受け付ける。"""
+    agent_id = "share-no-version"
+    mine = _requested(agent_id, "builder-no-version", auth)
+    admin = login_configured_admin()
+    repository: Any = runtime_repository
+    repository._agents[agent_id].share_request.published_version = None
+
+    assert _decide(agent_id, "approve", share_headers(agent_id, admin)).status_code == 409
+    renewed = client.post(f"/api/agents/{agent_id}/share-request", json={}, headers=mine)
+    assert renewed.status_code == 200, renewed.text
+    assert _decide(agent_id, "approve", share_headers(agent_id, admin)).status_code == 200
 
 
 def test_owner_can_evaluate_own_draft(auth: ProductionAuth, scheduled: list[str]) -> None:

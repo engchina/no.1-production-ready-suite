@@ -46,7 +46,7 @@ import { useEditorRoute } from "@/lib/editor-route";
 import { t } from "@/lib/i18n";
 import { useCapabilities } from "@/lib/permissions";
 import { AgentEditorView } from "@/pages/agents/AgentEditorView";
-import { AgentSharingSection } from "@/components/agents/AgentSharingSection";
+import { AgentSharingSection, isShareRequestOutdated } from "@/components/agents/AgentSharingSection";
 import { useAuth } from "@/components/security/AuthProvider";
 import { formatDate } from "@/pages/shared/page-helpers";
 import { NonPersistentStorageNotice } from "@/components/system/StorageNotice";
@@ -314,8 +314,11 @@ export function AgentsPage() {
         agent && (agent.owner_user_uuid || (canManage && agent.share_request?.status === "approved")) ? (
           <AgentSharingSection
             agent={agent}
-            // 持ち主は申請、Agent 管理は承認・却下（Agent 管理が自分の個人の Agent を開いたときも承認の側）。
-            mode={canManage ? "admin" : "owner"}
+            // 持ち主は申請、Agent 管理は承認・却下。Agent 管理が自分の個人の Agent を開いたときも承認の側だが、
+            // 今の版で申請し直すまでは申請の側を出す（申請し直せるのは自分だけのため）。
+            mode={
+              canManage && !(agent.owner_user_uuid === user?.user_uuid && isShareRequestOutdated(agent)) ? "admin" : "owner"
+            }
             ownerName={agents.data?.owner_display_names?.[agent.owner_user_uuid ?? ""] ?? deletedUserLabel()}
           />
         ) : null
@@ -347,7 +350,9 @@ function AgentOwnershipBadges({ agent }: { agent: AgentProfile }) {
   return (
     <>
       <StatusBadge variant="neutral" label={t("agent.share.personalBadge")} icon={false} />
-      {request?.status === "requested" ? (
+      {isShareRequestOutdated(agent) ? (
+        <StatusBadge variant="warning" label={t("agent.share.outdatedBadge")} />
+      ) : request?.status === "requested" ? (
         <StatusBadge variant="info" label={t("agent.share.requestedBadge")} />
       ) : request?.status === "rejected" ? (
         <StatusBadge variant="warning" label={t("agent.share.rejectedBadge")} />

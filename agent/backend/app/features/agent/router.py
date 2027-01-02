@@ -303,7 +303,7 @@ from app.features.agent.runtime import (
     AgentPublishRequest,
     AgentsData,
     AgentShareApprovalNotice,
-    AgentShareRequest,
+    AgentShareError,
     ApprovalDecisionRequest,
     ApprovalDetailData,
     ApprovalsData,
@@ -5000,6 +5000,17 @@ class AgentShareRejectInput(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
+async def _change_agent_sharing(
+    change: Callable[[], AgentProfile],
+) -> ApiResponse[AgentProfile]:
+    try:
+        return ApiResponse(data=await run_in_threadpool(change))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=AGENT_NOT_FOUND_MESSAGE) from exc
+    except AgentShareError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.post("/agents/{agent_id}/share-request", response_model=ApiResponse[AgentProfile])
 async def request_agent_share(
     agent_id: str,
@@ -5007,65 +5018,31 @@ async def request_agent_share(
     request: Request,
     _: None = Depends(require_agent_builder),
 ) -> ApiResponse[AgentProfile]:
-    """個人の業務 Agent の共有を Agent 管理に申請する（持ち主。#2523）。"""
-    agent = await _managed_agent(request, agent_id)
-    if agent.owner_user_uuid is None:
-        raise HTTPException(
-            status_code=409, detail="組織の業務 Agent は、共有の申請をせずにロールで共有します。"
-        )
-    if agent.share_request is not None and agent.share_request.status == "requested":
-        raise HTTPException(status_code=409, detail="共有を申請しています。結果を待ってください。")
-    if agent.published_version is None:
-        raise HTTPException(status_code=409, detail="公開してから共有を申請してください。")
-    updated = await run_in_threadpool(
-        partial(
-            runtime_repository.update_agent_sharing,
-            agent_id,
-            owner_user_uuid=agent.owner_user_uuid,
-            share_request=AgentShareRequest(
-                note=payload.note.strip(), requested_by_user_uuid=agent.owner_user_uuid
-            ),
-        )
+    """個人の業務 Agent の共有を、今の公開中の版で Agent 管理に申請する（持ち主。#2523）。"""
+    await _managed_agent(request, agent_id)
+    return await _change_agent_sharing(
+        partial(runtime_repository.request_agent_share, agent_id, note=payload.note.strip())
     )
-    return ApiResponse(data=updated)
-
-
-async def _requested_share(request: Request, agent_id: str) -> AgentProfile:
-    agent = await _managed_agent(request, agent_id)
-    if agent.share_request is None or agent.share_request.status != "requested":
-        raise HTTPException(status_code=409, detail="この業務 Agent は共有を申請していません。")
-    return agent
 
 
 @router.post("/agents/{agent_id}/share-request/approve", response_model=ApiResponse[AgentProfile])
 async def approve_agent_share(
     agent_id: str,
     request: Request,
+    if_match: IfMatchHeader = None,
     _: None = Depends(require_admin),
 ) -> ApiResponse[AgentProfile]:
     """共有の申請を承認する（Agent 管理。#2523）。
 
     組織の業務 Agent（持ち主なし）になり、権限管理でロールに割り当てて共有する。持ち主だった
-    利用者も、割り当てたロールを通して使う。
+    利用者も、割り当てたロールを通して使う。画面で読んだ申請の版（`If-Match`。`share_etag`）・
+    申請した版・今の公開中の版のどれかが違えば 409。
     """
-    agent = await _requested_share(request, agent_id)
-    updated = await run_in_threadpool(
-        partial(
-            runtime_repository.update_agent_sharing,
-            agent_id,
-            owner_user_uuid=None,
-            share_request=AgentShareRequest(
-                status="approved",
-                requested_by_user_uuid=agent.owner_user_uuid or "",
-                requested_at=agent.share_request.requested_at
-                if agent.share_request
-                else datetime.now(UTC),
-                decided_at=datetime.now(UTC),
-                approved_name=agent.name,
-            ),
-        )
+    expected_etag = require_if_match(if_match)
+    await _managed_agent(request, agent_id)
+    return await _change_agent_sharing(
+        partial(runtime_repository.approve_agent_share, agent_id, expected_etag=expected_etag)
     )
-    return ApiResponse(data=updated)
 
 
 @router.post("/agents/{agent_id}/share-request/reject", response_model=ApiResponse[AgentProfile])
@@ -5073,29 +5050,20 @@ async def reject_agent_share(
     agent_id: str,
     payload: AgentShareRejectInput,
     request: Request,
+    if_match: IfMatchHeader = None,
     _: None = Depends(require_admin),
 ) -> ApiResponse[AgentProfile]:
-    """共有の申請を却下する（Agent 管理。理由を持ち主に返す。#2523）。"""
-    agent = await _requested_share(request, agent_id)
-    share_request = agent.share_request
-    if share_request is None:  # _requested_share が確かめた（型のため）
-        raise HTTPException(status_code=409, detail="この業務 Agent は共有を申請していません。")
-    rejected = share_request.model_copy(
-        update={
-            "status": "rejected",
-            "reason": payload.reason.strip(),
-            "decided_at": datetime.now(UTC),
-        }
-    )
-    updated = await run_in_threadpool(
+    """共有の申請を却下する（Agent 管理。理由を持ち主に返す。#2523）。版は承認と同じ。"""
+    expected_etag = require_if_match(if_match)
+    await _managed_agent(request, agent_id)
+    return await _change_agent_sharing(
         partial(
-            runtime_repository.update_agent_sharing,
+            runtime_repository.reject_agent_share,
             agent_id,
-            owner_user_uuid=agent.owner_user_uuid,
-            share_request=rejected,
+            reason=payload.reason.strip(),
+            expected_etag=expected_etag,
         )
     )
-    return ApiResponse(data=updated)
 
 
 @router.patch("/agents/{agent_id}", response_model=ApiResponse[AgentProfile])
