@@ -13,6 +13,7 @@ import type {
 import {
   apiErrorDetail,
   DEFAULT_API_ERROR_DETAIL_LABELS,
+  apiFailureMessages,
   httpApiErrorPresentation,
   type ApiErrorDetailLabels,
   type ApiErrorPresentable,
@@ -47,7 +48,7 @@ export class ApiError extends Error implements ApiErrorPresentable {
   readonly requestId?: string;
 
   constructor(message: string, status: number, meta: ApiErrorMeta = {}) {
-    super(message);
+    super(apiFailureMessages(meta.errorCode, [message])[0]);
     this.name = "ApiError";
     this.status = status;
     this.errorCode = meta.errorCode;
@@ -194,7 +195,7 @@ export async function startOntologyBuild(
     payload = {};
   }
   if (!response.ok || !payload.data) {
-    throw new ApiError(payloadMessage(payload, response.status), response.status);
+    throw new ApiError(payloadMessage(payload, response.status), response.status, errorMeta(payload));
   }
   return payload.data.job;
 }

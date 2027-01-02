@@ -4,10 +4,11 @@ import { ALL_PERMISSION_CODES, dbUser } from "./fixtures/auth";
 import { expect, test, type MockApi } from "./fixtures/mock-api";
 import { expandSidebarSections, openSidebarNav } from "./fixtures/nav";
 import { expectNoPageHorizontalOverflow } from "./fixtures/page-overflow";
+import { expiredLoginState, loginAgain, ONLY_EXPIRED_LOGIN } from "../../../platform/packages/ui/e2e/session-expired-scenario";
 
 // 共通認証のログイン・パスワード変更・セッション切れ（#215）。
 // production（`PLATFORM_AUTH_MODE=authenticated`）の DB ユーザーでログインし、失敗・強制パスワード変更・
-// 401 でログインへ戻る流れと、状態を変える API に CSRF header（共有の Cookie `pr_csrf`。#1565）を付けることを確かめる。
+// 401 で画面を残したままログインし直す流れ（#7944）と、状態を変える API に CSRF header（共有の Cookie `pr_csrf`。#1565）を付けることを確かめる。
 
 const VIEWPORTS = [
   { name: "desktop", width: 1280, height: 800 },
@@ -15,6 +16,12 @@ const VIEWPORTS = [
 ] as const;
 
 const CSRF_TOKEN = "csrf-e2e-token";
+
+const UNAUTHORIZED = {
+  status: 401,
+  contentType: "application/json",
+  body: JSON.stringify({ data: null, error_messages: ["ログインしてください。"], warning_messages: [], error_code: "SECURITY_AUTHENTICATION_REQUIRED" }),
+};
 
 const ADMIN_USER = dbUser({
   login_user_id: "admin.user",
@@ -34,6 +41,10 @@ const FIRST_USER = dbUser({
 
 function registerAccounts(mockApi: MockApi) {
   mockApi.state.auth.accounts["admin.user"] = { password: "CorrectPass!123", user: ADMIN_USER };
+  mockApi.state.auth.accounts["other.user"] = {
+    password: "CorrectPass!123",
+    user: { ...ADMIN_USER, user_uuid: "other-user", login_user_id: "other.user" },
+  };
   mockApi.state.auth.accounts["first.user"] = { password: "TemporaryPass!123", user: FIRST_USER };
 }
 
@@ -163,28 +174,138 @@ for (const viewport of VIEWPORTS) {
       expect(mockApi.lastRequest("GET", "/api/auth/me")?.headers["x-csrf-token"]).toBeUndefined();
     });
 
-    test("ログイン中に API が 401 を返したらログイン画面へ戻す", async ({ page, mockApi }) => {
+    test("ログイン中に API が 401 を返したら、URL を変えずにログイン画面を出し、ログインし直すと続きを開く（#7944）", async ({
+      page,
+      mockApi,
+    }) => {
       mockApi.setCurrentUser(ADMIN_USER);
 
       await page.goto("/runs");
       await expect(page.getByRole("heading", { name: "実行履歴", level: 1 })).toBeVisible();
 
       // セッションが切れた（backend が 401 を返す）状態で別の画面を開く。
-      mockApi.setCurrentUser(null);
-      await page.route("**/api/skills", (route) =>
-        route.fulfill({
-          status: 401,
-          contentType: "application/json",
-          body: JSON.stringify({ data: null, error_messages: ["ログインが必要です。"], warning_messages: [] }),
-        })
-      );
+      let expired = true;
+      await page.route("**/api/skills", (route) => (expired ? route.fulfill(UNAUTHORIZED) : route.fallback()));
       await expandSidebarOnMobile(page);
       // スキルは既定で閉じている「Agent 構築」にある（#1563）。
       await expandSidebarSections(sidebar(page), "Agent 構築");
       await sidebar(page).locator('a[href="/skills"]').click();
 
-      await expect(page).toHaveURL(/\/login$/);
-      await expect(page.getByRole("heading", { name: "システムにログイン" })).toBeVisible();
+      expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+      await expect(page).toHaveURL(/\/skills$/);
+      expired = false;
+      await loginAgain(page, "admin.user", "CorrectPass!123");
+      // 401 で取得できなかった一覧を取り直す。
+      await expect(page.getByRole("heading", { name: "スキル", level: 1 })).toBeVisible();
+      await expect(page.getByText("ログインの期限が切れたため、完了できませんでした。もう一度お試しください。")).toHaveCount(0);
+    });
+
+    test("業務 Agent の作成中に期限が切れても、ログインし直すと入力が残る。別の利用者には渡さない（#7944）", async ({
+      page,
+      mockApi,
+    }) => {
+      mockApi.setCurrentUser(ADMIN_USER);
+      let expired = false;
+      const created: unknown[] = [];
+      await page.route("**/api/agents", async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        if (expired) return route.fulfill(UNAUTHORIZED);
+        created.push(route.request().postDataJSON());
+        await route.fallback();
+      });
+      await page.goto("/agents?id=new");
+      const name = page.locator("#new-agent-name");
+      await name.fill("合成の業務 Agent");
+      const create = page.getByRole("button", { name: "作成", exact: true }).first();
+
+      expired = true;
+      await create.click();
+      expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+      await expect(name).toBeHidden();
+      await expectNoPageHorizontalOverflow(page);
+      await expect(page).toHaveURL(/\/agents\?id=new$/);
+      expired = false;
+      await loginAgain(page, "admin.user", "CorrectPass!123");
+      await expect(name).toBeVisible();
+      await expect(name).toHaveValue("合成の業務 Agent");
+      await expect(page.getByText("ログインの期限が切れたため、完了できませんでした。もう一度お試しください。").first()).toBeVisible();
+
+      // もう一度切れて、別の利用者がログインしたとき。
+      expired = true;
+      await create.click();
+      expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+      await expect(name).toBeHidden();
+      expired = false;
+      await loginAgain(page, "other.user", "CorrectPass!123");
+      await expect(page).not.toHaveURL(/\/agents/);
+      await expect(name).toHaveCount(0);
+      expect(created).toEqual([]);
+    });
+
+    test("チャットで期限が切れても、ログインし直すと書きかけの質問と、送れなかった質問が残る（#7944）", async ({ page, mockApi }) => {
+      mockApi.setCurrentUser(ADMIN_USER);
+      await page.goto("/chat");
+      const composer = page.locator("#chat-composer");
+      await composer.fill("合成の質問");
+      // ほかの取得が 401 を受けたとき（入力欄には触っていない）。
+      await page.evaluate(() => window.dispatchEvent(new Event("app-auth-unauthorized")));
+      expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+      await expect(composer).toBeHidden();
+      await loginAgain(page, "admin.user", "CorrectPass!123");
+      await expect(composer).toBeVisible();
+      await expect(composer).toHaveValue("合成の質問");
+
+      // 送信そのものが 401 を受けたとき。自動では送り直さず、質問を「再送信」と一緒に残す。
+      let expired = true;
+      await page.route("**/api/runs", (route) =>
+        expired && route.request().method() === "POST" ? route.fulfill(UNAUTHORIZED) : route.fallback()
+      );
+      await composer.press("Enter");
+      expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+      await expect(page).toHaveURL(/\/chat$/);
+      expired = false;
+      await loginAgain(page, "admin.user", "CorrectPass!123");
+      const turn = page.getByTestId("chat-pending-turn");
+      await expect(turn.getByText("合成の質問", { exact: true })).toBeVisible();
+      await turn.getByRole("button", { name: "再送信", exact: true }).click();
+      await expect(page.getByText("「合成の質問」への回答です。")).toHaveCount(1);
+
+      // 続きの質問でも同じ。前の回答も残る。
+      expired = true;
+      await composer.fill("合成の続きの質問");
+      await composer.press("Enter");
+      expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+      expired = false;
+      await loginAgain(page, "admin.user", "CorrectPass!123");
+      await expect(page.getByText("「合成の質問」への回答です。")).toHaveCount(1);
+      await expect(turn.getByText("合成の続きの質問", { exact: true })).toBeVisible();
+      await expect(turn.getByText("ログインの期限が切れたため、完了できませんでした。もう一度お試しください。")).toBeVisible();
+      await turn.getByRole("button", { name: "再送信", exact: true }).click();
+      await expect(page.getByText("「合成の続きの質問」への回答です。")).toHaveCount(1);
+    });
+
+    test("業務 Agent の指示を保存するときに期限が切れても、ログインし直すと直した指示が残る（#7944）", async ({ page, mockApi }) => {
+      mockApi.setCurrentUser(ADMIN_USER);
+      await page.goto("/agents?id=default");
+      const instructions = page.getByRole("textbox", { name: "指示", exact: true });
+      await instructions.fill("合成の直した指示");
+      let expired = true;
+      const saved: unknown[] = [];
+      await page.route("**/api/agents/default", async (route) => {
+        if (!["PUT", "PATCH"].includes(route.request().method())) return route.fallback();
+        if (expired) return route.fulfill(UNAUTHORIZED);
+        saved.push(route.request().postDataJSON());
+        await route.fallback();
+      });
+      const save = page.getByTestId("agent-form-actions").getByRole("button", { name: "保存", exact: true });
+      await save.click();
+      expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+      expired = false;
+      await loginAgain(page, "admin.user", "CorrectPass!123");
+      await expect(instructions).toHaveValue("合成の直した指示");
+      expect(saved).toEqual([]);
+      await save.click();
+      await expect.poll(() => saved).toEqual([expect.objectContaining({ instructions: "合成の直した指示" })]);
     });
 
     test("アカウントの欄からアカウントの画面を開き、API キーとパスワード変更のタブを使う（#1873）", async ({

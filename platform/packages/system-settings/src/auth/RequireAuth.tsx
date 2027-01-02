@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Navigate, useHref, useLocation, useNavigate } from "react-router-dom";
 import { ApiErrorState, PageLoadingState, useDocumentTitle, type SidebarAccountLink } from "@production-ready/ui";
 
 import { ACCOUNT_PATH } from "../paths";
 
 import { useAuth } from "./AuthProvider";
+import { ExpiredSessionLogin } from "./ExpiredSessionLogin";
 import { AUTH_MESSAGES, formatMessage, type AuthMessages } from "./messages";
 import type { AuthRoutes, BaseCurrentUser } from "./types";
 
@@ -12,6 +13,8 @@ export interface RequireAuthProps {
   routes: AuthRoutes;
   /** 今の URL を開くのに必要な権限コード（無ければ認証だけを確認する）。 */
   requiredPermission?: string;
+  /** 期限が切れたとき、残した画面の代わりに全面へ出すログインの画面（製品の `LoginPage`。#7944）。 */
+  loginPage: ReactNode;
   messages?: Partial<Pick<AuthMessages, "loading" | "sessionCheckError" | "sessionCheckErrorFallback">>;
   children: ReactNode;
 }
@@ -41,13 +44,18 @@ function SessionCheckError({
 
 /**
  * 認証が必要な画面の入口（NL2SQL の App から移設。#220）。
- * 確認中は読み込み表示、確認の失敗（5xx・通信断）は失敗と再試行（#1061）、未認証はログインへ（期限切れなら元の URL を state.from に載せる）、
+ * 確認中は読み込み表示、確認の失敗（5xx・通信断）は失敗と再試行（#1061）、未認証はログインへ（最初に開いた URL を state.from に載せる）、
  * 強制パスワード変更中はパスワード変更へ、権限が無ければ権限なしの画面へ移す。
+ * 期限が切れたら、URL も画面も変えずに隠し、ログインの画面を全面に出す。同じ利用者がログインし直すと、入力を残したまま
+ * 元の画面に戻る。別の利用者には渡さず、その利用者の入口の画面を開く（#7944・#7708）。
  */
-export function RequireAuth({ routes, requiredPermission, messages, children }: RequireAuthProps) {
+export function RequireAuth({ routes, requiredPermission, loginPage, messages, children }: RequireAuthProps) {
   const auth = useAuth();
   const location = useLocation();
   const m = { ...AUTH_MESSAGES, ...messages };
+  const userUuid = auth.user?.user_uuid ?? null;
+  /** 今の画面を見せている利用者。 */
+  const [shownTo, setShownTo] = useState<string | null>(null);
 
   if (auth.status === "loading") {
     return (
@@ -69,18 +77,26 @@ export function RequireAuth({ routes, requiredPermission, messages, children }: 
       />
     );
   }
-  if (auth.status === "unauthenticated") {
-    // ログアウトの後は、次にログインする利用者が別の人でもよいよう、開いていた画面を渡さない（#7708）。
-    const from = auth.signedOut ? undefined : location.pathname + location.search;
+  if (auth.status === "unauthenticated" || (auth.status === "expired" && shownTo === null)) {
+    // 一度ログインした後は、次にログインする利用者が別の人でもよいよう、開いていた画面を渡さない（#7708）。
+    const from = auth.status === "expired" || auth.signedOut ? undefined : location.pathname + location.search;
     return <Navigate to={routes.login} state={from ? { from } : null} replace />;
   }
   if (auth.user?.force_password_change) {
     return <Navigate to={routes.passwordChange} replace />;
   }
+  // 別の利用者に代わった。ログインの画面を経て、その利用者の入口の画面へ移す（前の利用者の画面は外れて消える）。
+  if (shownTo !== null && shownTo !== userUuid) return <Navigate to={routes.login} state={null} replace />;
   if (requiredPermission && !auth.hasPermission(requiredPermission)) {
     return <Navigate to={routes.forbidden} replace />;
   }
-  return <>{children}</>;
+  if (shownTo !== userUuid) setShownTo(userUuid);
+  return (
+    <>
+      {children}
+      {auth.status === "expired" ? <ExpiredSessionLogin>{loginPage}</ExpiredSessionLogin> : null}
+    </>
+  );
 }
 
 /** アカウント欄が開く画面。`account` はアカウントの画面（既定 `/account`。#1873）。 */

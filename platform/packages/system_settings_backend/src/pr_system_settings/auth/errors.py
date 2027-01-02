@@ -24,6 +24,8 @@ ROUTE_FORBIDDEN_CODE = "SECURITY_ROUTE_FORBIDDEN"
 ROUTE_UNCLASSIFIED_CODE = "SECURITY_ROUTE_UNCLASSIFIED"
 ROUTE_FORBIDDEN_CODES = frozenset({ROUTE_FORBIDDEN_CODE, ROUTE_UNCLASSIFIED_CODE})
 PASSWORD_CHANGE_REQUIRED_CODE = "SECURITY_PASSWORD_CHANGE_REQUIRED"  # nosec B105 - エラーコード
+# ログインの失敗（ID かパスワードの誤り）。期限切れ・未ログインの 401 と見分ける（#7944）。
+LOGIN_FAILED_CODE = "SECURITY_LOGIN_FAILED"
 CSRF_INVALID_CODE = "SECURITY_CSRF_INVALID"
 
 
@@ -54,7 +56,11 @@ class SecurityApiError(RuntimeError):
 
 class LoginFailed(SecurityApiError):
     def __init__(self, user: Any = None) -> None:
-        super().__init__(401, "ログインユーザー ID またはパスワードを確認してください。")
+        super().__init__(
+            401,
+            "ログインユーザー ID またはパスワードを確認してください。",
+            code=LOGIN_FAILED_CODE,
+        )
         # 監査ログ（#7231）だけが使う、入力されたログイン ID の実在のユーザー（`UserIdentity`）。
         # 応答・診断ログには出さない。実在しない ID は None（ID の欄に誤って入れたパスワードを
         # 残さないため、入力値はどこにも記録しない）。

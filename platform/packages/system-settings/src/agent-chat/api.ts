@@ -1,5 +1,5 @@
 import { callBodyPath, sortByName, type CallBodyRequest, type ChatHistoryMatch, type FileScopeDocument, type FileScopeSummary, type ProductId } from "@production-ready/ui";
-import { DEFAULT_API_ERROR_DETAIL_LABELS, apiErrorDetail, httpApiErrorPresentation, isAbortError, toApiTransportError, type ApiErrorDetailLabels, type ApiErrorPresentable, type ApiErrorPresentation } from "@production-ready/ui";
+import { DEFAULT_API_ERROR_DETAIL_LABELS, apiErrorDetail, apiFailureMessages, httpApiErrorPresentation, isAbortError, toApiTransportError, type ApiErrorDetailLabels, type ApiErrorPresentable, type ApiErrorPresentation } from "@production-ready/ui";
 import { csrfHeader, notifyAuthResponse, type BaseCurrentUser } from "../index";
 import { productPath } from "./base-path";
 import type { ChatAttachmentApiNotice, ChatAttachmentApiReference, ChatDownloadFormat, ChatModelOption, SelectTarget } from "@production-ready/ui";
@@ -619,11 +619,13 @@ export class ApiError extends Error implements ApiErrorPresentable {
   readonly isFallbackMessage: boolean;
 
   constructor(status: number, messages: string[], details: ApiErrorDetails = {}) {
-    super(messages[0] ?? `API エラー (${status})`);
+    const isFallbackMessage = messages.length === 0;
+    const resolved = isFallbackMessage ? [`API エラー (${status})`] : apiFailureMessages(details.errorCode, messages);
+    super(resolved[0]);
     this.name = "ApiError";
     this.status = status;
-    this.isFallbackMessage = messages.length === 0;
-    this.messages = messages.length > 0 ? messages : [`API エラー (${status})`];
+    this.isFallbackMessage = isFallbackMessage;
+    this.messages = resolved;
     this.errorCode = details.errorCode;
     this.fieldErrors = details.fieldErrors ?? [];
     this.requestId = details.requestId;

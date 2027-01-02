@@ -5,6 +5,7 @@ import {
   type FailureDiagnosis,
   type RunModelUsageRecord,
   ApiTransportError,
+  apiFailureMessages,
   httpApiErrorPresentation,
   isAbortError,
   toApiTransportError,
@@ -1016,7 +1017,7 @@ export class ApiError extends Error implements ApiErrorPresentable {
     const isFallbackMessage = messages.length === 0;
     const resolved = isFallbackMessage
       ? [t("common.apiError", { status })]
-      : messages;
+      : apiFailureMessages(details.errorCode, messages);
     super(resolved[0], details.cause ? { cause: details.cause } : undefined);
     this.name = "ApiError";
     this.status = status;

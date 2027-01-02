@@ -64,7 +64,7 @@ async function render(api: AuthApi, onIdentityChange: (user: BaseCurrentUser | n
               <Route
                 path="/work"
                 element={
-                  <RequireAuth routes={routes}>
+                  <RequireAuth routes={routes} loginPage={<p>重ねたログイン</p>}>
                     <p>作業の画面</p>
                   </RequireAuth>
                 }
@@ -171,7 +171,7 @@ describe("画面の日時の時間帯（#3265）", () => {
                 <Route
                   path="/work"
                   element={
-                    <RequireAuth routes={routes}>
+                    <RequireAuth routes={routes} loginPage={<p>重ねたログイン</p>}>
                       <Stamp />
                     </RequireAuth>
                   }

@@ -16,6 +16,8 @@ import {
   type FieldWidth,
 } from "@production-ready/ui";
 
+import { mapFieldErrors, useFocusAfterCommit, withoutFieldError, type FieldErrorMap } from "../users-roles/shared";
+import type { ApiErrorDetails } from "../users-roles/types";
 import { useAuth } from "./AuthProvider";
 import { AUTH_MESSAGES, type AuthMessages } from "./messages";
 import type { AuthRoutes, BaseCurrentUser, HasPermission } from "./types";
@@ -94,7 +96,6 @@ export function requestedPathFrom(state: unknown): string | null {
 export function LoginPage({ brand, routes, entryRoute, canOpenRoute, messages, describeLoginError }: LoginPageProps) {
   const m = { ...AUTH_MESSAGES, ...messages };
   const auth = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
   const [loginUserId, setLoginUserId] = useState("");
   const [password, setPassword] = useState("");
@@ -110,7 +111,7 @@ export function LoginPage({ brand, routes, entryRoute, canOpenRoute, messages, d
       ? requested
       : entryRoute(hasPermission);
   };
-  // ログインに成功すると、この再描画で移る。
+  // ログインに成功すると、この再描画で移る。期限切れのときは `RequireAuth` がこの画面を外し、残した画面に戻る（#7944）。
   if (auth.status === "authenticated") {
     return <Navigate to={destination(auth.user, auth.hasPermission)} replace />;
   }
@@ -124,8 +125,7 @@ export function LoginPage({ brand, routes, entryRoute, canOpenRoute, messages, d
     setBusy(true);
     setError("");
     try {
-      const current = await auth.login(loginUserId, password);
-      navigate(destination(current, auth.permissionCheckFor(current)), { replace: true });
+      await auth.login(loginUserId, password);
     } catch (cause) {
       // 認証失敗は利用者の入力ミスなので、調査用のリクエスト ID は表示しない
       setError(describeLoginError?.(cause) || errorText(cause, m.loginError));
@@ -142,7 +142,12 @@ export function LoginPage({ brand, routes, entryRoute, canOpenRoute, messages, d
         </CardHeader>
         <CardContent>
           <form className="space-y-block" onSubmit={handleSubmit} noValidate>
-            {error ? <Banner severity="danger">{error}</Banner> : null}
+            <CombinedBanner
+              items={[
+                { id: "error", severity: "danger", children: error },
+                { id: "expired", severity: "info", children: auth.status === "expired" ? m.loginExpired : null },
+              ]}
+            />
             {/* ログインは画面の唯一の作業なので、入力欄と送信を lg（40px、タッチ端末は 44px）にそろえる（#613）。
                 未入力は送信時に検証する（noValidate）。 */}
             <TextField
@@ -202,6 +207,9 @@ const PASSWORD_FIELDS = [
 
 type PasswordFieldId = (typeof PASSWORD_FIELDS)[number]["id"];
 
+/** backend の `field_errors` の欄。現在と同じパスワードは「新しいパスワード」の下に出す（#7946）。 */
+const PASSWORD_POINTERS: Readonly<Record<string, PasswordFieldId>> = { "/new_password": "auth-password-new" };
+
 /**
  * パスワードの変更の入力と送信（単独の画面とアカウントの画面のタブで共有。#1873）。
  * 変更後はセッションを確認し直してログイン画面へ移す（変更でセッションは失効する）。
@@ -225,7 +233,10 @@ export function usePasswordChangeForm({
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrorMap<PasswordFieldId>>({});
+  const focusAfterCommit = useFocusAfterCommit(!busy);
   const submit = async () => {
+    setFieldErrors({});
     const currentPassword = values["auth-password-current"];
     const newPassword = values["auth-password-new"];
     if (!currentPassword || !newPassword || !values["auth-password-confirm"]) {
@@ -245,16 +256,28 @@ export function usePasswordChangeForm({
         void auth.refresh().finally(() => navigate(loginRoute, { replace: true }));
       }, 900);
     } catch (cause) {
-      setError(describeError?.(cause) || errorText(cause, m.passwordSaveError));
+      // 製品の ApiError は `fieldErrors` を持つ（`isUnauthorizedError` と同じく、型ではなく形で読む）。
+      const problems = mapFieldErrors(cause as ApiErrorDetails | undefined, PASSWORD_POINTERS);
+      const invalid = PASSWORD_FIELDS.find((field) => problems[field.id]);
+      if (!invalid) {
+        setError(describeError?.(cause) || errorText(cause, m.passwordSaveError));
+        return;
+      }
+      setFieldErrors(problems);
+      focusAfterCommit(() => document.getElementById(invalid.id)?.focus());
     } finally {
       setBusy(false);
     }
   };
   return {
     values,
-    setValue: (id: PasswordFieldId, value: string) => setValues((current) => ({ ...current, [id]: value })),
+    setValue: (id: PasswordFieldId, value: string) => {
+      setValues((current) => ({ ...current, [id]: value }));
+      setFieldErrors((current) => withoutFieldError(current, id));
+    },
     busy,
     error,
+    fieldErrors,
     submit,
   };
 }
@@ -266,7 +289,7 @@ export function PasswordChangeFields({
   size,
   width,
 }: {
-  form: Pick<ReturnType<typeof usePasswordChangeForm>, "values" | "setValue">;
+  form: Pick<ReturnType<typeof usePasswordChangeForm>, "values" | "setValue" | "fieldErrors">;
   messages?: Partial<AuthMessages>;
   size: "md" | "lg";
   /** 欄の幅（アカウントの画面は md。パスワード変更の画面はカードの幅いっぱい。#1891）。 */
@@ -286,6 +309,7 @@ export function PasswordChangeFields({
           autoComplete={field.autoComplete}
           size={size}
           width={width}
+          error={form.fieldErrors[field.id]}
           value={form.values[field.id]}
           onValueChange={(value) => form.setValue(field.id, value)}
         />
@@ -306,7 +330,7 @@ export function PasswordChangePage({ brand, routes, entryRoute, messages, descri
   const location = useLocation();
   const form = usePasswordChangeForm({ loginRoute: routes.login, messages, describeError });
 
-  if (auth.status === "unauthenticated") return <Navigate to={routes.login} replace />;
+  if (auth.status === "unauthenticated" || auth.status === "expired") return <Navigate to={routes.login} replace />;
   if (auth.user?.debug_mode) {
     return <Navigate to={entryRoute(auth.hasPermission)} replace />;
   }

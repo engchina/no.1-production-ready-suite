@@ -16,6 +16,11 @@
 失敗は直近の窓（`window_seconds`）の中の時刻で数える（sliding log）。上限に達したら、窓の中で
 上限から数えて最も古い失敗が窓から出るまで拒否する。
 
+管理者がロックを解除したとき・一時パスワードを発行したときは、ログイン ID だけから作った鍵の
+「解除の印」の行を足す（`forgive`。#7945）。印より前の失敗は、ログイン ID と送信元 IP の組の回数に
+入れない（管理者は利用者の送信元 IP を知らないので、組の行を選んで消せない）。送信元 IP の回数は
+戻さない。印を足せるのは管理者の操作だけで、印の有無にかかわらず同じ SQL で数える。
+
 記録の置き場所（#1173）:
 
 - 3 製品は同じ Oracle schema を共有するので、記録を共通のテーブル `PLATFORM_LOGIN_ATTEMPTS`
@@ -56,7 +61,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from math import ceil
+from math import ceil, inf
 from typing import Any, Protocol, TypeVar
 from uuid import uuid4
 
@@ -105,9 +110,21 @@ class LoginAttemptStore(Protocol):
     """試行の記録の置き場所。鍵（`key_hash`）は呼び出し側が作る不透明な文字列。"""
 
     def reserve(
-        self, attempt_id: str, key_hashes: Sequence[str], window_seconds: float
+        self,
+        attempt_id: str,
+        key_hashes: Sequence[str],
+        window_seconds: float,
+        *,
+        also_read: Sequence[str] = (),
     ) -> AttemptRows:
-        """鍵ごとに試行の行を足して確定し、窓の中の行（自分を含む）を新しい順に返す。"""
+        """鍵ごとに試行の行を足して確定し、窓の中の行（自分を含む）を新しい順に返す。
+
+        `also_read` の鍵は、行を足さずに読むだけにする。
+        """
+        ...
+
+    def add(self, attempt_id: str, key_hashes: Sequence[str]) -> None:
+        """鍵ごとに行を足して確定する（読まない）。"""
         ...
 
     def recent(self, key_hashes: Sequence[str], window_seconds: float) -> AttemptRows:
@@ -137,7 +154,12 @@ class MemoryLoginAttemptStore:
         self._lock = threading.Lock()
 
     def reserve(
-        self, attempt_id: str, key_hashes: Sequence[str], window_seconds: float
+        self,
+        attempt_id: str,
+        key_hashes: Sequence[str],
+        window_seconds: float,
+        *,
+        also_read: Sequence[str] = (),
     ) -> AttemptRows:
         now = self._clock()
         with self._lock:
@@ -145,7 +167,13 @@ class MemoryLoginAttemptStore:
                 self._prune(now, window_seconds)
             for key in key_hashes:
                 self._rows.setdefault(key, []).append((now, attempt_id))
-            return self._recent(key_hashes, now, window_seconds)
+            return self._recent([*key_hashes, *also_read], now, window_seconds)
+
+    def add(self, attempt_id: str, key_hashes: Sequence[str]) -> None:
+        now = self._clock()
+        with self._lock:
+            for key in key_hashes:
+                self._rows.setdefault(key, []).append((now, attempt_id))
 
     def recent(self, key_hashes: Sequence[str], window_seconds: float) -> AttemptRows:
         now = self._clock()
@@ -213,7 +241,7 @@ _NOW_UTC_SQL = "SYS_EXTRACT_UTC(SYSTIMESTAMP)"
 
 
 def _key_binds(key_hashes: Sequence[str]) -> tuple[str, dict[str, str]]:
-    """`IN (...)` の placeholder と bind。鍵は 2 つまで（ログイン ID＋IP・IP）。"""
+    """`IN (...)` の placeholder と bind。鍵は 3 つまで（ログイン ID＋IP・IP・解除の印）。"""
     binds = {f"key_{index}": key for index, key in enumerate(key_hashes)}
     return ", ".join(f":{name}" for name in binds), binds
 
@@ -229,19 +257,21 @@ class OracleLoginAttemptStore:
         self._connection_factory = connection_factory
 
     def reserve(
-        self, attempt_id: str, key_hashes: Sequence[str], window_seconds: float
+        self,
+        attempt_id: str,
+        key_hashes: Sequence[str],
+        window_seconds: float,
+        *,
+        also_read: Sequence[str] = (),
     ) -> AttemptRows:
         with self._connection_factory() as connection, connection.cursor() as cursor:
-            cursor.executemany(
-                f"""
-                INSERT INTO {LOGIN_ATTEMPTS_TABLE} (KEY_HASH, ATTEMPT_ID, ATTEMPTED_AT)
-                VALUES (:key_hash, :attempt_id, {_NOW_UTC_SQL})
-                """,  # nosec B608 - 表名と式は固定。値はすべて bind
-                [{"key_hash": key, "attempt_id": attempt_id} for key in key_hashes],
-            )
             # 数える前に確定し、同時に数える別の worker・製品から見えるようにする。
-            connection.commit()
-            return self._select_recent(cursor, key_hashes, window_seconds)
+            self._insert(connection, cursor, attempt_id, key_hashes)
+            return self._select_recent(cursor, [*key_hashes, *also_read], window_seconds)
+
+    def add(self, attempt_id: str, key_hashes: Sequence[str]) -> None:
+        with self._connection_factory() as connection, connection.cursor() as cursor:
+            self._insert(connection, cursor, attempt_id, key_hashes)
 
     def recent(self, key_hashes: Sequence[str], window_seconds: float) -> AttemptRows:
         with self._connection_factory() as _connection, _connection.cursor() as cursor:
@@ -281,6 +311,17 @@ class OracleLoginAttemptStore:
             return purged
 
     @staticmethod
+    def _insert(connection: Any, cursor: Any, attempt_id: str, key_hashes: Sequence[str]) -> None:
+        cursor.executemany(
+            f"""
+            INSERT INTO {LOGIN_ATTEMPTS_TABLE} (KEY_HASH, ATTEMPT_ID, ATTEMPTED_AT)
+            VALUES (:key_hash, :attempt_id, {_NOW_UTC_SQL})
+            """,  # nosec B608 - 表名と式は固定。値はすべて bind
+            [{"key_hash": key, "attempt_id": attempt_id} for key in key_hashes],
+        )
+        connection.commit()
+
+    @staticmethod
     def _select_recent(
         cursor: Any, key_hashes: Sequence[str], window_seconds: float
     ) -> AttemptRows:
@@ -315,6 +356,8 @@ class LoginAttempt:
     # 上限を持つ単位の鍵（ログイン ID＋IP・IP）と上限。
     limited_keys: tuple[tuple[str, int], ...]
     login_key_hash: str
+    # 管理者の解除の印の鍵（ログイン ID だけ。#7945）。
+    forgiven_key_hash: str
     window_seconds: float
     # 拒否するなら次に試せるまでの秒数（1 以上）。
     retry_after_seconds: int | None = None
@@ -379,6 +422,9 @@ class LoginThrottle:
         message = "\x00".join(parts).encode("utf-8")
         return hmac.new(self._key, message, hashlib.sha256).hexdigest()
 
+    def _forgiven_key(self, login_user_id: str) -> str:
+        return self._hash("forgiven", login_user_id.strip().casefold())
+
     def _limited_keys(
         self, login_user_id: str, client_ip: str, limits: LoginThrottleLimits
     ) -> tuple[tuple[tuple[str, int], ...], str]:
@@ -403,6 +449,7 @@ class LoginThrottle:
             attempt_id=str(uuid4()),
             limited_keys=limited,
             login_key_hash=login_key,
+            forgiven_key_hash=self._forgiven_key(login_user_id),
             window_seconds=float(limits.window_seconds),
         )
         if not limited:
@@ -412,7 +459,10 @@ class LoginThrottle:
             try:
                 shared_rows = self._call_shared(
                     lambda: shared.reserve(
-                        attempt.attempt_id, attempt.key_hashes, attempt.window_seconds
+                        attempt.attempt_id,
+                        attempt.key_hashes,
+                        attempt.window_seconds,
+                        also_read=(attempt.forgiven_key_hash,),
                     )
                 )
             except Exception as exc:
@@ -420,11 +470,9 @@ class LoginThrottle:
             else:
                 self._mark_shared_available()
                 # DB の停止中にプロセス内で数えた失敗も、窓の中なら合わせて数える。
-                memory_rows = self.memory.recent(attempt.key_hashes, attempt.window_seconds)
-                rows = {
-                    key: [*shared_rows.get(key, []), *memory_rows.get(key, [])]
-                    for key in attempt.key_hashes
-                }
+                keys = (*attempt.key_hashes, attempt.forgiven_key_hash)
+                memory_rows = self.memory.recent(keys, attempt.window_seconds)
+                rows = {key: [*shared_rows.get(key, []), *memory_rows.get(key, [])] for key in keys}
                 wait = self._wait(rows, attempt)
                 if wait is None:
                     attempt.store = shared
@@ -433,7 +481,10 @@ class LoginThrottle:
                 attempt.retry_after_seconds = wait
                 return attempt
         memory_rows = self.memory.reserve(
-            attempt.attempt_id, attempt.key_hashes, attempt.window_seconds
+            attempt.attempt_id,
+            attempt.key_hashes,
+            attempt.window_seconds,
+            also_read=(attempt.forgiven_key_hash,),
         )
         wait = self._wait(memory_rows, attempt)
         if wait is None:
@@ -478,6 +529,25 @@ class LoginThrottle:
             return
         self._release_quietly(store, attempt)
 
+    def forgive(self, login_user_ids: Sequence[str]) -> None:
+        """管理者がロックを解除した・一時パスワードを発行した。今までの失敗を数えなくする（#7945）。
+
+        ログイン ID と送信元 IP の組の回数だけが対象で、送信元 IP の回数は戻さない。
+        """
+        if not login_user_ids:
+            return
+        mark = str(uuid4())
+        keys = [self._forgiven_key(login_user_id) for login_user_id in login_user_ids]
+        # このプロセスの中だけで数えた失敗（DB の停止中）も、DB を読めない間の判定も対象にする。
+        self.memory.add(mark, keys)
+        shared = self.shared_store
+        if shared is None:
+            return
+        try:
+            self._call_shared(lambda: shared.add(mark, keys))
+        except Exception as exc:
+            self._mark_shared_unavailable(exc, "forgive")
+
     def reset(self) -> None:
         """プロセス内の記録を消す（テスト用）。DB の記録は消さない。"""
         self.memory.reset()
@@ -487,9 +557,18 @@ class LoginThrottle:
     @staticmethod
     def _wait(rows: AttemptRows, attempt: LoginAttempt) -> int | None:
         """自分以外の窓の中の試行が上限以上なら、次に試せるまでの秒数。"""
+        forgiven_age = min(
+            (row.age_seconds for row in rows.get(attempt.forgiven_key_hash, [])), default=inf
+        )
         waits: list[float] = []
         for key, limit in attempt.limited_keys:
-            others = [row for row in rows.get(key, []) if row.attempt_id != attempt.attempt_id]
+            # 解除の印より前の失敗は、ログイン ID と送信元 IP の組でだけ数えない（#7945）。
+            counted_age = forgiven_age if key == attempt.login_key_hash else inf
+            others = [
+                row
+                for row in rows.get(key, [])
+                if row.attempt_id != attempt.attempt_id and row.age_seconds < counted_age
+            ]
             if len(others) >= limit:
                 others.sort(key=lambda row: row.age_seconds)
                 # 上限から数えて最も古い試行が窓から出れば、もう 1 回試せる。

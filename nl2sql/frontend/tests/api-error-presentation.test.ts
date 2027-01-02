@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ApiError, ApiTransportError } from "../src/lib/api.ts";
+import { ApiError as OntologyApiError } from "../src/features/nl2sql/ontology/api.ts";
 import { presentApiError } from "@production-ready/ui";
 
 test("timeout は日本語の要約・次の操作と、英語の元の文を含む詳細に分ける (#900)", () => {
@@ -54,6 +55,12 @@ test("NL2SQL の ApiError は request ID を本文に重ねず詳細に出す（
     { label: "エラーコード", value: "MODEL_UNAVAILABLE" },
     { label: "リクエスト ID", value: "req-1" },
   ]);
+});
+
+test("オントロジーの API も、期限切れの 401 を共通の文にする（#7944）", () => {
+  const error = new OntologyApiError("ログインしてください。", 401, { errorCode: "SECURITY_AUTHENTICATION_REQUIRED" });
+  assert.equal(error.message, "ログインの期限が切れたため、完了できませんでした。もう一度お試しください。");
+  assert.equal(new OntologyApiError("版が変わりました。", 412).message, "版が変わりました。");
 });
 
 test("Error 以外は画面の既定の文にする", () => {

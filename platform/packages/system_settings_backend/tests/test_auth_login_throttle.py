@@ -11,8 +11,10 @@ import pytest
 from test_auth import ADMIN_PASSWORD, CONFIGURED_PASSWORD, _service, _Settings
 
 from pr_system_settings.auth import passwords
+from pr_system_settings.auth.domain import Principal, UserRecord
 from pr_system_settings.auth.errors import LOGIN_RATE_LIMITED_MESSAGE, SecurityApiError
 from pr_system_settings.auth.login_throttle import LoginThrottle, LoginThrottleLimits
+from pr_system_settings.auth.service import AuthService
 
 WRONG_PASSWORD = "WrongPassword!123"  # nosec B105 - テスト用
 IP = "203.0.113.10"
@@ -189,3 +191,92 @@ def test_throttle_prunes_expired_keys(clock: _Clock) -> None:
     # 窓を過ぎた失敗は数えず、鍵も消える。
     assert throttle.memory.purge_expired(60) == 2
     assert throttle.memory.is_empty()
+
+
+# ---- 管理者の解除・一時パスワードの発行（#7945） ----
+
+
+def _user_with_password(service: AuthService) -> tuple[Principal, UserRecord, str]:
+    """一時パスワードを発行した利用者と、操作する管理者。"""
+    admin, _, _ = service.login("ADMIN", ADMIN_PASSWORD)
+    role = service.create_role(role_code="VIEWER", display_name="閲覧", description="", actor=admin)
+    user, password = service.create_user(
+        login_user_id="Viewer.User",
+        display_name="閲覧者",
+        role_ids=[role.role_id],
+        temporary_password=None,
+        actor=admin,
+    )
+    return admin, user, password
+
+
+def test_unlock_lets_the_user_log_in_from_the_same_ip_at_once(clock: _Clock) -> None:
+    service, _ = _throttled_service(clock)
+    admin, user, password = _user_with_password(service)
+    for _ in range(5):
+        _assert_unauthorized(service, "viewer.user")
+    _assert_rate_limited(_fail(service, "viewer.user"), WINDOW_SECONDS)
+
+    clock.now += 1
+    service.unlock_user(user.user_uuid, actor=admin)
+    clock.now += 1
+    principal, _, _ = service.login("viewer.user", password, client_ip=IP)
+    assert principal.user_uuid == user.user_uuid
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+def test_issuing_a_password_lets_the_user_log_in_at_once(clock: _Clock, bulk: bool) -> None:
+    service, _ = _throttled_service(clock)
+    admin, user, _ = _user_with_password(service)
+    for _ in range(5):
+        _assert_unauthorized(service, "viewer.user")
+    clock.now += 1
+    if bulk:
+        ((_, password),) = service.issue_passwords([user.user_uuid], actor=admin)
+    else:
+        _, password = service.reset_password(user.user_uuid, None, actor=admin)
+    clock.now += 1
+    service.login("viewer.user", password, client_ip=IP)
+
+
+def test_failures_after_unlock_are_counted_from_zero(clock: _Clock) -> None:
+    service, _ = _throttled_service(clock)
+    admin, user, password = _user_with_password(service)
+    for _ in range(5):
+        _assert_unauthorized(service, "viewer.user")
+    clock.now += 1
+    service.unlock_user(user.user_uuid, actor=admin)
+    for _ in range(5):
+        clock.now += 1
+        _assert_unauthorized(service, "viewer.user")
+    with pytest.raises(SecurityApiError) as exc:
+        service.login("viewer.user", password, client_ip=IP)
+    _assert_rate_limited(exc.value, WINDOW_SECONDS - 4)
+
+
+def test_unlock_does_not_reset_other_users_or_the_ip_count(clock: _Clock) -> None:
+    service, _ = _throttled_service(clock, app_auth_login_ip_attempt_limit=11)
+    admin, user, _ = _user_with_password(service)
+    for login_user_id in ("viewer.user", "nobody"):
+        for _ in range(5):
+            _assert_unauthorized(service, login_user_id)
+    clock.now += 1
+    service.unlock_user(user.user_uuid, actor=admin)
+    clock.now += 1
+    # ほかのログイン ID の回数は残る。
+    _assert_rate_limited(_fail(service, "nobody"), WINDOW_SECONDS - 2)
+    # 送信元 IP の 10 回も残るので、解除した利用者の次の失敗（11 回目）の後は IP の上限で断る。
+    _assert_unauthorized(service, "viewer.user")
+    _assert_rate_limited(_fail(service, "viewer.user"), WINDOW_SECONDS - 2)
+
+
+def test_unlock_of_one_user_does_not_help_unknown_login_ids(clock: _Clock) -> None:
+    """解除の印は、そのログイン ID にだけ効く。存在しない ID の応答は今までと同じ（#1105）。"""
+    service, _ = _throttled_service(clock)
+    admin, user, _ = _user_with_password(service)
+    service.unlock_user(user.user_uuid, actor=admin)
+    clock.now += 1
+    for login_user_id in ("viewer.user", "nobody"):
+        for _ in range(5):
+            _assert_unauthorized(service, login_user_id)
+        _assert_rate_limited(_fail(service, login_user_id), WINDOW_SECONDS)

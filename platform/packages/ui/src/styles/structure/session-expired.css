@@ -1,0 +1,8 @@
+/* ログインの期限が切れた間、前の画面を残したまま隠す（#7944）。
+
+   画面はフォームの入力を残すために外さない。代わりに、body の直下をログインの画面（`data-session-login`）だけにする。
+   ダイアログ・シート・Toast・Tooltip は body の直下へ portal で出るので、後から出たものも含めてここで隠れる。
+   display: none なので、見えず、フォーカスも移らず、読み上げ・ページ内の検索・印刷にも出ない。 */
+html[data-session-expired] > body > :not([data-session-login]) {
+  display: none !important;
+}

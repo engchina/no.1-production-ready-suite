@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 /**
  * API 境界から認証状態の変化を画面へ伝える window イベント（NL2SQL の名前をそのまま使う。#220）。
- * 製品の API client は応答ごとに `notifyAuthStatus` を呼ぶ。401 は `AuthProvider` が未認証に戻し、
+ * 製品の API client は応答ごとに `notifyAuthStatus` を呼ぶ。401 は `AuthProvider` が期限切れか未認証にし、
  * 403 は `useForbiddenRedirect` を使う画面が権限なしの画面へ移す。
  */
 export const AUTH_UNAUTHORIZED_EVENT = "app-auth-unauthorized";

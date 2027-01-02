@@ -150,7 +150,7 @@ export async function mockAuthUser(
       ? route.fulfill({ json: apiEnvelope(current) })
       : route.fulfill({
           status: 401,
-          json: { data: null, error_messages: ["ログインが必要です。"], warning_messages: [] },
+          json: { data: null, error_messages: ["ログインしてください。"], warning_messages: [], error_code: "SECURITY_AUTHENTICATION_REQUIRED" },
         })
   );
   return (next) => {

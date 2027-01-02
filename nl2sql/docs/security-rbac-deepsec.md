@@ -235,7 +235,9 @@ PLATFORM_AUTH_LOGIN_ATTEMPT_WINDOW_MINUTES=15
 `PLATFORM_SERVICE_TOKEN_SECRET` から導いた鍵の HMAC-SHA256 だけを保存する（鍵が無いときは DB に記録せず、
 プロセス内だけで数える）。テーブルが無い・DB に接続できないときは、プロセス内の記録に自動で切り替えて
 制限を続け（ログ `auth_login_throttle_shared_store_unavailable`）、30 秒ごとに DB を試し直す。テーブルは
-`app_security_migrate --apply` が作る。既存環境の更新手順と Nginx のログインの API の上限は
+`app_security_migrate --apply` が作る。管理者がロックを解除するか一時パスワードを発行すると、その利用者の
+ログイン ID の今までの失敗を、ログイン ID と送信元 IP の組の回数に入れない（送信元 IP の回数は残す。#7945）。
+既存環境の更新手順と Nginx のログインの API の上限は
 [terraform/README.md](../../terraform/README.md) の「ログインの試行の回数の共有（#1173）」を参照する。
 
 既定では、通常ユーザーの無操作 timeout は 60 分、session の絶対有効期限は 12 時間とする。

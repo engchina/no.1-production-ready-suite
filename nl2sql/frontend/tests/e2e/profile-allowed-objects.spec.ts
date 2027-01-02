@@ -4,6 +4,7 @@ import { openSidebarNav } from "./_helpers/sidebar-nav";
 import { mockDatabaseGateReady, systemAdminMe } from "./_helpers/database-gate";
 import { expectSingleSpinner } from "./_helpers/single-spinner";
 import { chooseSelectFieldOption, expectSelectFieldValue } from "./_helpers/select-field";
+import { expiredLoginState, loginAgain, ONLY_EXPIRED_LOGIN } from "../../../../platform/packages/ui/e2e/session-expired-scenario";
 import {
   findClippedPlaceholders,
   findFieldsOffWidthScale,
@@ -795,6 +796,57 @@ test("業務プロファイル基本情報は名称とカテゴリの行を揃�
     expect(layout.helper!.y).toBeLessThan(layout.categoryLabel!.y);
     expect(layout.categoryLabel!.y).toBeLessThan(layout.categoryInput!.y);
   }
+});
+
+test("業務プロファイルの作成中に期限が切れても、ログインし直すと入力が残る。別の利用者には渡さない（#7944）", { tag: "@responsive" }, async ({ page }) => {
+  await mockProfileApi(page);
+  let expired = false;
+  const created: unknown[] = [];
+  await page.route("**/api/nl2sql/profiles", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    if (expired) {
+      await route.fulfill({
+        status: 401,
+        json: { data: null, error_messages: ["ログインしてください。"], warning_messages: [], error_code: "SECURITY_AUTHENTICATION_REQUIRED" },
+      });
+      return;
+    }
+    created.push(route.request().postDataJSON());
+    await route.fallback();
+  });
+  let loggedIn = systemAdminMe;
+  await page.route("**/api/auth/login", (route) => fulfillJson(route, loggedIn));
+  await page.goto("/profiles?profile=new");
+  const name = page.locator("#profile-name");
+  await name.fill("E2E_DRAFT_PROFILE");
+  await page.locator("#profile-category").fill("合成のカテゴリ");
+  const confirmation = page.getByLabel("実行確認語");
+  const create = page.getByRole("button", { name: "保存", exact: true });
+
+  expired = true;
+  await confirmation.fill("ADMIN_EXECUTE");
+  await create.click();
+  expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+  await expect(name).toBeHidden();
+  expect(await measureHorizontalOverflow(page)).toBeLessThanOrEqual(1);
+  await expect(page).toHaveURL(/\/profiles\?profile=new$/);
+  await loginAgain(page, "SYSTEM", "CorrectPass!123");
+  await expect(name).toBeVisible();
+  await expect(name).toHaveValue("E2E_DRAFT_PROFILE");
+  await expect(page.locator("#profile-category")).toHaveValue("合成のカテゴリ");
+  await expect(page.getByText("ログインの期限が切れたため、完了できませんでした。もう一度お試しください。").first()).toBeVisible();
+
+  // もう一度切れて、別の利用者がログインしたとき。下書きの一時保存も消す。
+  await confirmation.fill("ADMIN_EXECUTE");
+  await create.click();
+  expect(await expiredLoginState(page)).toEqual(ONLY_EXPIRED_LOGIN);
+  await expect(name).toBeHidden();
+  loggedIn = { ...systemAdminMe, user_uuid: "other-user", login_user_id: "OTHER" };
+  await loginAgain(page, "OTHER", "CorrectPass!123");
+  await expect(page).not.toHaveURL(/\/profiles/);
+  await expect(name).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain("E2E_DRAFT_PROFILE");
+  expect(created).toEqual([]);
 });
 
 test("業務プロファイルの更新操作はテーブル管理と同じ文言・順序・階層で動作する", { tag: "@responsive" }, async ({ page }) => {

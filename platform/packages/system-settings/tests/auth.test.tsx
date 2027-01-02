@@ -184,7 +184,7 @@ describe("ログイン後の戻り先", () => {
 describe("認証画面", () => {
   it("確認中は RequireAuth が読み込み表示を出し、子を描画しない", () => {
     const html = render(
-      <RequireAuth routes={routes}>
+      <RequireAuth routes={routes} loginPage={<p>重ねたログイン</p>}>
         <p>業務画面</p>
       </RequireAuth>,
     );

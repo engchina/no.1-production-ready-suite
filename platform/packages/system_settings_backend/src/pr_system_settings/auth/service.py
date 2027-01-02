@@ -523,6 +523,7 @@ class AuthService:
             _, configured_password = self._ensure_configured_system_admin_ready()
             if not constant_time_equal(current_password, configured_password):
                 raise SecurityApiError(400, "現在のパスワードを確認してください。")
+            self._assert_password_changed(current_password, new_password)
             self._validate_configured_system_admin_password_for_change(new_password)
             self._write_configured_system_admin_password(new_password)
             self.settings.app_admin_login_user_id = FIXED_ADMIN_LOGIN_USER_ID
@@ -531,6 +532,7 @@ class AuthService:
         user = self.store.get_user(principal.user_uuid)
         if user is None or not self._verify_password(current_password, user.password_hash)[0]:
             raise SecurityApiError(400, "現在のパスワードを確認してください。")
+        self._assert_password_changed(current_password, new_password)
         self._validate_new_password(new_password, user.login_user_id)
         self.store.set_password(
             user.user_uuid, self._hash_password(new_password), force_change=False
@@ -538,6 +540,28 @@ class AuthService:
         self.store.revoke_user_sessions(user.user_uuid)
         # 現 session は revoke 済み。呼び出し側は cookie を削除して再ログインさせる。
         return principal
+
+    @staticmethod
+    def _assert_password_changed(current_password: str, new_password: str) -> None:
+        """一時パスワードなど、今のパスワードをそのまま使い続けさせない（#7946）。
+
+        現在のパスワードの照合が通った後に呼ぶ（先に断ると、照合の結果が分かる）。
+        """
+        if not constant_time_equal(current_password, new_password):
+            return
+        message = "現在と違うパスワードを入力してください。"
+        raise SecurityApiError(
+            400,
+            message,
+            code="SECURITY_PASSWORD_UNCHANGED",
+            field_errors=(
+                {
+                    "pointer": "/new_password",
+                    "code": "SECURITY_PASSWORD_UNCHANGED",
+                    "message": message,
+                },
+            ),
+        )
 
     # ---- users ----
 
@@ -888,6 +912,7 @@ class AuthService:
                 zip(passwords, pool.map(self._hash_password, passwords.values()), strict=True)
             )
         issued = self.store.issue_passwords(hashes) if hashes else set()
+        self.login_throttle.forgive([u.login_user_id for u in users if u.user_uuid in issued])
         return [(user, passwords[user.user_uuid]) for user in users if user.user_uuid in issued]
 
     def delete_expired_import_users(self) -> None:
@@ -951,6 +976,7 @@ class AuthService:
         password = temporary_password or generate_temporary_password()
         self._validate_new_password(password, user.login_user_id)
         self.store.set_password(user_uuid, self._hash_password(password), force_change=True)
+        self.login_throttle.forgive([user.login_user_id])
         self.store.revoke_user_sessions(user_uuid)
         updated = self.store.get_user(user_uuid)
         if updated is None:
@@ -965,6 +991,7 @@ class AuthService:
             raise SecurityApiError(404, "ユーザーが見つかりません。")
         self._assert_actor_can_manage_user(actor, user)
         self.store.record_login_success(user_uuid)
+        self.login_throttle.forgive([user.login_user_id])
         updated = self.store.get_user(user_uuid)
         if updated is None:
             raise SecurityApiError(404, "ユーザーが見つかりません。")

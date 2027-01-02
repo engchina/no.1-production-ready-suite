@@ -285,6 +285,7 @@ export {
   DEFAULT_API_TRANSPORT_MESSAGES,
   apiErrorDetail,
   apiErrorMessage,
+  apiFailureMessages,
   apiRequestPath,
   httpApiErrorPresentation,
   isAbortError,
@@ -292,6 +293,7 @@ export {
   isTimeoutError,
   isSourceVersionStale,
   isTransportError,
+  LOGIN_REQUIRED_ERROR_CODE,
   presentApiError,
   SOURCE_VERSION_STALE_CODE,
   toApiTransportError,
@@ -594,6 +596,7 @@ export {
   type FloatingMenuPlacement,
 } from "./components/ui/floating-menu";
 export { restoreMenuTriggerFocus, restoreMovedRowFocus } from "./lib/menu-focus";
+export { SESSION_EXPIRED_ATTRIBUTE, isSessionExpired } from "./lib/session-expired";
 export {
   BulkSelectionActions,
   type BulkSelectionActionsProps,

@@ -13,6 +13,7 @@ export const AUTH_MESSAGES = {
   loginPassword: "パスワード",
   loginSubmit: "ログイン",
   loginError: "ログインできませんでした。入力内容を確認して再試行してください。",
+  loginExpired: "ログインの期限が切れました。もう一度ログインしてください。",
   loginRequired: "ログインユーザー ID とパスワードを入力してください。",
   passwordTitle: "パスワードの変更",
   passwordSubtitle: "初回利用または管理者によるリセット後は、パスワード変更が必要です。",

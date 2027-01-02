@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { isSessionExpired } from "../../lib/session-expired";
 import { useTraceDetailsLabels } from "../data/trace-labels-provider";
 import {
   CHAT_PROGRESS_SSE_EVENT,
@@ -293,7 +294,8 @@ export function useChatProgressStream({
     let controller: AbortController | null = null;
     const tick = async () => {
       if (disposed) return;
-      if (!documentHidden()) {
+      // 期限切れの間に取りにいくと、ログインし直すまで 401 を繰り返す（#7944）。
+      if (!documentHidden() && !isSessionExpired()) {
         controller = new AbortController();
         try {
           if (await pull(controller.signal)) touchRef.current();

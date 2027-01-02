@@ -21,7 +21,7 @@ export interface RunEventSourceState {
   reconnect: () => void;
 }
 
-/** 接続できなかった理由がログインの失効かを確かめる（401 なら共通の認証イベントでログイン画面へ移る）。 */
+/** 接続できなかった理由がログインの失効かを確かめる（401 なら共通の認証イベントでログイン画面が出る）。 */
 function verifySession(): void {
   void request("/api/auth/me").catch(() => undefined);
 }
