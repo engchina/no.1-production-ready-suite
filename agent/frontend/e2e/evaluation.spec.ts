@@ -811,6 +811,12 @@ test("ケースを削除して足しても保存でき、ID の重複は欄で�
   await page.getByTestId("evaluation-case-1").getByLabel("ケース ID").fill("case-3");
   await page.getByRole("button", { name: "保存", exact: true }).first().click();
   await expect(page.getByText("ほかのケースと同じ ID です。")).toHaveCount(2);
+  // エラーが出ても、削除は ID の入力欄の行に置く（#7704）。
+  const idBox = (await page.getByTestId("evaluation-case-1").getByLabel("ケース ID").boundingBox())!;
+  const removeBox = (await page.getByRole("button", { name: "ケース 1 を削除" }).boundingBox())!;
+  expect(Math.abs(removeBox.y + removeBox.height / 2 - (idBox.y + idBox.height / 2))).toBeLessThanOrEqual(2);
+  const caseBox = (await page.getByTestId("evaluation-case-1").boundingBox())!;
+  expect(removeBox.x + removeBox.width).toBeLessThan(caseBox.x + caseBox.width);
   expect(mockApi.requests.filter((request) => request.method === "PUT")).toHaveLength(0);
 
   await page.getByTestId("evaluation-case-1").getByLabel("ケース ID").fill("case-2");

@@ -26,6 +26,8 @@ for (const width of [1280, 375]) {
     const conversation = page.getByTestId("chat-conversation");
     await expect(conversation.getByText(SQL)).toBeVisible();
     await expect(conversation.getByText("安全検査済み・実行に失敗")).toBeVisible();
+    // 会話が始まったら業務 Agent を変えられない（D-7715）。
+    await expect(page.locator("#chat-agent")).toBeDisabled();
     await page.screenshot({ path: testInfo.outputPath(`agent-chat-${width}.png`), fullPage: true });
     await conversation.getByTestId("chat-open-direct-sql").click();
     await expect(page).toHaveURL(/\/direct-sql$/);

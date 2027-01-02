@@ -22,6 +22,9 @@ A / C（RAG の回答の記録の `outcome`）と同じ尺度で採点するた�
 #2608）を残す。同じ回答を注意を付けてそのまま出した Run（既定の設定。#5859）は、ここで決めた対応の
 値・シグナルのまま、basis だけを `ungrounded_answer` にする（`tool_grounding.ungrounded_outcome`）。
 
+利用者がツールの承認を却下して終わった Run（一部の却下を含む）には、対応を残さない。資料から
+答えられないのではない（#7713。却下は承認の記録とシグナル `approval_rejected` に残る）。
+
 決め方（上から順に、最初に当たったもの。`basis` に残す）:
 
 1. `approved_faq_candidates`: 最後の RAG の回答のツール（`rag_search` / `rag_chat`）が

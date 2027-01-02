@@ -255,6 +255,7 @@ function ExecutableNl2SqlWorkbench() {
       ? listLoadMoreErrorMessage(profilesQuery.error, "profiles.error.load")
       : "";
   const noProfiles = profilesQuery.isSuccess && profiles.length === 0;
+  const selectedOntologyStatus = profiles.find((profile) => profile.id === profileId)?.ontology_status;
   const [pendingPrefill, setPendingPrefill] = useState<QueryPrefill | null>(null);
   const selectedProfileQuery = useProfileUsageContext(profileId);
   const selectedProfile = selectedProfileQuery.data?.profile ?? null;
@@ -1140,6 +1141,21 @@ function ExecutableNl2SqlWorkbench() {
                             severity: "warning",
                             children: t("nl2sql.prefill.profileUnavailable"),
                             testId: "nl2sql-prefill-profile-unavailable",
+                          }
+                        : null,
+                      // 公開版のオントロジーが使えないと、オントロジーを使う生成は止まる。実行の前に知らせる（#7701）。
+                      useOntologyContext && selectedOntologyStatus === "changed"
+                        ? {
+                            id: "ontology-changed",
+                            severity: "warning",
+                            children: t("nl2sql.profile.ontologyChanged"),
+                          }
+                        : null,
+                      useOntologyContext && selectedOntologyStatus === "unresolved"
+                        ? {
+                            id: "ontology-unresolved",
+                            severity: "warning",
+                            children: t("nl2sql.profile.ontologyUnresolved"),
                           }
                         : null,
                     ]}

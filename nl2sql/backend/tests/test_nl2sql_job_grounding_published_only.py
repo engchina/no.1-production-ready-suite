@@ -28,7 +28,10 @@ from app.features.nl2sql.ontology_markdown_workspace import (
     MarkdownOntologyWorkspace,
 )
 from app.features.nl2sql.ontology_models import OntologyRevisionStatus
+from app.features.nl2sql.ontology_retrieval import RetrievedContext
 from app.features.nl2sql.ontology_router import OntologyApiRuntime
+from app.features.nl2sql.ontology_semantic_graph import semantic_graph
+from app.features.nl2sql.ontology_semantic_layer import Attribute, Concept, SemanticLayer
 from app.features.nl2sql.ontology_service import OntologyNotFoundError
 from app.features.nl2sql.ontology_store import InMemoryOntologyStore, stable_ontology_id
 from app.features.nl2sql.service import Nl2SqlService
@@ -106,7 +109,10 @@ def _publish_legacy_revision(service: Nl2SqlService, store: InMemoryOntologyStor
 
 
 def _publish_markdown_snapshot(
-    monkeypatch: pytest.MonkeyPatch, service: Nl2SqlService, store: InMemoryOntologyStore
+    monkeypatch: pytest.MonkeyPatch,
+    service: Nl2SqlService,
+    store: InMemoryOntologyStore,
+    semantic_layer: SemanticLayer | None = None,
 ) -> str:
     """Markdown の公開: snapshot（グラフを含む）と、それを指す head。版の行は作らない。
 
@@ -118,6 +124,8 @@ def _publish_markdown_snapshot(
     graph = built.model_copy(
         update={"revision": built.revision.model_copy(update={"id": _SNAPSHOT_ID})}, deep=True
     )
+    if semantic_layer is not None:
+        graph = semantic_graph(graph, semantic_layer, _SNAPSHOT_ID)
     # snapshot だけで公開版が決まるように、カタログから作った版の行は消す（読まれたら失敗する）。
     for collection in ("revisions", "nodes", "edges"):
         store.delete_documents(collection, {"revision_id": built.revision.id})
@@ -335,6 +343,73 @@ def test_published_release_is_the_only_grounding_graph(
     second = _run(service, _ontology_request())
     assert second.result.interpretation.ontology_graph is not None
     assert reads == []
+
+
+def test_grounding_graph_covers_every_published_column_of_the_sql_tables(
+    monkeypatch: pytest.MonkeyPatch, service: Nl2SqlService, store: InMemoryOntologyStore
+) -> None:
+    """質問の検索で生成に渡さなかった列も、SQL が使う表の公開版にあれば接地確認に使う（#7688）。
+
+    名前は、出典を確かめた名称（同義語）があればそれを、無ければ物理名を出す。
+    """
+    repository: Any = service._incremental_repository
+    catalog = repository.load_catalog()
+    customers = catalog.tables[0].model_copy(update={"table_name": "CUSTOMERS"}, deep=True)
+    catalog.tables.append(customers)
+    monkeypatch.setattr(repository, "load_catalog", lambda: catalog)
+    service._catalog = catalog
+    profile = service.get_profile(_PROFILE_ID)
+    profile = profile.model_copy(update={"allowed_tables": ["APP.ORDERS", "APP.CUSTOMERS"]})
+    monkeypatch.setattr(service, "get_profile", lambda _profile_id: profile)
+    layer = SemanticLayer(
+        concepts=[
+            Concept(
+                table=table,
+                name=table,
+                qa_synonyms=["合成の受注"] if table == "APP.ORDERS" else [],
+                attributes=[
+                    Attribute(column="ID", name="ID"),
+                    Attribute(column="AMOUNT", name="AMOUNT", qa_synonyms=["合成の金額"]),
+                ],
+            )
+            for table in ("APP.ORDERS", "APP.CUSTOMERS")
+        ],
+        joins=[],
+    )
+    _publish_markdown_snapshot(monkeypatch, service, store, layer)
+    runtime = _bind_runtime(monkeypatch, service, store)
+    # 質問の検索は表だけを選び、列を 1 つも選ばなかった。
+    monkeypatch.setattr(
+        "app.features.nl2sql.ontology_published_context.published_context",
+        lambda *_args, **_kwargs: RetrievedContext("APP.ORDERS", {"APP.ORDERS"}),
+    )
+
+    job = _run(service, _ontology_request())
+
+    graph = job.result.interpretation.ontology_graph
+    assert graph is not None
+    names = {
+        (node["kind"], node["technical_name"]): node["business_name_ja"] for node in graph.nodes
+    }
+    columns = {name for kind, name in names if kind == "column"}
+    # 表にあっても公開版に無い列（ORDER_NAME・CREATED_AT）は足さない（未接地のまま）。
+    assert columns == {"APP.ORDERS.ID", "APP.ORDERS.AMOUNT"}
+    assert names[("business_entity", "APP.ORDERS")] == "合成の受注"
+    assert names[("property", "AMOUNT")] == "合成の金額"
+    assert names[("property", "ID")] == "ID"
+    assert not any("CUSTOMERS" in name for _kind, name in names), "SQL が使わない表は出さない"
+    node_ids = {node["id"] for node in graph.nodes}
+    assert {"maps_to", "contains"} <= {edge["kind"] for edge in graph.edges}
+    assert all(
+        edge["source_node_id"] in node_ids and edge["target_node_id"] in node_ids
+        for edge in graph.edges
+    )
+    # モデルに渡す側のグラフの名前は変えない（質問の確認・検索の入力は同じ）。
+    published = runtime._published_release_graph(_SNAPSHOT_ID, profile_id=_PROFILE_ID)
+    assert {n.business_name_ja for n in published.nodes if n.kind.value == "property"} == {
+        "ID",
+        "AMOUNT",
+    }
 
 
 def test_snapshot_of_another_profile_is_not_used_for_grounding(

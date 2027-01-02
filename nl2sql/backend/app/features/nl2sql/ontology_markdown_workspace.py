@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -14,6 +15,7 @@ from app.security.permissions import SQL_EXECUTE_PERMISSION
 from app.security.request_actor import actor_scope
 from app.settings import get_settings
 
+from .models import OntologyPublicationStatus
 from .ontology_definition_service import definition_fingerprint, profile_ontology_session_id
 from .ontology_definition_workspace import (
     ProfileOntologyWorkspaceService,
@@ -122,7 +124,7 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         record = self.store.get_artifact(stable_ontology_id(HEAD, profile_id))
         if not record:
             return {"snapshot_id": "", "etag": ""}
-        value = json.loads(self.document(profile_id, record["artifact_id"], HEAD)["content"])
+        value = json.loads(self.checked_document(profile_id, record, HEAD)["content"])
         return {**value, "etag": record["etag"]}
 
     def published_snapshot_id(self, profile_id: str) -> str:
@@ -316,6 +318,37 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
         """保存時の指紋が現在の scope と一致すれば schema context を返す(不一致は空文字)。"""
         current_profile, current_schema, schema = self._scope(profile_id)
         return schema if (profile_hash, schema_hash) == (current_profile, current_schema) else ""
+
+    def publication_status(
+        self, profile_id: str, head: Mapping[str, Any]
+    ) -> OntologyPublicationStatus:
+        """公開版が今の範囲で使えるかを、SQL 生成と同じ照合で求める（#7701）。
+
+        指紋は公開中の版の目印から読む。一覧で公開版の本文（大きい）を読まないため。
+        """
+        if not head.get("snapshot_id"):
+            return "none"
+        try:
+            current = self.scope_is_current(
+                profile_id, str(head.get("profile_hash", "")), str(head.get("schema_hash", ""))
+            )
+        except OntologyGateBlockedError:
+            return "unresolved"
+        return "current" if current else "changed"
+
+    def publication_statuses(
+        self, profile_ids: Iterable[str]
+    ) -> dict[str, OntologyPublicationStatus]:
+        """業務プロファイルの一覧の分をまとめて求める（公開中の版の目印は 1 回で読む）。"""
+        heads = {
+            str(record["profile_id"]): json.loads(record["content"])
+            for record in self.store.list_documents("artifacts", {"artifact_type": HEAD})
+        }
+        return {
+            profile_id: self.publication_status(profile_id, heads[profile_id])
+            for profile_id in profile_ids
+            if profile_id in heads
+        }
 
     def _write(
         self, profile_id: str, identity: str, kind: str, value: dict[str, Any]
@@ -858,7 +891,11 @@ class MarkdownOntologyWorkspace(ProfileOntologyWorkspaceService):
                         profile_id,
                         stable_ontology_id(HEAD, profile_id),
                         HEAD,
-                        {"snapshot_id": identity},
+                        {
+                            "snapshot_id": identity,
+                            "profile_hash": value["profile_hash"],
+                            "schema_hash": value["schema_hash"],
+                        },
                     ),
                     head["etag"] or None,
                 ),

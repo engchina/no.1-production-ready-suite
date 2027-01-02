@@ -58,6 +58,7 @@ import { useValuesChanged } from "@production-ready/system-settings/sql-screens/
 import { t } from "@/lib/i18n";
 import { formatBytes, formatDateTime } from "@production-ready/system-settings/sql-screens/lib/format";
 import { elapsedMsBetween, formatElapsedClock } from "@/lib/operationTiming";
+import { ontologyStatusLabel } from "@production-ready/system-settings/sql-screens/profileDisplay";
 import { API_TIMEOUT_MS } from "@production-ready/system-settings/sql-screens/lib/requestPolicy";
 import {
   tabularFileFormatConfig,
@@ -445,7 +446,8 @@ export interface OntologyBuildSectionProps {
   profileLabel?: string;
   hasProfileSchemaInput: boolean;
   onPublished?: () => void | Promise<void>;
-  onMarkdownStateChange?: (state: OntologyMarkdownState | null) => void;
+  /** 取得できた状態を渡す。まだ分からないときは null で、failed は読み込みに失敗したか（#7702）。 */
+  onMarkdownStateChange?: (state: OntologyMarkdownState | null, failed?: boolean) => void;
   markdownRefreshVersion?: number;
   /**
    * 起点の「オントロジーを取得」ボタンが loading（スピナー）を出しているか。出している間は、同じ取得で
@@ -580,16 +582,25 @@ export function OntologyBuildSection({
   const publishedAt = publishedRevision?.published_at ?? markdownState?.published_at ?? null;
   const draftDisplayVersion = markdownState?.draft_version ?? draftRevision?.version;
   const publishedDisplayVersion = markdownState?.published_version ?? publishedRevision?.version;
+  // 「未生成」「未公開」は、状態を取得できて版が無いときだけ。読み込み中と失敗では断定しない（#7702）。
   const draftRevisionMeta = draftRevision
     ? t("profiles.ontologyBuild.markdownTabVersion", {
         version: String(draftDisplayVersion),
       })
-    : t("profiles.ontologyBuild.markdownDraftMissing");
+    : markdownState && !draftMarkdown.trim()
+      ? t("profiles.ontologyBuild.markdownDraftMissing")
+      : undefined;
+  const publishedStatusLabel = ontologyStatusLabel(markdownState?.ontology_status);
   const publishedRevisionMeta = publishedRevision
-    ? t("profiles.ontologyBuild.markdownTabVersion", {
-        version: String(publishedDisplayVersion),
-      })
-    : t("profiles.ontologyBuild.markdownPublishedMissing");
+    ? t(
+        publishedStatusLabel
+          ? "profiles.ontologyBuild.markdownTabVersionStatus"
+          : "profiles.ontologyBuild.markdownTabVersion",
+        { version: String(publishedDisplayVersion), status: publishedStatusLabel }
+      )
+    : markdownState
+      ? t("profiles.ontologyBuild.markdownPublishedMissing")
+      : undefined;
   // 公開済み Markdown が無い(revision だけ公開済み)場合は公開日時を出さない。
   // 「公開済み Markdown はまだありません」と日時が並ぶ矛盾表示を防ぐ。
   const publishedAtMeta =
@@ -814,6 +825,7 @@ export function OntologyBuildSection({
           );
         if (!canPreserveCurrent) {
           setMarkdownError(t("profiles.ontologyBuild.markdownLoadError"));
+          onMarkdownStateChange?.(null, true);
         }
       }
     } finally {
@@ -827,15 +839,16 @@ export function OntologyBuildSection({
         markdownLoadControllerRef.current = null;
       }
     }
-  }, [applyMarkdownState]);
+  }, [applyMarkdownState, onMarkdownStateChange]);
   const refreshMarkdown = useCallback((
     targetProfileId: string,
     options: ApplyMarkdownStateOptions = {}
   ) => {
     setMarkdownLoading(true);
     setMarkdownError("");
+    if (!markdownStateRef.current) onMarkdownStateChange?.(null);
     return loadMarkdown(targetProfileId, options);
-  }, [loadMarkdown]);
+  }, [loadMarkdown, onMarkdownStateChange]);
 
   const applyOptimisticPublishedMarkdown = useCallback((
     result: OntologyPublishJob
@@ -869,6 +882,7 @@ export function OntologyBuildSection({
         published_revision: publishedRevision,
         published_version: currentState.draft_version ?? currentDraftRevision.version,
         published_at: publishedRevision.published_at ?? currentState.published_at ?? null,
+        ontology_status: "current",
       },
       { reason: "publish" }
     );
@@ -984,8 +998,10 @@ export function OntologyBuildSection({
   useEffect(() => {
     if (lastMarkdownRefreshVersion.current === markdownRefreshVersion) return;
     lastMarkdownRefreshVersion.current = markdownRefreshVersion;
-    if (profileId) void loadMarkdown(profileId, { reason: "background" });
-  }, [markdownRefreshVersion, profileId, loadMarkdown]);
+    if (!profileId) return;
+    if (!markdownStateRef.current) onMarkdownStateChange?.(null);
+    void loadMarkdown(profileId, { reason: "background" });
+  }, [markdownRefreshVersion, profileId, loadMarkdown, onMarkdownStateChange]);
 
   // job ポーリング(1s)。完了で停止し、Markdown 下書きを更新する。
   // 依存は jobId(文字列)なので毎秒の setJob で interval は再生成されない。
@@ -1718,6 +1734,9 @@ export function OntologyBuildSection({
             testId="ontology-markdown-loading"
             activityIcon={workspaceFetching ? "none" : "spinner"}
           />
+        ) : !markdownState && !(activeMarkdownTab === "draft" && draftMarkdown.trim()) ? (
+          // 読み込みに失敗したときは上の案内だけを出し、「まだありません」と断定しない（#7702）。
+          null
         ) : activeMarkdownTab === "draft" ? (
           <div
             id="ontology-markdown-panel-draft"
