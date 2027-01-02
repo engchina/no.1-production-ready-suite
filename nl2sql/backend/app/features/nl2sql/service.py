@@ -7137,6 +7137,9 @@ class Nl2SqlService:
                         error_message="\n".join(self._sample_statement_error_messages(results)),
                         warnings=warnings,
                     )
+                if successful_drop or executed:
+                    # 保存した一覧は差分同期の job だけが書く（#7705）。表が既に無いときも、
+                    # 一覧に残った古い行を消すために job を出す。
                     (
                         schema_refresh_job_id,
                         schema_refresh_required,
@@ -7150,10 +7153,6 @@ class Nl2SqlService:
                     )
             if executed:
                 self._remove_sample_from_state(dataset)
-                try:
-                    self._persist_local_catalog()
-                except (Nl2SqlPersistenceUnavailable, Nl2SqlRepositoryOperationFailed) as exc:
-                    warnings.append(f"Sample data 削除後の catalog 保存に失敗しました: {exc}")
         elif blocker := self._local_catalog_write_blocker():
             warnings.append(blocker)
             results = self._statement_results(statements, status="blocked", error_message=blocker)
@@ -7550,8 +7549,9 @@ class Nl2SqlService:
         if repository is None:
             self._persist_state()
             return
-        if self._local_catalog_write_blocker():
-            # 呼出元が先に止める。ここでも Oracle のカタログを上書きしない（#1736）。
+        if isinstance(repository, OracleIncrementalNl2SqlRepository):
+            # プロセスの中のカタログは Oracle の正本ではない（空か古いことがある）。どの経路から
+            # 呼んでも上書きせず、差分同期・再取得の job だけが書く（#1736・#7705）。
             logger.warning("nl2sql_local_catalog_write_blocked")
             return
         manifest = {

@@ -7,7 +7,10 @@ import httpx
 import pytest
 
 from app.features.nl2sql import router as nl2sql_router
-from app.features.nl2sql.incremental_store import MemoryIncrementalNl2SqlRepository
+from app.features.nl2sql.incremental_store import (
+    MemoryIncrementalNl2SqlRepository,
+    OracleIncrementalNl2SqlRepository,
+)
 from app.features.nl2sql.models import (
     Nl2SqlProfile,
     SampleDataMutationRequest,
@@ -15,6 +18,7 @@ from app.features.nl2sql.models import (
     SampleDataStep,
     SchemaCatalog,
     SchemaColumn,
+    SchemaRefreshJobStatus,
     SchemaTable,
 )
 from app.features.nl2sql.sample_datasets import (
@@ -244,6 +248,79 @@ def test_oracle_uses_selected_sql_status_scope_and_refresh_targets(
     assert delete_audit["detail"]["dataset"] == dataset.value
     assert delete_audit["detail"]["success_count"] == len(info.sql["delete"])
     assert set(definition.objects) <= set(delete_audit["target"].split(","))
+
+
+@pytest.mark.parametrize("dropped", ["success", "skipped"])
+@pytest.mark.parametrize("local", ["empty", "latest", "stale"])
+@pytest.mark.parametrize("dataset", list(SampleDataset))
+def test_oracle_delete_leaves_stored_catalog_to_the_refresh_job(
+    dataset: SampleDataset, local: str, dropped: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#7705: プロセスの中の一覧が空・最新・古いのどれでも、消した対象だけが一覧から外れる。"""
+
+    service = make_service()
+    repository = MemoryIncrementalNl2SqlRepository()
+    service._incremental_repository = service._refresh_job_repository = repository
+    user_tables = [
+        SchemaTable(owner="APP", table_name=name, logical_name=name, comment=f"{name} の注釈")
+        for name in ("USER_TABLE_A", "USER_TABLE_B")
+    ]
+    stored = [
+        *user_tables,
+        *(table for item in SAMPLE_DATASETS for table in sample_catalog(service, item).tables),
+    ]
+    manifest = {(table.owner, table.table_name): "ddl-1" for table in stored}
+    repository.apply_schema_refresh(
+        catalog=SchemaCatalog(current_owner="APP", refreshed_at="t1", tables=stored),
+        manifest=manifest,
+        changed_keys=set(manifest),
+        deleted_keys=set(),
+    )
+    service._catalog.tables = {
+        "empty": [],
+        "latest": list(stored),
+        "stale": [user_tables[0].model_copy(update={"comment": "古い注釈"})],
+    }[local]
+    adapter = MagicMock()
+    adapter.fetch_object_columns.return_value = sample_catalog(service, dataset)
+    adapter.fetch_domain_types.return_value = dict(SAMPLE_DATASETS[dataset].domains)
+    adapter.execute_admin_statements.side_effect = lambda statements, **kwargs: [
+        {"index": i, "statement_type": sql.split()[0], "status": dropped, "sql": sql}
+        for i, sql in enumerate(statements, 1)
+    ]
+    adapter.fetch_schema_manifest.return_value = {}
+    adapter.fetch_catalog_objects.return_value = SchemaCatalog(refreshed_at="t2", tables=[])
+    adapter.catalog_fingerprint.return_value = "fingerprint"
+    monkeypatch.setattr(service, "_oracle_adapter", adapter)
+    monkeypatch.setattr(service, "_use_oracle_runtime", lambda: True)
+    monkeypatch.setattr(service, "_record_admin_audit", MagicMock())
+    monkeypatch.setattr(get_settings(), "nl2sql_schema_refresh_worker_mode", "external")
+    version = repository.get_catalog_head().catalog_version
+
+    result = service.delete_sample_data(
+        SampleDataMutationRequest(dataset=dataset, confirmation=SAMPLE_DATA_CONFIRMATION)
+    )
+
+    assert result.executed and result.schema_refresh_job_id
+    # 版が進むと、採取の途中の job が「採取中にカタログが更新されました」で失敗する。
+    assert repository.get_catalog_head().catalog_version == version
+    assert service.run_next_schema_refresh_job()
+    job = service.get_schema_refresh_job(result.schema_refresh_job_id)
+    assert job is not None and job.status == SchemaRefreshJobStatus.DONE
+    expected = [t for t in stored if t.table_name not in SAMPLE_DATASETS[dataset].objects]
+    after = {table.table_name: table for table in repository.load_catalog().tables}
+    assert after == {table.table_name: table for table in expected}
+
+
+def test_local_catalog_is_never_saved_over_the_oracle_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connect = MagicMock()
+    service = make_service()
+    service._incremental_repository = OracleIncrementalNl2SqlRepository(connection_factory=connect)
+    monkeypatch.setattr(service, "_use_oracle_runtime", lambda: True)
+    service._persist_local_catalog()
+    connect.assert_not_called()
 
 
 @pytest.mark.parametrize("operation", ["import_sample_data", "delete_sample_data"])
