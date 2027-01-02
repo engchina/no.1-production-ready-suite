@@ -10,7 +10,6 @@ from pr_system_settings.model import EnterpriseAiModelNotRegisteredError
 from app.rag.answer_failure import DOCUMENT_REPROCESS_REQUIRED_CODE
 
 # 文書の原本・処理後ファイルが保存先に無い（保存先の設定の変更・削除など。#1210）。
-# 画面のプレビューは、この code のときだけ iframe の表示に戻さず理由と対処を出す。
 DOCUMENT_FILE_MISSING_CODE = "RAG_DOCUMENT_FILE_MISSING"
 # 文書は見られるが、指定の根拠の版が今は無い（再索引で chunk が作り直された。古い chunk_set・
 # cursor を含む）。MCP の `rag_read_source` と同じ code。画面はエラーではなく案内を出す（#4092）。

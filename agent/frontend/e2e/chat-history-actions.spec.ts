@@ -114,6 +114,22 @@ test("会話の履歴の行は、日時と往復の数を 1 行で出す（#7510
   expect(await meta.evaluate((node) => node.getClientRects().length)).toBe(1);
 });
 
+test.describe("ホバーの無い広い端末", () => {
+  test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
+
+  test("操作を常に出し、会話名は操作の手前まで出す（#7677）", async ({ page, mockApi }) => {
+    const title = "とても長い質問".repeat(12);
+    seedThread(mockApi, 1, title);
+    const history = await openHistory(page);
+    const rename = history.getByRole("button", { name: `「${title}」の名前を変更` });
+    await expect(rename.locator("xpath=..")).toHaveCSS("opacity", "1");
+    const name = (await history.getByRole("listitem").locator(`[title="${title}"]`).boundingBox())!;
+    expect(name.x + name.width).toBeLessThanOrEqual((await rename.boundingBox())!.x);
+    await rename.tap();
+    await expect(history.getByRole("textbox", { name: "会話名" })).toBeFocused();
+  });
+});
+
 test("操作が見えない行は、会話名を行の幅いっぱいに出し、行の高さを変えない（#7677）", { tag: "@responsive" }, async ({ page, mockApi, isMobile }) => {
   const title = "とても長い質問".repeat(12);
   seedThread(mockApi, 1, title);

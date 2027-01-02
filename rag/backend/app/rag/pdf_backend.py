@@ -180,7 +180,10 @@ class PdfSource(PageSource):
         """lock を持ったまま頁を開いて閉じる（呼ぶ側が lock の中で使う）。"""
         if not 0 <= index < self.page_count or self._document is None:
             raise IndexError(index)
-        page = self._document[index]
+        try:
+            page = self._document[index]
+        except self._pdfium.PdfiumError as exc:  # 文書は開けても、頁の object が壊れている。
+            raise SourceOpenError("PDF のページを開けません。") from exc
         try:
             yield page
         finally:
