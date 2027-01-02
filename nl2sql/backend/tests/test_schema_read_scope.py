@@ -7,6 +7,7 @@ DB 構造を扱う管理の権限を持つ人は全体、ほかの利用者は�
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -15,6 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from test_nl2sql_execute_scope import _service
 
+from app.features.nl2sql import router as nl2sql_router
 from app.features.nl2sql.incremental_store import (
     MemoryIncrementalNl2SqlRepository,
     OracleIncrementalNl2SqlRepository,
@@ -47,7 +49,7 @@ def _table(name: str, *, owner: str = "APP", columns: int = 1, **fields: Any) ->
     return SchemaTable(
         owner=owner,
         table_name=name,
-        logical_name=name,
+        logical_name=f"{name} の論理名",
         columns=[
             SchemaColumn(column_name=f"C{index}", logical_name=f"C{index}", data_type="NUMBER")
             for index in range(columns)
@@ -166,6 +168,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Api]:
         repository.save_profile(profile, expected_etag=None)
     service = _service(repository)
     monkeypatch.setattr(schema_router, "nl2sql_service", service)
+    monkeypatch.setattr(nl2sql_router, "nl2sql_service", service)
     state: dict[str, Any] = {"principal": None}
     app = FastAPI()
 
@@ -175,6 +178,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Api]:
         return await call_next(request)
 
     app.include_router(schema_router.router)
+    app.include_router(nl2sql_router.router)
     with TestClient(app) as client:
         yield _Api(client, service, state)
 
@@ -354,6 +358,82 @@ def test_direct_sql_reader_sees_exactly_what_can_be_executed(
         ).safety.is_safe
     }
     assert readable == executable
+
+
+# ---- SQL の説明・SQL の解析 ----
+
+
+class _EnterpriseAi:
+    """渡した文脈を覚えておく。モデルは呼ばない。"""
+
+    def __init__(self) -> None:
+        self.contexts: list[str] = []
+
+    def is_configured(self) -> bool:
+        return True
+
+    def generate(self, *, context: str, **_kwargs: Any) -> str:
+        self.contexts.append(context)
+        return "{}"
+
+
+@pytest.mark.parametrize("path", ["/nl2sql/reverse", "/nl2sql/reverse/deep"])
+def test_sql_explanation_uses_only_the_structure_in_the_scope(
+    api: _Api, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    client = _EnterpriseAi()
+    monkeypatch.setattr(api.service, "_enterprise_ai_client", client)
+
+    def explain(table: str) -> str:
+        client.contexts.clear()
+        response = api.client.post(
+            path, json={"sql": f"SELECT C0 FROM {table}", "profile_id": "sales"}
+        )
+        assert response.status_code == 200, response.text
+        return response.text + "".join(client.contexts)
+
+    api.sign_in(_principal("menu.sql_to_question", profiles=("sales",)))
+    assert "ORDERS の論理名" in explain("APP.ORDERS")
+    assert "Mixed_Case の論理名" in explain('APP."Mixed_Case"')
+    for table in ("HR.STAFF", "APP.MIXED_CASE", "APP.NO_SUCH_OBJECT"):
+        assert "の論理名" not in explain(table)
+    assert bool(client.contexts) == path.endswith("/deep")
+
+    api.sign_in(_principal("menu.sql_to_question", profiles=("sales", "staff")))
+    assert "STAFF の論理名" in explain("HR.STAFF")
+    api.sign_in(_principal(admin=True))
+    assert "STAFF の論理名" in explain("HR.STAFF")
+
+
+def test_sql_analysis_suggests_only_the_objects_in_the_scope(
+    api: _Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _EnterpriseAi()
+    monkeypatch.setattr(api.service, "_enterprise_ai_client", client)
+    repository = api.service._incremental_repository
+    assert repository is not None
+    repository.save_profile(
+        Nl2SqlProfile(id="default", name="DEFAULT", allowed_tables=["HR.STAFF"]),
+        expected_etag=None,
+    )
+
+    def analyze() -> str:
+        client.contexts.clear()
+        response = api.client.post(
+            "/nl2sql/analyze", json={"sql": "SELECT X FROM APP.NO_SUCH_OBJECT", "use_llm": True}
+        )
+        assert response.status_code == 200, response.text
+        assert client.contexts
+        return response.text + "".join(client.contexts)
+
+    def mentioned(text: str) -> set[str]:
+        names = {table.table_name for table in CATALOG.tables}
+        return {name for name in names if re.search(rf"\b{name}\b", text)}
+
+    api.sign_in(_principal("menu.direct_sql"))
+    assert mentioned(analyze()) == set()
+    api.sign_in(_principal("menu.direct_sql", profiles=("customers",)))
+    assert mentioned(analyze()) == {"CUSTOMERS"}
 
 
 # ---- ETag ----

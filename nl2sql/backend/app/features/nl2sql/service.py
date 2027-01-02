@@ -11047,13 +11047,16 @@ class Nl2SqlService:
             source="deterministic",
         )
 
-    def reverse_sql(self, request: ReverseSqlRequest) -> ReverseSqlData:
+    def reverse_sql(
+        self, request: ReverseSqlRequest, *, scope: set[str] | None = None
+    ) -> ReverseSqlData:
+        """`scope`（読める DB 構造の範囲。None は全体）の外の表は、無い表と同じに扱う。"""
         profile = self.get_profile(request.profile_id)
         referenced = _extract_referenced_tables(
             request.sql,
             current_owner=self._current_schema_owner(),
         )
-        catalog = self._reverse_sql_catalog(profile, referenced)
+        catalog = self._reverse_sql_catalog(profile, referenced, scope=scope)
         structure = self._sql_structure(request.sql, referenced)
         table_labels = self._reverse_table_labels(
             referenced,
@@ -11131,8 +11134,10 @@ class Nl2SqlService:
             logical_step_details=logical_step_details,
         )
 
-    def reverse_sql_deep(self, request: ReverseSqlRequest) -> ReverseSqlData:
-        deterministic = self.reverse_sql(request)
+    def reverse_sql_deep(
+        self, request: ReverseSqlRequest, *, scope: set[str] | None = None
+    ) -> ReverseSqlData:
+        deterministic = self.reverse_sql(request, scope=scope)
         if not self._enterprise_ai_client.is_configured():
             return deterministic.model_copy(
                 update={
@@ -11148,7 +11153,7 @@ class Nl2SqlService:
         try:
             profile = self.get_profile(request.profile_id)
             catalog = self._reverse_sql_catalog(
-                profile, deterministic.referenced_tables, for_model=True
+                profile, deterministic.referenced_tables, for_model=True, scope=scope
             )
             allowed = AllowedObjects(table_names=deterministic.referenced_tables)
             context = self._enterprise_ai_schema_context(
@@ -11359,8 +11364,13 @@ class Nl2SqlService:
         referenced: list[str],
         *,
         for_model: bool = False,
+        scope: set[str] | None = None,
     ) -> SchemaCatalog | None:
         table_names = referenced or self.profile_allowed_object_names(profile)
+        if scope is not None:
+            table_names = [name for name in table_names if name in scope]
+            if not table_names:
+                return None
         try:
             if table_names:
                 catalog = self._generation_schema_catalog(
@@ -11375,6 +11385,16 @@ class Nl2SqlService:
         except Exception:
             logger.debug("reverse_sql_catalog_unavailable", exc_info=True)
             return None
+        if scope is not None:
+            catalog = catalog.model_copy(
+                update={
+                    "tables": [
+                        table
+                        for table in catalog.tables
+                        if self._catalog_qualified_name(table) in scope
+                    ]
+                }
+            )
         return catalog if catalog.tables else None
 
     def _reverse_table_labels(
@@ -11795,8 +11815,13 @@ class Nl2SqlService:
                 context=self._enterprise_ai_schema_context(
                     profile=profile,
                     allowed=allowed,
-                    catalog=catalog
-                    or self._generation_schema_catalog(profile, allowed, for_model=True),
+                    catalog=(
+                        # 対象が 0 件の範囲では、業務プロファイルの既定の対象へ広げない。
+                        SchemaCatalog(refreshed_at=_utc_now(), tables=[])
+                        if allowed.enforce_table_scope and not allowed.table_names
+                        else catalog
+                        or self._generation_schema_catalog(profile, allowed, for_model=True)
+                    ),
                 ),
                 system_prompt=(
                     "## Step 1: 対象の Oracle SQL を読む\n"
@@ -22223,6 +22248,8 @@ class Nl2SqlService:
     ) -> str:
         if allowed.table_names:
             return self._resolve_profile_object_name(allowed.table_names[0])
+        if allowed.enforce_table_scope:
+            return ""
         active_catalog = catalog or self._catalog
         return (
             self._catalog_qualified_name(active_catalog.tables[0]) if active_catalog.tables else ""
@@ -22291,10 +22318,13 @@ class Nl2SqlService:
             ]
             if allowed and "許可されていない表" in safety.blocked_reason:
                 active_catalog = catalog or self._catalog
-                allowed_tables = allowed.table_names or [
-                    table.table_name for table in active_catalog.tables[:5]
-                ]
-                recommendations.append(f"参照可能な表は {', '.join(allowed_tables[:5])} です。")
+                allowed_tables = allowed.table_names or (
+                    []
+                    if allowed.enforce_table_scope
+                    else [table.table_name for table in active_catalog.tables[:5]]
+                )
+                if allowed_tables:
+                    recommendations.append(f"参照可能な表は {', '.join(allowed_tables[:5])} です。")
             if allowed and "許可されていない列" in safety.blocked_reason:
                 allowed_columns = [
                     f"{_column_identifier_token(table)}.{_column_identifier_token(column)}"

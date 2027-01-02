@@ -25,6 +25,7 @@ updated: 2027-01-03
 
 - **DB 構造の参照 API（`/schema/*`）は、使える業務プロファイルの対象の和だけを返す。** DB 構造を扱う管理の権限（`SCHEMA_MANAGE_PERMISSIONS`: データ準備の各メニュー・DB 管理チャット・業務プロファイルの管理・DB の設定）を持つ人は全体を読む。範囲は「SQL を直接実行」で実行できる範囲と同じ関数（`Nl2SqlService.profile_object_scope`）で決める。判定は `profile_access.schema_scope_for_request`。
 - 一覧・件数・続きのカーソル・owner の一覧は SQL で絞る。範囲の外の object は無い object と同じ 404 にし、外部キーの参照先・ビューの定義・再取得の job の対象にも範囲の外の名前を出さない（D-7707）。ETag は範囲で変える。
+- SQL の説明（`/nl2sql/reverse`・`/reverse/deep`）と SQL の解析（`/nl2sql/analyze`）の応答とモデルへ渡す文脈も、同じ範囲の構造だけを使う。範囲の外の表は、無い表と同じに扱う。
 - DB 構造を返す route・ツールを足すときは、同じ範囲に絞り、`tests/test_schema_read_scope.py` に確かめるテストを足す。管理のメニューを足すときは `SCHEMA_MANAGE_PERMISSIONS` に含めるかを決める。
 
 ### role の権限昇格の防止
