@@ -27,6 +27,7 @@ from pr_system_settings.auth.errors import SecurityApiError, SecurityMigrationRe
 from pr_system_settings.auth.oauth import install_mcp_oauth_metadata
 from prometheus_client import make_asgi_app
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, Response
 
 from app.api.errors import CodedApiError
@@ -53,6 +54,8 @@ from app.security.audit_events import AUDIT_EVENTS
 from app.security.service import get_security_service
 
 logger = logging.getLogger(__name__)
+# 応答を待たずに相手が切断した要求の状態コード（nginx と同じ。相手には届かず、計測にだけ残る）。
+CLIENT_CLOSED_REQUEST = 499
 UNHANDLED_ERROR_MESSAGE = "サーバー内部でエラーが発生しました。時間をおいて再度お試しください。"
 
 
@@ -404,6 +407,11 @@ def create_app() -> FastAPI:
     ) -> JSONResponse:
         """リクエスト検証エラーを、3 製品共通の日本語の文と problem 契約で返す（#1065）。"""
         return validation_error_response(exc.errors(), request_id=_response_request_id(request))
+
+    @app.exception_handler(ClientDisconnect)
+    async def client_disconnect_handler(_request: Request, _exc: ClientDisconnect) -> Response:
+        """本文を読む途中で画面が離れた。受け取る相手がいないので、エラーとして記録しない（#7970）。"""
+        return Response(status_code=CLIENT_CLOSED_REQUEST)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

@@ -9,7 +9,11 @@ _REMOVED_SCOPE_FIELDS = frozenset(
 
 async def reject_removed_profile_fields(request: Request) -> None:
     keys = set(request.query_params)
-    if request.headers.get("content-type", "").split(";", 1)[0] == "application/json":
+    # 本文の無い GET で本文を待つと、読み込み中に画面を離れたときに切断の例外になる（#7970）。
+    if (
+        request.method not in {"GET", "HEAD"}
+        and request.headers.get("content-type", "").split(";", 1)[0] == "application/json"
+    ):
         try:
             body = await request.json()
         except ValueError:
